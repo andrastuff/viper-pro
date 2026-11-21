@@ -1,5 +1,15 @@
 import { detectOs } from "./detector.js";
 import { getNetStat, getServiceStatus, getSystemStats } from "./diagnostics.js";
+import {
+  checkDockerStatus,
+  executeInsideContainer,
+  getDockerLogs,
+  listDockerContainers,
+  manageDockerCompose,
+  type DockerComposeOptions,
+  type DockerExecOptions,
+  type DockerLogsOptions,
+} from "./docker.js";
 import { editFilePrecision, grepFiles, listDirectory, readFileChunk, writeFileAtomic } from "./filesystem.js";
 import { executeShell } from "./shell.js";
 import type {
@@ -158,6 +168,75 @@ export const OS_TOOLS_DEFINITIONS: readonly ToolDefinition[] = Object.freeze([
     },
     annotations: { readOnlyHint: true },
   },
+  // --- Dedicated Docker Tools ---
+  {
+    name: "os_docker_status",
+    description: "Check if Docker CLI is installed and if the Docker daemon is actively running on this host.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "os_docker_ps",
+    description: "List Docker containers with structured metadata (ID, names, image, status, ports).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        all: { type: "boolean", description: "Include stopped containers (default: false)." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "os_docker_logs",
+    description: "Fetch stdout and stderr logs from a specific Docker container.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        container: { type: "string", description: "Container ID or name." },
+        tail: { type: "number", description: "Number of lines to tail (default: 100)." },
+      },
+      required: ["container"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "os_docker_exec",
+    description: "Execute a command inside a running Docker container.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        container: { type: "string", description: "Container ID or name." },
+        command: { type: "string", description: "Command string to execute inside the container." },
+        user: { type: "string", description: "Username or UID (e.g. 'root')." },
+        workingDir: { type: "string", description: "Working directory inside the container." },
+      },
+      required: ["container", "command"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+  },
+  {
+    name: "os_docker_compose",
+    description: "Manage Docker Compose services (up, down, restart, logs, ps, build).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["up", "down", "restart", "ps", "logs", "build"], description: "Compose action to perform." },
+        composeFile: { type: "string", description: "Path to compose.yaml file." },
+        cwd: { type: "string", description: "Working directory containing compose file." },
+        detached: { type: "boolean", description: "Run in detached mode (for 'up', default: true)." },
+      },
+      required: ["action"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+  },
 ]);
 
 /**
@@ -195,6 +274,22 @@ export async function dispatchOsTool(toolName: string, args: Record<string, unkn
     case "os_service_status":
       return await getServiceStatus(String(args.serviceName ?? ""));
 
+    // Docker tools
+    case "os_docker_status":
+      return await checkDockerStatus();
+
+    case "os_docker_ps":
+      return await listDockerContainers(Boolean(args.all));
+
+    case "os_docker_logs":
+      return await getDockerLogs(args as unknown as DockerLogsOptions);
+
+    case "os_docker_exec":
+      return await executeInsideContainer(args as unknown as DockerExecOptions);
+
+    case "os_docker_compose":
+      return await manageDockerCompose(args as unknown as DockerComposeOptions);
+
     default:
       throw new Error(`Unknown OS tool: ${toolName}`);
   }
@@ -202,6 +297,7 @@ export async function dispatchOsTool(toolName: string, args: Record<string, unkn
 
 export * from "./detector.js";
 export * from "./diagnostics.js";
+export * from "./docker.js";
 export * from "./filesystem.js";
 export * from "./paths.js";
 export * from "./shell.js";

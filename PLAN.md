@@ -81,6 +81,11 @@ To prevent slash confusion between Windows (`D:\Development\App`) and Linux (`/a
 | `os_system_stats` | *None* | Load average, `df -h`, `/proc/meminfo` | CPU load, disk free space (`Get-PSDrive`), RAM | `execute` (Auto) |
 | `os_net_stat` | `filter?` (`listening`, `all`) | `ss -tuln` / `netstat -tuln` | `Get-NetTCPConnection` or `netstat -ano` | `execute` (Auto) |
 | `os_service_status` | `serviceName` | `systemctl is-active <service>` | `Get-Service <service>` | `execute` (Auto) |
+| `os_docker_status` | *None* | Checks docker version & daemon responsiveness | Checks docker on Windows host/pipe | `execute` (Auto) |
+| `os_docker_ps` | `all?` | Lists containers with JSON metadata | Lists containers with JSON metadata | `execute` (Auto) |
+| `os_docker_logs` | `container`, `tail?` | Tails stdout/stderr from container | Tails stdout/stderr from container | `execute` (Auto) |
+| `os_docker_exec` | `container`, `command`, `user?`, `workingDir?` | Runs command inside container | Runs command inside container | `requires_approval` |
+| `os_docker_compose` | `action`, `composeFile?`, `cwd?`, `detached?` | Runs `docker compose <action>` | Runs `docker compose <action>` | `requires_approval` |
 
 ---
 

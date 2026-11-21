@@ -3,14 +3,19 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import {
+  checkDockerStatus,
   detectOs,
   editFilePrecision,
+  executeInsideContainer,
   executeShell,
+  getDockerLogs,
   getNetStat,
   getServiceStatus,
   getSystemStats,
   grepFiles,
   listDirectory,
+  listDockerContainers,
+  manageDockerCompose,
   readFileChunk,
   writeFileAtomic,
 } from "../tools/os/index.js";
@@ -202,6 +207,96 @@ export function createOsMcpServerInstance(): McpServer {
     async ({ serviceName }) => {
       try {
         const result = await getServiceStatus(serviceName);
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  // 11. os_docker_status
+  server.tool(
+    "os_docker_status",
+    "Check if Docker CLI is installed and if the Docker daemon is active on this host.",
+    {},
+    async () => {
+      try {
+        const result = await checkDockerStatus();
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  // 12. os_docker_ps
+  server.tool(
+    "os_docker_ps",
+    "List Docker containers with structured metadata (ID, names, image, status, ports).",
+    {
+      all: z.boolean().optional().describe("Include stopped containers (default: false)."),
+    },
+    async ({ all }) => {
+      try {
+        const result = await listDockerContainers(all ?? false);
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  // 13. os_docker_logs
+  server.tool(
+    "os_docker_logs",
+    "Fetch stdout and stderr logs from a specific Docker container.",
+    {
+      container: z.string().describe("Container ID or name."),
+      tail: z.number().optional().describe("Number of lines to tail (default: 100)."),
+    },
+    async ({ container, tail }) => {
+      try {
+        const result = await getDockerLogs({ container, tail });
+        return { content: [{ type: "text", text: result.logs }] };
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  // 14. os_docker_exec
+  server.tool(
+    "os_docker_exec",
+    "Execute a command inside a running Docker container.",
+    {
+      container: z.string().describe("Container ID or name."),
+      command: z.string().describe("Command string to execute inside the container."),
+      user: z.string().optional().describe("Username or UID (e.g. 'root')."),
+      workingDir: z.string().optional().describe("Working directory inside the container."),
+    },
+    async ({ container, command, user, workingDir }) => {
+      try {
+        const result = await executeInsideContainer({ container, command, user, workingDir });
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
+    },
+  );
+
+  // 15. os_docker_compose
+  server.tool(
+    "os_docker_compose",
+    "Manage Docker Compose services (up, down, restart, logs, ps, build).",
+    {
+      action: z.enum(["up", "down", "restart", "ps", "logs", "build"]).describe("Compose action to perform."),
+      composeFile: z.string().optional().describe("Path to compose.yaml file."),
+      cwd: z.string().optional().describe("Working directory containing compose file."),
+      detached: z.boolean().optional().describe("Run in detached mode (for 'up', default: true)."),
+    },
+    async ({ action, composeFile, cwd, detached }) => {
+      try {
+        const result = await manageDockerCompose({ action, composeFile, cwd, detached });
         return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
       } catch (err) {
         return formatError(err);

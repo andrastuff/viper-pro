@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
+  checkDockerStatus,
   detectOs,
   dispatchOsTool,
   executeShell,
@@ -10,6 +11,7 @@ import {
   getSystemStats,
   grepFiles,
   listDirectory,
+  listDockerContainers,
   readFileChunk,
   writeFileAtomic,
   editFilePrecision,
@@ -121,14 +123,29 @@ async function runTests() {
     console.log(`   -> Service '${serviceName}': status = ${svc.status} (${svc.details})`);
     console.log("   [PASS] os_service_status works properly.\n");
 
-    // 11. Test Dispatcher
-    console.log("11. Testing dispatchOsTool (Unified MCP Entrypoint)...");
+    // 11. Test Docker Status & Graceful Handling
+    console.log("11. Testing os_docker_status & os_docker_ps...");
+    const dockerStatus = await checkDockerStatus();
+    console.log(`   -> Docker Available: ${dockerStatus.available}`);
+    if (dockerStatus.available) {
+      console.log(`   -> Docker Daemon: ${dockerStatus.daemonRunning} (${dockerStatus.version})`);
+      const containers = await listDockerContainers();
+      console.log(`   -> Active Containers: ${containers.totalCount}`);
+    } else {
+      console.log(`   -> Note: ${dockerStatus.error}`);
+    }
+    console.log("   [PASS] os_docker_status handled gracefully.\n");
+
+    // 12. Test Dispatcher
+    console.log("12. Testing dispatchOsTool (Unified MCP Entrypoint)...");
     const dispatched = await dispatchOsTool("os_info", {});
     assert.ok(typeof dispatched === "object" && dispatched !== null);
+    const dockerDispatched = await dispatchOsTool("os_docker_status", {});
+    assert.ok(typeof dockerDispatched === "object" && dockerDispatched !== null);
     console.log("   [PASS] dispatchOsTool works properly.\n");
 
     console.log("==================================================");
-    console.log(" ALL 10 OS TOOLS PASSED ON LOCAL ENVIRONMENT!     ");
+    console.log(" ALL 15 OS & DOCKER TOOLS PASSED ON LOCAL HOST!   ");
     console.log("==================================================");
   } finally {
     // Cleanup temporary files

@@ -1,0 +1,23 @@
+name: viper-pro
+
+services:
+  viper-pro-postgres:
+    image: postgres:18-alpine
+    container_name: viper-pro-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${VIPER_DB_NAME:-viper_pro}
+      POSTGRES_USER: ${VIPER_DB_USER:-viper_pro}
+      POSTGRES_PASSWORD: ${VIPER_DB_PASSWORD:-viper_pro_secret}
+    ports:
+      - "${VIPER_DB_PORT:-5434}:5432"
+    volumes:
+      - viper-pro-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${VIPER_DB_USER:-viper_pro} -d ${VIPER_DB_NAME:-viper_pro}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  viper-pro-data:

@@ -163,33 +163,33 @@ flowchart TD
 ## 6. Actionable Roadmap & Prioritized Checklist
 
 ### Phase 1: Host Foundation & Dedicated Persistence `[P0 - IMMEDIATE]`
-- [ ] **1.1. Project Initialization (TypeScript / ESM)**:
+- [x] **1.1. Project Initialization (TypeScript / ESM)**:
   - Setup `package.json` with ESM, TypeScript 5.8+, and link `"viper-engine": "file:vendor/viper-engine-0.1.0-xxxx.tgz"`.
   - Configure `tsconfig.json` for NodeNext module resolution.
-- [ ] **1.2. Dedicated Database Setup**:
+- [x] **1.2. Dedicated Database Setup**:
   - Create `compose.yaml` with standalone PostgreSQL 18 container (`viper-pro-postgres`) storing to `viper-pro-data`.
   - Set default database name to `VIPER_DB_NAME=viper_pro`.
-- [ ] **1.3. Migration & Startup Runner**:
+- [x] **1.3. Migration & Startup Runner**:
   - Implement `src/migrate.ts` calling `migrateDatabase` from `viper-engine`.
   - Implement `src/main.ts` with `startEngineHost` using `appId: "viper-pro"`.
-- [ ] **1.4. Health & Verification**:
+- [x] **1.4. Health & Verification**:
   - Implement `scripts/health-check.mjs` verifying DB connection and schema readiness.
 
 ### Phase 2: Dual OS Suite (Windows 11 Dev + Linux Server) `[P0 - IMMEDIATE]`
-- [ ] **2.1. Dynamic OS Detection (`src/tools/os/detector.ts`)**:
+- [x] **2.1. Dynamic OS Detection (`src/tools/os/detector.ts`)**:
   - Detect platform (`linux` vs `win32`), parse Windows 11 build / Linux `/etc/os-release`, CPU arch, user UID/GID (or Windows username), and default shell (PowerShell vs Bash).
-- [ ] **2.2. Cross-Platform Path Normalizer (`src/tools/os/paths.ts`)**:
+- [x] **2.2. Cross-Platform Path Normalizer (`src/tools/os/paths.ts`)**:
   - Handle Windows drive letters (`D:\...`) and POSIX paths cleanly without escaping bugs.
-- [ ] **2.3. Terminal & Command Runner (`src/tools/os/shell.ts`)**:
+- [x] **2.3. Terminal & Command Runner (`src/tools/os/shell.ts`)**:
   - Implement `os_shell_exec`:
     - On Windows 11: spawn `powershell.exe -NoProfile -Command "..."` with UTF-8 encoding.
     - On Linux: spawn `/bin/bash -c "..."`.
     - Support streaming stdout/stderr, timeout cancellation, and exit code capture.
-- [ ] **2.4. High-Precision Filesystem (`src/tools/os/filesystem.ts`)**:
+- [x] **2.4. High-Precision Filesystem (`src/tools/os/filesystem.ts`)**:
   - Implement `os_file_read`, `os_file_write`, `os_file_edit` (target-replacement), `os_directory_list`, and `os_grep` with CRLF/LF tolerance.
-- [ ] **2.5. Server & Local Diagnostics (`src/tools/os/diagnostics.ts`)**:
+- [x] **2.5. Server & Local Diagnostics (`src/tools/os/diagnostics.ts`)**:
   - Implement `os_system_stats` (CPU/RAM/Disk), `os_net_stat` (listening sockets), and `os_service_status` (`systemctl` on Linux, `Get-Service` on Windows).
-- [ ] **2.6. Local Test Harness (`scripts/test-os-local.mjs`)**:
+- [x] **2.6. Local Test Harness (`scripts/test-os-local.mjs`)**:
   - Test suite directly executable on the local Windows 11 laptop to verify all OS tools pass before deployment.
 
 ### Phase 3: Universal Skill Engine `[P1 - NEXT]`

@@ -1,0 +1,156 @@
+export interface OsFingerprint {
+  readonly platform: "win32" | "linux" | "darwin" | "unknown";
+  readonly release: string;
+  readonly arch: string;
+  readonly isWindows11: boolean;
+  readonly isLinux: boolean;
+  readonly distro?: string | undefined;
+  readonly distroVersion?: string | undefined;
+  readonly user: string;
+  readonly isRootOrAdmin: boolean;
+  readonly defaultShell: string;
+  readonly availableShells: readonly string[];
+  readonly hostname: string;
+  readonly uptimeSeconds: number;
+}
+
+export interface ShellExecOptions {
+  readonly cwd?: string | undefined;
+  readonly timeoutMs?: number | undefined;
+  readonly maxBufferBytes?: number | undefined;
+  readonly env?: Record<string, string> | undefined;
+}
+
+export interface ShellExecResult {
+  readonly command: string;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly exitCode: number;
+  readonly durationMs: number;
+  readonly timedOut: boolean;
+}
+
+export interface FileReadOptions {
+  readonly path: string;
+  readonly startLine?: number | undefined;
+  readonly endLine?: number | undefined;
+  readonly maxBytes?: number | undefined;
+}
+
+export interface FileReadResult {
+  readonly path: string;
+  readonly content: string;
+  readonly totalLines: number;
+  readonly startLine: number;
+  readonly endLine: number;
+  readonly truncated: boolean;
+  readonly sizeBytes: number;
+}
+
+export interface FileWriteOptions {
+  readonly path: string;
+  readonly content: string;
+  readonly overwrite?: boolean | undefined;
+}
+
+export interface FileWriteResult {
+  readonly path: string;
+  readonly bytesWritten: number;
+  readonly created: boolean;
+  readonly overwritten: boolean;
+}
+
+export interface FileEditOptions {
+  readonly path: string;
+  readonly target: string;
+  readonly replacement: string;
+}
+
+export interface FileEditResult {
+  readonly path: string;
+  readonly replacementsCount: number;
+  readonly diffSummary: string;
+}
+
+export interface DirectoryItem {
+  readonly name: string;
+  readonly path: string;
+  readonly isDirectory: boolean;
+  readonly isFile: boolean;
+  readonly sizeBytes: number;
+  readonly modifiedAt: string;
+}
+
+export interface DirectoryListOptions {
+  readonly path: string;
+  readonly recursive?: boolean | undefined;
+  readonly maxDepth?: number | undefined;
+  readonly limit?: number | undefined;
+}
+
+export interface DirectoryListResult {
+  readonly path: string;
+  readonly items: readonly DirectoryItem[];
+  readonly totalCount: number;
+  readonly truncated: boolean;
+}
+
+export interface GrepOptions {
+  readonly path: string;
+  readonly pattern: string;
+  readonly isRegex?: boolean | undefined;
+  readonly caseSensitive?: boolean | undefined;
+  readonly recursive?: boolean | undefined;
+  readonly filePattern?: string | undefined;
+  readonly limit?: number | undefined;
+}
+
+export interface GrepMatch {
+  readonly file: string;
+  readonly line: number;
+  readonly text: string;
+}
+
+export interface GrepResult {
+  readonly pattern: string;
+  readonly matches: readonly GrepMatch[];
+  readonly totalMatches: number;
+  readonly truncated: boolean;
+}
+
+export interface SystemStatsResult {
+  readonly platform: string;
+  readonly cpuCores: number;
+  readonly cpuLoadAvg: readonly number[];
+  readonly totalMemoryBytes: number;
+  readonly freeMemoryBytes: number;
+  readonly memoryUsagePercent: number;
+  readonly diskStats?: readonly {
+    readonly filesystem: string;
+    readonly size: string;
+    readonly used: string;
+    readonly available: string;
+    readonly usePercent: string;
+    readonly mountedOn: string;
+  }[] | undefined;
+}
+
+export interface NetStatSocket {
+  readonly protocol: string;
+  readonly localAddress: string;
+  readonly localPort: number;
+  readonly state?: string | undefined;
+  readonly processName?: string | undefined;
+  readonly pid?: number | undefined;
+}
+
+export interface NetStatResult {
+  readonly sockets: readonly NetStatSocket[];
+  readonly totalCount: number;
+}
+
+export interface ServiceStatusResult {
+  readonly serviceName: string;
+  readonly status: "active" | "inactive" | "failed" | "not_found" | "unknown";
+  readonly details: string;
+}

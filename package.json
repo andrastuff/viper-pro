@@ -4,17 +4,26 @@
   "private": true,
   "type": "module",
   "description": "Autonomous Engineering & Simulation Agent Host powered by Viper Engine",
+  "engines": {
+    "node": ">=22.16.0"
+  },
   "scripts": {
-    "build": "tsc",
+    "dev": "node --env-file-if-exists=.env --import tsx src/main.ts",
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "db:migrate": "node dist/migrate.js",
-    "start": "node dist/main.js"
+    "db:migrate": "node --env-file-if-exists=.env --import tsx src/migrate.ts",
+    "db:migrate:prod": "node dist/migrate.js",
+    "start": "node dist/main.js",
+    "test:os": "node --env-file-if-exists=.env scripts/test-os-local.mjs"
   },
   "dependencies": {
     "viper-engine": "file:vendor/viper-engine-0.1.0-0bbba7ace1832114.tgz"
   },
   "devDependencies": {
     "@types/node": "^22.13.9",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.15",
     "typescript": "^5.8.2"
   }
 }

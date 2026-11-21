@@ -15,6 +15,14 @@ import {
   writeFileAtomic,
 } from "../tools/os/index.js";
 
+function formatError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return {
+    isError: true,
+    content: [{ type: "text" as const, text: `Tool Error: ${message}` }],
+  };
+}
+
 export function createOsMcpServerInstance(): McpServer {
   const server = new McpServer({
     name: "viper-pro-os-suite",
@@ -27,8 +35,12 @@ export function createOsMcpServerInstance(): McpServer {
     "Detect operating system environment (Linux/Ubuntu vs Windows 11), architecture, user privileges, and default shells.",
     {},
     async () => {
-      const info = await detectOs();
-      return { content: [{ type: "text", text: JSON.stringify(info, null, 2) }] };
+      try {
+        const info = await detectOs();
+        return { content: [{ type: "text", text: JSON.stringify(info, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
     },
   );
 
@@ -42,8 +54,12 @@ export function createOsMcpServerInstance(): McpServer {
       timeoutMs: z.number().optional().describe("Timeout in milliseconds (default: 60000)."),
     },
     async ({ command, cwd, timeoutMs }) => {
-      const result = await executeShell(command, { cwd, timeoutMs });
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      try {
+        const result = await executeShell(command, { cwd, timeoutMs });
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
     },
   );
 
@@ -57,8 +73,12 @@ export function createOsMcpServerInstance(): McpServer {
       endLine: z.number().optional().describe("Ending line number (inclusive)."),
     },
     async ({ path, startLine, endLine }) => {
-      const result = await readFileChunk({ path, startLine, endLine });
-      return { content: [{ type: "text", text: result.content }] };
+      try {
+        const result = await readFileChunk({ path, startLine, endLine });
+        return { content: [{ type: "text", text: result.content }] };
+      } catch (err) {
+        return formatError(err);
+      }
     },
   );
 
@@ -72,8 +92,12 @@ export function createOsMcpServerInstance(): McpServer {
       overwrite: z.boolean().optional().describe("Whether to overwrite existing file (default: false)."),
     },
     async ({ path, content, overwrite }) => {
-      const result = await writeFileAtomic({ path, content, overwrite });
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      try {
+        const result = await writeFileAtomic({ path, content, overwrite });
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
     },
   );
 
@@ -87,8 +111,12 @@ export function createOsMcpServerInstance(): McpServer {
       replacement: z.string().describe("Replacement string."),
     },
     async ({ path, target, replacement }) => {
-      const result = await editFilePrecision({ path, target, replacement });
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      try {
+        const result = await editFilePrecision({ path, target, replacement });
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
     },
   );
 
@@ -102,8 +130,12 @@ export function createOsMcpServerInstance(): McpServer {
       maxDepth: z.number().optional().describe("Maximum recursion depth (default: 1)."),
     },
     async ({ path, recursive, maxDepth }) => {
-      const result = await listDirectory({ path, recursive, maxDepth });
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      try {
+        const result = await listDirectory({ path, recursive, maxDepth });
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
     },
   );
 
@@ -119,8 +151,12 @@ export function createOsMcpServerInstance(): McpServer {
       filePattern: z.string().optional().describe("Filename filter (e.g. '.ts' or '.json')."),
     },
     async ({ path, pattern, isRegex, caseSensitive, filePattern }) => {
-      const result = await grepFiles({ path, pattern, isRegex, caseSensitive, filePattern });
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      try {
+        const result = await grepFiles({ path, pattern, isRegex, caseSensitive, filePattern });
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
     },
   );
 
@@ -130,8 +166,12 @@ export function createOsMcpServerInstance(): McpServer {
     "Retrieve real-time CPU utilization, RAM usage, and disk partition stats.",
     {},
     async () => {
-      const result = await getSystemStats();
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      try {
+        const result = await getSystemStats();
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
     },
   );
 
@@ -143,8 +183,12 @@ export function createOsMcpServerInstance(): McpServer {
       filter: z.enum(["listening", "all"]).optional().describe("Socket filter (default: listening)."),
     },
     async ({ filter }) => {
-      const result = await getNetStat(filter ?? "listening");
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      try {
+        const result = await getNetStat(filter ?? "listening");
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
     },
   );
 
@@ -156,8 +200,12 @@ export function createOsMcpServerInstance(): McpServer {
       serviceName: z.string().describe("Service name (e.g. 'nginx', 'postgresql', 'docker', 'Spooler')."),
     },
     async ({ serviceName }) => {
-      const result = await getServiceStatus(serviceName);
-      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      try {
+        const result = await getServiceStatus(serviceName);
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (err) {
+        return formatError(err);
+      }
     },
   );
 

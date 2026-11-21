@@ -9,6 +9,10 @@ export async function executeShell(
   command: string,
   options: ShellExecOptions = {},
 ): Promise<ShellExecResult> {
+  if (!command || typeof command !== "string" || !command.trim()) {
+    throw new Error("Invalid command: command must be a non-empty string");
+  }
+
   const osInfo = await detectOs();
   const startTime = Date.now();
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -19,14 +23,14 @@ export async function executeShell(
   let shellArgs: string[];
 
   if (osInfo.platform === "win32") {
-    // Windows 11 PowerShell execution with UTF-8 console output
+    // Windows 11 PowerShell execution with UTF-8 console output and exit-code propagation
     const shell = osInfo.defaultShell || "powershell.exe";
     shellExecutable = shell;
     shellArgs = [
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ${command}`,
+      `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ${command}; if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     ];
   } else {
     // Linux / Ubuntu bash execution

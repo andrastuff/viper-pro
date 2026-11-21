@@ -22,7 +22,20 @@ export async function readFileChunk(options: FileReadOptions): Promise<FileReadR
   const resolvedPath = normalizeOsPath(options.path);
   const maxBytes = options.maxBytes ?? DEFAULT_READ_MAX_BYTES;
 
-  const stat = await fs.stat(resolvedPath);
+  let stat: import("node:fs").Stats;
+  try {
+    stat = await fs.stat(resolvedPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new Error(`File not found: ${resolvedPath}`);
+    }
+    throw err;
+  }
+
+  if (stat.isDirectory()) {
+    throw new Error(`Path is a directory, not a file: ${resolvedPath}. Use os_directory_list instead.`);
+  }
+
   const rawContent = await fs.readFile(resolvedPath, "utf-8");
   const lines = rawContent.split(/\r?\n/);
   const totalLines = lines.length;
@@ -30,7 +43,7 @@ export async function readFileChunk(options: FileReadOptions): Promise<FileReadR
   const startLine = Math.max(1, options.startLine ?? 1);
   const endLine = Math.min(totalLines, options.endLine ?? totalLines);
 
-  const selectedLines = lines.slice(startLine - 1, endLine);
+  const selectedLines = startLine <= totalLines ? lines.slice(startLine - 1, endLine) : [];
   let content = selectedLines.join("\n");
   let truncated = false;
 
@@ -57,9 +70,13 @@ export async function writeFileAtomic(options: FileWriteOptions): Promise<FileWr
 
   let exists = false;
   try {
-    await fs.access(resolvedPath);
+    const existing = await fs.stat(resolvedPath);
+    if (existing.isDirectory()) {
+      throw new Error(`Cannot write file: a directory already exists at ${resolvedPath}`);
+    }
     exists = true;
-  } catch {
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     exists = false;
   }
 
@@ -80,7 +97,16 @@ export async function writeFileAtomic(options: FileWriteOptions): Promise<FileWr
 
 export async function editFilePrecision(options: FileEditOptions): Promise<FileEditResult> {
   const resolvedPath = normalizeOsPath(options.path);
-  const rawContent = await fs.readFile(resolvedPath, "utf-8");
+
+  let rawContent: string;
+  try {
+    rawContent = await fs.readFile(resolvedPath, "utf-8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new Error(`File not found: ${resolvedPath}`);
+    }
+    throw err;
+  }
 
   // Normalize CRLF to LF for consistent matching
   const normalizedTarget = options.target.replace(/\r\n/g, "\n");
@@ -114,6 +140,18 @@ export async function listDirectory(options: DirectoryListOptions): Promise<Dire
   const resolvedPath = normalizeOsPath(options.path);
   const limit = options.limit ?? 1000;
   const maxDepth = options.maxDepth ?? (options.recursive ? 5 : 1);
+
+  try {
+    const rootStat = await fs.stat(resolvedPath);
+    if (!rootStat.isDirectory()) {
+      throw new Error(`Path is not a directory: ${resolvedPath}. Use os_file_read instead.`);
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new Error(`Directory not found: ${resolvedPath}`);
+    }
+    throw err;
+  }
 
   const items: DirectoryItem[] = [];
   let truncated = false;
@@ -181,6 +219,16 @@ export async function grepFiles(options: GrepOptions): Promise<GrepResult> {
   const matches: GrepMatch[] = [];
   let truncated = false;
 
+  let stat: import("node:fs").Stats;
+  try {
+    stat = await fs.stat(resolvedPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new Error(`Path not found for grep: ${resolvedPath}`);
+    }
+    throw err;
+  }
+
   const flags = options.caseSensitive ? "g" : "gi";
   let regex: RegExp;
   try {
@@ -219,7 +267,6 @@ export async function grepFiles(options: GrepOptions): Promise<GrepResult> {
     }
   }
 
-  const stat = await fs.stat(resolvedPath);
   if (stat.isFile()) {
     await searchFile(resolvedPath);
   } else if (stat.isDirectory()) {

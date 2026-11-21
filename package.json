@@ -1,0 +1,20 @@
+{
+  "name": "viper-pro",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Autonomous Engineering & Simulation Agent Host powered by Viper Engine",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "node dist/migrate.js",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "viper-engine": "file:vendor/viper-engine-0.1.0-0bbba7ace1832114.tgz"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.9",
+    "typescript": "^5.8.2"
+  }
+}

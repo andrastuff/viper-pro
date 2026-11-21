@@ -8,20 +8,73 @@
 
 `viper-pro` is a dedicated, self-contained host environment built on top of `@devduluin/viper-engine`. While `viper-host` is tailored for multi-user SaaS Copilot workloads (read-only queries, HRIS, page reading), **Viper Pro** is engineered for unrestricted yet secure autonomous computing:
 - **Core Host Language**: **100% TypeScript / Node.js** (preserving strict type-safety, async streaming SSE, connection pooling, and direct integration with `viper-engine`).
-- **Universal Skill Engine & Autonomous Toolmaker**: Discovers existing skills (`skills/<name>/SKILL.md`) AND autonomously synthesizes new permanent skills when facing novel capability gaps.
+- **Immediate Focus [P0]**: **Comprehensive Linux-First OS Suite** with dynamic OS detection (Linux/Ubuntu vs Windows), full server terminal execution, filesystem manipulation, and system diagnostics.
+- **Universal Skill Engine**: Native loader for open-source Agent Skills (`skills/<name>/SKILL.md` + scripts), fully compatible with Claude/Antigravity/GitHub skill ecosystems.
 - **Polyglot Execution**: Sandboxed OS, Bash, Python kernel (NumPy, SciPy, PyTorch), and dynamic script execution.
-- **Time-Travel Debugger & Flight Recorder**: Scrubber timeline backed by durable PostgreSQL checkpoints; rewind to any step and branch off without starting from zero.
-- **Cognitive Tiering Router**: Multi-model routing (Fast/Cheap tier for mechanical tasks vs. Reasoning tier for deep architecture) cutting API costs by 70-80%.
 - **Dedicated Persistence**: Isolated PostgreSQL database (`viper_pro_db`) with transactional checkpoints and event replay.
 - **Dual Surface**: Pro Interactive Web Workspace (Next.js) + Developer Terminal CLI with real-time mid-flight steerability.
 
 ---
 
-## 2. Competitive Matrix: Viper Pro vs. Hermes
+## 2. Priority Phasing Overview
+
+To ensure rapid execution without distraction, features are categorized into explicit priority tiers:
+
+| Priority Label | Focus Area | Scope & Goal |
+| :--- | :--- | :--- |
+| **`[P0 - IMMEDIATE]`** | **Host Foundation & Complete Linux OS Suite** | Standalone DB, Engine Host, OS Detection (Linux/Ubuntu vs Windows), Full Server Terminal & File Tools. |
+| **`[P1 - NEXT]`** | **Universal Skill Engine & Sandboxing** | Open-source `skills/` loader, Docker containerized sandbox runner for isolated safety. |
+| **`[P2 - EXPANSION]`**| **Python Simulator & Git Time-Travel** | Jupyter/IPython kernel (NumPy, PyTorch, Plotly), Git worktree isolated diffs & instant rollback. |
+| **`[P3 - ADVANCED]`** | **Self-Evolution & Cost Routing** | Autonomous Toolmaker (agent writes skills), Time-Travel Scrubber, Cognitive Tiering (70-80% cost cut). |
+| **`[P4 - HORIZON]`**  | **Enterprise Watchdogs & Collaboration**| Background cron daemons, Blast Radius Predictor, Multiplayer live session sharing, Air-Gapped Mode. |
+
+---
+
+## 3. Detailed Specification: [P0] Linux-First OS Suite
+
+The initial milestone is turning Viper Pro into a world-class Server Operator and Linux Administrator.
+
+```
+src/tools/os/
+├── index.ts              # Tool registrations and policy bindings
+├── detector.ts           # OS Environment Fingerprinting (Linux vs Windows, Distro, Arch)
+├── shell.ts              # Command execution (bash on Linux, powershell on Windows)
+├── filesystem.ts         # High-precision chunked read, write, edit, grep, and directory tree
+└── diagnostics.ts        # System stats (CPU, RAM, Disk df, Listening ports ss/netstat, systemd)
+```
+
+### 3.1. Dynamic OS Detection & Fingerprinting
+Before executing any system task, Viper Pro fingerprints its host environment:
+- **Platform**: `process.platform` (`linux` vs `win32` vs `darwin`).
+- **Linux Distribution**: Parses `/etc/os-release` (detects Ubuntu, Debian, Alpine, RHEL/CentOS).
+- **Architecture & Kernel**: `os.arch()`, `os.release()`.
+- **Privilege & User**: Checks if running as `root` (UID 0) or unprivileged user (`whoami`).
+- **Available Shells**: Prefers `/bin/bash` -> `/bin/sh` on Linux; `powershell.exe` -> `cmd.exe` on Windows.
+- **Service Manager**: Detects `systemd` availability vs container init.
+
+### 3.2. Complete OS Tool Matrix
+
+| Tool Name | Parameters | Purpose | Default Safety Policy |
+| :--- | :--- | :--- | :--- |
+| `os_info` | *None* | Returns complete OS fingerprint, distro, kernel, user, and available shells. | `execute` (Auto) |
+| `os_shell_exec` | `command`, `cwd?`, `timeoutMs?`, `background?` | Executes shell command with streaming output, exit codes, and timeout guards. | `requires_approval` (Mutating/Dangerous) |
+| `os_file_read` | `path`, `startLine?`, `endLine?` | Reads entire file or specific line ranges (prevents context bloat). | `execute` (Auto) |
+| `os_file_write` | `path`, `content`, `overwrite?` | Writes content to file atomically, creating parent folders if needed. | `requires_approval` |
+| `os_file_edit` | `path`, `target`, `replacement` | Replaces exact matching character/line block in a file (diff-safe). | `requires_approval` |
+| `os_directory_list` | `path`, `recursive?`, `maxDepth?` | Lists directory contents with permissions, byte sizes, and timestamps. | `execute` (Auto) |
+| `os_grep` | `pattern`, `path`, `recursive?`, `filePattern?` | Fast regex and string search across files and directories. | `execute` (Auto) |
+| `os_system_stats` | *None* | Returns CPU utilization, memory usage (free/total), and disk mounts (`df -h`). | `execute` (Auto) |
+| `os_net_stat` | `filter?` (`listening`, `all`) | Checks listening network sockets (`ss -tuln` / `netstat`), open ports, and routing. | `execute` (Auto) |
+| `os_service_status` | `serviceName` | Inspects systemd/service status (e.g., `nginx`, `postgresql`, `docker`). | `execute` (Auto) |
+
+---
+
+## 4. Competitive Matrix: Viper Pro vs. Hermes
 
 | Dimension | Hermes Agent (Nous Research) | Viper Pro (`viper-engine` + Pro Host) |
 | :--- | :--- | :--- |
 | **Core Architecture** | Python monolithic script runtime. | **TypeScript Host Orchestrator** + Polyglot Sandboxes (best of both worlds). |
+| **OS Awareness** | Hardcoded generic bash calls. | **Dynamic OS Detection**: Distro-aware (Ubuntu/Debian/Alpine) + fallback to Windows. |
 | **Skills Ecosystem** | Bespoke Python function bindings only. | **Universal Skill Engine**: Drop-in compatible with standard `SKILL.md` + scripts (Python, Bash, JS) from GitHub. |
 | **Self-Evolution** | Static toolset; cannot create permanent capabilities. | **Autonomous Toolmaker**: Autonomously writes, verifies, and saves new `skills/` for permanent use in future runs. |
 | **Persistence & Durability** | Ephemeral, in-memory or raw SQLite. Session dies if terminal/process restarts. | **Transactional PostgreSQL Checkpoints**: Runs can pause, wait for input, resume, and replay across server restarts. |
@@ -37,7 +90,7 @@
 
 ---
 
-## 3. High-Level Architecture
+## 5. High-Level Architecture
 
 ```mermaid
 flowchart TD
@@ -48,6 +101,7 @@ flowchart TD
 
     subgraph Host ["viper-pro Host Environment (TypeScript / Node.js)"]
         API["Engine HTTP & SSE Gateway"]
+        OS_SUITE["[P0] Linux-First OS Suite\n(OS Detector + Shell + Filesystem + Diagnostics)"]
         ROUTER["Cognitive Tiering Router\n(Fast Tier vs Reasoning Tier)"]
         SKILL_ENG["Universal Skill Engine\n(Loader + Autonomous Toolmaker)"]
         SCRUBBER["Time-Travel Debugger Engine\n(State Checkpoint Rewind)"]
@@ -67,8 +121,8 @@ flowchart TD
     end
 
     subgraph Sandboxes ["Tool & Skill Execution Sandboxes (MCP / Container)"]
+        OS_BOX["[P0] OS & Linux Terminal Runner\n(Native Server / Docker Linux)"]
         SKILLS_DIR["Universal Skills Directory\n(Python / Bash / JS scripts)"]
-        OS_BOX["OS & Terminal Sandbox\n(Docker / Linux Container)"]
         PY_BOX["Python Simulator Kernel\n(IPython / Jupyter MCP)"]
         BROWSER["Web Browser Agent\n(Puppeteer / Playwright MCP)"]
         GIT_MGR["Git Worktree Sandbox Manager\n(Time-Travel & Diffs)"]
@@ -77,6 +131,8 @@ flowchart TD
     CLI -->|SSE / REST| API
     WEB -->|SSE / REST| API
     API --> Host
+    Host --> OS_SUITE
+    OS_SUITE --> OS_BOX
     Host --> ROUTER
     ROUTER --> Core
     Core --> DB
@@ -89,85 +145,9 @@ flowchart TD
 
 ---
 
-## 4. Universal Skill Engine: How Skills Work in TypeScript
+## 6. Actionable Roadmap & Prioritized Checklist
 
-Viper Pro maintains **TypeScript** for the host orchestrator while running any skill script (Python, Bash, Node.js) inside the sandbox.
-
-### 4.1. Directory Structure of a Skill
-Drop any open-source skill (from Claude, Antigravity, or GitHub) directly into `skills/<skill-name>/`:
-
-```
-skills/
-└── github-repo-analyst/
-    ├── SKILL.md            # Frontmatter (name, description, triggers) + SOP instructions
-    ├── tool.json           # JSON Schema for function parameters
-    ├── scripts/            # Executable code (Python, Bash, Node.js)
-    │   └── analyze.py
-    └── references/         # API docs, domain templates, cheat-sheets
-```
-
-### 4.2. Runtime Lifecycle in TypeScript
-1. **Discovery (Startup)**: TypeScript Skill Loader scans `skills/`, extracts YAML frontmatter, and registers tools into `viper-engine`'s dynamic catalog.
-2. **Dynamic Ingestion (On Demand)**: When a user query matches a skill's description, the engine loads `SKILL.md` into the agent's context budget.
-3. **Execution**: When the model calls the skill tool, the TypeScript host invokes `scripts/*` inside the Docker/Python sandbox container with structured arguments and streams stdout/stderr back as tool results.
-
----
-
-## 5. Key Differentiators & Advanced Capabilities
-
-### 5.1. Self-Healing & Automated Verification Loop (Auto-Debug)
-Viper Pro does not blindly present untested code or simulations. It implements a closed-loop execution cycle:
-$$\text{Generate Code} \longrightarrow \text{Execute Dry-Run in Sandbox} \longrightarrow \text{Intercept Traceback} \longrightarrow \text{Self-Repair Code} \longrightarrow \text{Verify Success} \longrightarrow \text{Present to User}$$
-The user only receives code, scripts, or simulation outputs that have passed execution verification.
-
-### 5.2. Autonomous Skill Bank & Procedural Memory
-Utilizing `viper-engine`'s built-in schema tables (`viper_engine.scoped_notes`, `viper_engine.memory_proposals`, `viper_engine.outcome_feedback`):
-- When a complex engineering or simulation task is successfully solved, the agent distills the method into an operational **Skill Playbook**.
-- When similar tasks appear in future conversations, the agent retrieves the validated playbook directly instead of starting from scratch.
-
-### 5.3. Autonomous Toolmaker (Self-Evolving Skill Synthesis)
-When Viper Pro encounters a novel task where no pre-built skill exists:
-1. It autonomously generates a new skill package (`skills/<name>/SKILL.md` + executable script in `scripts/`).
-2. It validates the new skill against a test harness in the Docker sandbox.
-3. Upon verified success, the skill is saved permanently to disk and hot-reloaded into the engine. From that moment forward, Viper Pro possesses that skill for all future sessions.
-
-### 5.4. Time-Travel Debugger & Flight Recorder (Timeline Scrubber)
-Backed by `viper-engine`'s PostgreSQL tables (`run_steps`, `runtime_checkpoints`):
-- The Web Workspace and CLI expose an interactive timeline scrubber (Step 1 to $N$).
-- If an agent veers off course at Step 25 of 30, the user drags the timeline back to Step 24, modifies the instruction, and branches a new execution path without losing previous valid steps or wasting tokens restarting from Step 1.
-
-### 5.5. Cognitive Tiering & Dynamic Model Router (70-80% Cost Reduction)
-Instead of invoking expensive frontier models for trivial file manipulation:
-- **Fast/Mechanical Tier** (Claude 3.5 Haiku / GPT-4o-mini / local Qwen-2.5-Coder): Handles terminal navigation, `grep`, regex parsing, format conversion, and test runner executions.
-- **Deep Reasoning Tier** (Claude 3.7 Sonnet Reasoning / OpenAI o3-mini / DeepSeek-R1): Dynamically routed for architectural design, root-cause debugging, mathematical proofs, and complex simulation algorithms.
-
-### 5.6. Mid-Flight Steerability (Real-Time Intervention Without Cancellation)
-Leveraging `viper-engine`'s cooperative lease management:
-- Users can "whisper" or intervene into an active run (*e.g.*, *"Switch to Redis instead of PostgreSQL for caching"*).
-- The engine injects the user's guidance into the current run context at the next tool boundary without aborting the conversation or corrupting the checkpoint state.
-
-### 5.7. Git Worktree Time-Travel Sandbox (Instant Rollback & Diffs)
-- For any codebase or multi-file project, Viper Pro spawns a dedicated Git worktree branch (`viper/task-<id>`).
-- The user can inspect side-by-side **Visual Git Diffs** before merging.
-- If the user rejects the changes or a simulation run fails, a **1-click rollback** discards the worktree, guaranteeing zero data corruption in the user's primary working tree.
-
-### 5.8. Asynchronous Subagent Delegation via MCP
-- While the primary agent handles user interaction and synthesis, it can spawn specialized background workers via an MCP tool (`mcp-agent-spawner`):
-  - *Worker A*: Researching documentation or querying web sources.
-  - *Worker B*: Running a compute-heavy 10,000-step numerical simulation in a dedicated container.
-- Results stream back to the coordinator without blocking conversational reactivity.
-
-### 5.9. Generative Canvas & Interactive Visual Artifacts
-Beyond plain terminal text:
-- **Plotly & HTML5 Charts**: Interactive data plots, fluid dynamics, and statistical distributions.
-- **Dynamic Mermaid Diagrams**: Auto-generated architecture and workflow graphs.
-- **Live Terminal & Log Stream**: Interactive ANSI-rendered terminal viewer with pause, search, and export capabilities.
-
----
-
-## 6. Phased Implementation Roadmap & Checklist
-
-### Phase 1: Host Foundation & Dedicated Persistence
+### Phase 1: Host Foundation & Dedicated Persistence `[P0 - IMMEDIATE]`
 - [ ] **1.1. Project Initialization (TypeScript / ESM)**:
   - Setup `package.json` with ESM, TypeScript 5.8+, and link `"viper-engine": "file:vendor/viper-engine-0.1.0-xxxx.tgz"`.
   - Configure `tsconfig.json` for NodeNext module resolution.
@@ -180,80 +160,78 @@ Beyond plain terminal text:
 - [ ] **1.4. Health & Verification**:
   - Implement `scripts/health-check.mjs` verifying DB connection and schema readiness.
 
-### Phase 2: Universal Skill Engine & Autonomous Toolmaker
-- [ ] **2.1. Skill Directory Scanner**:
-  - Build `src/skills/loader.ts`: Scan `skills/*/SKILL.md`, parse YAML frontmatter (name, description, tags, schema).
-- [ ] **2.2. Dynamic Catalog Registration**:
-  - Integrate discovered skills with `viper-engine` tool catalog and eager/search discovery options.
-- [ ] **2.3. Polyglot Script Runner**:
-  - Build `src/skills/runner.ts`: Dispatch skill execution to corresponding runner (Node.js for `.js/.ts`, Python runner for `.py`, Bash runner for `.sh`).
-- [ ] **2.4. Autonomous Toolmaker Engine**:
-  - Build `src/skills/synthesizer.ts`: Expose `skill_create(name, prompt, script_code)` tool allowing the agent to author, verify in sandbox, and persist new skills into `skills/`.
+### Phase 2: Complete Linux-First OS Suite `[P0 - IMMEDIATE]`
+- [ ] **2.1. Dynamic OS Detection (`src/tools/os/detector.ts`)**:
+  - Detect platform (`linux` vs `win32`), parse `/etc/os-release` (Ubuntu/Debian), detect CPU arch, user UID/GID (root status), and default shell.
+- [ ] **2.2. Terminal & Command Runner (`src/tools/os/shell.ts`)**:
+  - Implement `os_shell_exec`: spawn bash/sh (or powershell on win32), stream stdout/stderr, enforce timeout cancellation, capture exit code.
+- [ ] **2.3. High-Precision Filesystem (`src/tools/os/filesystem.ts`)**:
+  - Implement `os_file_read`, `os_file_write`, `os_file_edit` (target-replacement), `os_directory_list`, and `os_grep`.
+- [ ] **2.4. Server Diagnostics (`src/tools/os/diagnostics.ts`)**:
+  - Implement `os_system_stats` (CPU/RAM/df), `os_net_stat` (`ss -tuln`), and `os_service_status` (`systemctl is-active`).
+- [ ] **2.5. Safety Policy Binding**:
+  - Configure `policy.decide`: read-only tools run automatically; destructive tools require explicit user approval.
 
-### Phase 3: Sandboxed OS Execution & File Workspace
-- [ ] **3.1. Dockerized OS Workspace MCP Server**:
-  - Expose terminal and filesystem operations:
-    - `shell_exec(cmd, cwd, timeout)`
-    - `file_read(path, start_line, end_line)`
-    - `file_write(path, content, overwrite)`
-    - `file_edit(path, target, replacement)`
-    - `directory_list(path, recursive)`
-- [ ] **3.2. Safety Policy Integration**:
-  - Wire `policy.decide` in host engine options:
-    - Read-only tools (`file_read`, `directory_list`) -> `execute`.
-    - Mutating tools (`shell_exec`, `file_write`, `file_edit`) -> `requires_approval` with human confirmation or rule-based auto-approval for safe directories.
-- [ ] **3.3. Workspace Persistence**:
-  - Mount persistent workspace volume (`/workspace`) inside sandbox container for long-lived projects and repositories.
+### Phase 3: Universal Skill Engine `[P1 - NEXT]`
+- [ ] **3.1. Skill Directory Scanner (`src/skills/loader.ts`)**:
+  - Scan `skills/*/SKILL.md`, parse YAML frontmatter (name, description, tags, schema).
+- [ ] **3.2. Polyglot Script Runner (`src/skills/runner.ts`)**:
+  - Dispatch skill execution to corresponding runner (Node.js for `.js/.ts`, Python runner for `.py`, Bash runner for `.sh`).
+- [ ] **3.3. Open-Source Compatibility Test**:
+  - Verify importing standard GitHub/Claude skills into `skills/`.
 
-### Phase 4: Python Interactive Simulator & Computing Kernel
-- [ ] **4.1. Python Simulator MCP Service**:
-  - Build a Python MCP server container (using `FastMCP` / `mcp-python`).
+### Phase 4: Containerized Sandbox Isolation `[P1 - NEXT]`
+- [ ] **4.1. Dockerized Sandbox Runner**:
+  - Option to wrap `os_shell_exec` and script execution inside an isolated ephemeral Docker container with resource limits (RAM/CPU).
+- [ ] **4.2. Workspace Mount**:
+  - Mount persistent workspace volume (`/workspace`) inside container.
+
+### Phase 5: Python Interactive Simulator Kernel `[P2 - EXPANSION]`
+- [ ] **5.1. Python Simulator MCP Service**:
   - Pre-install core computational stack: `numpy`, `scipy`, `pandas`, `sympy`, `matplotlib`, `torch`.
-- [ ] **4.2. Stateful Kernel Tools**:
-  - `python_exec(code)`: Execute Python code statefully or in ephemeral sessions.
-  - `python_simulate(parameters, duration, model_type)`: Run discrete/continuous simulations.
-  - Return structured data, text tables, and base64/SVG chart visual artifacts.
-- [ ] **4.3. Self-Healing Closed Loop**:
-  - Implement automatic traceback interception: when Python raises exceptions, feed the error back into the model prompt to self-correct and re-run up to a configurable max attempt budget.
+- [ ] **5.2. Stateful Kernel Tools**:
+  - `python_exec`, `python_simulate`, and visual chart return artifacts.
+- [ ] **5.3. Self-Healing Closed Loop**:
+  - Intercept traceback on error and auto-correct before reporting.
 
-### Phase 5: Procedural Memory, Time-Travel Debugger & Git Sandboxes
-- [ ] **5.1. Skill Bank Integration**:
-  - Implement hooks into `viper_engine.scoped_notes` and `viper_engine.memory_proposals` to store verified operational recipes and solution patterns.
-- [ ] **5.2. Time-Travel Scrubber Engine**:
-  - Build `src/debug/scrubber.ts`: Query `viper_engine.runtime_checkpoints` to rewind run state to Step $N$ and fork new runs from prior checkpoints.
-- [ ] **5.3. Git Worktree Manager**:
-  - Implement `git_worktree_create(branch)`, `git_worktree_diff()`, and `git_worktree_rollback()` MCP tools for isolated code experimentation.
+### Phase 6: Procedural Memory & Git Time-Travel Sandbox `[P2 - EXPANSION]`
+- [ ] **6.1. Skill Bank Integration**:
+  - Hook into `viper_engine.scoped_notes` and `viper_engine.memory_proposals` to store verified operational recipes.
+- [ ] **6.2. Git Worktree Manager**:
+  - Implement `git_worktree_create(branch)`, `git_worktree_diff()`, and `git_worktree_rollback()`.
 
-### Phase 6: Cognitive Tiering & Model-Agnostic Router
-- [ ] **6.1. Smart Model Router**:
-  - Build `src/routing/tier-router.ts`: Dynamically route simple/mechanical tool tasks to Fast Tier (Claude 3.5 Haiku, Qwen-2.5-Coder) and deep planning/math to Reasoning Tier (Claude 3.7 Sonnet, o3-mini, DeepSeek-R1).
-- [ ] **6.2. Mid-Flight Steerability Handler**:
-  - Wire interactive message injection into active run loops via engine cooperative lease hooks.
+### Phase 7: Cognitive Tiering & Model-Agnostic Router `[P3 - ADVANCED]`
+- [ ] **7.1. Smart Model Router**:
+  - Route simple file/grep tasks to Fast Tier (Claude 3.5 Haiku, Qwen-2.5-Coder) and architecture/math to Reasoning Tier (Claude 3.7 Sonnet, o3-mini).
+- [ ] **7.2. Autonomous Toolmaker Engine**:
+  - Allow agent to synthesize, test in sandbox, and persist new skills into `skills/`.
+- [ ] **7.3. Time-Travel Scrubber Engine**:
+  - Rewind run state to Step $N$ and fork new runs from prior checkpoints.
+- [ ] **7.4. Mid-Flight Steerability Handler**:
+  - Inject user messages into active run loops without cancelling.
 
-### Phase 7: Dual User Surfaces (Web Canvas + Terminal CLI)
-- [ ] **7.1. Pro Terminal CLI**:
-  - Interactive terminal client (Node.js / Ink or Commander) connecting via SSE to `viper-pro`.
-  - Supports streaming responses, interactive confirmation prompts for tool approvals, mid-flight intervention keybinding, and syntax highlighting.
-- [ ] **7.2. Web Workspace & Generative Canvas**:
-  - Deployable Next.js dashboard supporting multi-conversation management, live artifact rendering (SVG, Mermaid, Plotly charts), visual diff viewer, timeline scrubber bar, and interactive approval cards.
+### Phase 8: Dual User Surfaces (Web Canvas + Terminal CLI) `[P3 - ADVANCED]`
+- [ ] **8.1. Pro Terminal CLI**:
+  - Interactive terminal client (Node.js) with streaming, approvals, and intervention keybinding.
+- [ ] **8.2. Web Workspace & Generative Canvas**:
+  - Next.js dashboard with live artifacts, visual diff viewer, timeline scrubber bar, and approval cards.
 
-### Phase 8: Benchmarks, Evals & Comparison vs Hermes
-- [ ] **8.1. Benchmark Suite**:
-  - Define evaluation scenarios:
-    1. Multi-step software bug fix in a real git repository.
-    2. Numerical simulation with graph visualization.
-    3. Autonomous skill creation and subsequent reuse.
-    4. Time-travel rewind and mid-flight steering verification.
-    5. Cost and token efficiency benchmark vs monolithic agent.
-- [ ] **8.2. Side-by-side Hermes Comparison**:
-  - Measure task completion rate, token efficiency, crash recovery rate, and total latency.
+### Phase 9: Enterprise Evolution `[P4 - HORIZON]`
+- [ ] **9.1. Autonomous Watchdog & Scheduled Crons**:
+  - Background daemons for nightly regression testing and production log monitoring.
+- [ ] **9.2. Blast Radius & Impact Predictor**:
+  - AI-predicted impact analysis on approval cards.
+- [ ] **9.3. Multiplayer Live Session Sharing**:
+  - Collaborative pair-programming URL.
+- [ ] **9.4. 100% Air-Gapped Local Stack**:
+  - Zero-internet operation with local models via Ollama/vLLM.
 
 ---
 
 ## 7. Architectural Invariants for Agents Working on this Repo
 
 1. **Host Orchestrator is Pure TypeScript**: All host orchestration, HTTP SSE streaming, database pooling, and engine options must remain in TypeScript.
-2. **Keep `viper-engine` Pure**: Do not modify or monkeypatch `viper-engine` directly in this repo. Use the packaged tarball in `vendor/`.
-3. **Isolate OS, Python & Skill Sandboxes**: Never run arbitrary user/agent commands or untrusted skill scripts directly on the host machine. Always delegate to containerized or sandboxed runners.
+2. **Immediate Focus is [P0]**: Build Phase 1 (Host Foundation) and Phase 2 (Linux OS Suite) first before moving to higher phases.
+3. **Keep `viper-engine` Pure**: Do not modify or monkeypatch `viper-engine` directly in this repo. Use the packaged tarball in `vendor/`.
 4. **Strict Policy Compliance**: Destructive operations must always yield `requires_approval` unless explicitly configured in an isolated non-production ephemeral sandbox.
 5. **Transaction Integrity**: All conversation, run, and checkpoint operations must be executed through the engine's verified PostgreSQL schema. Never create ad-hoc state tables outside `viper_pro` migrations.

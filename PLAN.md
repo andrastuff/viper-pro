@@ -1,6 +1,6 @@
 # VIPER PRO: Autonomous Engineering & Simulation Agent
 
-> **Vision**: An enterprise-grade, polyglot autonomous AI agent engineered to decisively outperform Nous Research Hermes by combining safe, sandboxed OS & Python simulation execution with durable state machines and transactional PostgreSQL checkpointing.
+> **Vision**: An enterprise-grade, polyglot autonomous AI agent engineered to decisively outperform Nous Research Hermes by combining safe, sandboxed OS & Python simulation execution with durable state machines, procedural memory, and transactional PostgreSQL checkpointing.
 
 ---
 
@@ -21,11 +21,14 @@
 | :--- | :--- | :--- |
 | **Persistence & Durability** | Ephemeral, in-memory or raw SQLite. Session dies if terminal/process restarts. | **Transactional PostgreSQL Checkpoints**: Runs can pause, wait for input, resume, and replay across server restarts. |
 | **Execution Sandboxing** | Direct execution on host (`subprocess.run`), high risk of accidental damage or prompt injection. | **Containerized Sandbox Isolation**: Commands run inside isolated Docker workspaces with strict resource bounds. |
-| **Safety & Governance** | Naive auto-execution or coarse yes/no terminal prompts. | **Fine-Grained Policy Engine**: High-risk operations (e.g., destructive FS edits, external network calls) require explicit approval cards. |
+| **Safety & Governance** | Naive auto-execution or coarse yes/no terminal prompts. | **Fine-Grained Policy Engine**: High-risk operations (destructive edits, external calls) require explicit approval cards. |
+| **Error Recovery** | Blind retries or surrender on syntax/runtime traceback errors. | **Self-Healing Verification Loop**: Automatically executes dry-runs, intercepts tracebacks, and repairs code before reporting. |
+| **Memory & Learning** | Stateless across sessions; repeats the same exploratory mistakes. | **Procedural Skill Bank**: Uses built-in `scoped_notes` & `memory_proposals` to distill successful playbooks for instant recall. |
+| **Workspace Safety** | Direct mutations on working directories; no native rollback. | **Git Worktree Time-Travel**: Per-task isolated worktrees with visual diff review and 1-click instant rollback. |
 | **Language & Tool Protocol** | Python-centric. Non-Python integrations require bespoke wrappers. | **Model Context Protocol (MCP)**: Universal standard supporting Python, Bash, Node.js, Go, Rust, and REST services seamlessly. |
-| **Context Management** | Context window bloat often causes loss of initial instructions or early compaction errors. | **Active Token Budgeting**: Built-in eager pruning, message sliding windows, and automatic recall caches. |
-| **Interface Surface** | Text-only CLI / terminal output. | **Dual Surface**: Rich Web Canvas (Markdown, interactive artifacts, live charts, terminal viewer) + Developer CLI. |
-| **Concurrency & Multi-Worker**| Single-threaded Python event loop; hard to orchestrate parallel tasks. | **Durable Lease & Worker Locks**: Distributed worker pools with fenced lease acquisition. |
+| **Context Management** | Context window bloat causes loss of instructions or early compaction errors. | **Active Token Budgeting**: Built-in eager pruning, message sliding windows, and automatic recall caches. |
+| **Interface Surface** | Text-only CLI / terminal output. | **Dual Surface**: Rich Web Canvas (Interactive artifacts, live Plotly/Mermaid charts, terminal viewer) + Developer CLI. |
+| **Concurrency & Workers** | Single-threaded Python event loop; hard to orchestrate parallel tasks. | **Asynchronous MCP Subagent Spawning** + Durable lease locking with fenced acquisition. |
 
 ---
 
@@ -35,7 +38,7 @@
 flowchart TD
     subgraph UI ["User Surfaces"]
         CLI["Viper Pro CLI\n(Terminal Client)"]
-        WEB["Viper Pro Web Workspace\n(Chat + Artifacts + Terminal Viewer)"]
+        WEB["Viper Pro Web Workspace\n(Chat + Interactive Canvas + Terminal Viewer)"]
     end
 
     subgraph Host ["viper-pro Host Environment"]
@@ -43,6 +46,7 @@ flowchart TD
         PROV["MCP Dynamic Provisioner"]
         POLICY["Safety & Policy Decider\n(execute / requires_approval)"]
         WORKER["Durable Run Worker"]
+        LEARN["Learning & Memory Synthesizer\n(Skill Bank Engine)"]
     end
 
     subgraph Core ["viper-engine (Kernel)"]
@@ -59,7 +63,8 @@ flowchart TD
         OS_BOX["OS & Terminal Sandbox\n(Docker / Linux Container)"]
         PY_BOX["Python Simulator Kernel\n(IPython / Jupyter MCP)"]
         BROWSER["Web Browser Agent\n(Puppeteer / Playwright MCP)"]
-        DB_BOX["Database & API Inspector"]
+        SPAWNER["Subagent Delegation Spawner\n(Parallel Worker MCP)"]
+        GIT_MGR["Git Worktree Sandbox Manager\n(Time-Travel & Diffs)"]
     end
 
     CLI -->|SSE / REST| API
@@ -68,11 +73,44 @@ flowchart TD
     Host --> Core
     Core --> DB
     Host --> Sandboxes
+    Host --> LEARN
+    LEARN --> STORE
 ```
 
 ---
 
-## 4. Phased Implementation Roadmap & Checklist
+## 4. Key Differentiators & Advanced Capabilities
+
+### 4.1. Self-Healing & Automated Verification Loop (Auto-Debug)
+Viper Pro does not blindly present untested code or simulations. It implements a closed-loop execution cycle:
+$$\text{Generate Code} \longrightarrow \text{Execute Dry-Run in Sandbox} \longrightarrow \text{Intercept Traceback} \longrightarrow \text{Self-Repair Code} \longrightarrow \text{Verify Success} \longrightarrow \text{Present to User}$$
+The user only receives code, scripts, or simulation outputs that have passed execution verification.
+
+### 4.2. Autonomous Skill Bank & Procedural Memory
+Utilizing `viper-engine`'s built-in schema tables (`viper_engine.scoped_notes`, `viper_engine.memory_proposals`, `viper_engine.outcome_feedback`):
+- When a complex engineering or simulation task is successfully solved, the agent distills the method into an operational **Skill Playbook**.
+- When similar tasks appear in future conversations, the agent retrieves the validated playbook directly instead of starting from scratch.
+
+### 4.3. Git Worktree Time-Travel Sandbox (Instant Rollback & Diffs)
+- For any codebase or multi-file project, Viper Pro spawns a dedicated Git worktree branch (`viper/task-<id>`).
+- The user can inspect side-by-side **Visual Git Diffs** before merging.
+- If the user rejects the changes or a simulation run fails, a **1-click rollback** discards the worktree, guaranteeing zero data corruption in the user's primary working tree.
+
+### 4.4. Asynchronous Subagent Delegation via MCP
+- While the primary agent handles user interaction and synthesis, it can spawn specialized background workers via an MCP tool (`mcp-agent-spawner`):
+  - *Worker A*: Researching documentation or querying web sources.
+  - *Worker B*: Running a compute-heavy 10,000-step numerical simulation in a dedicated container.
+- Results stream back to the coordinator without blocking conversational reactivity.
+
+### 4.5. Generative Canvas & Interactive Visual Artifacts
+Beyond plain terminal text:
+- **Plotly & HTML5 Charts**: Interactive data plots, fluid dynamics, and statistical distributions.
+- **Dynamic Mermaid Diagrams**: Auto-generated architecture and workflow graphs.
+- **Live Terminal & Log Stream**: Interactive ANSI-rendered terminal viewer with pause, search, and export capabilities.
+
+---
+
+## 5. Phased Implementation Roadmap & Checklist
 
 ### Phase 1: Host Foundation & Dedicated Persistence
 - [ ] **1.1. Project Initialization**:
@@ -110,38 +148,44 @@ flowchart TD
   - `python_exec(code)`: Execute Python code statefully or in ephemeral sessions.
   - `python_simulate(parameters, duration, model_type)`: Run discrete/continuous simulations.
   - Return structured data, text tables, and base64/SVG chart visual artifacts.
-- [ ] **3.3. Zero-Leak Error Handling**:
-  - Ensure OOM or syntax errors in Python are trapped, structured as MCP error results, and fed back to the model for self-healing loops.
+- [ ] **3.3. Self-Healing Closed Loop**:
+  - Implement automatic traceback interception: when Python raises exceptions, feed the error back into the model prompt to self-correct and re-run up to a configurable max attempt budget.
 
-### Phase 4: Model-Agnostic Intelligence & Fallbacks
-- [ ] **4.1. Model Adapter Configuration**:
+### Phase 4: Procedural Memory & Git Time-Travel Sandbox
+- [ ] **4.1. Skill Bank Integration**:
+  - Implement hooks into `viper_engine.scoped_notes` and `viper_engine.memory_proposals` to store verified operational recipes and solution patterns.
+- [ ] **4.2. Git Worktree Manager**:
+  - Implement `git_worktree_create(branch)`, `git_worktree_diff()`, and `git_worktree_rollback()` MCP tools for isolated code experimentation.
+
+### Phase 5: Model-Agnostic Intelligence & Fallbacks
+- [ ] **5.1. Model Adapter Configuration**:
   - Support high-end reasoning models:
     - Anthropic Claude 3.7 Sonnet / Opus (deep reasoning & tool execution).
     - OpenAI o1 / o3-mini / GPT-4o.
-    - DeepSeek-R1 / Hermes-3 / Qwen-2.5-Coder (local/hosted OpenAI-compatible endpoint).
-- [ ] **4.2. Effort & Reasoning Modes**:
+    - DeepSeek-R1 / Hermes-3 / Qwen-2.5-Coder (local/hosted OpenAI-compatible endpoint via vLLM/Ollama).
+- [ ] **5.2. Effort & Reasoning Modes**:
   - Map runtime effort (`fast` / `balanced` / `deep`) to model reasoning budgets.
 
-### Phase 5: Dual User Surfaces (Web Workspace + CLI)
-- [ ] **5.1. Pro Terminal CLI**:
+### Phase 6: Dual User Surfaces (Web Canvas + Terminal CLI)
+- [ ] **6.1. Pro Terminal CLI**:
   - Interactive terminal client (Node.js / Ink or Commander) connecting via SSE to `viper-pro`.
   - Supports streaming responses, interactive confirmation prompts for tool approvals, and syntax highlighting.
-- [ ] **5.2. Web Workspace**:
-  - Deployable Next.js dashboard supporting multi-conversation management, live artifact rendering (SVG, Mermaid, charts), and interactive approval cards.
+- [ ] **6.2. Web Workspace & Generative Canvas**:
+  - Deployable Next.js dashboard supporting multi-conversation management, live artifact rendering (SVG, Mermaid, Plotly charts), visual diff viewer, and interactive approval cards.
 
-### Phase 6: Benchmarks, Evals & Comparison vs Hermes
-- [ ] **6.1. Benchmark Suite**:
+### Phase 7: Benchmarks, Evals & Comparison vs Hermes
+- [ ] **7.1. Benchmark Suite**:
   - Define evaluation scenarios:
     1. Multi-step software bug fix in a real git repository.
     2. Numerical simulation with graph visualization.
     3. Complex server diagnostic and log analysis.
     4. Self-healing code loop (executing, reading traceback, fixing, verifying).
-- [ ] **6.2. Side-by-side Hermes Comparison**:
+- [ ] **7.2. Side-by-side Hermes Comparison**:
   - Measure task completion rate, token efficiency, crash recovery rate, and total latency.
 
 ---
 
-## 5. Architectural Invariants for Agents Working on this Repo
+## 6. Architectural Invariants for Agents Working on this Repo
 
 1. **Keep `viper-engine` Pure**: Do not modify or monkeypatch `viper-engine` directly in this repo. Use the packaged tarball in `vendor/`.
 2. **Isolate OS & Python Sandboxes**: Never run arbitrary user/agent commands directly on the host machine running `viper-pro`. Always delegate to containerized MCP sandboxes.

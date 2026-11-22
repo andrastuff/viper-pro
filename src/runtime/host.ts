@@ -7,6 +7,8 @@ type Pool = Parameters<typeof assertSchemaReady>[0];
 
 export interface ProEngineHostOptions extends EngineHostOptions {
   readonly modelManager: DynamicModelManager;
+  /** Extra Pro HTTP routes (e.g. authenticated artifact downloads). */
+  readonly routes?: (app: FastifyInstance) => void;
 }
 
 function registerRoutes(app: FastifyInstance, modelManager: DynamicModelManager, readiness: () => Promise<unknown>) {
@@ -82,6 +84,7 @@ export async function startProEngineHost(pool: Pool, options: ProEngineHostOptio
 
   const readiness = createReadiness(() => assertSchemaReady(pool), () => worker.status(), () => draining);
   registerRoutes(app, options.modelManager, readiness);
+  options.routes?.(app);
 
   const close = createCloser({ app, worker, setDraining: () => { draining = true; }, isWorkerFailed: () => workerFailed });
 

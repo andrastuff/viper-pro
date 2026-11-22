@@ -106,6 +106,47 @@ export class BrowserPool {
     }
   }
 
+  async openPersistentContext(options: {
+    viewport?: { width: number; height: number } | undefined;
+    allowPrivateForTesting?: boolean | undefined;
+    signal?: AbortSignal | undefined;
+  } = {}): Promise<{ context: BrowserContext; page: Page; release: () => Promise<void> }> {
+    options.signal?.throwIfAborted();
+    const releaseGate = this.gate.reserve();
+    this.resetIdleTimer();
+    let context: BrowserContext | undefined;
+    try {
+      const browser = await this.getBrowser();
+      options.signal?.throwIfAborted();
+      context = await browser.newContext({
+        userAgent: DEFAULT_UA,
+        acceptDownloads: true,
+        serviceWorkers: "block",
+        viewport: options.viewport ?? { width: 1280, height: 800 },
+      });
+      this.contexts.add(context);
+      await configureRouting(context, options.allowPrivateForTesting ?? !!this.options.allowPrivateForTesting, options.signal);
+      const page = await context.newPage();
+      const release = async () => {
+        if (context) {
+          await confirmClose(context.close(), this.options.cleanupTimeoutMs ?? 5000, "Browser session context").catch(() => undefined);
+          this.contexts.delete(context);
+        }
+        releaseGate();
+        this.resetIdleTimer();
+      };
+      return { context, page, release };
+    } catch (err) {
+      if (context) {
+        await context.close().catch(() => undefined);
+        this.contexts.delete(context);
+      }
+      releaseGate();
+      this.resetIdleTimer();
+      throw err;
+    }
+  }
+
   async close(): Promise<void> {
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);

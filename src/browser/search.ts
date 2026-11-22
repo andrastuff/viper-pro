@@ -83,32 +83,63 @@ async function searchWithEngine(engine: "bing" | "duckduckgo", query: string, ti
   return engine === "bing" ? parseBingHtml(page.text) : parseDuckDuckGoHtml(page.text);
 }
 
+const STOPWORDS = new Set(["the", "a", "an", "of", "and", "or", "to", "in", "for", "on", "is", "what", "how", "yang", "dan", "di", "ke", "dari", "apa", "itu", "cara"]);
+
+export function queryTerms(query: string): string[] {
+  return [...new Set(query.toLowerCase().replace(/site:\S+/g, " ").split(/[^\p{L}\p{N}]+/u)
+    .filter(term => term.length > 1 && !STOPWORDS.has(term)))];
+}
+
+/** Share of results whose title, snippet or URL contains at least half of the query terms (0..1). */
+export function relevanceScore(query: string, items: readonly SearchResultItem[]): number {
+  const terms = queryTerms(query);
+  if (!terms.length || !items.length) return items.length ? 1 : 0;
+  const need = Math.max(1, Math.ceil(terms.length / 2));
+  const hits = items.filter(item => {
+    const text = `${item.title} ${item.snippet} ${item.url}`.toLowerCase();
+    return terms.filter(term => text.includes(term)).length >= need;
+  }).length;
+  return hits / items.length;
+}
+
+const MIN_RELEVANCE = 0.3;
+
+interface ScoredResult { engine: "bing" | "duckduckgo"; items: SearchResultItem[]; score: number }
+
+function resolveEngines(engine?: "auto" | "bing" | "duckduckgo"): Array<"bing" | "duckduckgo"> {
+  if (engine && engine !== "auto") return [engine];
+  return ["bing", "duckduckgo"];
+}
+
+async function tryEngine(engine: "bing" | "duckduckgo", query: string, userQuery: string, maxResults: number, timeoutMs: number, signal?: AbortSignal): Promise<{ ok: true; scored: ScoredResult } | { ok: false; warning: string }> {
+  try {
+    const raw = await searchWithEngine(engine, query, timeoutMs, signal);
+    const items = raw.slice(0, maxResults);
+    if (!items.length) return { ok: false, warning: `Engine ${engine} returned 0 results` };
+    return { ok: true, scored: { engine, items, score: relevanceScore(userQuery, items) } };
+  } catch (err) {
+    return { ok: false, warning: `Engine ${engine} failed: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
 export async function webSearch(options: WebSearchOptions): Promise<WebSearchResult> {
   const query = options.site ? `site:${options.site} ${options.query}` : options.query;
   const maxResults = Math.min(20, Math.max(1, options.maxResults || 8));
   const timeoutMs = options.timeoutMs || 30_000;
   const warnings: string[] = [];
 
-  const candidateEngines: Array<"bing" | "duckduckgo"> = options.engine && options.engine !== "auto"
-    ? [options.engine]
-    : ["bing", "duckduckgo"];
-
-  for (const engine of candidateEngines) {
-    try {
-      const items = await searchWithEngine(engine, query, timeoutMs, options.signal);
-      if (items.length > 0) {
-        return {
-          query: options.query,
-          engine,
-          results: items.slice(0, maxResults),
-          warnings,
-        };
-      }
-      warnings.push(`Engine ${engine} returned 0 results`);
-    } catch (err) {
-      warnings.push(`Engine ${engine} failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+  let best: ScoredResult | null = null;
+  for (const engine of resolveEngines(options.engine)) {
+    const res = await tryEngine(engine, query, options.query, maxResults, timeoutMs, options.signal);
+    if (!res.ok) { warnings.push(res.warning); continue; }
+    if (res.scored.score >= MIN_RELEVANCE) return { query: options.query, engine: res.scored.engine, results: res.scored.items, warnings };
+    warnings.push(`Engine ${engine} results look unrelated to the query (relevance ${res.scored.score.toFixed(2)})`);
+    if (!best || res.scored.score > best.score) best = res.scored;
   }
 
+  if (best) {
+    warnings.push("low relevance: results may not match the query; refine it, add site:, or fetch a known URL directly");
+    return { query: options.query, engine: best.engine, results: best.items, warnings };
+  }
   return { query: options.query, engine: null, results: [], warnings };
 }

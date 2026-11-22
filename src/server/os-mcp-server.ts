@@ -23,9 +23,12 @@ import type { EvolutionService } from "../evolution/service.js";
 import { registerEvolutionTools } from "../evolution/mcp.js";
 import { assertWorkspaceExecution } from "../workspace/security.js";
 import { registerStatusTool } from "./status-tool.js";
+import { publishArtifact, type ArtifactSigner } from "../artifacts/links.js";
+import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.js";
 
 export interface OsSuiteOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
-  readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService }
+  readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService;
+  readonly artifacts?: ArtifactSigner }
 function formatted(value: unknown) {
   const result = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : { value };
   const text = JSON.stringify(result);
@@ -49,8 +52,16 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
   registerExtensions(server, options);
   return server;
 }
+/** Download links are bound to the authenticated workspace of this call, never to tool arguments. */
+function artifactPublisher(options: OsSuiteOptions): ArtifactPublisher | undefined {
+  const context = options.workspaceContext, signer = options.artifacts;
+  if (!context || !signer) return undefined;
+  return relPath => publishArtifact(signer, { workspaceId: context.workspace.id, actorId: context.scope.actorId, root: context.workspaceRoot }, relPath);
+}
 function registerExtensions(server: McpServer, options: OsSuiteOptions) {
-  if (options.skills) registerSkillTools(server, options.skills, options.requireDocker);
+  const publish = artifactPublisher(options);
+  if (publish) registerArtifactTools(server, publish);
+  if (options.skills) registerSkillTools(server, options.skills, options.requireDocker, publish);
   if (options.python?.runtime.config.enabled) registerPythonTools(server, options.python);
   if (options.jobs) registerJobTools(server, options.jobs);
   if (options.procedures) registerProcedureTools(server, options.procedures, options.scope);

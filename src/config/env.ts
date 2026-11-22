@@ -76,6 +76,8 @@ export function parseAppConfig(env: Environment = process.env) {
     skillsDir: path.resolve(env.VIPER_SKILLS_DIR?.trim() || "skills"), python: optional(env.VIPER_PYTHON_EXECUTABLE),
     skillEnvAllowlist: (env.VIPER_SKILL_ENV_ALLOWLIST ?? "").split(",").map(value => value.trim()).filter(Boolean),
     approvalTtlMs: integer(env, "VIPER_APPROVAL_TTL_MS", 300000, 10000, 3600000),
+    /** Lifetime of signed artifact download links; downloads still require login + workspace membership. */
+    fileLinkTtlMs: integer(env, "VIPER_FILE_LINK_TTL_HOURS", 168, 1, 8760) * 3600_000,
     singletonWaitMs: integer(env, "VIPER_PRO_SINGLETON_WAIT_MS", 10000, 0, 120000),
     // Never shorter than the longest tool timeout + margin, or the engine aborts tools mid-flight.
     requestTimeoutMs: Math.max(integer(env, "VIPER_MCP_REQUEST_TIMEOUT_MS", PYTHON_TIMEOUT_DEFAULT_MS + REQUEST_TIMEOUT_MARGIN_MS, 1000,

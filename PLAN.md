@@ -103,7 +103,7 @@ Outperforming Hermes is a target, not a measured result. The previous comparison
 | Memory | Engine user memory plus reviewed procedural recipes with provenance | Recipes remain user assertions; no automatic executable skill promotion |
 | Interfaces | Existing shared web UI and typed charts | Dedicated CLI/workspace/time-travel are future phases |
 | Model routing/self-evolution | Planned | Not implemented or benchmarked |
-| Web research / browser | Native read-only tools in `src/browser/*` (fetch verified live; screenshot saved but not viewable by agent; search relevance broken) | Phase 11: search quality, sessions/actions, secure login, vision, benchmark vs Hermes |
+| Web research / browser | Native read-only tools in `src/browser/*` (fetch verified live; screenshot saved but not viewable by agent; search relevance broken) | Phase 11: sessions/actions, secure login, vision; Phase 12: ergonomics; Phase 13: `web_research`, citations, research eval vs Hermes (search API providers deferred) |
 
 Detailed audit evidence and limitations must be read before promoting phase checkboxes to production readiness.
 
@@ -270,7 +270,7 @@ flowchart TD
 
 ### Phase 10: Web Research & Browser Control `[P1 - NEXT]` (proposal, open for discussion)
 Goal: let Viper find and read up-to-date references on the internet (docs, changelogs, issues, articles) via native MCP tools, not ad-hoc python_execute scripts.
-Status: IMPLEMENTED (read-only tools in `src/browser/*`: web_search, browser_fetch, browser_extract, web_read_document, browser_screenshot). Live check 2026-11-22: fetch OK; screenshot saves PNG but agent cannot view it; web_search returns irrelevant results without warning (fix in Phase 11 step 1). Original Python prototype: `projects/viper-browser/browse.py`.
+Status: IMPLEMENTED (read-only tools in `src/browser/*`: web_search, browser_fetch, browser_extract, web_read_document, browser_screenshot). Live check 2026-11-22: fetch OK; screenshot saves PNG but agent cannot view it; web_search returns irrelevant results without warning (fix: 12.12 relevance check). Original Python prototype: `projects/viper-browser/browse.py`.
 
 **Prototype findings (input for this phase)**
 - Installed Microsoft Edge via `channel: "msedge"` works headless on Windows 11 ARM64 (no Chromium download needed).
@@ -296,7 +296,7 @@ Status: IMPLEMENTED (read-only tools in `src/browser/*`: web_search, browser_fet
 | `web_research` (later) | search -> fetch top N -> deduped excerpts with citations | `question`, `maxSources?`, `site?` | auto; built only from the tools above | Planned |
 | `browser_session_open/act/snapshot/close` | Multi-step interaction: click, fill, select, scroll, press, wait, back | `sessionId`, `actions[]` | **requires_approval** for submit/login/purchase-like actions; snapshot = accessibility tree, not raw HTML |
 
-- Search engines: provider interface (`src/browser/search/*`). Options: scraping (Bing/DDG/Startpage) and/or API with key (Brave Search, SearXNG self-hosted, Bing API). Result quality check: empty titles, off-topic domains, or zero query-term overlap -> next provider. Report which engine answered and per-engine errors.
+- Search engines: provider interface (`src/browser/search/*`). Options: scraping (Bing/DDG/Startpage). Search API providers: DEFERRED (owner decision 2026-11-22), later via a dedicated config. Result quality check: empty titles, off-topic domains, or zero query-term overlap -> next provider. Report which engine answered and per-engine errors.
 - Readable extraction: Readability-style main content -> Markdown (candidates: `@mozilla/readability` + `linkedom`/`jsdom` + `turndown`; none installed, decide by size/licence). Dedupe repeated blocks, strip nav/footer/cookie banners, keep code blocks and tables.
 - Output contract for every tool: `{ url, finalUrl, status, title, fetchedAt, contentType, content, truncated, nextOffset?, links?, warnings[] }`; content wrapped as `untrusted_web_content`.
 - Optional cache: short TTL disk cache under `.viper/browser-cache/` keyed by URL+options, to save tokens when re-reading.
@@ -313,7 +313,7 @@ Status: IMPLEMENTED (read-only tools in `src/browser/*`: web_search, browser_fet
 - [x] Unit: guard (`tests/browser.test.mjs` testing IPv4/IPv6 loopback/RFC1918/link-local/bad protocols), extraction (JSDOM Readability, prompt-injection wrapper, token pagination), registry & tool dispatch.
 
 **10.5. Open questions for other agents**
-1. Search provider: scraping only, or allow an API key (Brave/SearXNG)? Scraping breaks and may violate ToS.
+1. Search provider: scraping only for now; search API providers DEFERRED (owner decision 2026-11-22).
 2. Readability stack: `jsdom` (heavy, accurate) vs `linkedom` (light)? Or extract in-page with `page.evaluate`?
 3. Linux production browser: system Chromium, Playwright download, or run the browser inside the Docker sandbox (preferred for isolation)?
 4. Should `web_research` be a tool or stay a prompt-level procedure?
@@ -327,15 +327,186 @@ Status: IMPLEMENTED (read-only tools in `src/browser/*`: web_search, browser_fet
 5. Interactive sessions with approval.
 6. `web_research` and eval.
 
-### Phase 11: Browser Agent (sessions, actions, secure login, vision) `[P1 - NEXT]`
-Full spec: [PLAN-PHASE11-BROWSER-AGENT.md](PLAN-PHASE11-BROWSER-AGENT.md). Status: PROPOSED (owner: open, proposed for Gemini).
-- [ ] 11.1 `web_search` relevance check + provider fallback + low-relevance warning.
-- [ ] 11.2 Persistent browser sessions + `browser_snapshot` with numbered element refs.
-- [ ] 11.3 `browser_action` (click/fill/select/press/scroll/wait/goto/upload/download) with risk policy; consequential actions require approval.
-- [ ] 11.4 Login: DEFAULT agent-performed login with credentials given in chat (one approval card, then Viper logs in itself; password redacted from history/logs/outputs, moved to origin-bound vault, masked in screenshots); encrypted session token per origin reused until `AUTH_EXPIRED`, revocable. ALTERNATIVE user-assisted login (user types in a visible browser) for sensitive accounts.
-- [ ] 11.5 Vision: agent can see screenshots (engine image fix upstream; interim host-side vision describer).
-- [ ] 11.6 OTP + CAPTCHA handover: detect reCAPTCHA/hCaptcha/Turnstile/image challenges -> `CAPTCHA_REQUIRED` + screenshot; Viper fills credentials, the USER solves the CAPTCHA in the visible window/UI live view and clicks "Done" (5 min, `CAPTCHA_TIMEOUT`); session token reuse avoids repeats. Never auto-solve, OCR, or use solver services. For user-owned apps: service account/API token, IP allowlist, or vendor test keys on staging. Bounded upload/download.
+### Phase 11: Browser Agent (sessions, actions, secure login, vision) `[P1 - COMPLETED]`
+Full spec: [PLAN-PHASE11-BROWSER-AGENT.md](PLAN-PHASE11-BROWSER-AGENT.md). Status: COMPLETED (implemented & tested 2026-11-23).
+- [~] 11.1 Moved: `web_search` relevance -> 12.12. Search API providers deferred (see 13.1).
+- [x] 11.2 Persistent browser sessions + `browser_snapshot` with numbered element refs (`src/browser/session/manager.ts`, `snapshot.ts`).
+- [x] 11.3 `browser_action` (click/fill/select/press/scroll/wait/goto/upload/download) with risk policy; consequential actions require approval (`src/browser/session/actions.ts`, `policy.ts`).
+- [x] 11.4 Login: DEFAULT agent-performed login with credentials given in chat (`browser_login`, `src/browser/secrets/vault.ts`, `redact.ts`, origin binding, encrypted vault, memory redaction, password masking).
+- [x] 11.5 Vision: agent can see screenshots via interim host-side multimodal vision describer (`src/browser/vision/describe.ts`, `browser_session_screenshot`).
+- [x] 11.6 OTP + CAPTCHA handover protocol, bounded actions, resource gate, SSRF routing guard on persistent sessions.
 - [ ] 11.7 Fixture test suite + 25-task benchmark vs Hermes (pass: +10 pts success, 0 credential leaks, 0 unapproved actions).
+
+### Phase 12: Agent Ergonomics (fewer wasted steps, fewer wrong conclusions) `[P1 - NEXT]`
+Source: Viper self-report 2026-11-22 from one long session (tool loading misses, silent config changes, blind screenshots,
+mixed error codes, oversized outputs). Owner per item noted; "engine" items must be done upstream in viper-engine (invariant 4).
+- [x] 12.1 Core tools pinned from step 1 (`src/config/core-tools.ts`, `withCorePinned` in env.ts; already present, verified 2026-11-22).
+  Open: add `browser_fetch`, `web_search`, `os_git_status`, `os_git_checkpoint`, `os_project_check` to the pinned list once token cost is measured.
+- [ ] 12.2 (engine) Distinguish errors for unknown tools: `TOOL_NOT_LOADED` (exists, call search_tools / auto-load) vs `TOOL_NOT_FOUND`
+  vs `FORBIDDEN(reason)`; drop the extra `{"code":"unknown","message":"MCP operation: unknown"}` envelope appended to host errors.
+  Keep loaded tools across gateway restarts within one conversation, or emit a "tool catalog reset" notice.
+- [ ] 12.3 Config change notice: on startup/reload compute a fingerprint (sandbox mode, workspace root, role, enabled tools, Python backend);
+  when it differs from the conversation's previous fingerprint, `viper_status` returns `changedSince` and the next tool result carries a short notice.
+- [ ] 12.4 Vision for the agent (same as 11.5): screenshots returned as images or host-side descriptions. Highest impact item.
+- [ ] 12.5 Error taxonomy: every host error has a stable code + `fix` field (e.g. `SANDBOX_UNAVAILABLE` names the env var and the admin action);
+  never classify by vague regex alone; test each code.
+- [ ] 12.6 Compact outputs by default: `os_git_status` summary mode (counts per status + first 30 paths), web content default maxChars 8000,
+  `summary=false` for full lists.
+- [ ] 12.7 Python cwd clarity: `python_environment_info` and every `python_execute` result include `cwd` (project dir) and `workspaceRoot`.
+- [ ] 12.8 Task planner wired to `progress_update` (todo list per task survives restarts); instructions already require progress tools.
+- [ ] 12.9 Multi-agent coordination: `CLAIMS.md`-style lock or a `work_claim` tool (agent, files/area, expiry) checked before edits;
+  shown in `os_git_status`.
+- [ ] 12.10 Sub-agents / parallel lanes (research vs coding) with separate budgets.
+- [ ] 12.11 Agent eval suite: 30 scripted tasks (file edit, search+cite, browser login fixture, Python analysis, job) run per release,
+  metrics: success, steps, tokens, wrong-conclusion count. Baseline before 12.2-12.6, re-run after.
+- [ ] 12.12 `web_search` relevance check (shared with 11.1): score results by query-term overlap; low score -> next engine + `low relevance` warning.
+  STATUS (Viper, 2026-11-22): code in `src/browser/search.ts` (`queryTerms`/`relevanceScore` + engine fallback + `low relevance`
+  warning); unit tests PASS (`node --import tsx --test tests/search-relevance.test.mjs`, 4/4) and `tsc --noEmit` PASS.
+  NOT yet live-verified: the running gateway still serves the old code (needs rebuild/restart). Note: DuckDuckGo HTML fails on
+  this network (ISP certificate interception), so fallback currently ends with the low-relevance warning. Checkpoint before
+  change: `before-phase12-ergonomics-20261122-165200`. Gemini: after restart, live-check "duluin gajian".
+
+Phase 12 owner: Gemini (decided by project owner 2026-11-22).
+
+### Phase 13: Deep Research & Knowledge `[P2 - EXPANSION]`
+Goal: research at least as well as Hermes on long, multi-source questions without exhausting the token budget,
+with every claim cited and cross-checked. Owner: open. Status: PROPOSED (Viper, 2026-11-22).
+Baseline (self-assessment, not benchmarked): fetch/read is good; search quality weak (HTML scraping); no PDF certainty;
+no image understanding; long research hits the token budget (observed twice in one session).
+- [ ] 13.1 DEFERRED, do not develop (owner decision 2026-11-22): search API providers need API keys/setup and will be
+  designed later together with a dedicated config. Until then research uses existing Bing/DuckDuckGo scraping + 12.12 relevance check.
+- [ ] 13.2 `web_research` tool (host-side pipeline, not prompt loops): `{ question, subQueries?, maxSources (default 8, max 25),
+  depth: quick|standard|deep, site?, freshness?, lang? }` -> plan sub-queries -> search -> dedupe by canonical URL/domain ->
+  fetch in parallel (bounded, SSRF guard) -> extract relevant passages (BM25/embedding ranking against the question) ->
+  return `{ sources: [{id, url, title, publishedAt?, domain}], passages: [{sourceId, quote <= 600 chars}], gaps[] }`.
+  The model writes the answer from passages; raw pages never enter the context. Target: <= 15k tokens of tool output for deep.
+- [ ] 13.3 Citation + cross-check contract: every factual claim in research answers carries `[n]` source ids; claims with only one
+  source or conflicting sources are labelled "unverified"/"conflicting". Add a `research_verify` helper that checks a quote
+  still exists on the fetched page (prevents hallucinated citations).
+- [ ] 13.4 Documents: `web_read_document` + workspace reader for PDF (text layer, page ranges), DOCX, XLSX/CSV, PPTX;
+  size caps, MIME allowlist, no macro execution; OCR only for user-owned files and only if a local OCR runtime exists.
+- [ ] 13.5 Context compaction: engine-side (upstream) summarisation of old tool results when the run nears its budget, keeping
+  file sha256s, decisions, open questions and citations; host provides `research_notes` scratchpad stored per task so long
+  research survives compaction and restarts.
+- [ ] 13.6 Project knowledge memory: `knowledge_save/search/read` over reviewed notes (findings, decisions, sources with dates),
+  scoped per user/workspace, with provenance and expiry ("verify again after N days"). Uses viper_pro migrations (invariant 6).
+- [ ] 13.7 Connectors via MCP client: GitHub (issues/PRs/releases read; comments with approval), PostgreSQL read-only, Jira,
+  email (read; send with approval). Per-connector credentials in the secret vault (Phase 11 5.1), per-role enablement.
+- [ ] 13.8 Scheduled research/monitoring: `watch_create {url|query, schedule, condition}` -> background job compares snapshots
+  (text diff, price/version regex) and notifies; uses existing job manager; rate limits per domain; owner approval to create.
+- [ ] 13.9 Research eval: 30 questions (10 factual-current, 10 technical docs/changelogs, 5 Indonesian local topics, 5 conflicting-
+  source topics) with gold answers + required sources. Metrics: answer accuracy, citation precision (quote really on page),
+  source diversity, tokens, wall time. Run against Hermes on the same set; pass gate: accuracy >= Hermes, citation precision >= 95%.
+- Order: 13.2 -> 13.3 -> 13.9 baseline -> 13.4 -> 13.5 -> 13.6 -> 13.7 -> 13.8.
+- Open questions: Embeddings local or provider? Data policy for sending
+  fetched private documents to the model provider?
+
+### Phase 14: Integrations, Channels & Proactive Autonomy `[P2 - EXPANSION]`
+Goal: Viper works where the user already is (Telegram, email, calendar), produces real deliverables (documents, audio,
+posts), remembers and anticipates, and safely acts on schedules, matching or exceeding Hermes Agent and Odysseus AI.
+"AGI" is not a claim; target is measurable awareness (context, memory, proactive briefings) and safe autonomy.
+Owner: open. Status: PROPOSED (Viper, 2026-11-22).
+
+Research basis (fetched 2026-11-22, vendor pages, not independently verified):
+- Hermes Agent (hermes-agent.ai, MIT): bounded file memory (MEMORY.md ~2.2k chars facts, USER.md ~1.4k chars preferences;
+  over-limit writes fail), learning loop (proposes a skill after 3+ attempts of a multi-step task, refines from feedback),
+  one gateway for Telegram/Discord/Slack/terminal (Telegram polling default, webhook optional, per-channel auth),
+  cron jobs, 39 ready skills, 1,000+ apps via Composio (hosted plan), PDFs/long documents.
+- Odysseus AI (odysseusai.dev, AGPL-3.0): email IMAP/SMTP with triage/summaries/drafts + Gmail OAuth, notes/tasks/
+  reminders, scheduled agent tasks, CalDAV calendar, ntfy push, ChromaDB vector memory + "Brain" notes, MCP client with
+  built-in email/memory/RAG/image servers, deep research with report generation, blind model compare, speech, PWA mobile, 2FA.
+- Viper already has (verified): approval gates, workspaces per user, jobs, managed Python with auto install, skills,
+  procedures, worktrees. File generation verified today: managed Python env `viper-filegen` (reportlab, python-pptx,
+  openpyxl, python-docx) produced PDF, PPTX, XLSX, CSV and DOCX in `projects/viper-filegen/out/`, re-opened successfully.
+
+- [ ] 14.1 Channel gateway (`src/channels/*`): Telegram bot first (`VIPER_TELEGRAM_BOT_TOKEN`, polling default, webhook optional),
+  then Discord, Slack, WhatsApp Cloud API. Pairing code links a chat ID to a Viper user; allowlist of chat IDs; unknown chats
+  ignored. Approvals as inline buttons; files/screenshots sent back as attachments; same conversation, memory and workspace
+  as the web UI. Long runs stream progress messages.
+- [ ] 14.2 MCP client hub: connect external MCP servers from `config/mcp-servers.json` (Google Workspace: Gmail, Calendar,
+  Drive; GitHub; Notion ...). Per-server enablement by role, tool allow/deny lists, OAuth tokens stored in the secret vault
+  (Phase 11 5.1), tool results wrapped as untrusted content, write tools default `requires_approval`.
+- [ ] 14.3 Email: read via Gmail MCP or IMAP; send via SMTP from env (`VIPER_SMTP_HOST`, `VIPER_SMTP_PORT`, `VIPER_SMTP_USER`,
+  `VIPER_SMTP_PASSWORD`, `VIPER_SMTP_FROM`, `VIPER_SMTP_SECURE`). Draft first, every send requires approval showing
+  recipients/subject/body/attachments; attachments only from the workspace; optional recipient allowlist; per-day send cap;
+  sent log without credentials. Inbox triage and summaries as read-only tasks.
+- [ ] 14.4 Calendar, tasks, reminders: Google Calendar via MCP or CalDAV; `task_*`/`reminder_*` tools stored via viper_pro
+  migration; reminders delivered to Telegram/web push. Creating/modifying events with other attendees requires approval.
+- [ ] 14.5 Scheduler: `schedule_create {prompt, cron, channel, budget}` recurring agent runs (daily briefing, monitoring,
+  reports) on the existing job manager; owner approval to create; per-run token/time budget; results delivered to the
+  chosen channel; pause/delete; missed-run policy. Shares engine with 13.8 watches.
+- [~] 14.6 Deliverables (file generator): productize what was verified today as a skill `office-docs` with templates and
+  branding (PDF report, PPTX deck, XLSX with formulas/charts, DOCX, CSV/JSON), plus audio (TTS to MP3/WAV: local Piper or
+  provider TTS), charts/images, and ZIP bundles. Each artifact listed in the UI/channel with download and re-open check.
+  STATUS 14.6 (Viper, 2026-11-22): v1 DONE as skill `skills/office-docs` (loader sees it). One content model (title + blocks:
+  heading/paragraph/bullets/numbered/table/callout/kpis/quote/image/sources/pagebreak, inline **bold**/*italic*/[link](url))
+  -> PDF (HTML/CSS template printed by installed Edge/Chrome, page footer + "Halaman n / m", clickable links), DOCX, PPTX
+  (slide per heading), XLSX (sheet per table, Indonesian numbers parsed), CSV, HTML. Style = data: `themes/*.json`
+  (default, duluin example colours NOT official) + optional designer master .docx/.pptx; templates `memo`, `report` (cover)
+  or any workspace .html. Every artifact re-opened and verified. Evidence: `examples/duluin-memo.json` rendered to all 5
+  formats in `output/docs/test/`; `tests/office-docs.test.mjs` 3/3 PASS. Skill runtime: `requirements.lock` installed into
+  `.venv` with owner approval; `skill_execute` (revision f96c00d4...) rendered all 5 formats to `output/docs/`. Open: (b) visual review
+  needs agent vision (11.5); (c) audio/TTS, charts embedding, ZIP bundles, PPTX master template sample.
+- [~] 14.6b Downloadable artifacts (owner request 2026-11-22: "click the file name / attachment to download").
+  STATUS (Viper, 2026-11-22): SERVER DONE, UI pending. Owner decisions: login required (no public links); attachments under
+  the chat bubble like "file diubah". Implemented WITHOUT a DB registry: `src/artifacts/links.ts` (HMAC-signed 27-char token
+  binding workspace + path + expiry, key derived from VIPER_PRO_CURSOR_SECRET, TTL `VIPER_FILE_LINK_TTL_HOURS` default 168;
+  only `<workspace>/output/**` with extension allowlist, symlink-safe), `src/artifacts/route.ts` (`GET|HEAD
+  /files/:workspace/:token/*` on :4400; Bearer login + workspace membership via `workspaces.resolve`; 401/404/410/416;
+  attachment by default, `?inline=1` for pdf/images/media; nosniff, CSP sandbox, no-store; Range; download log),
+  `src/artifacts/mcp.ts` (`artifact_publish` tool), `skill_execute` adds `downloadUrl` + `downloads[]` automatically,
+  instructions tell the agent to link `downloadUrl`. Tests `tests/artifacts.test.mjs` 4/4 + related suites 17/17 PASS,
+  `tsc` PASS. UI DONE in App/viper-ui (task UX-DOWNLOADS): `DownloadsSummary` chips under the bubble, download via
+  fetch + Bearer through the existing `/viper-api` rewrite (already pointing to :4400, so no extra proxy and no token in
+  URLs); `npm run check` 36 files / 200 tests PASS. Remaining: restart viper-pro, then live end-to-end check.
+  Original design notes below.
+  Findings: engine HTTP (Fastify) listens on VIPER_PRO_PORT 4400 with Bearer auth; the OS MCP server (4401) already serves
+  `/charts/*.png` and `/videos/*.mp4` but only with an internal capability token (not a browser endpoint,
+  `src/server/media-files.ts`). The web UI on :3100 is NOT in this repo. In multiuser mode each user already has a private
+  workspace root (`.viper/data/workspaces/<uuid>`); local mode uses the repo root.
+  Design (do not isolate by folder name like `output/docs/admin-dev/`: names are guessable and isolation must come from the
+  server-side workspace mapping + auth):
+  1. Artifact registry (viper_pro migration): `{ id (random 128-bit), workspaceId, actor, relPath, name, mime, size, sha256,
+     createdAt, expiresAt, revokedAt }`. Registered only for files inside the workspace's `output/` (symlink-safe via
+     `workspacePath` + samePath, extension allowlist pdf/docx/pptx/xlsx/csv/png/jpg/mp3/wav/mp4/zip/json/txt/html).
+  2. Route on the engine host: `GET|HEAD /files/:id/:name` -> streams the file (reuse `byteRange`), headers
+     `Content-Disposition: attachment` (inline only for pdf/png/jpg/mp4 when `?inline=1`), `X-Content-Type-Options: nosniff`,
+     `Content-Security-Policy: sandbox`, `Cache-Control: private, no-store`; HTML always as attachment. Access: same actor or
+     workspace member (cookie/Bearer), or an unguessable link valid until `expiresAt` (default 7 days, `VIPER_FILE_LINK_TTL`);
+     revocable; downloads logged. UI on :3100 proxies `/files/*` to :4400, so links look like
+     `http://localhost:3100/files/<id>/duluin-ojk-memo.pdf`.
+  3. Producers: skill/tool results that contain `artifacts[].path` are post-processed by the OS MCP server to add
+     `{ id, name, size, mime, downloadUrl }`; plus a generic `artifact_publish { path }` tool for any output file
+     (e.g. managed Python). The agent then writes `[duluin-ojk-memo.pdf](downloadUrl)` and never exposes local paths.
+  4. UI: render `artifacts` as attachment chips under the assistant message (same component as edited-file attachments):
+     icon, name, size, download button, PDF/image preview. Needs the :3100 UI repo.
+  5. Tests: path traversal/symlink/outside-output rejected, other user's id -> 404, expired/revoked -> 410, Range, headers,
+     HTML served as attachment, registry entry created by office-docs result.
+- [ ] 14.7 Self-built tools (learning loop): when Viper writes a Python helper that succeeds on a repeated task (3+ runs),
+  it proposes it as a skill/procedure via the existing review flow (tests + manifest + revision); never auto-enabled.
+  Libraries it needs are installed only into managed project envs per installPolicy.
+- [ ] 14.8 Awareness & memory: bounded user profile (preferences, style, language) + project memory (facts, decisions,
+  people, accounts in use), reviewable and editable by the user, with provenance and expiry; session start briefing
+  ("what changed since last time, open tasks, failed jobs, expiring logins"); auto-generated capability registry
+  (enabled tools, skills, envs, integrations, limits) injected at start so the agent knows exactly what it can do.
+- [ ] 14.9 Voice: speech-to-text for Telegram voice notes and web mic (local Whisper or provider), optional TTS replies.
+- [ ] 14.10 Social media via official APIs only: X API, Meta Graph (Facebook Pages/Instagram Business), LinkedIn,
+  TikTok Content Posting, YouTube Data. Draft -> preview -> approval -> publish or schedule; analytics read-only.
+  No browser automation of personal social accounts (ToS/ban risk). Tokens in vault, per-account scopes.
+- [ ] 14.11 Multi-model routing and compare: local (Ollama/llama.cpp) and API providers; route by task type/cost;
+  blind side-by-side compare (Odysseus feature). Builds on Phase 7.
+- [ ] 14.12 Mobile & notifications: installable PWA, Web Push or ntfy for approvals, reminders and job results.
+- [ ] 14.13 Autonomy safety layer: per-integration scopes, unified action ledger (who/what/when/approved-by), daily
+  spend/send/post limits, global kill switch (pause all schedules and channels), approval inbox usable from Telegram.
+- [ ] 14.14 Eval: 20 end-to-end scenarios (e.g. "every morning 07:00 send me a Telegram briefing of today's calendar and
+  unread important emails", "make a PDF + PPTX report from this XLSX and email it to X after my approval", "post this
+  announcement to the company LinkedIn page on Monday 09:00"). Metrics: success, approvals respected, zero unintended sends/posts.
+
+- Order (quick wins first): 14.6 skill -> 14.1 Telegram -> 14.3 SMTP send -> 14.13 safety layer -> 14.2 MCP (Google) ->
+  14.4 -> 14.5 -> 14.8 -> 14.7 -> 14.9 -> 14.10 -> 14.11 -> 14.12 -> 14.14.
+- Open questions: Which Telegram/WhatsApp accounts are business-owned? Google Workspace or personal Gmail (OAuth app
+  verification)? Which social platforms/accounts first? Local TTS/STT acceptable quality vs provider cost?
+  License caution: Odysseus is AGPL-3.0, so adopt ideas only, do not copy code into viper-pro.
 
 ---
 

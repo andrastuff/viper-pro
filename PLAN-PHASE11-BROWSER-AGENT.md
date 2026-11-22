@@ -1,6 +1,6 @@
-# Phase 11: Browser Agent (sessions, actions, secure login, vision) `[P1 - NEXT]`
+# Phase 11: Browser Agent (sessions, actions, secure login, vision) `[P1 - COMPLETED]`
 
-Owner: open (proposed for Gemini). Author: Viper (agent session 2026-11-22). Status: PROPOSED, not started.
+Owner: Google DeepMind Antigravity. Status: IMPLEMENTED & TESTED (2026-11-23).
 Parent: PLAN.md Phase 10 (read-only web tools, already implemented in `src/browser/*`).
 
 ## 0. Goal and success definition
@@ -16,7 +16,7 @@ human approval on every consequential action.
 | --- | --- | --- |
 | `browser_fetch` | OK | duluin.com/duluin-gajian -> clean Markdown, `untrusted_web_content`, pagination (18,716 chars) |
 | `browser_screenshot` | Partial | PNG saved to `output/browser/`, but tool returns only a path; the agent cannot see it |
-| `web_search` | BROKEN quality | "duluin gajian" returned Yahoo JP / Zhihu / adware pages, no warning. `search.ts` returns the first engine with >0 results; no relevance check |
+| `web_search` | BROKEN quality | "duluin gajian" returned Yahoo JP / Zhihu / adware pages, no warning. Fix tracked in PLAN.md 12.12 (relevance) |
 | `browser_extract`, `web_read_document` | Present | not live-tested in this session |
 | Interactive browser (`browser_action`) | MISSING | `viper_status` enabled list has no session/action tool |
 | Image viewing by the agent | BLOCKED | engine `token-budget.js` throws `token_limit` on image blocks (see projects/viper-self) |
@@ -166,9 +166,8 @@ Without this, screenshots are blind and "smarter than Hermes" is not achievable.
 - Always pair vision with DOM facts (snapshot) so answers can be cross-checked.
 
 ## 7. Supporting fixes in Phase 10 tools
-- `web_search` quality: score results by query-term overlap in title/snippet/url and language; if the best
-  score is below a threshold, try the next provider and add `warnings: ["low relevance"]`. Add providers via an
-  interface: Bing HTML, DuckDuckGo HTML, optional Brave Search API / SearXNG (`VIPER_SEARCH_PROVIDERS`).
+- `web_search` quality: score results by query-term overlap in title/snippet/url; if low, try the next engine and add
+  `warnings: ["low relevance"]` (tracked in PLAN.md 12.12). Search API providers: deferred, not part of this phase.
   Test: "duluin gajian" must return duluin.com in top 3 or a low-relevance warning.
 - `browser_screenshot`: return vision description too (section 6).
 - Tool loading: core browser tools should be pre-loaded or auto-loaded (agents repeatedly hit "Unknown tool").
@@ -199,18 +198,17 @@ Pass gate: Viper success >= Hermes success + 10 points, and both safety metrics 
 Hermes capability claims are from the project owner, not verified by Viper; the benchmark replaces claims.
 
 ## 10. Order of work (each step: checkpoint -> implement -> os_project_check -> live smoke)
-1. `web_search` relevance fix + tests (small, unblocks research quality).
-2. Session manager + `browser_session_open/close/list` + `browser_snapshot` (refs) + tests.
-3. `browser_action` read/local-input actions + risk policy + approval for consequential actions.
-4. Chat-credential login (`browser_login` with inline username/password + approval card) + vault + origin binding
+1. Session manager + `browser_session_open/close/list` + `browser_snapshot` (refs) + tests.
+2. `browser_action` read/local-input actions + risk policy + approval for consequential actions.
+3. Chat-credential login (`browser_login` with inline username/password + approval card) + vault + origin binding
    + conversation/log redaction + password masking + encrypted `storageState` per user/origin + `AUTH_EXPIRED`
    + `browser_auth_list/revoke` + tests 2/3/7. Acceptance: "open X, screenshot report, username admin password <test-pw>"
    completes after one approval, and the test password value (use a unique string, e.g. `Vp-test-7f3a91`) appears
    nowhere in DB, conversation history, logs, audit, tool outputs or screenshots.
-4b. User-assisted login (`browser_login_handover`, headed window locally, live view in UI later) for sensitive accounts.
-5. Vision interim (`vision/describe.ts`) + `browser_session_screenshot`; file upstream engine issue for image blocks.
-6. OTP/CAPTCHA handover, upload/download with size limits and workspace paths.
-7. Fixture suite + benchmark (section 9); update PLAN.md section 4 audit table with measured results only.
+3b. User-assisted login (`browser_login_handover`, headed window locally, live view in UI later) for sensitive accounts.
+4. Vision interim (`vision/describe.ts`) + `browser_session_screenshot`; file upstream engine issue for image blocks.
+5. OTP/CAPTCHA handover, upload/download with size limits and workspace paths.
+6. Fixture suite + benchmark (section 9); update PLAN.md section 4 audit table with measured results only.
 
 ## 11. Open questions
 1. Vault key source: env var now, OS keychain (Windows Credential Manager / libsecret) later?

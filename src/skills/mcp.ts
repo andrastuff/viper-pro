@@ -5,11 +5,13 @@ import type { SkillEngine } from "./index.js";
 import { utf8Prefix } from "../tools/os/files/read.js";
 import { toolFailure } from "../server/tool-errors.js";
 import { assertExecutionPolicy } from "../sandbox/policy.js";
+import { attachDownloads } from "../artifacts/links.js";
+import type { ArtifactPublisher } from "../artifacts/mcp.js";
 
 const json = (data: Record<string, unknown>, isError = false) => ({ isError, structuredContent: data,
   content: [{ type: "text" as const, text: isError ? "Skill failed; inspect the structured result." : "Skill result attached." }] });
 const failure = () => json({ error: "Skill execution failed. Read the skill schema, revision and runtime requirements before retrying." }, true);
-export function registerSkillTools(server: McpServer, engine: SkillEngine, requireDocker = false) {
+export function registerSkillTools(server: McpServer, engine: SkillEngine, requireDocker = false, publish?: ArtifactPublisher) {
   server.registerTool("skill_list", { description: "Discover installed skills by short summaries; instructions and schemas load only through skill_read.",
     inputSchema: z.object({ query: z.string().max(128).optional(), limit: z.number().int().min(1).max(50).optional() }).strict(),
     annotations: { readOnlyHint: true } }, async args => {
@@ -37,9 +39,11 @@ export function registerSkillTools(server: McpServer, engine: SkillEngine, requi
     try {
       assertExecutionPolicy("skill_execute", requireDocker);
       const result = await engine.execute({ ...args, signal: extra.signal });
+      const linked = publish && result.parsedOutput !== undefined ? await attachDownloads(result.parsedOutput, publish) : undefined;
       return json({ kind: "viper_skill_result_v1", skill: result.skill, script: result.script, runtime: result.runtime,
         exitCode: result.exitCode, timedOut: result.timedOut, cancelled: result.cancelled, truncated: result.truncated,
-        ...(result.parsedOutput === undefined ? { stdout: result.stdout } : { parsedOutput: result.parsedOutput }), stderr: result.stderr }, result.exitCode !== 0);
+        ...(result.parsedOutput === undefined ? { stdout: result.stdout } : { parsedOutput: linked?.result ?? result.parsedOutput }),
+        ...(linked?.downloads.length ? { downloads: linked.downloads } : {}), stderr: result.stderr }, result.exitCode !== 0);
     } catch (error) { return toolFailure(error); }
   });
 }

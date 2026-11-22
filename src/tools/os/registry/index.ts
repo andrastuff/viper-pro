@@ -6,6 +6,7 @@ import { sandboxTools } from "./sandbox.js";
 import { devTools } from "./dev.js";
 import { worktreeTools } from "./worktrees.js";
 import { browserTools } from "./browser.js";
+import { browserSessionTools } from "./browser-session.js";
 import { workspacePath } from "../workspace.js";
 import { normalizeOsPath } from "../paths.js";
 import { assertGitWorkspace } from "../git.js";
@@ -16,7 +17,10 @@ import { takeScreenshot } from "../../../browser/screenshot.js";
 import type { ScreenshotOptions } from "../../../browser/screenshot.js";
 /** `unrestricted`: the owner (super user) may use any host path; relative paths still start at the workspace root. */
 interface DispatchOptions { workspaceRoot?: string; signal?: AbortSignal; requireDocker?: boolean; isolation?: WorkspaceIsolation; unrestricted?: boolean }
-export const OS_REGISTRY = [...systemTools, ...fileTools, ...dockerTools, ...sandboxTools, ...devTools, ...worktreeTools, ...browserTools];
+export const OS_REGISTRY = [
+  ...systemTools, ...fileTools, ...dockerTools, ...sandboxTools,
+  ...devTools, ...worktreeTools, ...browserTools, ...browserSessionTools,
+];
 /** Tools whose cwd must be confined to the workspace (defaults to the workspace root). */
 const CWD_TOOLS = new Set(["os_shell_exec", "os_docker_compose", "os_project_check", "os_git_status", "os_git_diff", "os_git_checkpoint", "os_git_rollback"]);
 export const OS_TOOLS_DEFINITIONS = OS_REGISTRY.map(tool => ({ name: tool.name, description: tool.description,

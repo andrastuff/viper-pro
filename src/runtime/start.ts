@@ -18,6 +18,9 @@ import { EvolutionStore } from "../evolution/store.js";
 import { EvolutionService } from "../evolution/service.js";
 import { evaluator } from "../evolution/evaluation.js";
 import { closeSharedBrowserPool } from "../browser/pool.js";
+import { artifactSigner } from "../artifacts/links.js";
+import { registerArtifactRoute } from "../artifacts/route.js";
+import type { TrustedScope } from "viper-engine";
 
 export interface ProDependencies { readonly createModel?: typeof createProModelBinding; readonly authenticate?: Authenticate }
 export async function startPro(config: AppConfig, dependencies: ProDependencies = {}) {
@@ -44,7 +47,8 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     lock = await acquireSingleInstance(() => locks.connect(), config.appId, { waitMs: config.singletonWaitMs });
     const procedures = config.proceduresEnabled ? new ProcedureBank(createEngineRecall(pool), createEngineLearning(pool), new ProcedureEvidenceReader(pool)) : undefined;
     const evolution = config.evolution.enabled ? new EvolutionService(config.workspaceRoot, workspaces, new EvolutionStore(pool, workspaces.store), evaluator(config), !config.requireDocker, config.evolution.digest ?? "unconfigured") : undefined;
-    os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces,
+    const artifacts = artifactSigner(config.cursorSecret, config.fileLinkTtlMs);
+    os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces, artifacts,
       ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}) });
     const osMcpUrl = os.url;
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);
@@ -59,7 +63,10 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
       await ensureOsConnectionForActor(pool, identity.actorId, config.appId, identity.tenantId);
       return identity;
     };
-    host = await startProEngineHost(pool, { listen: config.listen, modelManager,
+    const rootFor = async (scope: TrustedScope, workspaceId: string) => (await workspaces.resolve(scope, workspaceId, false)).workspaceRoot;
+    const routes = (app: Parameters<typeof registerArtifactRoute>[0]) => registerArtifactRoute(app, { signer: artifacts, authenticate, rootFor,
+      log: event => console.log(JSON.stringify(event)) });
+    host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes,
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory),
       engine: { ...createProEngineAdapters({ config, osMcpUrl, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope }), model } });
     void lock.lost.then(() => { process.exitCode = 1; return close(); }).catch(() => undefined);

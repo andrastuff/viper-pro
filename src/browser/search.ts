@@ -76,10 +76,10 @@ function parseDuckDuckGoHtml(html: string): SearchResultItem[] {
 
 async function searchWithEngine(engine: "bing" | "duckduckgo", query: string, timeoutMs: number, signal?: AbortSignal): Promise<SearchResultItem[]> {
   const searchUrl = engine === "bing"
-    ? `https://www.bing.com/search?setlang=en&q=${encodeURIComponent(query)}`
+    ? `https://www.bing.com/search?q=${encodeURIComponent(query)}&form=QBLH&cc=US`
     : `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
 
-  const page = await readHttp(searchUrl, { timeoutMs, signal });
+  const page = await readHttp(searchUrl, { timeoutMs, signal, browserLike: true });
   return engine === "bing" ? parseBingHtml(page.text) : parseDuckDuckGoHtml(page.text);
 }
 
@@ -118,7 +118,9 @@ async function tryEngine(engine: "bing" | "duckduckgo", query: string, userQuery
     if (!items.length) return { ok: false, warning: `Engine ${engine} returned 0 results` };
     return { ok: true, scored: { engine, items, score: relevanceScore(userQuery, items) } };
   } catch (err) {
-    return { ok: false, warning: `Engine ${engine} failed: ${err instanceof Error ? err.message : String(err)}` };
+    const message = err instanceof Error ? err.message : String(err);
+    const blocked = /altnames|certificate/i.test(message) ? " (the network appears to block or redirect this engine)" : "";
+    return { ok: false, warning: `Engine ${engine} failed${blocked}: ${message}` };
   }
 }
 
@@ -137,9 +139,20 @@ export async function webSearch(options: WebSearchOptions): Promise<WebSearchRes
     if (!best || res.scored.score > best.score) best = res.scored;
   }
 
-  if (best) {
+  return fallback(options.query, best, warnings);
+}
+
+/** Low relevance is returned with a warning; results sharing no query term at all are junk and are dropped. */
+function fallback(query: string, best: ScoredResult | null, warnings: string[]): WebSearchResult {
+  if (best && sharesAnyTerm(query, best.items)) {
     warnings.push("low relevance: results may not match the query; refine it, add site:, or fetch a known URL directly");
-    return { query: options.query, engine: best.engine, results: best.items, warnings };
+    return { query, engine: best.engine, results: best.items, warnings };
   }
-  return { query: options.query, engine: null, results: [], warnings };
+  if (best) warnings.push("no relevant results: rephrase with more specific terms, add site:<domain>, or browser_fetch a known URL");
+  return { query, engine: null, results: [], warnings };
+}
+
+export function sharesAnyTerm(query: string, items: readonly SearchResultItem[]): boolean {
+  const terms = queryTerms(query);
+  return items.some(item => { const text = `${item.title} ${item.snippet} ${item.url}`.toLowerCase(); return terms.some(term => text.includes(term)); });
 }

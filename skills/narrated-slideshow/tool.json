@@ -1,0 +1,96 @@
+{
+  "entry": "scripts/maker.py",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "text": {
+        "type": "string",
+        "description": "Naskah atau konten narasi yang akan disuarakan AI (minimal 1 kalimat).",
+        "minLength": 1,
+        "maxLength": 2000
+      },
+      "title": {
+        "type": "string",
+        "description": "Judul besar atau hook headline di bagian atas video.",
+        "maxLength": 160
+      },
+      "voice": {
+        "type": "string",
+        "enum": [
+          "id-ID-ArdiNeural",
+          "id-ID-GadisNeural",
+          "en-US-ChristopherNeural",
+          "en-US-JennyNeural"
+        ],
+        "default": "id-ID-ArdiNeural"
+      },
+      "aspect_ratio": {
+        "type": "string",
+        "enum": [
+          "9:16",
+          "16:9",
+          "1:1"
+        ],
+        "default": "9:16"
+      },
+      "theme": {
+        "type": "string",
+        "enum": [
+          "dark_purple",
+          "cyberpunk_neon",
+          "deep_blue",
+          "clean_dark",
+          "sunset_gradient"
+        ],
+        "default": "clean_dark"
+      },
+      "rate": {
+        "type": "string",
+        "default": "+0%",
+        "pattern": "^[+-](?:[0-9]|[1-4][0-9]|50)%$"
+      },
+      "scenes": {
+        "type": "array",
+        "maxItems": 12,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "Existing workspace raster image; not generated automatically"
+            },
+            "caption": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        }
+      },
+      "palette": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bg": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "accent": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "text": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          }
+        }
+      }
+    },
+    "required": [
+      "text"
+    ]
+  }
+}

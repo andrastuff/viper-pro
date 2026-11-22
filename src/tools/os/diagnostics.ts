@@ -1,206 +1,36 @@
 import os from "node:os";
-import { exec } from "node:child_process";
-import { promisify } from "node:util";
 import { detectOs } from "./detector.js";
-import type { NetStatResult, NetStatSocket, ServiceStatusResult, SystemStatsResult } from "./types.js";
-
-const execAsync = promisify(exec);
-
+import { executeProgram, executeShell } from "./shell.js";
+import { diskLines, posixSockets, windowsDisks, windowsSockets } from "./diagnostic-parsers.js";
+import type { NetStatResult, ServiceStatusResult, SystemStatsResult } from "./types.js";
 export async function getSystemStats(): Promise<SystemStatsResult> {
-  const osInfo = await detectOs();
-  const totalMemoryBytes = os.totalmem();
-  const freeMemoryBytes = os.freemem();
-  const usedMemoryBytes = totalMemoryBytes - freeMemoryBytes;
-  const memoryUsagePercent = Math.round((usedMemoryBytes / totalMemoryBytes) * 100);
-
-  const cpuCores = os.cpus().length;
-  const cpuLoadAvg = os.loadavg();
-
-  let diskStats: SystemStatsResult["diskStats"];
-
-  if (osInfo.platform === "win32") {
-    try {
-      const { stdout } = await execAsync(
-        'powershell.exe -NoProfile -Command "Get-PSDrive -PSProvider FileSystem | Select-Object Name, Used, Free | ConvertTo-Json"',
-      );
-      const parsed = JSON.parse(stdout);
-      const items = Array.isArray(parsed) ? parsed : [parsed];
-      diskStats = items.map((drive: { Name: string; Used: number; Free: number }) => {
-        const total = (drive.Used || 0) + (drive.Free || 0);
-        const usedGb = ((drive.Used || 0) / (1024 ** 3)).toFixed(1);
-        const freeGb = ((drive.Free || 0) / (1024 ** 3)).toFixed(1);
-        const totalGb = (total / (1024 ** 3)).toFixed(1);
-        const percent = total > 0 ? Math.round(((drive.Used || 0) / total) * 100) : 0;
-        return {
-          filesystem: `${drive.Name}:`,
-          size: `${totalGb} GB`,
-          used: `${usedGb} GB`,
-          available: `${freeGb} GB`,
-          usePercent: `${percent}%`,
-          mountedOn: `${drive.Name}:\\`,
-        };
-      });
-    } catch {
-      // Disk query fallback
-    }
-  } else if (osInfo.platform === "linux") {
-    try {
-      const { stdout } = await execAsync("df -hP");
-      const lines = stdout.trim().split("\n").slice(1);
-      diskStats = lines.map((line) => {
-        const parts = line.split(/\s+/);
-        return {
-          filesystem: parts[0] ?? "",
-          size: parts[1] ?? "",
-          used: parts[2] ?? "",
-          available: parts[3] ?? "",
-          usePercent: parts[4] ?? "",
-          mountedOn: parts[5] ?? "",
-        };
-      });
-    } catch {
-      // df fallback
-    }
-  }
-
-  return {
-    platform: `${osInfo.platform} (${osInfo.distro || osInfo.release})`,
-    cpuCores,
-    cpuLoadAvg,
-    totalMemoryBytes,
-    freeMemoryBytes,
-    memoryUsagePercent,
-    diskStats,
-  };
+  const info = await detectOs(); const total = os.totalmem(), free = os.freemem();
+  return { platform: info.platform + " (" + (info.distro || info.release) + ")", cpuCores: os.cpus().length, cpuLoadAvg: os.loadavg(),
+    totalMemoryBytes: total, freeMemoryBytes: free, memoryUsagePercent: Math.round((total - free) / total * 100), diskStats: await disks() };
 }
-
+async function disks() {
+  try {
+    const windows = process.platform === "win32";
+    const result = windows ? await executeShell("Get-PSDrive -PSProvider FileSystem | Select-Object Name,Used,Free | ConvertTo-Json", { timeoutMs: 10000 })
+      : await executeProgram("df", ["-hP"], { timeoutMs: 10000 });
+    if (result.exitCode !== 0) return undefined;
+    return windows ? windowsDisks(result.stdout) : diskLines(result.stdout);
+  } catch { return undefined; }
+}
 export async function getNetStat(filter: "listening" | "all" = "listening"): Promise<NetStatResult> {
-  const osInfo = await detectOs();
-  const sockets: NetStatSocket[] = [];
-
-  if (osInfo.platform === "win32") {
-    try {
-      // Use netstat -ano on Windows
-      const { stdout } = await execAsync("netstat -ano");
-      const lines = stdout.split("\n");
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith("TCP") && !trimmed.startsWith("UDP")) continue;
-        const parts = trimmed.split(/\s+/);
-        const protocol = parts[0] ?? "";
-        const local = parts[1] ?? "";
-        const state = protocol === "TCP" ? parts[3] ?? "" : "";
-        const pidStr = protocol === "TCP" ? parts[4] : parts[3];
-        const pid = Number.parseInt(pidStr ?? "0", 10);
-
-        if (filter === "listening" && protocol === "TCP" && state !== "LISTENING") {
-          continue;
-        }
-
-        const colonIdx = local.lastIndexOf(":");
-        const localAddress = colonIdx > 0 ? local.substring(0, colonIdx) : local;
-        const localPort = colonIdx > 0 ? Number.parseInt(local.substring(colonIdx + 1), 10) : 0;
-
-        sockets.push({
-          protocol,
-          localAddress,
-          localPort,
-          state,
-          pid: Number.isNaN(pid) ? undefined : pid,
-        });
-      }
-    } catch {
-      // Fallback
-    }
-  } else if (osInfo.platform === "linux") {
-    try {
-      // Use ss -tuln on Linux
-      const cmd = filter === "listening" ? "ss -tuln" : "ss -tuan";
-      const { stdout } = await execAsync(cmd);
-      const lines = stdout.split("\n").slice(1);
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        const parts = trimmed.split(/\s+/);
-        const protocol = parts[0] ?? "";
-        const state = parts[1] ?? "";
-        const local = parts[4] ?? "";
-
-        const colonIdx = local.lastIndexOf(":");
-        const localAddress = colonIdx > 0 ? local.substring(0, colonIdx) : local;
-        const localPort = colonIdx > 0 ? Number.parseInt(local.substring(colonIdx + 1), 10) : 0;
-
-        sockets.push({
-          protocol,
-          localAddress,
-          localPort,
-          state,
-        });
-      }
-    } catch {
-      // Fallback
-    }
-  }
-
-  return {
-    sockets,
-    totalCount: sockets.length,
-  };
+  if (filter !== "listening" && filter !== "all") throw new Error("Invalid socket filter");
+  const windows = process.platform === "win32";
+  const result = await executeProgram(windows ? "netstat.exe" : "ss", windows ? ["-ano"] : ["-H", filter === "listening" ? "-lntu" : "-antu"], { timeoutMs: 10000, maxBufferBytes: 65536 });
+  if (result.exitCode !== 0) throw new Error("Socket inspection unavailable");
+  const sockets = windows ? windowsSockets(result.stdout, filter === "listening") : posixSockets(result.stdout);
+  return { sockets: sockets.slice(0, 200), totalCount: sockets.length, truncated: Boolean(result.truncated) || sockets.length > 200 };
 }
-
 export async function getServiceStatus(serviceName: string): Promise<ServiceStatusResult> {
-  const osInfo = await detectOs();
-  const cleanName = serviceName.replace(/[^a-zA-Z0-9_\-.]/g, "");
-
-  if (osInfo.platform === "win32") {
-    try {
-      const { stdout } = await execAsync(
-        `powershell.exe -NoProfile -Command "Get-Service -Name '${cleanName}' | Select-Object Name, Status | ConvertTo-Json"`,
-      );
-      const parsed = JSON.parse(stdout);
-      const statusText = String(parsed.Status || "").toLowerCase();
-      let status: ServiceStatusResult["status"] = "unknown";
-      if (statusText === "running" || statusText === "4") status = "active";
-      else if (statusText === "stopped" || statusText === "1") status = "inactive";
-
-      return {
-        serviceName: cleanName,
-        status,
-        details: `Windows Service: ${parsed.Name} is ${parsed.Status}`,
-      };
-    } catch (error) {
-      return {
-        serviceName: cleanName,
-        status: "not_found",
-        details: `Service not found or inaccessible: ${(error as Error).message}`,
-      };
-    }
-  } else if (osInfo.platform === "linux") {
-    try {
-      const { stdout } = await execAsync(`systemctl is-active ${cleanName}`);
-      const trimmed = stdout.trim();
-      let status: ServiceStatusResult["status"] = "unknown";
-      if (trimmed === "active") status = "active";
-      else if (trimmed === "inactive") status = "inactive";
-      else if (trimmed === "failed") status = "failed";
-
-      return {
-        serviceName: cleanName,
-        status,
-        details: `Linux systemd service '${cleanName}' state: ${trimmed}`,
-      };
-    } catch (error) {
-      return {
-        serviceName: cleanName,
-        status: "not_found",
-        details: `Failed to query systemctl: ${(error as Error).message}`,
-      };
-    }
-  }
-
-  return {
-    serviceName: cleanName,
-    status: "unknown",
-    details: `Unsupported platform: ${osInfo.platform}`,
-  };
+  if (!/^[a-zA-Z0-9_.@-]{1,128}$/.test(serviceName)) throw new Error("Invalid service name");
+  const windows = process.platform === "win32";
+  const result = windows ? await executeShell(`(Get-Service -Name '${serviceName}').Status.ToString()`, { timeoutMs: 10000 })
+    : await executeProgram("systemctl", ["is-active", "--", serviceName], { timeoutMs: 10000 });
+  const value = result.stdout.trim().toLowerCase();
+  const states: Record<string, ServiceStatusResult["status"]> = { running: "active", stopped: "inactive", active: "active", inactive: "inactive", failed: "failed", unknown: "not_found" };
+  return { serviceName, status: states[value] ?? "unknown", details: result.exitCode === 0 ? value : "Service status not confirmed; it may be inactive, absent or inaccessible" };
 }

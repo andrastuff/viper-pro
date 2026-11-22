@@ -1,109 +1,36 @@
 import os from "node:os";
 import fs from "node:fs/promises";
-import { exec } from "node:child_process";
-import { promisify } from "node:util";
+import { execFile } from "node:child_process";
+import { shellEnvironment } from "./shell-environment.js";
 import type { OsFingerprint } from "./types.js";
-
-const execAsync = promisify(exec);
-
-let cachedFingerprint: OsFingerprint | undefined;
-
-export async function detectOs(forceRefresh: boolean = false): Promise<OsFingerprint> {
-  if (cachedFingerprint !== undefined && !forceRefresh) {
-    return cachedFingerprint;
-  }
-
-  const rawPlatform = os.platform();
-  const platform = rawPlatform === "win32" || rawPlatform === "linux" || rawPlatform === "darwin"
-    ? rawPlatform
-    : "unknown";
-
-  const release = os.release();
-  const arch = os.arch();
-  const hostname = os.hostname();
-  const uptimeSeconds = Math.floor(os.uptime());
-  const userInfo = os.userInfo();
-  const user = userInfo.username || "unknown";
-
-  let isWindows11 = false;
-  let isLinux = platform === "linux";
-  let distro: string | undefined;
-  let distroVersion: string | undefined;
-  let isRootOrAdmin = false;
-  let defaultShell = "";
-  const availableShells: string[] = [];
-
-  if (platform === "win32") {
-    // Windows 11 build number is >= 22000 (kernel release 10.0.22000+)
-    const parts = release.split(".");
-    const buildNumber = Number.parseInt(parts[2] ?? "0", 10);
-    isWindows11 = buildNumber >= 22000;
-
-    // Check powershell availability
-    defaultShell = "powershell.exe";
-    availableShells.push("powershell.exe", "cmd.exe");
-    try {
-      await execAsync("pwsh -v");
-      availableShells.unshift("pwsh.exe");
-      defaultShell = "pwsh.exe";
-    } catch {
-      // pwsh not installed, fallback to powershell.exe
-    }
-
-    // Windows admin check via fltmc
-    try {
-      await execAsync("fltmc");
-      isRootOrAdmin = true;
-    } catch {
-      isRootOrAdmin = false;
-    }
-  } else if (platform === "linux") {
-    defaultShell = "/bin/bash";
-    availableShells.push("/bin/sh");
-    try {
-      await fs.access("/bin/bash");
-      availableShells.unshift("/bin/bash");
-    } catch {
-      defaultShell = "/bin/sh";
-    }
-
-    // Read /etc/os-release on Linux (Ubuntu, Debian, etc.)
-    try {
-      const osReleaseContent = await fs.readFile("/etc/os-release", "utf-8");
-      const lines = osReleaseContent.split("\n");
-      for (const line of lines) {
-        if (line.startsWith("NAME=")) {
-          distro = line.replace(/^NAME=["']?|["']?$/g, "").trim();
-        } else if (line.startsWith("VERSION_ID=")) {
-          distroVersion = line.replace(/^VERSION_ID=["']?|["']?$/g, "").trim();
-        }
-      }
-    } catch {
-      distro = "Linux Generic";
-    }
-
-    isRootOrAdmin = typeof process.getuid === "function" ? process.getuid() === 0 : false;
-  } else {
-    defaultShell = "/bin/sh";
-    availableShells.push("/bin/sh");
-  }
-
-  const result: OsFingerprint = {
-    platform,
-    release,
-    arch,
-    isWindows11,
-    isLinux,
-    distro,
-    distroVersion,
-    user,
-    isRootOrAdmin,
-    defaultShell,
-    availableShells,
-    hostname,
-    uptimeSeconds,
-  };
-
-  cachedFingerprint = result;
-  return result;
+let cached: OsFingerprint | undefined;
+export async function detectOs(forceRefresh = false): Promise<OsFingerprint> {
+  if (cached && !forceRefresh) return { ...cached, uptimeSeconds: Math.floor(os.uptime()) };
+  const platform = supported(os.platform()); const release = os.release();
+  const details = platform === "win32" ? await windows(release) : await unix(platform);
+  cached = { platform, release, arch: os.arch(), hostname: os.hostname(), uptimeSeconds: Math.floor(os.uptime()),
+    user: os.userInfo().username, isLinux: platform === "linux", ...details };
+  return cached;
+}
+function supported(value: string): OsFingerprint["platform"] {
+  return value === "win32" || value === "linux" || value === "darwin" ? value : "unknown";
+}
+async function probe(command: string, args: string[]) {
+  return new Promise<boolean>(resolve => execFile(command, args, { timeout: 2000, windowsHide: true, env: shellEnvironment() }, error => resolve(!error)));
+}
+async function windows(release: string) {
+  const pwsh = await probe("pwsh.exe", ["-NoProfile", "-Version"]);
+  return { isWindows11: Number(release.split(".")[2]) >= 22000, isRootOrAdmin: await probe("fltmc.exe", []),
+    defaultShell: pwsh ? "pwsh.exe" : "powershell.exe", availableShells: pwsh ? ["pwsh.exe", "powershell.exe", "cmd.exe"] : ["powershell.exe", "cmd.exe"] };
+}
+async function unix(platform: string) {
+  const bash = await fs.access("/bin/bash").then(() => true, () => false);
+  const info = platform === "linux" ? await distribution() : {};
+  return { isWindows11: false, isRootOrAdmin: typeof process.getuid === "function" && process.getuid() === 0,
+    defaultShell: bash ? "/bin/bash" : "/bin/sh", availableShells: bash ? ["/bin/bash", "/bin/sh"] : ["/bin/sh"], ...info };
+}
+async function distribution() {
+  const text = await fs.readFile("/etc/os-release", "utf8").catch(() => "");
+  const values = new Map(text.split("\n").map(line => { const index = line.indexOf("="); return [line.slice(0, index), line.slice(index + 1).replace(/^["']|["']$/g, "")]; }));
+  return { distro: values.get("NAME") ?? "Linux", distroVersion: values.get("VERSION_ID") };
 }

@@ -15,6 +15,7 @@ export interface OsFingerprint {
 }
 
 export interface ShellExecOptions {
+  readonly signal?: AbortSignal | undefined;
   readonly cwd?: string | undefined;
   readonly timeoutMs?: number | undefined;
   readonly maxBufferBytes?: number | undefined;
@@ -22,6 +23,8 @@ export interface ShellExecOptions {
 }
 
 export interface ShellExecResult {
+  readonly cancelled?: boolean;
+  readonly truncated?: boolean;
   readonly command: string;
   readonly stdout: string;
   readonly stderr: string;
@@ -40,7 +43,8 @@ export interface FileReadOptions {
 export interface FileReadResult {
   readonly path: string;
   readonly content: string;
-  readonly totalLines: number;
+  readonly totalLines: number | null;
+  readonly sha256?: string;
   readonly startLine: number;
   readonly endLine: number;
   readonly truncated: boolean;
@@ -48,6 +52,7 @@ export interface FileReadResult {
 }
 
 export interface FileWriteOptions {
+  readonly expectedSha256?: string | undefined;
   readonly path: string;
   readonly content: string;
   readonly overwrite?: boolean | undefined;
@@ -58,18 +63,41 @@ export interface FileWriteResult {
   readonly bytesWritten: number;
   readonly created: boolean;
   readonly overwritten: boolean;
+  /** Digest of the bytes now on disk; usable directly as expectedSha256 for the next edit or python_execute. */
+  readonly sha256: string;
+  readonly totalLines: number;
 }
 
-export interface FileEditOptions {
-  readonly path: string;
+export interface FileEditOperation {
   readonly target: string;
   readonly replacement: string;
+  readonly replaceAll?: boolean | undefined;
 }
+
+/** Exactly one mode: single target, atomic batch `edits`, or line range `startLine`..`endLine`. */
+export interface FileEditOptions {
+  readonly expectedSha256?: string | undefined;
+  readonly replaceAll?: boolean | undefined;
+  readonly path: string;
+  readonly target?: string | undefined;
+  readonly replacement?: string | undefined;
+  readonly edits?: readonly FileEditOperation[] | undefined;
+  /** 1-based inclusive range. endLine = startLine - 1 inserts before startLine without removing lines. */
+  readonly startLine?: number | undefined;
+  readonly endLine?: number | undefined;
+}
+
+export interface FileEditSnippet { readonly startLine: number; readonly endLine: number; readonly text: string }
 
 export interface FileEditResult {
   readonly path: string;
   readonly replacementsCount: number;
   readonly diffSummary: string;
+  readonly sha256: string;
+  readonly totalLines: number;
+  readonly unchanged: boolean;
+  /** Post-edit excerpts with line numbers so the edit can be verified without re-reading the file. */
+  readonly snippets: readonly FileEditSnippet[];
 }
 
 export interface DirectoryItem {
@@ -145,6 +173,7 @@ export interface NetStatSocket {
 }
 
 export interface NetStatResult {
+  readonly truncated?: boolean;
   readonly sockets: readonly NetStatSocket[];
   readonly totalCount: number;
 }

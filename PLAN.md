@@ -89,24 +89,23 @@ To prevent slash confusion between Windows (`D:\Development\App`) and Linux (`/a
 
 ---
 
-## 4. Competitive Matrix: Viper Pro vs. Hermes
+## 4. Verified capability status (audit)
 
-| Dimension | Hermes Agent (Nous Research) | Viper Pro (`viper-engine` + Pro Host) |
-| :--- | :--- | :--- |
-| **Core Architecture** | Python monolithic script runtime. | **TypeScript Host Orchestrator** + Polyglot Sandboxes (best of both worlds). |
-| **OS Awareness** | Hardcoded generic bash calls (often fails on Windows). | **Dual-Platform Native**: Auto-detects Linux server vs. Windows 11 local workstation. |
-| **Skills Ecosystem** | Bespoke Python function bindings only. | **Universal Skill Engine**: Drop-in compatible with standard `SKILL.md` + scripts (Python, Bash, JS) from GitHub. |
-| **Self-Evolution** | Static toolset; cannot create permanent capabilities. | **Autonomous Toolmaker**: Autonomously writes, verifies, and saves new `skills/` for permanent use in future runs. |
-| **Persistence & Durability** | Ephemeral, in-memory or raw SQLite. Session dies if terminal/process restarts. | **Transactional PostgreSQL Checkpoints**: Runs can pause, wait for input, resume, and replay across server restarts. |
-| **Session Control** | All-or-nothing (kill on mistake and restart from step 1). | **Time-Travel Debugger & Mid-Flight Whisper**: Rewind to step $N$, edit instructions, and steer live runs mid-flight. |
-| **Execution Sandboxing** | Direct execution on host (`subprocess.run`), high risk of accidental damage or prompt injection. | **Containerized Sandbox Isolation**: Commands run inside isolated Docker workspaces with strict resource bounds. |
-| **Safety & Governance** | Naive auto-execution or coarse yes/no terminal prompts. | **Fine-Grained Policy Engine**: High-risk operations (destructive edits, external calls) require explicit approval cards. |
-| **Cost & Latency** | Static single model for all queries (wasteful). | **Cognitive Tiering Router**: Cheap/fast models for mechanical file/grep tasks; reasoning models for complex architecture. |
-| **Error Recovery** | Blind retries or surrender on syntax/runtime traceback errors. | **Self-Healing Verification Loop**: Automatically executes dry-runs, intercepts tracebacks, and repairs code before reporting. |
-| **Memory & Learning** | Stateless across sessions; repeats the same exploratory mistakes. | **Procedural Skill Bank**: Uses built-in `scoped_notes` & `memory_proposals` to distill successful playbooks for instant recall. |
-| **Workspace Safety** | Direct mutations on working directories; no native rollback. | **Git Worktree Time-Travel**: Per-task isolated worktrees with visual diff review and 1-click instant rollback. |
-| **Interface Surface** | Text-only CLI / terminal output. | **Dual Surface**: Rich Web Canvas (Interactive artifacts, live Plotly/Mermaid charts, terminal viewer) + Developer CLI. |
-| **Concurrency & Workers** | Single-threaded Python event loop; hard to orchestrate parallel tasks. | **Asynchronous MCP Subagent Spawning** + Durable lease locking with fenced acquisition. |
+Outperforming Hermes is a target, not a measured result. The previous comparison table mixed aspirations with unsupported competitor claims; it is intentionally replaced by implementation status.
+
+| Capability | Current evidence | Remaining gate |
+| --- | --- | --- |
+| Durable engine/host | Packaged engine, PostgreSQL checkpoints, replay, scoped connections and singleton guard | Scenario-level evaluation with real models |
+| OS suite | Windows-native process, file, shell and cancellation tests | Native Linux runtime verification |
+| Universal skills | YAML/SKILL.md, explicit schemas, reviewed package revisions, polyglot runners | Not a guarantee that every third-party ecosystem is drop-in compatible |
+| Python analysis | Real NumPy/pandas/SciPy/matplotlib computations and typed UI charts | Managed stateful kernels implemented in Phase 5; live Docker verification pending |
+| Adaptive sandbox | Native bounded execution and Docker lifecycle contract tests | Live Docker isolation/cancellation verification; native is NOT OS isolation |
+| Memory | Engine user memory plus reviewed procedural recipes with provenance | Recipes remain user assertions; no automatic executable skill promotion |
+| Interfaces | Existing shared web UI and typed charts | Dedicated CLI/workspace/time-travel are future phases |
+| Model routing/self-evolution | Planned | Not implemented or benchmarked |
+| Web research / browser | Python prototype only (`projects/viper-browser`), verified fetch/search/screenshot/SSRF guard | Phase 10: native TS tools, extraction quality, search fallback, tests |
+
+Detailed audit evidence and limitations must be read before promoting phase checkboxes to production readiness.
 
 ---
 
@@ -198,32 +197,50 @@ flowchart TD
   - Test suite directly executable on the local Windows 11 laptop to verify all OS tools pass before deployment.
 
 ### Phase 3: Universal Skill Engine `[P1 - NEXT]`
-- [ ] **3.1. Skill Directory Scanner (`src/skills/loader.ts`)**:
-  - Scan `skills/*/SKILL.md`, parse YAML frontmatter (name, description, tags, schema).
-- [ ] **3.2. Polyglot Script Runner (`src/skills/runner.ts`)**:
-  - Dispatch skill execution to corresponding runner (Node.js for `.js/.ts`, Python runner for `.py`, Bash runner for `.sh`).
-- [ ] **3.3. Open-Source Compatibility Test**:
+- [x] **3.1. Skill Directory Scanner (`src/skills/loader.ts` & `frontmatter.ts`)**:
+  - Scan `skills/*/SKILL.md`, parse YAML/JSON frontmatter (name, description, tags, schema, version).
+- [x] **3.2. Polyglot Script Runner (`src/skills/runner.ts`)**:
+  - Dispatch skill execution to corresponding runner (Node.js for `.js/.ts`, Python runner for `.py`, PowerShell for `.ps1`, Bash runner for `.sh`, SQL for `.sql`).
+- [x] **3.3. Open-Source Compatibility Test & Production Starter Skill**:
   - Verify importing standard GitHub/Claude skills into `skills/`.
+  - Built & verified production-ready starter skill: `skills/postgres-doctor/` with live PostgreSQL healthcheck, connection inspection, and bounded diagnostic statistics (not a measured bloat diagnosis).
+  - Exposed 3 MCP tools: `skill_list` (read-only discovery), `skill_read` (read-only SOP viewer), `skill_execute` (safe execution).
+  - Test suite verified with `scripts/test-skills.mjs`.
 
-### Phase 4: Containerized Sandbox Isolation `[P1 - NEXT]`
-- [ ] **4.1. Dockerized Sandbox Runner**:
-  - Wrap `os_shell_exec` and script execution inside an isolated ephemeral Docker container with resource limits (RAM/CPU).
-- [ ] **4.2. Workspace Mount**:
-  - Mount persistent workspace volume (`/workspace`) inside container.
+### Phase 4: Containerized & Adaptive Dual-Engine Sandbox Isolation `[P1 - NEXT]`
+- [x] **4.1. Adaptive Sandbox Runner (`src/sandbox/adaptive-runner.ts`)**:
+  - Dual-Engine Router: Auto-detects Docker daemon. If Docker is active (production server), routes to containerized runner. If Docker is unavailable (laptop dev), gracefully falls back to Native Bounded Sandbox.
+- [x] **4.2. Dockerized Sandbox Runner (`src/sandbox/docker-engine.ts`)**:
+  - Ephemeral container execution (`docker run --rm`) with persistent workspace mount (`/workspace`), memory limit (`2g`), CPU limit (`2.0`), PID limit, and container kill on abort/timeout.
+- [x] **4.3. Native Bounded Sandbox Runner (`src/sandbox/native-engine.ts`)**:
+  - Workspace path/cwd checks (not a boundary for arbitrary native commands), execution timeouts, buffer limits (16KB default, 64KB maximum per stream), and environment sanitization (blocking host credentials & API keys).
+- [x] **4.4. MCP Tools & Verification**:
+  - Exposed `sandbox_info` (read-only capability inspector) and `sandbox_exec` (safe sandboxed command runner).
+  - Native and Docker lifecycle contract tests pass; live Docker execution is a separate release gate.
+  - [ ] Verify isolation, mounted workspace writes, timeout/abort cleanup and restart on an actual Docker daemon.
 
-### Phase 5: Python Interactive Simulator Kernel `[P2 - EXPANSION]`
-- [ ] **5.1. Python Simulator MCP Service**:
-  - Pre-install core computational stack: `numpy`, `scipy`, `pandas`, `sympy`, `matplotlib`, `torch`.
-- [ ] **5.2. Stateful Kernel Tools**:
-  - `python_exec`, `python_simulate`, and visual chart return artifacts.
-- [ ] **5.3. Self-Healing Closed Loop**:
-  - Intercept traceback on error and auto-correct before reporting.
+### Phase 5: Creative Python Workspace & Persistent Environments
+- [x] **5.1. General creative runtime, no skill prerequisite**: managed Python code/file execution, persistent per-project venvs and project directories; short inline code and modular scripts with content hashes.
+- [x] **5.2. Dependency manager**: constrained wheel installation, persistent pip cache and package locks, auto/approval/disabled policy, versioned atomic environment publication and rollback on failure. Core Viper .venv remains separate.
+- [x] **5.3. Stateful kernels**: explicit reusable kernel IDs, bounded concurrency/output/idle lifetime/timeouts, cleanup on cancel/shutdown and honest state-loss reporting. Project files/dependencies persist across host restart; kernel memory does not.
+- [x] **5.4. Native and Docker backend contracts**: auto follows mandatory isolation; Docker uses a configured local Python image, deterministic mount paths, no execution network, resource controls and confirmed task-owned cleanup. No silent native fallback.
+- [x] **5.5. Tool-driven correction loop**: bounded traceback/installer diagnostics allow the agent to repair and verify code. No invisible retries or automatic re-execution of uncertain effects.
+- [x] **5.6. Optional skill selection**: video-maker renamed narrated-slideshow; supplied scenes/images/palette replace forced studio branding. Skills are recipes, not capability limits. Real code creates animation without a skill.
+- [x] **5.7. Offline and PostgreSQL validation**: real native package install/reuse, restart persistence, GIF creation, script/revision conflicts, error repair, output bounds, cancellation/idle cleanup, MCP and durable approval accept/reject.
+- [ ] **Release gate**: run Docker kernels/installation/cancellation on actual target Linux/Docker; contract tests do not certify a live container.
+- [ ] **Separate integration**: authenticated owner-scoped browser artifact/video delivery and live model quality evaluation remain outside this implementation. No claim of professional character animation from the slideshow recipe.
 
-### Phase 6: Procedural Memory & Git Time-Travel Sandbox `[P2 - EXPANSION]`
-- [ ] **6.1. Skill Bank Integration**:
-  - Hook into `viper_engine.scoped_notes` and `viper_engine.memory_proposals` to store verified operational recipes.
-- [ ] **6.2. Git Worktree Manager**:
-  - Implement `git_worktree_create(branch)`, `git_worktree_diff()`, and `git_worktree_rollback()`.
+### Phase 6: Reviewed Procedural Memory & Experimental Worktrees
+- [x] **6.1. Procedural Bank Integration**:
+  - Use public engine learning/recall services backed by the existing memory_notes/memory_proposals schema; the old scoped_notes placeholder was not an actual packaged table. No direct writes or new migrations.
+  - Outcome discovery, current feedback, structured candidate proposals, exact user-confirmed review, bounded on-demand search/read and provenance checks. Disputed/current-feedback and note-revision mismatches exclude recipes from retrieval.
+  - Scope comes from engine-issued internal credentials, not model-supplied actor/tenant fields. Feedback/review always require approval. Disable tools with VIPER_PROCEDURES_ENABLED=false without deleting stored notes.
+- [x] **6.2. Git Worktree Manager**:
+  - os_git_worktree_create/list/diff/rollback: owned worktrees, unique branches, dirty-source snapshots, local storage exclusion, bounded diffs, preview-first reversible file rollback and registration/branch/path revalidation. Main HEAD/index/source remain unchanged.
+  - No automatic merge/deletion. Worktrees share Git metadata and are not OS isolation; native Git is rejected under mandatory Docker policy.
+- [x] **6.3. Validation**: local component/HTTP/real-Git tests and isolated PostgreSQL learning lifecycle plus durable worker-to-scoped-MCP retrieval. See docs/handoffs/PHASE6-INTEGRATED.md and artifacts/phase6-* evidence.
+- [ ] **Separate UI enhancement**: dedicated recipe review editor (current generic approval works; exact candidate text still needs an explicit user message).
+- [ ] **Release gates**: live Docker/native Linux/provider validation remain open from Phase 5; no professional-animation or competitor benchmark claim.
 
 ### Phase 7: Cognitive Tiering & Model-Agnostic Router `[P3 - ADVANCED]`
 - [ ] **7.1. Smart Model Router**:
@@ -250,6 +267,65 @@ flowchart TD
   - Collaborative pair-programming URL.
 - [ ] **9.4. 100% Air-Gapped Local Stack**:
   - Zero-internet operation with local models via Ollama/vLLM.
+
+### Phase 10: Web Research & Browser Control `[P1 - NEXT]` (proposal, open for discussion)
+Goal: let Viper find and read up-to-date references on the internet (docs, changelogs, issues, articles) via native MCP tools, not ad-hoc python_execute scripts.
+Status: PROPOSED. Python prototype verified 2026-11-22: `projects/viper-browser/browse.py` (+ PROGRESS.md). No viper-pro source changed yet.
+
+**Prototype findings (input for this phase)**
+- Installed Microsoft Edge via `channel: "msedge"` works headless on Windows 11 ARM64 (no Chromium download needed).
+- Bing HTML scraping is fragile: one query returned unrelated Google Play help pages with empty titles; DuckDuckGo HTML failed with `ERR_CERT_COMMON_NAME_INVALID` (likely ISP). Certificate errors must NOT be bypassed.
+- Raw `innerText` repeats carousel content 3x -> readable extraction + dedupe needed.
+- Calling it through python_execute costs many steps (path setup, kernel, tool not loaded) -> native tools needed.
+- SSRF guard (DNS resolve + per-request route check, incl. redirects) blocked localhost, 127.0.0.1, 192.168.x, file://, 169.254.169.254.
+
+**10.1. Runtime: `playwright-core` (Node, TypeScript)**
+- [x] Add `playwright-core` (not `playwright`: no bundled browser download) + `jsdom`, `@mozilla/readability`, `turndown`.
+- [x] Browser resolution: `VIPER_BROWSER_EXECUTABLE` -> `msedge` channel -> `chrome` channel -> Chromium -> clear error with setup hint.
+- [x] `src/browser/pool.ts`: one shared browser process, fresh ephemeral `BrowserContext` per call (no cookies/profile), idle shutdown (60s timer), max concurrent pages, cancellation via AbortSignal, timeouts from `src/config/limits.ts`.
+
+**10.2. Tool surface (`src/tools/os/registry/browser.ts`, logic in `src/browser/*`)**
+
+| Tool | Purpose | Key parameters | Policy | Status |
+| --- | --- | --- | --- | --- |
+| `web_search` | Search the web with Bing unwrap & DuckDuckGo fallback + quality check | `query`, `maxResults?`, `site?`, `engine?` | auto (read-only) | Done |
+| `browser_fetch` | Open URL, return readable content via JSDOM Readability + Turndown with token pagination | `url`, `format?`, `offset?`/`maxChars?`, `renderJs?` | auto (read-only) | Done |
+| `browser_extract` | Structured extraction from a page (links, tables, code, headings, metadata) | `url`, `what` | auto | Done |
+| `web_read_document` | Read documents (JSON, XML, text, markdown) by URL with size cap | `url`, `maxChars?` | auto | Done |
+| `browser_screenshot` | PNG of page/element to `output/browser/` | `url`, `name?`, `selector?`, `fullPage?` | auto | Done |
+| `web_research` (later) | search -> fetch top N -> deduped excerpts with citations | `question`, `maxSources?`, `site?` | auto; built only from the tools above | Planned |
+| `browser_session_open/act/snapshot/close` | Multi-step interaction: click, fill, select, scroll, press, wait, back | `sessionId`, `actions[]` | **requires_approval** for submit/login/purchase-like actions; snapshot = accessibility tree, not raw HTML |
+
+- Search engines: provider interface (`src/browser/search/*`). Options: scraping (Bing/DDG/Startpage) and/or API with key (Brave Search, SearXNG self-hosted, Bing API). Result quality check: empty titles, off-topic domains, or zero query-term overlap -> next provider. Report which engine answered and per-engine errors.
+- Readable extraction: Readability-style main content -> Markdown (candidates: `@mozilla/readability` + `linkedom`/`jsdom` + `turndown`; none installed, decide by size/licence). Dedupe repeated blocks, strip nav/footer/cookie banners, keep code blocks and tables.
+- Output contract for every tool: `{ url, finalUrl, status, title, fetchedAt, contentType, content, truncated, nextOffset?, links?, warnings[] }`; content wrapped as `untrusted_web_content`.
+- Optional cache: short TTL disk cache under `.viper/browser-cache/` keyed by URL+options, to save tokens when re-reading.
+
+**10.3. Safety (mandatory before enabling)**
+- [x] SSRF guard in TS: only http/https; resolve DNS and reject non-global IPs (loopback, private, link-local, CGNAT, metadata, IPv6 ULA); check every request via `context.route`, redirects and final URL. A test-only override for local fixtures is config-only (`allowPrivateForTesting`), never a model parameter.
+- [x] Never bypass TLS errors; no `ignoreHTTPSErrors`.
+- [x] Prompt-injection hygiene: web content is data; wrapped as `untrusted_web_content` with explicit warning disclaimer.
+- [x] Downloads disabled except `web_read_document` (size cap up to 32k chars, no execution).
+- [x] No credentials: no persistent profile, ephemeral context closed immediately, no reading the user's browser cookies.
+- [x] Token economy: `offset` and `maxChars` pagination (up to 32k) returning `totalChars`, `truncated`, and `nextOffset`.
+
+**10.4. Validation**
+- [x] Unit: guard (`tests/browser.test.mjs` testing IPv4/IPv6 loopback/RFC1918/link-local/bad protocols), extraction (JSDOM Readability, prompt-injection wrapper, token pagination), registry & tool dispatch.
+
+**10.5. Open questions for other agents**
+1. Search provider: scraping only, or allow an API key (Brave/SearXNG)? Scraping breaks and may violate ToS.
+2. Readability stack: `jsdom` (heavy, accurate) vs `linkedom` (light)? Or extract in-page with `page.evaluate`?
+3. Linux production browser: system Chromium, Playwright download, or run the browser inside the Docker sandbox (preferred for isolation)?
+4. Should `web_research` be a tool or stay a prompt-level procedure?
+5. Retire `projects/viper-browser/browse.py` after 10.4 passes, or keep it as a skill fallback?
+
+**10.6. Order of work**
+1. Guard + pool + `browser_fetch` (with plain HTTP fast path) + tests.
+2. `web_search` with provider fallback + quality check.
+3. `browser_extract`, `web_read_document` (PDF).
+4. `browser_screenshot` (after image viewing is unblocked).
+5. Interactive sessions with approval.
+6. `web_research` and eval.
 
 ---
 

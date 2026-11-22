@@ -1,0 +1,34 @@
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { OS_REGISTRY } from "../tools/os/registry/index.js";
+import { NATIVE_EXECUTION_TOOLS } from "../sandbox/policy.js";
+import { permittedOsTool } from "../workspace/access.js";
+import type { WorkspaceIsolation } from "../sandbox/isolation.js";
+
+const OPERATOR_FIX = "Super-user access is granted by an admin (local single-user mode grants it to the machine's user). Ask the user to request it; never change policy yourself.";
+
+/** Why each host tool is or is not available here; nothing is hidden without a reason and a way to enable it. */
+export function capabilityReport(isolation: WorkspaceIsolation, operator: boolean) {
+  const disabled: { name: string; reason: string; enable: string }[] = [];
+  const enabled: string[] = [];
+  for (const tool of OS_REGISTRY) {
+    if (!permittedOsTool(tool.name, operator)) {
+      disabled.push({ name: tool.name, reason: "Operator role required (host-wide access).", enable: OPERATOR_FIX });
+    } else if (isolation.requireDocker && NATIVE_EXECUTION_TOOLS.has(tool.name)) {
+      disabled.push({ name: tool.name, reason: "Native host execution is refused in this workspace (containers required).",
+        enable: isolation.fix ?? "Containers are mandatory by operator policy." });
+    } else enabled.push(tool.name);
+  }
+  const role = publicRole(isolation.role);
+  return { role, sandbox: { ...isolation, role }, tools: { enabled, disabled } };
+}
+
+/** Product naming: the super user is the "owner" (internally the operator principal). */
+export function publicRole(role: string): "owner" | "user" { return role === "operator" ? "owner" : "user"; }
+
+export function registerStatusTool(server: McpServer, isolation: WorkspaceIsolation, operator: boolean) {
+  server.registerTool("viper_status", {
+    description: "Explain this session's role, sandbox mode/engine (Docker running or not) and which host tools are enabled or disabled, with the reason and how an admin enables them. Call it when a tool seems missing or execution is refused, instead of guessing. Read-only; policy changes are admin config, never agent actions.",
+    inputSchema: z.object({}).strict(), annotations: { readOnlyHint: true },
+  }, async () => ({ structuredContent: capabilityReport(isolation, operator), content: [{ type: "text" as const, text: "Viper status attached." }] }));
+}

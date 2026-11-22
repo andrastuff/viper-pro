@@ -1,0 +1,25 @@
+import { z } from "zod";
+import { define, location } from "./definition.js";
+import { projectCheck } from "../project-check.js";
+import { gitCheckpoint, gitDiff, gitRollback, gitStatus } from "../git.js";
+import { TOOL_TIMEOUT_MAX_MS } from "../../../config/limits.js";
+
+const relativePaths = z.array(z.string().min(1).max(1024)).max(200).optional();
+/** Self-healing loop: os_git_checkpoint -> os_file_edit -> os_project_check -> fix, or os_git_rollback. */
+export const devTools = [
+  define("os_project_check", "Verify code after edits: runs TypeScript typecheck (no emit), node:test files and/or package.json scripts in cwd, returning parsed diagnostics (file, line, column, code, message) and failing tests instead of raw logs. Executes project code natively.",
+    { cwd: location.optional(), checks: z.array(z.enum(["typecheck", "test", "script"])).min(1).max(3).optional(),
+      tests: relativePaths, scripts: z.array(z.string().min(1).max(64)).max(10).optional(), tsconfig: z.string().min(1).max(1024).optional(),
+      timeoutMs: z.number().int().min(1000).max(TOOL_TIMEOUT_MAX_MS).optional() }, false,
+    (args, signal) => projectCheck({ ...args, cwd: args.cwd ?? ".", signal })),
+  define("os_git_status", "Read-only git status of the repository containing cwd (branch, changed/untracked files) plus recent Viper checkpoints.",
+    { cwd: location.optional() }, true, args => gitStatus({ cwd: args.cwd ?? "." })),
+  define("os_git_diff", "Read-only diff of the CURRENT working tree (including untracked, non-ignored files) against a checkpoint name or git revision (default HEAD). stat=true (default) gives a compact summary; stat=false gives the patch.",
+    { cwd: location.optional(), base: z.string().min(1).max(128).optional(), paths: relativePaths, stat: z.boolean().optional(),
+      maxBytes: z.number().int().min(1024).max(65536).optional() }, true, args => gitDiff({ ...args, cwd: args.cwd ?? "." })),
+  define("os_git_checkpoint", "Create a restorable snapshot before risky edits. Stored as refs/viper/checkpoints/<name>; does NOT commit to the branch or touch HEAD, index or files. Ignored files (.env) are excluded.",
+    { cwd: location.optional(), label: z.string().max(80).optional() }, false, args => gitCheckpoint({ ...args, cwd: args.cwd ?? "." })),
+  define("os_git_rollback", "Restore files to a checkpoint (or revision). Use dryRun first. Automatically saves a pre-rollback checkpoint so the rollback can be undone. Files added after the checkpoint are kept unless removeAdded=true.",
+    { cwd: location.optional(), checkpoint: z.string().min(1).max(128), paths: relativePaths, dryRun: z.boolean().optional(), removeAdded: z.boolean().optional() },
+    false, args => gitRollback({ ...args, cwd: args.cwd ?? "." })),
+];

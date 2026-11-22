@@ -1,0 +1,63 @@
+import { assertSchemaReady, createDatabasePool, createEngineLearning, createEngineRecall, runEffortFromDatabase, startEngineHost } from "viper-engine";
+import { ProcedureBank } from "../procedures/bank.js";
+import { ProcedureEvidenceReader } from "../procedures/evidence.js";
+import { createProModelBinding } from "../models/binding.js";
+import type { AppConfig } from "../config/env.js";
+import { createProEngineAdapters, createProHttpOptions } from "./engine-options.js";
+import { authentication, type Authenticate } from "./authentication.js";
+import { ensureOsConnectionForActor, ensureOsMcpServer } from "./provisioning.js";
+import { acquireSingleInstance, type SingleInstanceLock } from "./single-instance.js";
+import { startOsMcpHttpServer } from "../server/os-mcp-server.js";
+import { assertWorkspace } from "./workspace.js";
+import { WorkspaceStore } from "../workspace/store.js";
+import { WorkspaceResourcesPool } from "../workspace/resources.js";
+import { assertProSchema } from "../workspace/schema.js";
+import { EvolutionStore } from "../evolution/store.js";
+import { EvolutionService } from "../evolution/service.js";
+import { evaluator } from "../evolution/evaluation.js";
+import { closeSharedBrowserPool } from "../browser/pool.js";
+
+export interface ProDependencies { readonly createModel?: typeof createProModelBinding; readonly authenticate?: Authenticate }
+export async function startPro(config: AppConfig, dependencies: ProDependencies = {}) {
+  await assertWorkspace(config.workspaceRoot);
+  const auth = authentication(config.access, dependencies.authenticate);
+  const pool = createDatabasePool(config.database);
+  const locks = createDatabasePool({ ...config.database, maxConnections: 1 });
+  locks.on("error", () => undefined);
+  let lock: SingleInstanceLock | undefined;
+  let os: Awaited<ReturnType<typeof startOsMcpHttpServer>> | undefined;
+  let host: Awaited<ReturnType<typeof startEngineHost>> | undefined;
+  const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified);
+  let closing: Promise<void> | undefined;
+  const close = () => closing ??= (async () => {
+    const results = [];
+    for (const work of [() => host?.close(), () => os?.close(), () => workspaces.close(), () => closeSharedBrowserPool(), () => lock?.release(), () => pool.end(), () => locks.end()]) {
+      try { await work(); } catch (error) { results.push(error); }
+    }
+    if (results.length) throw new Error("Pro shutdown failed");
+  })();
+  try {
+    await assertSchemaReady(pool);
+    await assertProSchema(pool);
+    lock = await acquireSingleInstance(() => locks.connect(), config.appId, { waitMs: config.singletonWaitMs });
+    const procedures = config.proceduresEnabled ? new ProcedureBank(createEngineRecall(pool), createEngineLearning(pool), new ProcedureEvidenceReader(pool)) : undefined;
+    const evolution = config.evolution.enabled ? new EvolutionService(config.workspaceRoot, workspaces, new EvolutionStore(pool, workspaces.store), evaluator(config), !config.requireDocker, config.evolution.digest ?? "unconfigured") : undefined;
+    os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces,
+      ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}) });
+    const osMcpUrl = os.url;
+    await ensureOsMcpServer(pool, config.appId, osMcpUrl);
+    const model = (dependencies.createModel ?? createProModelBinding)(config.model, { now: () => Date.now() }, runEffortFromDatabase(pool));
+    const authenticate = async (token: string) => {
+      const identity = await auth.authenticate(token);
+      if (!identity) return undefined;
+      if (identity.tenantId) await ensureOsMcpServer(pool, config.appId, osMcpUrl, identity.tenantId);
+      await ensureOsConnectionForActor(pool, identity.actorId, config.appId, identity.tenantId);
+      return identity;
+    };
+    host = await startEngineHost(pool, { listen: config.listen,
+      http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory),
+      engine: { ...createProEngineAdapters({ config, osMcpUrl, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope }), model } });
+    void lock.lost.then(() => { process.exitCode = 1; return close(); }).catch(() => undefined);
+    return { address: host.address, done: host.done, close };
+  } catch (error) { await close().catch(() => undefined); throw error; }
+}

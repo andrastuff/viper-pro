@@ -1,342 +1,120 @@
 import http from "node:http";
+import { scopedAccess } from "./scoped-access.js";
+import type { TrustedScope } from "viper-engine";
+import type { ProcedureBank } from "../procedures/bank.js";
+import { registerProcedureTools } from "../procedures/mcp.js";
+import { handleMedia } from "./media-route.js";
+import { toolFailure } from "./tool-errors.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { z } from "zod";
-import {
-  checkDockerStatus,
-  detectOs,
-  editFilePrecision,
-  executeInsideContainer,
-  executeShell,
-  getDockerLogs,
-  getNetStat,
-  getServiceStatus,
-  getSystemStats,
-  grepFiles,
-  listDirectory,
-  listDockerContainers,
-  manageDockerCompose,
-  readFileChunk,
-  writeFileAtomic,
-} from "../tools/os/index.js";
+import { OS_REGISTRY, dispatchOsTool } from "../tools/os/index.js";
+import { utf8Prefix } from "../tools/os/files/read.js";
+import type { SkillEngine } from "../skills/index.js";
+import { registerSkillTools } from "../skills/mcp.js";
+import { registerPythonTools } from "../python/mcp.js";
+import type { PythonWorkspace } from "../python/workspace.js";
+import type { JobManager } from "../jobs/manager.js";
+import { registerJobTools } from "../jobs/mcp.js";
+import type { WorkspaceResourcesPool } from "../workspace/resources.js";
+import { permittedOsTool } from "../workspace/access.js";
+import { registerWorkspaceTools } from "../workspace/mcp.js";
+import { routeWorkspace } from "./workspace-routing.js";
+import type { EvolutionService } from "../evolution/service.js";
+import { registerEvolutionTools } from "../evolution/mcp.js";
+import { assertWorkspaceExecution } from "../workspace/security.js";
+import { registerStatusTool } from "./status-tool.js";
 
-function formatError(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
-  return {
-    isError: true,
-    content: [{ type: "text" as const, text: `Tool Error: ${message}` }],
-  };
+export interface OsSuiteOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
+  readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService }
+function formatted(value: unknown) {
+  const result = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : { value };
+  const text = JSON.stringify(result);
+  const bounded = Buffer.byteLength(text) > 49152 ? { truncated: true, partialText: utf8Prefix(text, 45000),
+    warning: "Result exceeds display limit. Narrow the query; this is not a complete result." } : result;
+  const error = result.ok === false || (typeof result.exitCode === "number" && result.exitCode !== 0);
+  return { isError: error, structuredContent: bounded, content: [{ type: "text" as const, text: error ? "Command failed; inspect the structured result." : "OS result attached." }] };
 }
-
-export function createOsMcpServerInstance(): McpServer {
-  const server = new McpServer({
-    name: "viper-pro-os-suite",
-    version: "0.1.0",
-  });
-
-  // 1. os_info
-  server.tool(
-    "os_info",
-    "Detect operating system environment (Linux/Ubuntu vs Windows 11), architecture, user privileges, and default shells.",
-    {},
-    async () => {
-      try {
-        const info = await detectOs();
-        return { content: [{ type: "text", text: JSON.stringify(info, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 2. os_shell_exec
-  server.tool(
-    "os_shell_exec",
-    "Execute shell commands. Uses bash on Linux and PowerShell on Windows 11 with streaming output, exit code, and timeout protection.",
-    {
-      command: z.string().describe("The shell command to execute."),
-      cwd: z.string().optional().describe("Working directory for command execution."),
-      timeoutMs: z.number().optional().describe("Timeout in milliseconds (default: 60000)."),
-    },
-    async ({ command, cwd, timeoutMs }) => {
-      try {
-        const result = await executeShell(command, { cwd, timeoutMs });
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 3. os_file_read
-  server.tool(
-    "os_file_read",
-    "Read contents of a file with optional line-range chunking to prevent token bloat.",
-    {
-      path: z.string().describe("File path to read."),
-      startLine: z.number().optional().describe("Starting line number (1-based, inclusive)."),
-      endLine: z.number().optional().describe("Ending line number (inclusive)."),
-    },
-    async ({ path, startLine, endLine }) => {
-      try {
-        const result = await readFileChunk({ path, startLine, endLine });
-        return { content: [{ type: "text", text: result.content }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 4. os_file_write
-  server.tool(
-    "os_file_write",
-    "Write content to a file atomically. Automatically creates missing parent directories.",
-    {
-      path: z.string().describe("Destination file path."),
-      content: z.string().describe("Text content to write."),
-      overwrite: z.boolean().optional().describe("Whether to overwrite existing file (default: false)."),
-    },
-    async ({ path, content, overwrite }) => {
-      try {
-        const result = await writeFileAtomic({ path, content, overwrite });
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 5. os_file_edit
-  server.tool(
-    "os_file_edit",
-    "Perform precise character/line replacement in a file. Guarantees diff-safety.",
-    {
-      path: z.string().describe("File path to modify."),
-      target: z.string().describe("Exact string or block of lines to replace."),
-      replacement: z.string().describe("Replacement string."),
-    },
-    async ({ path, target, replacement }) => {
-      try {
-        const result = await editFilePrecision({ path, target, replacement });
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 6. os_directory_list
-  server.tool(
-    "os_directory_list",
-    "List files and directories with sizes, modified timestamps, and directory indicators.",
-    {
-      path: z.string().describe("Directory path to inspect."),
-      recursive: z.boolean().optional().describe("Whether to list subdirectories recursively (default: false)."),
-      maxDepth: z.number().optional().describe("Maximum recursion depth (default: 1)."),
-    },
-    async ({ path, recursive, maxDepth }) => {
-      try {
-        const result = await listDirectory({ path, recursive, maxDepth });
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 7. os_grep
-  server.tool(
-    "os_grep",
-    "Search for regex patterns or text strings across files in a directory.",
-    {
-      path: z.string().describe("Target directory or file path."),
-      pattern: z.string().describe("String or regex pattern to search for."),
-      isRegex: z.boolean().optional().describe("Whether pattern is a regex."),
-      caseSensitive: z.boolean().optional().describe("Whether search is case-sensitive."),
-      filePattern: z.string().optional().describe("Filename filter (e.g. '.ts' or '.json')."),
-    },
-    async ({ path, pattern, isRegex, caseSensitive, filePattern }) => {
-      try {
-        const result = await grepFiles({ path, pattern, isRegex, caseSensitive, filePattern });
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 8. os_system_stats
-  server.tool(
-    "os_system_stats",
-    "Retrieve real-time CPU utilization, RAM usage, and disk partition stats.",
-    {},
-    async () => {
-      try {
-        const result = await getSystemStats();
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 9. os_net_stat
-  server.tool(
-    "os_net_stat",
-    "Check open and listening network ports and sockets (via ss/netstat).",
-    {
-      filter: z.enum(["listening", "all"]).optional().describe("Socket filter (default: listening)."),
-    },
-    async ({ filter }) => {
-      try {
-        const result = await getNetStat(filter ?? "listening");
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 10. os_service_status
-  server.tool(
-    "os_service_status",
-    "Check server service or daemon status via systemd on Linux or Windows Service Manager.",
-    {
-      serviceName: z.string().describe("Service name (e.g. 'nginx', 'postgresql', 'docker', 'Spooler')."),
-    },
-    async ({ serviceName }) => {
-      try {
-        const result = await getServiceStatus(serviceName);
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 11. os_docker_status
-  server.tool(
-    "os_docker_status",
-    "Check if Docker CLI is installed and if the Docker daemon is active on this host.",
-    {},
-    async () => {
-      try {
-        const result = await checkDockerStatus();
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 12. os_docker_ps
-  server.tool(
-    "os_docker_ps",
-    "List Docker containers with structured metadata (ID, names, image, status, ports).",
-    {
-      all: z.boolean().optional().describe("Include stopped containers (default: false)."),
-    },
-    async ({ all }) => {
-      try {
-        const result = await listDockerContainers(all ?? false);
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 13. os_docker_logs
-  server.tool(
-    "os_docker_logs",
-    "Fetch stdout and stderr logs from a specific Docker container.",
-    {
-      container: z.string().describe("Container ID or name."),
-      tail: z.number().optional().describe("Number of lines to tail (default: 100)."),
-    },
-    async ({ container, tail }) => {
-      try {
-        const result = await getDockerLogs({ container, tail });
-        return { content: [{ type: "text", text: result.logs }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 14. os_docker_exec
-  server.tool(
-    "os_docker_exec",
-    "Execute a command inside a running Docker container.",
-    {
-      container: z.string().describe("Container ID or name."),
-      command: z.string().describe("Command string to execute inside the container."),
-      user: z.string().optional().describe("Username or UID (e.g. 'root')."),
-      workingDir: z.string().optional().describe("Working directory inside the container."),
-    },
-    async ({ container, command, user, workingDir }) => {
-      try {
-        const result = await executeInsideContainer({ container, command, user, workingDir });
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
-  // 15. os_docker_compose
-  server.tool(
-    "os_docker_compose",
-    "Manage Docker Compose services (up, down, restart, logs, ps, build).",
-    {
-      action: z.enum(["up", "down", "restart", "ps", "logs", "build"]).describe("Compose action to perform."),
-      composeFile: z.string().optional().describe("Path to compose.yaml file."),
-      cwd: z.string().optional().describe("Working directory containing compose file."),
-      detached: z.boolean().optional().describe("Run in detached mode (for 'up', default: true)."),
-    },
-    async ({ action, composeFile, cwd, detached }) => {
-      try {
-        const result = await manageDockerCompose({ action, composeFile, cwd, detached });
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (err) {
-        return formatError(err);
-      }
-    },
-  );
-
+export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
+  if (options.workspaceContext) assertWorkspaceExecution(options.workspaceContext);
+  if (options.requireDocker && options.python?.runtime.config.backend === "native") throw new Error("Mandatory Docker cannot expose native Python tools");
+  const server = new McpServer({ name: "viper-pro-os-suite", version: "0.2.0" });
+  for (const tool of OS_REGISTRY) {
+    if (options.workspaceContext && !permittedOsTool(tool.name, options.workspaceContext.operator)) continue;
+    server.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema,
+      annotations: { readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly, openWorldHint: !tool.readOnly } }, async (args, extra) => {
+      try { return formatted(await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal })); }
+      catch (error) { return toolFailure(error); }
+    });
+  }
+  registerExtensions(server, options);
   return server;
 }
-
-export interface OsMcpHttpServer {
-  readonly url: string;
-  readonly close: () => Promise<void>;
+function registerExtensions(server: McpServer, options: OsSuiteOptions) {
+  if (options.skills) registerSkillTools(server, options.skills, options.requireDocker);
+  if (options.python?.runtime.config.enabled) registerPythonTools(server, options.python);
+  if (options.jobs) registerJobTools(server, options.jobs);
+  if (options.procedures) registerProcedureTools(server, options.procedures, options.scope);
+  if (options.workspaces && options.workspaceContext) registerWorkspaceTools(server, options.workspaces, options.workspaceContext.scope, options.workspaceContext.workspace.id, options.workspaceContext.workspaceRoot);
+  registerEvolution(server, options);
+  registerStatus(server, options);
+}
+function registerStatus(server: McpServer, options: OsSuiteOptions) {
+  const context = options.workspaceContext;
+  if (context) registerStatusTool(server, context.isolation, context.operator);
+}
+function registerEvolution(server: McpServer, options: OsSuiteOptions) {
+  if (options.evolution && options.workspaceContext?.operator) registerEvolutionTools(server, options.evolution, options.workspaceContext.scope);
+}
+export interface OsMcpHttpServer { readonly url: string; readonly accessToken: string; credentialForScope(scope: TrustedScope): string; close(): Promise<void> }
+/** Stateless request-scoped transports support multiple engine clients without sharing protocol state. */
+export async function startOsMcpHttpServer(port = 4401, host = "127.0.0.1", options: OsSuiteOptions = {}): Promise<OsMcpHttpServer> {
+  const active = new Set<McpServer>(); let closing: Promise<void> | undefined;
+  const access = scopedAccess();
+  const server = http.createServer((req, res) => {
+    void handle(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
+  });
+  async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
+    if (!access.accepts(req)) { res.writeHead(401, { "Cache-Control": "no-store" }).end(); return; }
+    const scope = access.scope(req);
+    if (!workspaceAuthenticated(options, scope)) { res.writeHead(401).end(); return; }
+    if (await handleMedia(req, res, options, scope)) return;
+    if (!mcpPath(req.url)) { res.writeHead(404).end(); return; }
+    if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }).end(); return; }
+    if (serverBusy(closing, active.size)) { res.writeHead(503).end(); return; }
+    const body = await requestBody(req);
+    const routed = await authorizedRoute(options, scope, body, res); if (!routed) return;
+    const mcp = createOsMcpServerInstance(routed.options); active.add(mcp);
+    const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
+    const release = () => { active.delete(mcp); void mcp.close().catch(() => undefined); };
+    res.once("close", release);
+    try { await mcp.connect(transport); await transport.handleRequest(req, res, routed.body); }
+    catch { if (!res.headersSent) res.writeHead(400); res.end(); release(); }
+  }
+  server.requestTimeout = 15000; server.headersTimeout = 10000; server.maxConnections = 64;
+  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, host, resolve); });
+  const address = server.address(); if (!address || typeof address === "string") throw new Error("MCP bind failed");
+  return { url: `http://${host}:${address.port}/mcp`, accessToken: access.token, credentialForScope: access.issue, close: () => closing ??= (async () => {
+    await Promise.allSettled([...active].map(mcp => mcp.close()));
+    server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+  })() };
+}
+function workspaceAuthenticated(options: OsSuiteOptions, scope?: TrustedScope) { return !options.workspaces || scope !== undefined; }
+function serverBusy(closing: Promise<void> | undefined, count: number) { return closing !== undefined || count >= 16; }
+async function authorizedRoute(options: OsSuiteOptions, scope: TrustedScope | undefined, body: unknown, res: http.ServerResponse) {
+  try { return await routeWorkspace(options, scope, body); }
+  catch (error) {
+    const request = body as { method?: unknown; id?: unknown };
+    if (request?.method === "tools/call") res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: toolFailure(error) }));
+    else res.writeHead(403).end();
+    return undefined;
+  }
 }
 
-export async function startOsMcpHttpServer(port: number = 4401, host: string = "127.0.0.1"): Promise<OsMcpHttpServer> {
-  const mcpServer = createOsMcpServerInstance();
-  const transport = new StreamableHTTPServerTransport();
-  await mcpServer.connect(transport);
-
-  const httpServer = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
-    if (url.pathname === "/mcp" || url.pathname === "/mcp/") {
-      await transport.handleRequest(req, res);
-    } else {
-      res.writeHead(404, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Not found" }));
-    }
-  });
-
-  await new Promise<void>((resolve, reject) => {
-    httpServer.listen(port, host, () => resolve());
-    httpServer.once("error", reject);
-  });
-
-  return {
-    url: `http://${host}:${port}/mcp`,
-    close: async () => {
-      await transport.close();
-      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
-    },
-  };
+function mcpPath(url: string | undefined) { return (url ?? "").split("?")[0]?.replace(/\/$/, "") === "/mcp"; }
+async function requestBody(req: http.IncomingMessage) {
+  const chunks: Buffer[] = []; let size = 0;
+  for await (const chunk of req) {
+    const data = Buffer.from(chunk); size += data.length; if (size > 1048576) throw new Error("Request too large"); chunks.push(data);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
 }

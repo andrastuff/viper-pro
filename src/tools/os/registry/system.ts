@@ -1,0 +1,22 @@
+import { z } from "zod";
+import { define, location } from "./definition.js";
+import { TOOL_TIMEOUT_MAX_MS } from "../../../config/limits.js";
+import { detectOs } from "../detector.js";
+import { executeShell } from "../shell.js";
+import { getSystemStats, getNetStat, getServiceStatus } from "../diagnostics.js";
+import { listProcesses } from "../processes.js";
+export const systemTools = [
+  define("os_info", "Detect platform, architecture and available shell. Use before platform-specific commands.", {}, true, () => detectOs()),
+  define("os_shell_exec", "Execute an approved native host command with bounded output/time. Nonzero exit is an error; truncated output is partial. This is not a sandbox.",
+    { command: z.string().min(1).max(8192), cwd: location.optional(), timeoutMs: z.number().int().min(1).max(TOOL_TIMEOUT_MAX_MS).optional(),
+      maxBufferBytes: z.number().int().min(128).max(65536).optional() }, false,
+    (args, signal) => executeShell(args.command, { ...args, ...(signal ? { signal } : {}) })),
+  define("os_system_stats", "Read CPU/memory diagnostics. Load average is not CPU utilization percentage.", {}, true, () => getSystemStats()),
+  define("os_net_stat", "Read network socket metadata.", { filter: z.enum(["listening", "all"]).optional() }, true,
+    args => getNetStat(args.filter ?? "listening")),
+  define("os_service_status", "Read the status of one service; no service modifications.", { serviceName: z.string().regex(/^[a-zA-Z0-9_.@-]{1,128}$/) }, true,
+    args => getServiceStatus(args.serviceName)),
+  define("os_process_list", "Inspect processes read-only, sorted by RAM. Filter name/PID; no command lines or environment. High RAM or a missing parent does not prove a zombie.",
+    { name: z.string().max(128).optional(), pid: z.number().int().positive().optional(), limit: z.number().int().min(1).max(100).optional() }, true,
+    (args, signal) => listProcesses(args, signal)),
+];

@@ -1,4 +1,5 @@
 import { createDatabasePool, migrateDatabase, parseDatabaseConfig } from "viper-engine";
+import { migrateProDatabase } from "./workspace/schema.js";
 
 /**
  * Applies the engine's database migrations to VIPER_DB_*.
@@ -10,6 +11,7 @@ try {
   const config = parseDatabaseConfig(process.env);
   pool = createDatabasePool(config);
   const report = await migrateDatabase(pool);
+  await migrateProDatabase(pool);
   console.log(JSON.stringify({
     event: "viper_pro_migrated",
     database: config.database,

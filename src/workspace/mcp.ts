@@ -1,0 +1,47 @@
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { TrustedScope } from "viper-engine";
+import type { WorkspaceResourcesPool } from "./resources.js";
+import { progressBody } from "./progress.js";
+import { mirrorProgress } from "./progress-view.js";
+import { toolFailure } from "../server/tool-errors.js";
+export const workspaceCall = z.object({ workspaceId: z.string().uuid(), tool: z.string().min(1).max(100), input: z.record(z.string(), z.unknown()) }).strict();
+const READ = new Set(["os_file_read", "os_directory_list", "os_grep", "sandbox_info", "python_environment_info", "job_status", "job_list", "skill_list", "skill_read", "progress_read", "progress_list",
+  "web_search", "browser_fetch", "browser_extract", "web_read_document"]);
+const WRITE = new Set(["os_file_write", "os_file_edit", "sandbox_exec", "python_environment_prepare", "python_execute", "python_kernel_close", "job_start", "job_cancel", "progress_update"]);
+export function workspaceTarget(name: string) { return READ.has(name) || WRITE.has(name); }
+export function workspaceReadOnly(name: string) { return READ.has(name); }
+export function registerWorkspaceTools(server: McpServer, pool: WorkspaceResourcesPool, scope: TrustedScope, workspaceId: string, root: string) {
+  const call = workspaceResult;
+  server.registerTool("workspace_list", { description: "List only your private and explicitly shared workspaces. Ordinary tools default to your private workspace; use workspace_tool for an explicit shared workspace. No global progress scan.",
+    inputSchema: z.object({}).strict(), annotations: { readOnlyHint: true } }, () => call(() => pool.store.list(scope)));
+  server.registerTool("workspace_create", { description: "Create a shared workspace owned by you. It remains inaccessible to other users until you explicitly grant membership. Runtime execution is container-only.",
+    inputSchema: z.object({ label: z.string().min(1).max(120) }).strict(), annotations: { readOnlyHint: false } }, args => call(() => pool.store.create(scope, args.label)));
+  server.registerTool("workspace_member_set", { description: "Owner-only grant/revoke membership in a shared workspace, within the same tenant. Always requires approval. viewer permits reads; editor permits changes subject to approval policy. Never guess another user's identity.",
+    inputSchema: z.object({ workspaceId: z.string().uuid(), actorId: z.string().min(1).max(256), role: z.enum(["viewer", "editor", "remove"]) }).strict(), annotations: { readOnlyHint: false } }, args => call(() => pool.store.member(scope, args.workspaceId, args.actorId, args.role)));
+  server.registerTool("workspace_tool", { description: "Run one file/Python/job/progress/sandbox tool in an explicitly selected authorized workspace: {workspaceId,tool,input}. Selection applies only to this call, so concurrent sessions cannot switch each other's workspace. Membership is rechecked on every call; viewers cannot mutate. No credentials/actor/root fields accepted.",
+    inputSchema: workspaceCall, annotations: { readOnlyHint: false } }, async () => { throw new Error("Workspace routing is unavailable"); });
+  registerProgress(server, pool, scope, workspaceId, root, call);
+}
+async function workspaceResult(work: () => Promise<unknown>) {
+  try { return { structuredContent: { kind: "viper_workspace_v1", data: await work() }, content: [{ type: "text" as const, text: "Workspace result attached." }] }; }
+  catch (error) { return toolFailure(error); }
+}
+type Call = typeof workspaceResult;
+function registerProgress(server: McpServer, pool: WorkspaceResourcesPool, scope: TrustedScope, id: string, root: string, call: Call) {
+  const project = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/), task = project.default("main");
+  server.registerTool("progress_read", { description: "Read authoritative database progress/revision for this workspace project/task. PROGRESS.md is only a generated view. Do not assume yesterday's validation is still current.",
+    inputSchema: z.object({ project, task }).strict(), annotations: { readOnlyHint: true } }, args => call(async () => (await pool.resolve(scope, id)).progress.read(args.project, args.task)));
+  server.registerTool("progress_list", { description: "List recent task progress in the selected authorized workspace; no other user's or system evolution notes are included.",
+    inputSchema: z.object({}).strict(), annotations: { readOnlyHint: true } }, () => call(async () => {
+      const rows = await (await pool.resolve(scope, id)).progress.recent(20);
+      return rows.map(row => ({ project: row.project_id, task: row.task_id, revision: row.revision, updatedAt: row.updated_at,
+        goal: row.body.goal, status: row.body.status }));
+    }));
+  server.registerTool("progress_update", { description: "Save structured project/task progress with expectedRevision (0 for new). Conflicts require reading current state; never overwrite blindly. Writes an audit revision and a generated markdown view. Database remains authoritative if the view cannot be written.",
+    inputSchema: z.object({ project, task, expectedRevision: z.number().int().min(0), progress: progressBody }).strict(), annotations: { readOnlyHint: false } }, args => call(async () => {
+      const r = await pool.resolve(scope, id, true), saved = await r.progress.save(scope, args.project, args.task, args.expectedRevision, args.progress);
+      try { return { record: saved, mirror: await mirrorProgress(root, saved), mirrorSynced: true }; }
+      catch { return { record: saved, mirrorSynced: false, warning: "Progress saved in database; markdown view was not synchronized." }; }
+    }));
+}

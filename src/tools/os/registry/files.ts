@@ -1,0 +1,21 @@
+import { z } from "zod";
+import { define, location, digest } from "./definition.js";
+import { readFileChunk, writeFileAtomic, editFilePrecision, listDirectory, grepFiles } from "../filesystem.js";
+export const fileTools = [
+  define("os_file_read", "Read bounded workspace text; truncated means partial. sha256 identifies a complete source for guarded edits.",
+    { path: location, startLine: z.number().int().positive().optional(), endLine: z.number().int().positive().optional(),
+      maxBytes: z.number().int().min(128).max(65536).optional() }, true, readFileChunk),
+  define("os_file_write", "Atomically create or explicitly overwrite a workspace file. Optional expectedSha256 rejects stale content. Returns sha256 of the new content: use it directly as expectedSha256 for the next edit or python_execute; no re-read needed.",
+    { path: location, content: z.string().max(65536), overwrite: z.boolean().optional(), expectedSha256: digest }, false, writeFileAtomic),
+  define("os_file_edit", "Edit a file preserving line endings. Exactly one mode: (a) target+replacement, unique exact text (replaceAll for multiple); (b) edits[] up to 50 text replacements applied in order and ATOMICALLY (any failure writes nothing); (c) startLine..endLine+replacement replaces whole lines (endLine=startLine-1 inserts). Returns new sha256 and numbered post-edit snippets for verification; chain sha256 into the next edit.",
+    { path: location, target: z.string().min(1).max(65536).optional(), replacement: z.string().max(65536).optional(),
+      edits: z.array(z.object({ target: z.string().min(1).max(65536), replacement: z.string().max(65536), replaceAll: z.boolean().optional() }).strict()).min(1).max(50).optional(),
+      startLine: z.number().int().positive().optional(), endLine: z.number().int().nonnegative().optional(),
+      expectedSha256: digest, replaceAll: z.boolean().optional() }, false, editFilePrecision),
+  define("os_directory_list", "List bounded workspace entries. Symlinks are skipped; truncated means more may exist.",
+    { path: location, recursive: z.boolean().optional(), maxDepth: z.number().int().min(1).max(10).optional(),
+      limit: z.number().int().min(1).max(1000).optional() }, true, listDirectory),
+  define("os_grep", "Search workspace files with bounded matches. Literal by default; regex has an isolated execution timeout.",
+    { path: location, pattern: z.string().min(1).max(256), isRegex: z.boolean().optional(), caseSensitive: z.boolean().optional(),
+      recursive: z.boolean().optional(), filePattern: z.string().max(128).optional(), limit: z.number().int().min(1).max(200).optional() }, true, grepFiles),
+];

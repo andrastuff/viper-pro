@@ -4,3 +4,17 @@ dist/
 .env.local
 *.log
 .DS_Store
+artifacts/
+docs/
+tests/
+*.test.*
+*.spec.*
+scripts/test-*.mjs
+.tmp-test-os/
+.venv/
+output/
+__pycache__/
+.viper-cache/
+.viper/
+projects/
+/PLAN.md

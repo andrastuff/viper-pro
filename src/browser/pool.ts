@@ -1,0 +1,127 @@
+import type { Browser, BrowserContext, Page } from "playwright-core";
+import { chromium } from "playwright-core";
+import { configureRouting } from "./render-routing.js";
+import { shellEnvironment } from "../tools/os/shell-environment.js";
+import { ResourceGate } from "../runtime/resource-gate.js";
+import { confirmClose } from "./close-deadline.js";
+
+const DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
+const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
+
+export interface BrowserPoolOptions {
+  executablePath?: string | undefined;
+  channel?: string | undefined;
+  headless?: boolean | undefined;
+  idleTimeoutMs?: number | undefined;
+  allowPrivateForTesting?: boolean | undefined;
+  cleanupTimeoutMs?: number | undefined;
+}
+
+export class BrowserPool {
+  private browser: Browser | null = null;
+  private idleTimer: NodeJS.Timeout | null = null;
+  private readonly options: BrowserPoolOptions;
+  private launchPromise: Promise<Browser> | null = null;
+  private readonly gate = new ResourceGate("Browser context", 4);
+  private readonly contexts = new Set<BrowserContext>();
+  private readonly releases = new Map<BrowserContext, () => void>();
+
+  constructor(options: BrowserPoolOptions = {}) {
+    this.options = { headless: true, idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MS, ...options };
+  }
+
+  private resetIdleTimer(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    if (this.gate.active) return;
+    const ttl = this.options.idleTimeoutMs || DEFAULT_IDLE_TIMEOUT_MS;
+    this.idleTimer = setTimeout(() => {
+      void this.close();
+    }, ttl);
+    this.idleTimer.unref();
+  }
+
+  private async launchCandidate(executablePath?: string, channel?: string): Promise<Browser> {
+    const headless = this.options.headless ?? true;
+    const settings = { headless, timeout: 10000, env: shellEnvironment(), chromiumSandbox: true,
+      args: ["--disable-quic", "--dns-prefetch-disable", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] };
+    if (executablePath) {
+      return chromium.launch({ ...settings, executablePath });
+    }
+    if (channel) {
+      return chromium.launch({ ...settings, channel });
+    }
+    return chromium.launch(settings);
+  }
+
+  private async tryLaunch(): Promise<Browser> {
+    const envExec = this.options.executablePath || process.env.VIPER_BROWSER_EXECUTABLE;
+    if (envExec) return this.launchCandidate(envExec);
+
+    const preferredChannel = this.options.channel || "msedge";
+    try {
+      return await this.launchCandidate(undefined, preferredChannel);
+    } catch {
+      try {
+        return await this.launchCandidate(undefined, "chrome");
+      } catch {
+        return await this.launchCandidate();
+      }
+    }
+  }
+
+  private async getBrowser(): Promise<Browser> {
+    if (this.browser && this.browser.isConnected()) return this.browser;
+    if (!this.launchPromise) {
+      this.launchPromise = this.tryLaunch().then(b => {
+        this.browser = b;
+        this.launchPromise = null;
+        return b;
+      }).catch(err => {
+        this.launchPromise = null;
+        throw new Error(`Failed to launch browser: ${err instanceof Error ? err.message : String(err)}`);
+      });
+    }
+    return this.launchPromise;
+  }
+
+  async withPage<T>(fn: (page: Page) => Promise<T>, options: { signal?: AbortSignal | undefined; allowPrivateForTesting?: boolean | undefined } = {}): Promise<T> {
+    options.signal?.throwIfAborted(); const release = this.gate.reserve(); this.resetIdleTimer();
+    let context: BrowserContext | undefined, closing: Promise<void> | undefined;
+    const stop = () => closing ??= context?.close() ?? Promise.resolve();
+    const abort = () => { void stop().catch(() => undefined); };
+    try {
+      const browser = await this.getBrowser(); options.signal?.throwIfAborted();
+      context = await browser.newContext({ userAgent: DEFAULT_UA, acceptDownloads: false, serviceWorkers: "block", viewport: { width: 1280, height: 800 } });
+      this.contexts.add(context); this.releases.set(context, release);
+      await configureRouting(context, options.allowPrivateForTesting ?? !!this.options.allowPrivateForTesting, options.signal);
+      const page = await context.newPage();
+      options.signal?.addEventListener("abort", abort, { once: true }); options.signal?.throwIfAborted();
+      return await fn(page);
+    } finally {
+      options.signal?.removeEventListener("abort", abort);
+      if (context) { await confirmClose(stop(), this.options.cleanupTimeoutMs ?? 5000, "Browser context"); this.contexts.delete(context); this.releases.delete(context); }
+      release(); this.resetIdleTimer();
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.idleTimer) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+    await this.launchPromise?.catch(() => undefined);
+    if (this.browser) {
+      const b = this.browser;
+      this.browser = null;
+      await confirmClose(b.close(), 25000, "Browser process");
+    }
+    for (const release of this.releases.values()) release(); this.releases.clear(); this.contexts.clear();
+  }
+}
+
+let defaultPool: BrowserPool | null = null;
+
+export function getSharedBrowserPool(): BrowserPool {
+  return defaultPool ??= new BrowserPool();
+}
+export async function closeSharedBrowserPool() { if (defaultPool) { await defaultPool.close(); defaultPool = null; } }

@@ -1,0 +1,130 @@
+{"entry":"scripts/plot.py","inputSchema":{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "operation": {
+      "type": "string",
+      "enum": [
+        "chart",
+        "summary",
+        "correlation",
+        "regression"
+      ]
+    },
+    "data": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10000,
+      "items": {
+        "type": "object"
+      }
+    },
+    "dataFile": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "chartType": {
+      "type": "string",
+      "enum": [
+        "bar",
+        "line",
+        "area",
+        "pie",
+        "scatter",
+        "histogram"
+      ]
+    },
+    "x": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "y": {
+      "oneOf": [
+        {
+          "type": "string",
+          "maxLength": 128
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      ]
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "xLabel": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "yLabel": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "groupBy": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "aggregation": {
+      "type": "string",
+      "enum": [
+        "sum",
+        "mean",
+        "median",
+        "count"
+      ]
+    },
+    "sortBy": {
+      "type": "string",
+      "enum": [
+        "x",
+        "y",
+        "none"
+      ]
+    },
+    "descending": {
+      "type": "boolean"
+    },
+    "maxPoints": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 200
+    },
+    "bins": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 80
+    },
+    "theme": {
+      "type": "string",
+      "enum": [
+        "light",
+        "dark",
+        "minimal"
+      ]
+    },
+    "outputPath": {
+      "type": "string",
+      "maxLength": 4096
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "data"
+      ]
+    },
+    {
+      "required": [
+        "dataFile"
+      ]
+    }
+  ]
+}}

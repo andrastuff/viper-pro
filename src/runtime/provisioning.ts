@@ -1,17 +1,16 @@
-import { randomUUID } from "node:crypto";
+import { osConnectionId, osServerId } from "./connection-scope.js";
 
 export interface QueryableDb {
   query(text: string, values?: unknown[]): Promise<{ rows: unknown[]; rowCount: number | null }>;
 }
 
-const DEFAULT_TENANT = "";
-
 export async function ensureOsMcpServer(
   db: QueryableDb,
   appId: string,
   serverUrl: string,
+  tenantId?: string,
 ): Promise<void> {
-  const serverId = "server-os";
+  const serverId = osServerId({ appId, ...(tenantId ? { tenantId } : {}) });
   await db.query(
     `INSERT INTO viper_engine.mcp_servers (id, app_id, tenant_key, transport, endpoint_ref)
      VALUES ($1, $2, $3, 'streamable_http', $4)
@@ -22,7 +21,7 @@ export async function ensureOsMcpServer(
        updated_at = now()
      WHERE viper_engine.mcp_servers.endpoint_ref IS DISTINCT FROM EXCLUDED.endpoint_ref
         OR NOT viper_engine.mcp_servers.enabled`,
-    [serverId, appId, DEFAULT_TENANT, serverUrl],
+    [serverId, appId, tenantId ?? "", serverUrl],
   );
 }
 
@@ -30,9 +29,11 @@ export async function ensureOsConnectionForActor(
   db: QueryableDb,
   actorId: string,
   appId: string,
+  tenantId?: string,
 ): Promise<string> {
-  const serverId = "server-os";
-  const connId = `conn-os-${actorId}`;
+  const scope = { actorId, appId, ...(tenantId ? { tenantId } : {}) };
+  const serverId = osServerId(scope);
+  const connId = osConnectionId(scope);
 
   await db.query(
     `INSERT INTO viper_engine.mcp_connections (id, actor_id, app_id, tenant_key, server_id, auth_state)
@@ -42,7 +43,7 @@ export async function ensureOsConnectionForActor(
        revision = viper_engine.mcp_connections.revision + 1,
        updated_at = now()
      WHERE viper_engine.mcp_connections.auth_state != 'ready'`,
-    [connId, actorId, appId, DEFAULT_TENANT, serverId],
+    [connId, actorId, appId, tenantId ?? "", serverId],
   );
 
   return connId;

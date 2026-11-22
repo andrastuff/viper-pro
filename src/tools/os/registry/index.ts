@@ -1,0 +1,67 @@
+import { z } from "zod";
+import { fileTools } from "./files.js";
+import { systemTools } from "./system.js";
+import { dockerTools } from "./docker.js";
+import { sandboxTools } from "./sandbox.js";
+import { devTools } from "./dev.js";
+import { worktreeTools } from "./worktrees.js";
+import { browserTools } from "./browser.js";
+import { workspacePath } from "../workspace.js";
+import { assertGitWorkspace } from "../git.js";
+import { getAdaptiveSandbox } from "../../../sandbox/index.js";
+import { assertExecutionPolicy } from "../../../sandbox/policy.js";
+import type { WorkspaceIsolation } from "../../../sandbox/isolation.js";
+import { takeScreenshot } from "../../../browser/screenshot.js";
+import type { ScreenshotOptions } from "../../../browser/screenshot.js";
+interface DispatchOptions { workspaceRoot?: string; signal?: AbortSignal; requireDocker?: boolean; isolation?: WorkspaceIsolation }
+export const OS_REGISTRY = [...systemTools, ...fileTools, ...dockerTools, ...sandboxTools, ...devTools, ...worktreeTools, ...browserTools];
+/** Tools whose cwd must be confined to the workspace (defaults to the workspace root). */
+const CWD_TOOLS = new Set(["os_shell_exec", "os_docker_compose", "os_project_check", "os_git_status", "os_git_diff", "os_git_checkpoint", "os_git_rollback"]);
+export const OS_TOOLS_DEFINITIONS = OS_REGISTRY.map(tool => ({ name: tool.name, description: tool.description,
+  inputSchema: z.toJSONSchema(tool.schema), annotations: { readOnlyHint: tool.readOnly } }));
+
+export async function dispatchOsTool(name: string, args: Record<string, unknown>, options: DispatchOptions = {}) {
+  const tool = OS_REGISTRY.find(candidate => candidate.name === name);
+  if (!tool) throw new Error("Unknown OS tool");
+  assertExecutionPolicy(name, options.requireDocker);
+  if (options.requireDocker && args.renderJs === true) throw new Error("Docker sandbox requested: native browser rendering is disabled");
+  if (name.startsWith("sandbox_")) return dispatchSandbox(name, tool.schema.parse(args), options);
+  const input: Record<string, unknown> = { ...args };
+  if (options.workspaceRoot) await scopePaths(name, input, options.workspaceRoot);
+  if (name === "browser_screenshot") return takeScreenshot({ ...tool.schema.parse(input) as unknown as ScreenshotOptions,
+    workspaceRoot: options.workspaceRoot ?? process.cwd(), signal: options.signal });
+  return tool.invoke(input, options.signal);
+}
+async function scopePaths(name: string, input: Record<string, unknown>, root: string) {
+    if (typeof input.path === "string") input.path = await workspacePath(root, input.path);
+    if (CWD_TOOLS.has(name) || name.startsWith("os_git_worktree_")) {
+      input.cwd = await workspacePath(root, typeof input.cwd === "string" ? input.cwd : ".");
+      if (name.startsWith("os_git_")) await assertGitWorkspace(String(input.cwd), root);
+    }
+    if (name === "os_docker_compose" && typeof input.composeFile === "string") {
+      input.composeFile = await workspacePath(root, input.composeFile);
+    }
+}
+async function dispatchSandbox(name: string, input: Record<string, unknown>, options: DispatchOptions) {
+  const runner = getAdaptiveSandbox(options.workspaceRoot);
+  if (name === "sandbox_info") return sandboxInfo(await runner.getStatus(), options);
+  if (options.requireDocker && input.preferEngine === "native") throw new Error("Docker sandbox requested: native execution disabled by operator policy");
+  return runner.execute({ command: String(input.command),
+    ...(typeof input.cwd === "string" ? { cwd: input.cwd } : {}),
+    ...(typeof input.timeoutMs === "number" ? { timeoutMs: input.timeoutMs } : {}),
+    ...preference(input.preferEngine, options.requireDocker),
+    signal: options.signal });
+}
+/** The effective policy, not just what the host could do: never "native" when native execution is refused. */
+function sandboxInfo(status: Awaited<ReturnType<ReturnType<typeof getAdaptiveSandbox>["getStatus"]>>, options: DispatchOptions) {
+  const isolation = options.isolation;
+  if (!isolation) return { ...status, nativeExecutionAllowed: !options.requireDocker };
+  const activeEngine = isolation.engine === "docker" ? "docker" : isolation.engine === "unavailable" ? "none" : "native";
+  return { ...status, activeEngine, nativeExecutionAllowed: !isolation.requireDocker, mode: isolation.mode, role: isolation.role === "operator" ? "owner" : "user",
+    reason: isolation.reason, ...(isolation.fix ? { fix: isolation.fix } : {}) };
+}
+function preference(value: unknown, requireDocker = false): { preferEngine?: "auto" | "docker" | "native" } {
+  if (requireDocker) return { preferEngine: "docker" as const };
+  if (value === "auto" || value === "docker" || value === "native") return { preferEngine: value };
+  return {};
+}

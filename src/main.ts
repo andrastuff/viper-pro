@@ -1,88 +1,32 @@
-import {
-  assertSchemaReady,
-  createConfiguredModelBinding,
-  createDatabasePool,
-  parseConfiguredModelConfig,
-  parseDatabaseConfig,
-  runEffortFromDatabase,
-  runEngineHostUntilSignal,
-  startEngineHost,
-} from "viper-engine";
+import { runEngineHostUntilSignal } from "viper-engine";
 import { parseAppConfig } from "./config/env.js";
-import { createProEngineAdapters, createProHttpOptions } from "./runtime/engine-options.js";
-import { createProAuthenticator } from "./runtime/identity.js";
-import { ensureOsConnectionForActor, ensureOsMcpServer } from "./runtime/provisioning.js";
-import { startOsMcpHttpServer } from "./server/os-mcp-server.js";
+import { startPro } from "./runtime/start.js";
+import { AdaptiveSandboxRunner } from "./sandbox/adaptive-runner.js";
+import { workspaceIsolation } from "./sandbox/isolation.js";
 
-const log = (event: string, meta: Record<string, unknown> = {}) =>
-  console.log(JSON.stringify({ event, timestamp: new Date().toISOString(), ...meta }));
-
-async function bootstrap() {
-  const config = parseAppConfig(process.env);
-  log("viper_pro_starting", { appId: config.appId, port: config.listen.port });
-
-  // 1. Start the internal OS MCP Server
-  const osMcpPort = config.listen.port + 1; // e.g. 4401
-  const osMcp = await startOsMcpHttpServer(osMcpPort, "127.0.0.1");
-  log("os_mcp_listening", { url: osMcp.url });
-
-  // 2. Initialize PostgreSQL Database Pool
-  const dbConfig = parseDatabaseConfig(process.env);
-  const db = createDatabasePool(dbConfig);
-  await assertSchemaReady(db);
-  await ensureOsMcpServer(db, config.appId, osMcp.url);
-  log("viper_pro_database_ready", { database: dbConfig.database });
-
-  // 3. Configure Model Binding
-  const modelConfig = parseConfiguredModelConfig(process.env);
-  const model = createConfiguredModelBinding(
-    modelConfig,
-    { now: () => Date.now() },
-    runEffortFromDatabase(db),
-  );
-  log("viper_pro_model_ready", { provider: model.provider, model: model.model });
-
-  // 4. Configure Authentication & Connection Auto-Provisioning
-  const baseAuthenticator = createProAuthenticator({ appId: config.appId });
-  const authenticate = async (token: string) => {
-    const identity = await baseAuthenticator(token);
-    if (!identity) return undefined;
-    // Auto-ensure OS connection for this actor
-    await ensureOsConnectionForActor(db, identity.actorId, config.appId);
-    return identity;
-  };
-
-  // 5. Start Engine Host
-  const host = await startEngineHost(db, {
-    http: createProHttpOptions(authenticate, config.cursorSecret),
-    engine: {
-      ...createProEngineAdapters({ config, osMcpUrl: osMcp.url }),
-      model,
-    },
-    listen: config.listen,
-  });
-
-  log("viper_pro_listening", {
-    address: host.address,
-    appId: config.appId,
-    osMcpUrl: osMcp.url,
-  });
-
-  // Handle shutdown
-  const shutdown = async () => {
-    log("viper_pro_shutting_down");
-    await osMcp.close();
-    await host.close();
-    await db.end();
-  };
-
-  process.once("SIGINT", () => void shutdown());
-  process.once("SIGTERM", () => void shutdown());
-
-  await runEngineHostUntilSignal(host);
+/** Startup health: sandbox mode, Docker state and where each role's code would execute. */
+async function sandboxHealth(config: ReturnType<typeof parseAppConfig>) {
+  const docker = await new AdaptiveSandboxRunner(config.workspaceRoot).getDockerState();
+  const engine = (operator: boolean) => workspaceIsolation({ mode: config.sandboxMode, operator, dockerRunning: docker.daemonRunning }).engine;
+  return { event: "viper_pro_sandbox", mode: config.sandboxMode,
+    docker: docker.daemonRunning ? "running" : docker.available ? "installed_not_running" : "not_available",
+    access: config.access.mode, verifiedIdentities: config.access.identities.length, operators: config.access.operators.length,
+    execution: { operator: engine(true), user: engine(false) } };
 }
 
-bootstrap().catch((error) => {
-  console.error("Viper Pro Fatal Bootstrap Error:", error);
+let runtime: Awaited<ReturnType<typeof startPro>> | undefined;
+try {
+  const config = parseAppConfig(process.env);
+  runtime = await startPro(config);
+  console.log(JSON.stringify({ event: "viper_pro_listening", address: runtime.address, appId: config.appId,
+    memory: config.userMemory, discovery: config.toolDiscovery.mode }));
+  console.log(JSON.stringify(await sandboxHealth(config)));
+  await runEngineHostUntilSignal(runtime);
+} catch (error) {
+  // The cause is needed to act on a failed start; messages are bounded and never include env values.
+  const reason = error instanceof Error ? error.message.slice(0, 300) : undefined;
+  console.error(JSON.stringify({ event: "viper_pro_failed", message: "Check Pro configuration, singleton lock and packaged schema readiness.", ...(reason ? { reason } : {}) }));
   process.exitCode = 1;
-});
+} finally {
+  try { await runtime?.close(); } catch { process.exitCode = 1; }
+}

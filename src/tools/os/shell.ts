@@ -1,100 +1,29 @@
-import { spawn } from "node:child_process";
 import { detectOs } from "./detector.js";
+import { spawnShell } from "./shell-runner.js";
+import { TOOL_TIMEOUT_DEFAULT_MS, TOOL_TIMEOUT_MAX_MS } from "../../config/limits.js";
 import type { ShellExecOptions, ShellExecResult } from "./types.js";
 
-const DEFAULT_TIMEOUT_MS = 60_000; // 1 minute default
-const DEFAULT_MAX_BUFFER = 10 * 1024 * 1024; // 10 MB buffer
-
-export async function executeShell(
-  command: string,
-  options: ShellExecOptions = {},
-): Promise<ShellExecResult> {
-  if (!command || typeof command !== "string" || !command.trim()) {
-    throw new Error("Invalid command: command must be a non-empty string");
-  }
-
-  const osInfo = await detectOs();
-  const startTime = Date.now();
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const maxBuffer = options.maxBufferBytes ?? DEFAULT_MAX_BUFFER;
-  const cwd = options.cwd ?? process.cwd();
-
-  let shellExecutable: string;
-  let shellArgs: string[];
-
-  if (osInfo.platform === "win32") {
-    // Windows 11 PowerShell execution with UTF-8 console output and exit-code propagation
-    const shell = osInfo.defaultShell || "powershell.exe";
-    shellExecutable = shell;
-    shellArgs = [
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ${command}; if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
-    ];
-  } else {
-    // Linux / Ubuntu bash execution
-    shellExecutable = osInfo.defaultShell || "/bin/bash";
-    shellArgs = ["-c", command];
-  }
-
-  return new Promise((resolve) => {
-    let stdoutData = "";
-    let stderrData = "";
-    let timedOut = false;
-    let timer: NodeJS.Timeout | undefined;
-
-    const child = spawn(shellExecutable, shellArgs, {
-      cwd,
-      env: { ...process.env, ...options.env },
-      windowsHide: true,
-    });
-
-    if (timeoutMs > 0) {
-      timer = setTimeout(() => {
-        timedOut = true;
-        child.kill("SIGTERM");
-        // Force kill after 2s if still running
-        setTimeout(() => {
-          if (!child.killed) child.kill("SIGKILL");
-        }, 2000);
-      }, timeoutMs);
-    }
-
-    child.stdout.on("data", (chunk: Buffer) => {
-      if (stdoutData.length < maxBuffer) {
-        stdoutData += chunk.toString("utf-8");
-      }
-    });
-
-    child.stderr.on("data", (chunk: Buffer) => {
-      if (stderrData.length < maxBuffer) {
-        stderrData += chunk.toString("utf-8");
-      }
-    });
-
-    child.on("error", (error: Error) => {
-      if (timer) clearTimeout(timer);
-      resolve({
-        command,
-        stdout: stdoutData,
-        stderr: `${stderrData}\nProcess Execution Error: ${error.message}`.trim(),
-        exitCode: 1,
-        durationMs: Date.now() - startTime,
-        timedOut: false,
-      });
-    });
-
-    child.on("close", (code: number | null) => {
-      if (timer) clearTimeout(timer);
-      resolve({
-        command,
-        stdout: stdoutData,
-        stderr: stderrData,
-        exitCode: code ?? (timedOut ? 124 : 0),
-        durationMs: Date.now() - startTime,
-        timedOut,
-      });
-    });
-  });
+export async function executeShell(command: string, options: ShellExecOptions = {}): Promise<ShellExecResult> {
+  if (typeof command !== "string" || !command.trim() || Buffer.byteLength(command) > 32768) throw new Error("Invalid shell command");
+  validate(options.timeoutMs ?? TOOL_TIMEOUT_DEFAULT_MS, 1, TOOL_TIMEOUT_MAX_MS, "timeoutMs");
+  validate(options.maxBufferBytes ?? 16384, 128, 65536, "maxBufferBytes");
+  if (options.signal?.aborted) return { command, stdout: "", stderr: "Execution cancelled before launch", exitCode: 130,
+    durationMs: 0, timedOut: false, cancelled: true, truncated: false };
+  const os = await detectOs();
+  if (os.platform !== "win32") return spawnShell(os.defaultShell, ["-c", command], command, options);
+  // EncodedCommand avoids nested shell quoting; Stop makes PowerShell cmdlet failures observable.
+  const script = `[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $OutputEncoding=[Console]::OutputEncoding;
+    $ErrorActionPreference='Stop'; try { & { ${command} }; if ($LASTEXITCODE -ne $null) { exit $LASTEXITCODE }; exit 0 }
+    catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`;
+  return spawnShell(os.defaultShell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], command, options);
+}
+function validate(value: number, minimum: number, maximum: number, name: string) {
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) throw new Error(`Invalid ${name}`);
+}
+export function executeProgram(executable: string, args: readonly string[], options: ShellExecOptions = {}) {
+  validate(options.timeoutMs ?? TOOL_TIMEOUT_DEFAULT_MS, 1, TOOL_TIMEOUT_MAX_MS, "timeoutMs");
+  validate(options.maxBufferBytes ?? 16384, 128, 65536, "maxBufferBytes");
+  if (options.signal?.aborted) return Promise.resolve({ command: executable, stdout: "", stderr: "Cancelled", exitCode: 130,
+    durationMs: 0, timedOut: false, cancelled: true, truncated: false });
+  return spawnShell(executable, args, executable, options);
 }

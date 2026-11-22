@@ -1,90 +1,49 @@
-import type { EngineHttpOptions, ViperEngineOptions } from "viper-engine";
+import type { EngineHttpOptions, ViperEngineOptions, TrustedScope } from "viper-engine";
 import { parseId, parseMessage } from "viper-engine";
 import type { AppConfig } from "../config/env.js";
-
-export function createProInstructions(): string {
-  const now = new Date();
-  const dateStr = now.toISOString().split("T")[0];
-  return `Kamu adalah Viper Pro, agen autonomous engineering dan server administrator tingkat lanjut.
-Kamu memiliki akses langsung ke sistem operasi melalui suite tool OS (eksekusi terminal, baca/tulis/edit file presisi, diagnostik server, dan orkestrasi Docker).
-Prinsip kerja:
-1. Selalu cek lingkungan OS terlebih dahulu menggunakan os_info jika belum yakin apakah sistem berjalan di Linux (Ubuntu/Debian) atau Windows 11.
-2. Gunakan perintah yang sesuai dengan platform: bash di Linux, PowerShell di Windows.
-3. Untuk Docker: gunakan os_docker_status terlebih dahulu untuk mengecek apakah Docker daemon aktif sebelum menjalankan os_docker_ps, os_docker_logs, os_docker_exec, atau os_docker_compose.
-4. Untuk modifikasi file, utamakan os_file_edit dengan target string yang presisi agar aman terhadap diff.
-5. Jangan halusinasi hasil output terminal atau file; gunakan tool untuk membaca data nyata.
-6. Hari ini: ${dateStr}. Jawab secara lugas, ringkas, dan fokus pada solusi teknis.`;
-}
-
-export interface EngineAdaptersOptions {
-  readonly config: AppConfig;
-  readonly osMcpUrl: string;
-}
-
-export function createProEngineAdapters(options: EngineAdaptersOptions): Pick<
-  ViperEngineOptions,
-  "connections" | "credentials" | "resolveEndpoint" | "policy" | "instructions"
-> {
-  const { config, osMcpUrl } = options;
-
-  return {
-    connections: async () => [
-      {
-        id: parseId("mcp_connection", "conn-os-default"),
-        namespace: "os",
-      },
-    ],
+import { osConnectionId } from "./connection-scope.js";
+import { OS_TOOLS_DEFINITIONS } from "../tools/os/index.js";
+import { createProInstructions } from "./instructions.js";
+import { decideProTool, requestsRendering } from "./tool-policy.js";
+export { createProInstructions } from "./instructions.js";
+export interface EngineAdaptersOptions { readonly config: AppConfig; readonly osMcpUrl: string; readonly osMcpToken: string; readonly credentialForScope?: (scope: TrustedScope) => string }
+export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope }: EngineAdaptersOptions) {
+  const readOnly = new Set(OS_TOOLS_DEFINITIONS.filter(tool => tool.annotations?.readOnlyHint).map(tool => tool.name));
+  readOnly.add("skill_list"); readOnly.add("skill_read"); readOnly.add("viper_status");
+  readOnly.add("python_environment_info"); readOnly.add("job_status"); readOnly.add("job_list");
+  for (const name of ["procedure_search", "procedure_read", "procedure_proposals", "procedure_outcome", "procedure_runs", "procedure_proposal_read"]) readOnly.add(name);
+  for (const name of ["workspace_list", "progress_read", "progress_list", "evolution_list", "evolution_read"]) readOnly.add(name);
+  const options: Omit<ViperEngineOptions, "model"> = {
+    approvalTtlMs: config.approvalTtlMs,
+    limits: config.limits,
+    userMemory: config.userMemory, budgetProfiles: config.budgetProfiles, toolDiscovery: config.toolDiscovery,
+    requestTimeoutMs: config.requestTimeoutMs,
+    connections: async scope => [{ id: parseId("mcp_connection", osConnectionId(scope)), namespace: "os" }],
     credentials: {
-      resolve: async () => ({ ok: true, credential: { kind: "none" } }),
-      refresh: async () => ({ ok: true, credential: { kind: "none" } }),
+      resolve: async scope => ({ ok: true, credential: { kind: "bearer", token: credentialForScope?.(scope) ?? osMcpToken } }),
+      refresh: async scope => ({ ok: true, credential: { kind: "bearer", token: credentialForScope?.(scope) ?? osMcpToken } }),
     },
-    resolveEndpoint: () => ({
-      kind: "streamable_http",
-      url: osMcpUrl,
-    }),
-    policy: {
-      decide: (tool, call) => {
-        if (!config.safeMode) return "execute";
-
-        // Read-only annotation
-        if (tool.definition.annotations?.readOnlyHint === true) {
-          return "execute";
-        }
-
-        const name = call.name.toLowerCase();
-        // Check read-only operations
-        const isReadOnly =
-          name.endsWith("info") ||
-          name.endsWith("file_read") ||
-          name.endsWith("directory_list") ||
-          name.endsWith("grep") ||
-          name.endsWith("system_stats") ||
-          name.endsWith("net_stat") ||
-          name.endsWith("service_status") ||
-          name.endsWith("docker_status") ||
-          name.endsWith("docker_ps") ||
-          name.endsWith("docker_logs");
-
-        return isReadOnly ? "execute" : "requires_approval";
-      },
+    resolveEndpoint: server => {
+      if (server.transport !== "streamable_http" || server.endpointRef !== osMcpUrl) throw new Error("Unexpected Pro MCP endpoint");
+      return { kind: "streamable_http", url: osMcpUrl };
     },
-    instructions: async () => [
-      parseMessage({
-        id: "viper-pro-sys-instructions",
-        role: "system",
-        content: [{ type: "text", text: createProInstructions() }],
-      }),
-    ],
+    policy: { decide: (tool, call) => decideProTool(config, readOnly, tool.definition.ref.name, call?.arguments['tool'], requestsRendering(call?.arguments)) },
+    instructions: async () => [parseMessage({ id: "viper-pro-instructions", role: "system",
+      content: [{ type: "text", text: createProInstructions(config.autonomyLevel) }] })],
+    context: {
+      windowTokens: 200000,
+      maxInputBytes: 8388608,
+      framingReserveTokens: 2048,
+      maxSummaryBytes: 4096,
+      recentTurns: 4,
+    },
+    onEvent: event => {
+      if (event.type === "run_stopped") console.log(JSON.stringify({ event: "pro_run_stopped", status: event.status, reason: event.reason }));
+    },
   };
+  return options;
 }
-
-export function createProHttpOptions(
-  authenticate: EngineHttpOptions["authenticate"],
-  cursorSecret: Uint8Array,
-): EngineHttpOptions {
-  return {
-    authenticate,
-    cursorSecret,
-    authorizeServer: async () => false,
-  };
+export function createProHttpOptions(authenticate: EngineHttpOptions["authenticate"], cursorSecret: Uint8Array,
+  userMemory = true): EngineHttpOptions {
+  return { authenticate, cursorSecret, userMemory, authorizeServer: async () => false };
 }

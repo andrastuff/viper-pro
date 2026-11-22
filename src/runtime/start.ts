@@ -11,6 +11,7 @@ import { ensureOsConnectionForActor, ensureOsMcpServer } from "./provisioning.js
 import { acquireSingleInstance, type SingleInstanceLock } from "./single-instance.js";
 import { startOsMcpHttpServer } from "../server/os-mcp-server.js";
 import { startupFingerprint } from "./fingerprint.js";
+import { WorkClaims, claimsFile } from "../coordination/claims.js";
 import { assertWorkspace } from "./workspace.js";
 import { WorkspaceStore } from "../workspace/store.js";
 import { WorkspaceResourcesPool } from "../workspace/resources.js";
@@ -51,7 +52,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     const artifacts = artifactSigner(config.cursorSecret, config.fileLinkTtlMs);
     const fingerprint = await startupFingerprint(config);
     os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces, artifacts,
-      ...(fingerprint ? { fingerprint } : {}),
+      ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
       ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}) });
     const osMcpUrl = os.url;
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);

@@ -25,12 +25,20 @@ import { assertWorkspaceExecution } from "../workspace/security.js";
 import { registerStatusTool } from "./status-tool.js";
 import { hostError } from "./error-taxonomy.js";
 import type { FingerprintRecord } from "../runtime/fingerprint.js";
+import { claimsFor, type WorkClaims } from "../coordination/claims.js";
+import { registerClaimTools } from "../coordination/mcp.js";
 import { publishArtifact, type ArtifactSigner } from "../artifacts/links.js";
 import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.js";
 
 export interface OsSuiteOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService;
-  readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord }
+  readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord; readonly claims?: WorkClaims }
+/** PLAN 12.9: os_git_status shows who else is working in this repository right now. */
+async function withClaims(name: string, result: unknown, claims?: WorkClaims) {
+  if (name !== "os_git_status" || !claims || !result || typeof result !== "object" || !("root" in result)) return result;
+  const active = claimsFor(await claims.list().catch(() => []), String(result.root));
+  return { ...result, claims: active };
+}
 /** PLAN 12.5: a failed OS result always carries a stable code; a tool's own error text is kept as detail. */
 function withCode(result: Record<string, unknown>) {
   const own = result.error;
@@ -54,7 +62,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
     if (options.workspaceContext && !permittedOsTool(tool.name, options.workspaceContext.operator)) continue;
     server.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema,
       annotations: { readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly, openWorldHint: !tool.readOnly } }, async (args, extra) => {
-      try { return formatted(await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted: options.workspaceContext?.operator === true })); }
+      try { return formatted(await withClaims(tool.name, await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted: options.workspaceContext?.operator === true }), options.claims)); }
       catch (error) { return toolFailure(error); }
     });
   }
@@ -77,6 +85,7 @@ function registerExtensions(server: McpServer, options: OsSuiteOptions) {
   if (options.workspaces && options.workspaceContext) registerWorkspaceTools(server, options.workspaces, options.workspaceContext.scope, options.workspaceContext.workspace.id, options.workspaceContext.workspaceRoot);
   registerEvolution(server, options);
   registerStatus(server, options);
+  if (options.claims) registerClaimTools(server, options.claims);
 }
 function registerStatus(server: McpServer, options: OsSuiteOptions) {
   const context = options.workspaceContext;

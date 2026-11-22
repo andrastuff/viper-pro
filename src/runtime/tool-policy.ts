@@ -6,7 +6,7 @@ const EXECUTION = new Set(["python_execute", "job_start", "sandbox_exec", "skill
 export function decideProTool(config: AppConfig, readOnly: ReadonlySet<string>, name: string, inner?: unknown, rendered = false) {
   const privileged = privilegedPolicy(config, readOnly, name, rendered); if (privileged) return privileged;
   if (name === "workspace_tool") return wrappedPolicy(config, inner);
-  if (name === "procedure_propose" || name === "progress_update") return "execute";
+  if (name === "procedure_propose" || name === "progress_update" || name === "work_claim") return "execute"; // notice boards, not actions
   if (autoPrepare(config, name)) return "execute";
   return ordinaryPolicy(config.safeMode, readOnly.has(name));
 }

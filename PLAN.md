@@ -337,7 +337,7 @@ Full spec: [PLAN-PHASE11-BROWSER-AGENT.md](PLAN-PHASE11-BROWSER-AGENT.md). Statu
 - [x] 11.6 OTP + CAPTCHA handover protocol, bounded actions, resource gate, SSRF routing guard on persistent sessions.
 - [ ] 11.7 Fixture test suite + 25-task benchmark vs Hermes (pass: +10 pts success, 0 credential leaks, 0 unapproved actions).
 
-### Phase 12: Agent Ergonomics (fewer wasted steps, fewer wrong conclusions) `[P1 - IN PROGRESS]`
+### Phase 12: Agent Ergonomics (fewer wasted steps, fewer wrong conclusions) `[P1 - DONE 2026-11-23]`
 Source: Viper self-report 2026-11-22 plus failures seen live. Updated 2026-11-23 (Claude). Order: 12.11 baseline first, then
 the rest, then re-run 12.11. "engine" items are done upstream in viper-engine (invariant 4) and re-vendored.
 Owner: Claude for this pass (project owner decision 2026-11-23); Gemini owns Phase 11 browser work and 11.7.
@@ -352,22 +352,29 @@ Already done in the 2026-11-22/23 stabilization (do not redo):
 - [x] Vision interim (11.5): host-side describer `browser_session_screenshot` (Gemini).
 
 Open items:
-- [ ] 12.11 (FIRST) Agent eval suite: scripted tasks over the HTTP API (file edit, search, Python analysis, job, shell, browser
+- [x] 12.11 (FIRST) Agent eval suite: scripted tasks over the HTTP API (file edit, search, Python analysis, job, shell, browser
   read, multi-step), metrics per task: success, model calls, tool calls, failed tool calls, tokens, duration. Baseline JSON
   report saved under `artifacts/evals/`; re-run after this phase and compare.
-- [ ] 12.2 (engine) Drop the extra `{"code":"unknown","message":"MCP operation: unknown"}` block appended to host tool errors.
-- [ ] 12.3 Config change notice: startup fingerprint (sandbox mode, workspace root, role, enabled tools, Python backend, engine
+  Done: `node --env-file=.env scripts/eval/run.mjs --label X` (11 tasks, `scripts/eval/tasks.mjs`). Baseline 9/11 (both
+  failures were fixture bugs: BOM, repo-level `"type": "module"`). After Phase 12: 11/11, 35 model calls (was 39),
+  0 failed tools (was 2), input tokens -8%.
+- [x] 12.2 (engine) Drop the extra `{"code":"unknown","message":"MCP operation: unknown"}` block appended to host tool errors.
+- [x] 12.3 Config change notice: startup fingerprint (sandbox mode, workspace root, role, enabled tools, Python backend, engine
   build); `viper_status` returns `fingerprint` and `changedSince` (previous fingerprint, time) so the agent never guesses why
   behavior changed.
-- [ ] 12.4 (engine) Native images: screenshot/image tool results reach the model as image blocks (no `token_limit` rejection);
-  keep the host-side description as fallback.
-- [ ] 12.5 Error taxonomy: every host error has a stable code + `fix`; table test per code.
-- [ ] 12.6 Compact outputs by default: `os_git_status` summary (counts per status + first 30 paths, `summary=false` for full).
-- [ ] 12.7 Python cwd clarity: `python_environment_info` and every `python_execute` result include `cwd` and `workspaceRoot`.
-- [ ] 12.8 Planner: instructions require `progress_update` for multi-step work (UI renders it, viper-ui UX-04).
-- [ ] 12.9 Multi-agent coordination: `work_claim` tool (agent, area/files, expiry) + `work_claims` list, shown in
-  `os_git_status`; Pro/engine restarts and `.env` edits are claimable areas.
-- [ ] 12.12 `web_search` relevance live-check (code + unit tests done by Viper/Gemini; verify against the running gateway).
+- [x] 12.4 (engine) Native images: screenshot/image tool results reach the model as image blocks (no `token_limit` rejection);
+  keep the host-side description as fallback. Done: engine keeps the 2 newest images inline (older/unsupported/>5 MB
+  become a note), media priced by fixed allowance; Pro attaches screenshot PNGs (≤3.5 MB) as image blocks.
+- [x] 12.5 Error taxonomy: every host error has a stable code + `fix`; table test per code.
+- [x] 12.6 Compact outputs by default: `os_git_status` summary (counts per status + first 30 paths, `summary=false` for full).
+- [x] 12.7 Python cwd clarity: `python_environment_info` and every `python_execute` result include `cwd` and `workspaceRoot`.
+- [x] 12.8 Planner: instructions require `progress_update` for multi-step work (UI renders it, viper-ui UX-04).
+- [x] 12.9 Multi-agent coordination: `work_claim` tool (agent, area/files, expiry) + `work_claims` list, shown in
+  `os_git_status`; Pro/engine restarts and `.env` edits are claimable areas. Done: external agents use
+  `node --import tsx scripts/claims.mjs list|claim <agent> <area>|release <agent>` (areas: pro-restart, engine-repack, env).
+- [x] 12.12 `web_search` relevance live-check (code + unit tests done by Viper/Gemini; verify against the running gateway).
+  Live check found Bing junk for non-browser clients and DuckDuckGo DNS-blocked by the ISP; fixed with a browser-like
+  Bing request and dropping results that share no query term.
 - [~] 12.10 Moved to Phase 15 (sub-agents / parallel lanes with separate budgets): too large for an ergonomics item.
 
 ### Phase 13: Deep Research & Knowledge `[P2 - EXPANSION]`

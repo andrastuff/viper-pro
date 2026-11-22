@@ -334,7 +334,7 @@ Full spec: [PLAN-PHASE11-BROWSER-AGENT.md](PLAN-PHASE11-BROWSER-AGENT.md). Statu
 - [ ] 11.3 `browser_action` (click/fill/select/press/scroll/wait/goto/upload/download) with risk policy; consequential actions require approval.
 - [ ] 11.4 Login: DEFAULT agent-performed login with credentials given in chat (one approval card, then Viper logs in itself; password redacted from history/logs/outputs, moved to origin-bound vault, masked in screenshots); encrypted session token per origin reused until `AUTH_EXPIRED`, revocable. ALTERNATIVE user-assisted login (user types in a visible browser) for sensitive accounts.
 - [ ] 11.5 Vision: agent can see screenshots (engine image fix upstream; interim host-side vision describer).
-- [ ] 11.6 OTP/CAPTCHA handover to the user; bounded upload/download.
+- [ ] 11.6 OTP + CAPTCHA handover: detect reCAPTCHA/hCaptcha/Turnstile/image challenges -> `CAPTCHA_REQUIRED` + screenshot; Viper fills credentials, the USER solves the CAPTCHA in the visible window/UI live view and clicks "Done" (5 min, `CAPTCHA_TIMEOUT`); session token reuse avoids repeats. Never auto-solve, OCR, or use solver services. For user-owned apps: service account/API token, IP allowlist, or vendor test keys on staging. Bounded upload/download.
 - [ ] 11.7 Fixture test suite + 25-task benchmark vs Hermes (pass: +10 pts success, 0 credential leaks, 0 unapproved actions).
 
 ---

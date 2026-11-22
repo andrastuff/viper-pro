@@ -138,7 +138,21 @@ SECONDARY: vault credentials (for unattended jobs, cron, or when the user explic
     (`page.screenshot({ mask: [password locators] })`). Redaction test is mandatory (section 8).
 5.4 If the user pastes a password in chat anyway: the agent must offer to store it as a secret and must not echo it.
     2FA/OTP: `otp` action pauses the run and asks the user for the code through an approval/input card.
-5.5 CAPTCHA: do not solve or bypass; hand over to the user (pause + screenshot).
+5.5 CAPTCHA (decided 2026-11-22): Viper never solves, OCRs, or bypasses CAPTCHAs itself and never uses
+    third-party CAPTCHA-solving services; a CAPTCHA is the site owner's explicit "human only" control.
+    Supported paths, in order:
+    a) Detect: recognise reCAPTCHA/hCaptcha/Turnstile iframes, image-text challenges and "verify you are human"
+       pages during `browser_login`/`browser_action`; return `CAPTCHA_REQUIRED` (with screenshot) instead of failing.
+    b) Human handover: fill username/password as usual, then pause; the user solves the CAPTCHA in the visible
+       window (local) or UI live view (remote, same mechanism as 5.0), clicks "Done"; Viper submits and continues.
+       Timeout 5 min -> `CAPTCHA_TIMEOUT`.
+    c) Avoid repeats: after one successful login the encrypted session token (5.0) is reused, so the CAPTCHA
+       normally appears again only when the session expires.
+    d) Apps the user owns/operates: document the proper options in the approval/hand-over message: a service
+       account or API token for automation, CAPTCHA disabled for an allowlisted IP/internal network, or vendor
+       test keys on staging (e.g. reCAPTCHA test site key). Viper may help configure these only in the user's own app.
+    Test: fixture login page with a CAPTCHA widget -> `CAPTCHA_REQUIRED` -> simulated user "Done" -> logged in;
+    no automatic solving attempt is ever made.
 5.6 Scope: secrets and sessions belong to user+workspace; other users and other workspaces cannot reference them.
 
 ## 6. Vision: the agent must SEE screenshots

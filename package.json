@@ -28,7 +28,7 @@
     "pg": "8.23.1",
     "playwright-core": "^1.65.1",
     "turndown": "^7.2.5",
-    "viper-engine": "file:vendor/viper-engine-0.1.0-e3651a536d74382c.tgz",
+    "viper-engine": "file:vendor/viper-engine-0.1.0-38eaf54a71cfa22a.tgz",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },

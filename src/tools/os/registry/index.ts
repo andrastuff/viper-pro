@@ -7,13 +7,15 @@ import { devTools } from "./dev.js";
 import { worktreeTools } from "./worktrees.js";
 import { browserTools } from "./browser.js";
 import { workspacePath } from "../workspace.js";
+import { normalizeOsPath } from "../paths.js";
 import { assertGitWorkspace } from "../git.js";
 import { getAdaptiveSandbox } from "../../../sandbox/index.js";
 import { assertExecutionPolicy } from "../../../sandbox/policy.js";
 import type { WorkspaceIsolation } from "../../../sandbox/isolation.js";
 import { takeScreenshot } from "../../../browser/screenshot.js";
 import type { ScreenshotOptions } from "../../../browser/screenshot.js";
-interface DispatchOptions { workspaceRoot?: string; signal?: AbortSignal; requireDocker?: boolean; isolation?: WorkspaceIsolation }
+/** `unrestricted`: the owner (super user) may use any host path; relative paths still start at the workspace root. */
+interface DispatchOptions { workspaceRoot?: string; signal?: AbortSignal; requireDocker?: boolean; isolation?: WorkspaceIsolation; unrestricted?: boolean }
 export const OS_REGISTRY = [...systemTools, ...fileTools, ...dockerTools, ...sandboxTools, ...devTools, ...worktreeTools, ...browserTools];
 /** Tools whose cwd must be confined to the workspace (defaults to the workspace root). */
 const CWD_TOOLS = new Set(["os_shell_exec", "os_docker_compose", "os_project_check", "os_git_status", "os_git_diff", "os_git_checkpoint", "os_git_rollback"]);
@@ -27,19 +29,20 @@ export async function dispatchOsTool(name: string, args: Record<string, unknown>
   if (options.requireDocker && args.renderJs === true) throw new Error("Docker sandbox requested: native browser rendering is disabled");
   if (name.startsWith("sandbox_")) return dispatchSandbox(name, tool.schema.parse(args), options);
   const input: Record<string, unknown> = { ...args };
-  if (options.workspaceRoot) await scopePaths(name, input, options.workspaceRoot);
+  if (options.workspaceRoot) await scopePaths(name, input, options.workspaceRoot, options.unrestricted === true);
   if (name === "browser_screenshot") return takeScreenshot({ ...tool.schema.parse(input) as unknown as ScreenshotOptions,
     workspaceRoot: options.workspaceRoot ?? process.cwd(), signal: options.signal });
   return tool.invoke(input, options.signal);
 }
-async function scopePaths(name: string, input: Record<string, unknown>, root: string) {
-    if (typeof input.path === "string") input.path = await workspacePath(root, input.path);
+async function scopePaths(name: string, input: Record<string, unknown>, root: string, unrestricted: boolean) {
+    const resolve = unrestricted ? async (base: string, value: string) => normalizeOsPath(value, base) : workspacePath;
+    if (typeof input.path === "string") input.path = await resolve(root, input.path);
     if (CWD_TOOLS.has(name) || name.startsWith("os_git_worktree_")) {
-      input.cwd = await workspacePath(root, typeof input.cwd === "string" ? input.cwd : ".");
-      if (name.startsWith("os_git_")) await assertGitWorkspace(String(input.cwd), root);
+      input.cwd = await resolve(root, typeof input.cwd === "string" ? input.cwd : ".");
+      if (name.startsWith("os_git_") && !unrestricted) await assertGitWorkspace(String(input.cwd), root);
     }
     if (name === "os_docker_compose" && typeof input.composeFile === "string") {
-      input.composeFile = await workspacePath(root, input.composeFile);
+      input.composeFile = await resolve(root, input.composeFile);
     }
 }
 async function dispatchSandbox(name: string, input: Record<string, unknown>, options: DispatchOptions) {

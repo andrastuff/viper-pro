@@ -42,7 +42,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
     if (options.workspaceContext && !permittedOsTool(tool.name, options.workspaceContext.operator)) continue;
     server.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema,
       annotations: { readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly, openWorldHint: !tool.readOnly } }, async (args, extra) => {
-      try { return formatted(await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal })); }
+      try { return formatted(await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted: options.workspaceContext?.operator === true })); }
       catch (error) { return toolFailure(error); }
     });
   }

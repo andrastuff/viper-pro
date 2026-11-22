@@ -64,7 +64,7 @@ async function dispatchSandbox(name: string, input: Record<string, unknown>, opt
 function sandboxInfo(status: Awaited<ReturnType<ReturnType<typeof getAdaptiveSandbox>["getStatus"]>>, options: DispatchOptions) {
   const isolation = options.isolation;
   if (!isolation) return { ...status, nativeExecutionAllowed: !options.requireDocker };
-  const activeEngine = isolation.engine === "docker" ? "docker" : isolation.engine === "unavailable" ? "none" : "native";
+  const activeEngine = isolation.engine === "docker" ? "docker" : isolation.engine === "unavailable" ? "none" : isolation.engine === "viper-container" ? "viper-container" : "native";
   return { ...status, activeEngine, nativeExecutionAllowed: !isolation.requireDocker, mode: isolation.mode, role: isolation.role === "operator" ? "owner" : "user",
     reason: isolation.reason, ...(isolation.fix ? { fix: isolation.fix } : {}) };
 }

@@ -4,6 +4,7 @@ import { parseSandboxMode } from "./sandbox.js";
 import { withCorePinned } from "./core-tools.js";
 import { parseEvolutionConfig } from "./evolution.js";
 import { parsePythonConfig } from "./python.js";
+import { detectContainer } from "./container.js";
 import { PYTHON_TIMEOUT_DEFAULT_MS, REQUEST_TIMEOUT_MARGIN_MS, TOOL_TIMEOUT_MAX_MS } from "./limits.js";
 import { parseProModelConfig } from "../models/binding.js";
 import { parseBudgetProfiles, parseDatabaseConfig, parseToolDiscoveryConfig } from "viper-engine";
@@ -54,11 +55,15 @@ export function parseAppConfig(env: Environment = process.env) {
   const budgets = Object.fromEntries(Object.entries(proBudgetDefaults).map(([key, value]) => [key, env[key]?.trim() || value]));
   const access = parseAccessConfig(env);
   const sandboxMode = parseSandboxMode(env, access.mode);
-  const python = parsePythonConfig(env, sandboxMode === "docker-required");
+  const container = detectContainer(env, access.mode);
+  // Tier 1: the Viper container is the isolation, so docker-required is satisfied without nested Docker.
+  const dockerRequired = sandboxMode === "docker-required" && !container.isolates;
+  const python = parsePythonConfig(env, dockerRequired);
   return Object.freeze({
     appId: "viper-pro",
     access,
     sandboxMode,
+    container,
     evolution: parseEvolutionConfig(env),
     listen: { host: env.VIPER_PRO_LISTEN_HOST?.trim() || "0.0.0.0", port: integer(env, "VIPER_PRO_PORT", 4400, 1, 65535) },
     mcpPort: integer(env, "VIPER_PRO_MCP_PORT", 4401, 0, 65535),
@@ -66,7 +71,7 @@ export function parseAppConfig(env: Environment = process.env) {
     safeMode: flag(env, "VIPER_SAFE_MODE", true), userMemory: flag(env, "VIPER_USER_MEMORY_ENABLED", true),
     proceduresEnabled: flag(env, "VIPER_PROCEDURES_ENABLED", true),
     /** Global: containers mandatory everywhere (VIPER_SANDBOX_MODE=docker-required). Workspaces refine this per role. */
-    requireDocker: sandboxMode === "docker-required",
+    requireDocker: dockerRequired,
     workspacePython: python,
     autonomyLevel: parseAutonomyLevel(env),
     maxChatBubbles: integer(env, "VIPER_MAX_CHAT_BUBBLES", 25, 5, 500),

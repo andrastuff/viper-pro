@@ -7,8 +7,8 @@ import { workspaceIsolation } from "./sandbox/isolation.js";
 /** Startup health: sandbox mode, Docker state and where each role's code would execute. */
 async function sandboxHealth(config: ReturnType<typeof parseAppConfig>) {
   const docker = await new AdaptiveSandboxRunner(config.workspaceRoot).getDockerState();
-  const engine = (operator: boolean) => workspaceIsolation({ mode: config.sandboxMode, operator, dockerRunning: docker.daemonRunning }).engine;
-  return { event: "viper_pro_sandbox", mode: config.sandboxMode,
+  const engine = (operator: boolean) => workspaceIsolation({ mode: config.sandboxMode, operator, dockerRunning: docker.daemonRunning, containerized: config.container.isolates }).engine;
+  return { event: "viper_pro_sandbox", mode: config.sandboxMode, container: config.container,
     docker: docker.daemonRunning ? "running" : docker.available ? "installed_not_running" : "not_available",
     access: config.access.mode, verifiedIdentities: config.access.identities.length, operators: config.access.operators.length,
     execution: { operator: engine(true), user: engine(false) } };

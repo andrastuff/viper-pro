@@ -50,7 +50,7 @@ export class WorkspaceResourcesPool {
     // Per-role policy from operator config (VIPER_SANDBOX_MODE); never widened by the agent.
     const dockerRunning = (await new AdaptiveSandboxRunner(root).getDockerState()).daemonRunning;
     const mode = !operator || record.kind === "shared" ? "docker-required" : this.config.sandboxMode;
-    const isolation = workspaceIsolation({ mode, operator: operator && record.kind !== "shared", dockerRunning });
+    const isolation = workspaceIsolation({ mode, operator: operator && record.kind !== "shared", dockerRunning, containerized: this.config.container.isolates });
     const requireDocker = isolation.requireDocker;
     const progress = new ProgressStore(this.store.pool, record.id);
     const skills = new SkillEngine(this.config.skillsDir, { workspaceRoot: root, ...(this.config.python ? { python: this.config.python } : {}), envAllowlist: operator ? this.config.skillEnvAllowlist : [] });

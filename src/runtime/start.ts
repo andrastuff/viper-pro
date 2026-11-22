@@ -10,6 +10,7 @@ import { authentication, type Authenticate } from "./authentication.js";
 import { ensureOsConnectionForActor, ensureOsMcpServer } from "./provisioning.js";
 import { acquireSingleInstance, type SingleInstanceLock } from "./single-instance.js";
 import { startOsMcpHttpServer } from "../server/os-mcp-server.js";
+import { startupFingerprint } from "./fingerprint.js";
 import { assertWorkspace } from "./workspace.js";
 import { WorkspaceStore } from "../workspace/store.js";
 import { WorkspaceResourcesPool } from "../workspace/resources.js";
@@ -48,7 +49,9 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     const procedures = config.proceduresEnabled ? new ProcedureBank(createEngineRecall(pool), createEngineLearning(pool), new ProcedureEvidenceReader(pool)) : undefined;
     const evolution = config.evolution.enabled ? new EvolutionService(config.workspaceRoot, workspaces, new EvolutionStore(pool, workspaces.store), evaluator(config), !config.requireDocker, config.evolution.digest ?? "unconfigured") : undefined;
     const artifacts = artifactSigner(config.cursorSecret, config.fileLinkTtlMs);
+    const fingerprint = await startupFingerprint(config);
     os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces, artifacts,
+      ...(fingerprint ? { fingerprint } : {}),
       ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}) });
     const osMcpUrl = os.url;
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);

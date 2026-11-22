@@ -4,6 +4,7 @@ import { OS_REGISTRY } from "../tools/os/registry/index.js";
 import { NATIVE_EXECUTION_TOOLS } from "../sandbox/policy.js";
 import { permittedOsTool } from "../workspace/access.js";
 import type { WorkspaceIsolation } from "../sandbox/isolation.js";
+import type { FingerprintRecord } from "../runtime/fingerprint.js";
 
 const OPERATOR_FIX = "Super-user access is granted by an admin (local single-user mode grants it to the machine's user). Ask the user to request it; never change policy yourself.";
 
@@ -26,9 +27,18 @@ export function capabilityReport(isolation: WorkspaceIsolation, operator: boolea
 /** Product naming: the super user is the "owner" (internally the operator principal). */
 export function publicRole(role: string): "owner" | "user" { return role === "operator" ? "owner" : "user"; }
 
-export function registerStatusTool(server: McpServer, isolation: WorkspaceIsolation, operator: boolean) {
+export function registerStatusTool(server: McpServer, isolation: WorkspaceIsolation, operator: boolean, fingerprint?: FingerprintRecord) {
   server.registerTool("viper_status", {
-    description: "Explain this session's role, sandbox mode/engine (Docker running or not) and which host tools are enabled or disabled, with the reason and how an admin enables them. Call it when a tool seems missing or execution is refused, instead of guessing. Read-only; policy changes are admin config, never agent actions.",
+    description: "Explain this session's role, sandbox mode/engine (Docker running or not) and which host tools are enabled or disabled, with the reason and how an admin enables them. Call it when a tool seems missing or execution is refused, instead of guessing. `fingerprint`/`changedSince` say which startup config (sandbox mode, workspace root, engine build, limits) changed since the previous start and when. Read-only; policy changes are admin config, never agent actions.",
     inputSchema: z.object({}).strict(), annotations: { readOnlyHint: true },
-  }, async () => ({ structuredContent: capabilityReport(isolation, operator), content: [{ type: "text" as const, text: "Viper status attached." }] }));
+  }, async () => ({ structuredContent: { ...capabilityReport(isolation, operator), ...fingerprintReport(fingerprint) }, content: [{ type: "text" as const, text: "Viper status attached." }] }));
+}
+
+/** PLAN 12.3: the agent sees what changed since the previous start instead of guessing why behavior changed. */
+export function fingerprintReport(record?: FingerprintRecord) {
+  if (!record) return { fingerprint: null, changedSince: null };
+  const changed = record.changedSince;
+  return { fingerprint: { hash: record.current.hash, since: record.current.at, ...record.current.parts },
+    changedSince: changed ? { at: record.current.at, changed: changed.changed, previousHash: changed.previous.hash,
+      previous: Object.fromEntries(changed.changed.map(key => [key, changed.previous.parts[key] ?? null])) } : null };
 }

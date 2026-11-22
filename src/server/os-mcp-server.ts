@@ -23,12 +23,13 @@ import type { EvolutionService } from "../evolution/service.js";
 import { registerEvolutionTools } from "../evolution/mcp.js";
 import { assertWorkspaceExecution } from "../workspace/security.js";
 import { registerStatusTool } from "./status-tool.js";
+import type { FingerprintRecord } from "../runtime/fingerprint.js";
 import { publishArtifact, type ArtifactSigner } from "../artifacts/links.js";
 import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.js";
 
 export interface OsSuiteOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService;
-  readonly artifacts?: ArtifactSigner }
+  readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord }
 function formatted(value: unknown) {
   const result = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : { value };
   const text = JSON.stringify(result);
@@ -71,7 +72,7 @@ function registerExtensions(server: McpServer, options: OsSuiteOptions) {
 }
 function registerStatus(server: McpServer, options: OsSuiteOptions) {
   const context = options.workspaceContext;
-  if (context) registerStatusTool(server, context.isolation, context.operator);
+  if (context) registerStatusTool(server, context.isolation, context.operator, options.fingerprint);
 }
 function registerEvolution(server: McpServer, options: OsSuiteOptions) {
   if (options.evolution && options.workspaceContext?.operator) registerEvolutionTools(server, options.evolution, options.workspaceContext.scope);

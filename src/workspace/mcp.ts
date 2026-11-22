@@ -38,7 +38,7 @@ function registerProgress(server: McpServer, pool: WorkspaceResourcesPool, scope
       return rows.map(row => ({ project: row.project_id, task: row.task_id, revision: row.revision, updatedAt: row.updated_at,
         goal: row.body.goal, status: row.body.status }));
     }));
-  server.registerTool("progress_update", { description: "Save structured project/task progress with expectedRevision (0 for new). Conflicts require reading current state; never overwrite blindly. Writes an audit revision and a generated markdown view. Database remains authoritative if the view cannot be written.",
+  server.registerTool("progress_update", { description: "The visible plan: call before the first step of multi-step work (goal, status working, next[] = planned steps), after each major step (move items to completed[], add evidence[]) and at the end (status done/blocked). The UI renders it as the user's checklist. Save structured project/task progress with expectedRevision (0 for new). Conflicts require reading current state; never overwrite blindly. Writes an audit revision and a generated markdown view. Database remains authoritative if the view cannot be written.",
     inputSchema: z.object({ project, task, expectedRevision: z.number().int().min(0), progress: progressBody }).strict(), annotations: { readOnlyHint: false } }, args => call(async () => {
       const r = await pool.resolve(scope, id, true), saved = await r.progress.save(scope, args.project, args.task, args.expectedRevision, args.progress);
       try { return { record: saved, mirror: await mirrorProgress(root, saved), mirrorSynced: true }; }

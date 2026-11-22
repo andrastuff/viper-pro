@@ -40,5 +40,5 @@ export function registerProcedureTools(server: McpServer, bank: ProcedureBank, s
 function bounded(data: unknown) {
   const text = JSON.stringify(data);
   return Buffer.byteLength(text) <= 45000 ? data : { truncated: true, preview: utf8Prefix(text, 40000),
-    nextAction: "Narrow the query or read one proposal. This is incomplete reference data." };
+    fix: "Narrow the query or read one proposal. This is incomplete reference data." };
 }

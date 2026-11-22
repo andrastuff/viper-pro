@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { toolFailure } from "../server/tool-errors.js";
+import { hostError } from "../server/error-taxonomy.js";
 import { PythonWorkspace } from "./workspace.js";
 import { PythonOperationError } from "./errors.js";
 import { utf8Prefix } from "../tools/os/files/read.js";
@@ -9,7 +10,7 @@ const project = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
 function result(value: unknown) {
   const data = bounded(parsed(value as Record<string, unknown>));
-  return { isError: data.ok === false, structuredContent: { kind: "viper_python_result_v1", ...data },
+  return { isError: data.ok === false, structuredContent: { kind: "viper_python_result_v1", ...data, ...(data.ok === false ? { error: hostError("PYTHON_ERROR") } : {}) },
     content: [{ type: "text" as const, text: data.ok === false ? "Python execution failed; inspect diagnostics and correct the code." : "Managed Python result attached." }] };
 }
 function parsed(data: Record<string, unknown>) {
@@ -27,8 +28,8 @@ function bounded(data: Record<string, unknown>) {
     ...(parsedOutput === undefined ? {} : { parsedOutputPreview: utf8Prefix(JSON.stringify(parsedOutput), 8192) }), truncated: true };
 }
 function failure(error: unknown) {
-  if (error instanceof PythonOperationError) return { isError: true, structuredContent: { error: { code: error.code,
-    diagnostic: error.diagnostic, nextAction: "Inspect the bounded installer/runtime diagnostic; correct packages or code, not global pip." } },
+  if (error instanceof PythonOperationError) return { isError: true, structuredContent: { error: { code: error.code, retryable: false,
+    diagnostic: error.diagnostic, fix: "Inspect the bounded installer/runtime diagnostic; correct packages or code, not global pip." } },
     content: [{ type: "text" as const, text: "Managed Python operation failed; inspect the diagnostic." }] };
   return toolFailure(error);
 }

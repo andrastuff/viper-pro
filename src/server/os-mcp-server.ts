@@ -23,6 +23,7 @@ import type { EvolutionService } from "../evolution/service.js";
 import { registerEvolutionTools } from "../evolution/mcp.js";
 import { assertWorkspaceExecution } from "../workspace/security.js";
 import { registerStatusTool } from "./status-tool.js";
+import { hostError } from "./error-taxonomy.js";
 import type { FingerprintRecord } from "../runtime/fingerprint.js";
 import { publishArtifact, type ArtifactSigner } from "../artifacts/links.js";
 import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.js";
@@ -30,13 +31,20 @@ import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.
 export interface OsSuiteOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService;
   readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord }
+/** PLAN 12.5: a failed OS result always carries a stable code; a tool's own error text is kept as detail. */
+function withCode(result: Record<string, unknown>) {
+  const own = result.error;
+  if (own && typeof own === "object" && "code" in own) return result;
+  return { ...result, error: { ...hostError("COMMAND_FAILED"), ...(typeof own === "string" ? { detail: own } : {}) } };
+}
 function formatted(value: unknown) {
   const result = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : { value };
   const text = JSON.stringify(result);
   const bounded = Buffer.byteLength(text) > 49152 ? { truncated: true, partialText: utf8Prefix(text, 45000),
     warning: "Result exceeds display limit. Narrow the query; this is not a complete result." } : result;
   const error = result.ok === false || (typeof result.exitCode === "number" && result.exitCode !== 0);
-  return { isError: error, structuredContent: bounded, content: [{ type: "text" as const, text: error ? "Command failed; inspect the structured result." : "OS result attached." }] };
+  const coded = error ? withCode(bounded) : bounded;
+  return { isError: error, structuredContent: coded, content: [{ type: "text" as const, text: error ? "Command failed; inspect the structured result." : "OS result attached." }] };
 }
 export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
   if (options.workspaceContext) assertWorkspaceExecution(options.workspaceContext);

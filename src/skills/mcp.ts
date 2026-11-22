@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hostError } from "../server/error-taxonomy.js";
 import { TOOL_TIMEOUT_MAX_MS } from "../config/limits.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { SkillEngine } from "./index.js";
@@ -10,7 +11,7 @@ import type { ArtifactPublisher } from "../artifacts/mcp.js";
 
 const json = (data: Record<string, unknown>, isError = false) => ({ isError, structuredContent: data,
   content: [{ type: "text" as const, text: isError ? "Skill failed; inspect the structured result." : "Skill result attached." }] });
-const failure = () => json({ error: "Skill execution failed. Read the skill schema, revision and runtime requirements before retrying." }, true);
+const failure = () => json({ error: hostError("SKILL_FAILED") }, true);
 export function registerSkillTools(server: McpServer, engine: SkillEngine, requireDocker = false, publish?: ArtifactPublisher) {
   server.registerTool("skill_list", { description: "Discover installed skills by short summaries; instructions and schemas load only through skill_read.",
     inputSchema: z.object({ query: z.string().max(128).optional(), limit: z.number().int().min(1).max(50).optional() }).strict(),

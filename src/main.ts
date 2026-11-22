@@ -14,6 +14,12 @@ async function sandboxHealth(config: ReturnType<typeof parseAppConfig>) {
     execution: { operator: engine(true), user: engine(false) } };
 }
 
+// Safety net: a stray rejected promise (e.g. a background cleanup) is logged instead of killing the whole server.
+// Durable runs survive restarts anyway, but a crash drops every open stream and request.
+process.on("unhandledRejection", reason => {
+  console.error(JSON.stringify({ event: "viper_pro_unhandled_rejection", message: reason instanceof Error ? reason.message.slice(0, 300) : String(reason).slice(0, 300) }));
+});
+
 let runtime: Awaited<ReturnType<typeof startPro>> | undefined;
 try {
   const config = parseAppConfig(process.env);

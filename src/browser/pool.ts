@@ -35,7 +35,9 @@ export class BrowserPool {
     if (this.gate.active) return;
     const ttl = this.options.idleTimeoutMs || DEFAULT_IDLE_TIMEOUT_MS;
     this.idleTimer = setTimeout(() => {
-      void this.close();
+      // An unconfirmed idle close must never take Pro down: log it; the next browser use launches a fresh process.
+      this.close().catch(error => console.error(JSON.stringify({ event: "viper_browser_idle_close_failed",
+        message: error instanceof Error ? error.message.slice(0, 200) : "unknown" })));
     }, ttl);
     this.idleTimer.unref();
   }

@@ -11,18 +11,32 @@
     "dev": "node --env-file-if-exists=.env --import tsx src/main.ts",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
+    "check": "npm run check:distribution && npm run typecheck && npm run lint",
+    "lint": "node scripts/check-source.mjs",
+    "check:distribution": "node scripts/verify-distribution.mjs",
+    "pack:engine": "node scripts/pack-engine.mjs",
     "db:migrate": "node --env-file-if-exists=.env --import tsx src/migrate.ts",
     "db:migrate:prod": "node dist/migrate.js",
     "start": "node dist/main.js",
-    "test:os": "node --env-file-if-exists=.env scripts/test-os-local.mjs"
+    "setup:python": "node scripts/setup-python.mjs"
   },
   "dependencies": {
-    "viper-engine": "file:vendor/viper-engine-0.1.0-0bbba7ace1832114.tgz"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@mozilla/readability": "^0.6.0",
+    "ajv": "8.18.0",
+    "jsdom": "^29.1.1",
+    "pg": "8.23.1",
+    "playwright-core": "^1.65.1",
+    "turndown": "^7.2.5",
+    "viper-engine": "file:vendor/viper-engine-0.1.0-6a2da38887f8e057.tgz",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^22.13.9",
     "@types/pg": "^8.23.1",
-    "pg": "^8.23.1",
+    "@types/turndown": "^5.0.6",
     "tsx": "^4.23.15",
     "typescript": "^5.8.2"
   }

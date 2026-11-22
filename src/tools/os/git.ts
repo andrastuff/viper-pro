@@ -62,12 +62,25 @@ async function checkpoints(root: string, limit = 20) {
   return out.split("\n").filter(Boolean).map(line => { const [name, commit, created, subject] = line.split("\t"); return { name, commit, created, subject }; });
 }
 
-export async function gitStatus(options: { cwd: string }) {
+/** Compact by default (PLAN 12.6): counts per status plus the first 30 paths; summary=false lists up to 200. */
+export async function gitStatus(options: { cwd: string; summary?: boolean | undefined }) {
   const root = await top(options.cwd);
   const out = (await git(root, ["status", "--porcelain=v1", "-b", "--untracked-files=all"])).stdout.split("\n").filter(Boolean);
   const branch = out[0]?.startsWith("## ") ? out.shift()!.slice(3) : null;
   const changes = out.map(line => ({ status: line.slice(0, 2), path: line.slice(3) }));
-  return { root, branch, changedCount: changes.length, changes: changes.slice(0, 200), truncated: changes.length > 200, checkpoints: await checkpoints(root) };
+  const limit = options.summary === false ? 200 : 30;
+  return { root, branch, changedCount: changes.length, counts: statusCounts(changes), changes: changes.slice(0, limit),
+    truncated: changes.length > limit, checkpoints: await checkpoints(root) };
+}
+
+const STATUS_NAMES: Readonly<Record<string, string>> = { "?": "untracked", M: "modified", A: "added", D: "deleted", R: "renamed", C: "copied", U: "conflicted" };
+function statusCounts(changes: readonly { status: string }[]) {
+  const counts: Record<string, number> = {};
+  for (const { status } of changes) {
+    const code = status.includes("U") ? "U" : status.trim()[0] ?? "?";
+    const name = STATUS_NAMES[code] ?? "other"; counts[name] = (counts[name] ?? 0) + 1;
+  }
+  return counts;
 }
 
 export async function gitDiff(options: { cwd: string; base?: string | undefined; paths?: readonly string[] | undefined; stat?: boolean | undefined; maxBytes?: number | undefined; raw?: boolean }) {

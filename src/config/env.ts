@@ -33,24 +33,23 @@ function cursorSecret(env: Environment) {
 /** Explicit Pro configuration; no sibling host env or duplicated model/database parsers. */
 export function parseAppConfig(env: Environment = process.env) {
   const proBudgetDefaults = {
-    // Token budget is CUMULATIVE per run: every model call re-sends the whole context
-    // (~50-100k tokens in agentic work), so 20 calls can already consume 1-2M tokens.
-    VIPER_RUN_HARD_MAX_TOTAL_TOKENS: "8000000",
-    VIPER_RUN_HIGH_MAX_TOTAL_TOKENS: "8000000",
+    // Number.MAX_SAFE_INTEGER disables token limit checks entirely (TokenBudget.enabled === false)
+    VIPER_RUN_HARD_MAX_TOTAL_TOKENS: String(Number.MAX_SAFE_INTEGER),
+    VIPER_RUN_HIGH_MAX_TOTAL_TOKENS: String(Number.MAX_SAFE_INTEGER),
     VIPER_RUN_HIGH_MAX_OUTPUT_TOKENS: "16384",
-    VIPER_RUN_HIGH_MAX_MODEL_CALLS: "150",
-    VIPER_RUN_HIGH_MAX_TOOL_CALLS: "400",
-    VIPER_RUN_HIGH_MAX_DURATION_MS: "7200000",
-    VIPER_RUN_MEDIUM_MAX_TOTAL_TOKENS: "4000000",
+    VIPER_RUN_HIGH_MAX_MODEL_CALLS: "1000",
+    VIPER_RUN_HIGH_MAX_TOOL_CALLS: "2000",
+    VIPER_RUN_HIGH_MAX_DURATION_MS: "86400000",
+    VIPER_RUN_MEDIUM_MAX_TOTAL_TOKENS: String(Number.MAX_SAFE_INTEGER),
     VIPER_RUN_MEDIUM_MAX_OUTPUT_TOKENS: "8192",
-    VIPER_RUN_MEDIUM_MAX_MODEL_CALLS: "80",
-    VIPER_RUN_MEDIUM_MAX_TOOL_CALLS: "200",
-    VIPER_RUN_MEDIUM_MAX_DURATION_MS: "3600000",
-    VIPER_RUN_LOW_MAX_TOTAL_TOKENS: "1000000",
+    VIPER_RUN_MEDIUM_MAX_MODEL_CALLS: "500",
+    VIPER_RUN_MEDIUM_MAX_TOOL_CALLS: "1000",
+    VIPER_RUN_MEDIUM_MAX_DURATION_MS: "86400000",
+    VIPER_RUN_LOW_MAX_TOTAL_TOKENS: String(Number.MAX_SAFE_INTEGER),
     VIPER_RUN_LOW_MAX_OUTPUT_TOKENS: "4096",
-    VIPER_RUN_LOW_MAX_MODEL_CALLS: "30",
-    VIPER_RUN_LOW_MAX_TOOL_CALLS: "64",
-    VIPER_RUN_LOW_MAX_DURATION_MS: "900000",
+    VIPER_RUN_LOW_MAX_MODEL_CALLS: "200",
+    VIPER_RUN_LOW_MAX_TOOL_CALLS: "500",
+    VIPER_RUN_LOW_MAX_DURATION_MS: "86400000",
   };
   const budgets = Object.fromEntries(Object.entries(proBudgetDefaults).map(([key, value]) => [key, env[key]?.trim() || value]));
   const access = parseAccessConfig(env);
@@ -86,12 +85,14 @@ export function parseAppConfig(env: Environment = process.env) {
 export type AppConfig = ReturnType<typeof parseAppConfig>;
 function optional(value: string | undefined) { return value?.trim() || undefined; }
 function runLimits(env: Environment) {
-  return { maxSteps: integer(env, "VIPER_RUN_MAX_STEPS", 256, 1, 10000),
-    maxToolCalls: integer(env, "VIPER_RUN_MAX_TOOL_CALLS", 400, 1, 10000),
-    maxRepeatedToolCalls: integer(env, "VIPER_RUN_MAX_REPEATED_TOOL_CALLS", 100, 1, 1000),
-    maxDurationMs: integer(env, "VIPER_RUN_MAX_DURATION_MS", 7200000, 1000, 86400000),
-    maxModelOutputBytes: integer(env, "VIPER_RUN_MAX_MODEL_OUTPUT_BYTES", 10485760, 1024, 104857600),
-    maxToolOutputBytes: integer(env, "VIPER_RUN_MAX_TOOL_OUTPUT_BYTES", 52428800, 1024, 524288000),
-    maxTotalOutputBytes: integer(env, "VIPER_RUN_MAX_TOTAL_OUTPUT_BYTES", 104857600, 1024, 1048576000),
-    maxCorrections: integer(env, "VIPER_RUN_MAX_CORRECTIONS", 10, 1, 100) };
+  return {
+    maxSteps: integer(env, "VIPER_RUN_MAX_STEPS", 2000, 1, 100000),
+    maxToolCalls: integer(env, "VIPER_RUN_MAX_TOOL_CALLS", 4000, 1, 100000),
+    maxRepeatedToolCalls: integer(env, "VIPER_RUN_MAX_REPEATED_TOOL_CALLS", 500, 1, 10000),
+    maxDurationMs: integer(env, "VIPER_RUN_MAX_DURATION_MS", 86400000, 1000, 86400000),
+    maxModelOutputBytes: integer(env, "VIPER_RUN_MAX_MODEL_OUTPUT_BYTES", 104857600, 1024, 1048576000),
+    maxToolOutputBytes: integer(env, "VIPER_RUN_MAX_TOOL_OUTPUT_BYTES", 524288000, 1024, 1048576000),
+    maxTotalOutputBytes: integer(env, "VIPER_RUN_MAX_TOTAL_OUTPUT_BYTES", 1048576000, 1024, 2147483647),
+    maxCorrections: integer(env, "VIPER_RUN_MAX_CORRECTIONS", 50, 1, 1000),
+  };
 }

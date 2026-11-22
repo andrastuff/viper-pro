@@ -87,9 +87,9 @@ export async function captureSnapshot(
   const elements: SnapshotElement[] = rawList.map((item, idx) => ({
     ref: `e${idx + 1}`,
     role: item.role,
-    name: item.name,
+    name: redactSecrets(item.name),
     selector: item.selector,
-    ...(item.value ? { value: item.value } : {}),
+    ...(item.value ? { value: redactSecrets(item.value) } : {}),
     ...(item.disabled ? { disabled: true } : {}),
   }));
 

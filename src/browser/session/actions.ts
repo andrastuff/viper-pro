@@ -1,6 +1,8 @@
 import type { Page, Locator } from "playwright-core";
 import type { PageSnapshot, SnapshotElement } from "./snapshot.js";
 import { getSecretValue } from "../secrets/vault.js";
+import { checkUrl } from "../guard.js";
+import { evaluateActionRisk } from "./policy.js";
 
 export interface BrowserActionStep {
   readonly type: "goto" | "click" | "fill" | "type" | "select" | "check" | "press" | "hover" | "scroll" | "wait" | "back" | "forward" | "reload";
@@ -12,6 +14,7 @@ export interface BrowserActionStep {
   readonly dy?: number | undefined;
   readonly url?: string | undefined;
   readonly timeoutMs?: number | undefined;
+  readonly confirmed?: boolean | undefined;
 }
 
 export interface ActionResult {
@@ -36,6 +39,7 @@ function resolveLocator(page: Page, step: BrowserActionStep, snapshot?: PageSnap
 async function executeNavAction(page: Page, step: BrowserActionStep): Promise<void> {
   const timeout = step.timeoutMs || 30000;
   if (step.type === "goto" && step.url) {
+    await checkUrl(step.url);
     await page.goto(step.url, { timeout, waitUntil: "domcontentloaded" });
   } else if (step.type === "back") {
     await page.goBack({ timeout });
@@ -46,13 +50,22 @@ async function executeNavAction(page: Page, step: BrowserActionStep): Promise<vo
   }
 }
 
+function assertActionSafety(step: BrowserActionStep, el?: SnapshotElement): void {
+  if (!el || step.confirmed) return;
+  const risk = evaluateActionRisk(step.type, el.name, el.role);
+  if (risk.risk === "requires_approval") {
+    throw new Error(`CONSEQUENTIAL_ACTION_REQUIRES_APPROVAL: ${risk.reason}. Specify 'confirmed: true' in the action to proceed.`);
+  }
+}
+
 async function executeFill(locator: Locator, step: BrowserActionStep, page: Page): Promise<void> {
   const text = step.secretRef ? getSecretValue(step.secretRef, page.url()) || "" : step.value || "";
   await locator.fill(text, { timeout: step.timeoutMs || 10000 });
 }
 
 async function executeInputAction(page: Page, step: BrowserActionStep, snapshot?: PageSnapshot): Promise<void> {
-  const { locator } = resolveLocator(page, step, snapshot);
+  const { locator, el } = resolveLocator(page, step, snapshot);
+  assertActionSafety(step, el);
   const timeout = step.timeoutMs || 10000;
   if (step.type === "click") {
     await locator.click({ timeout });

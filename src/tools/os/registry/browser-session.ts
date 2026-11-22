@@ -7,7 +7,7 @@ import { captureSnapshot, type SnapshotElement, type PageSnapshot } from "../../
 import { executeStep, type BrowserActionStep } from "../../../browser/session/actions.js";
 import { describeScreenshot } from "../../../browser/vision/describe.js";
 import { registerRedactedSecret, maskPassword } from "../../../browser/secrets/redact.js";
-import { storeSecret } from "../../../browser/secrets/vault.js";
+import { storeSecret, getSecretValue } from "../../../browser/secrets/vault.js";
 import type { Page } from "playwright-core";
 
 const actionStepSchema = z.object({
@@ -20,6 +20,7 @@ const actionStepSchema = z.object({
   dy: z.number().optional(),
   url: z.string().optional(),
   timeoutMs: z.number().int().optional(),
+  confirmed: z.boolean().optional(),
 });
 
 function resolveLoginRefs(
@@ -44,6 +45,22 @@ async function performLoginSteps(
     await executeStep(page, { type: "click", ref: refs.sRef }, snapshot);
     await page.waitForLoadState("domcontentloaded").catch(() => undefined);
   }
+}
+
+function resolveLoginCredentials(
+  args: { password?: string | undefined; secretRef?: string | undefined },
+  pageUrl: string,
+): string | undefined {
+  if (args.secretRef) {
+    const fromVault = getSecretValue(args.secretRef, pageUrl);
+    if (fromVault) return fromVault;
+  }
+  if (args.password) {
+    registerRedactedSecret(args.password);
+    storeSecret(`login-${Date.now()}`, args.password, [pageUrl]);
+    return args.password;
+  }
+  return undefined;
 }
 
 async function obtainLoginSession(sessionId?: string | undefined, url?: string | undefined): Promise<BrowserSession> {
@@ -141,6 +158,7 @@ export const browserSessionTools = [
       url: z.string().url().optional(),
       username: z.string().optional(),
       password: z.string().optional(),
+      secretRef: z.string().optional(),
       usernameRef: z.string().optional(),
       passwordRef: z.string().optional(),
       submitRef: z.string().optional(),
@@ -148,20 +166,18 @@ export const browserSessionTools = [
     false,
     async (args) => {
       const session = await obtainLoginSession(args.sessionId, args.url);
-      if (args.password) {
-        registerRedactedSecret(args.password);
-        storeSecret(`login-${Date.now()}`, args.password, [session.page.url()]);
-      }
+      const effectivePassword = resolveLoginCredentials(args, session.page.url());
       const snapshot = session.snapshot || (await captureSnapshot(session.page));
       const refs = resolveLoginRefs(snapshot.elements, args);
-      await performLoginSteps(session.page, snapshot, refs, args);
+      await performLoginSteps(session.page, snapshot, refs, { username: args.username, password: effectivePassword });
       const postSnapshot = await captureSnapshot(session.page, session.errors, session.failedRequests);
       session.snapshot = postSnapshot;
+      const hasError = /invalid|gagal|salah|incorrect|unauthorized|denied/i.test(postSnapshot.textExcerpt);
       return {
         sessionId: session.id,
-        status: "logged_in",
+        status: hasError ? "failed" : "logged_in",
         account: args.username || "user",
-        maskedPassword: args.password ? maskPassword(args.password) : undefined,
+        maskedPassword: effectivePassword ? maskPassword(effectivePassword) : undefined,
         snapshot: postSnapshot,
       };
     },

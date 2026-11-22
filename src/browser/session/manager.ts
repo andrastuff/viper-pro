@@ -1,6 +1,8 @@
 import type { BrowserContext, Page } from "playwright-core";
 import { randomBytes } from "node:crypto";
 import { getSharedBrowserPool } from "../pool.js";
+import { checkUrl } from "../guard.js";
+import { redactSecrets } from "../secrets/redact.js";
 import { captureSnapshot, type PageSnapshot } from "./snapshot.js";
 
 export interface BrowserSession {
@@ -60,13 +62,15 @@ class SessionRegistry {
     const failedRequests: string[] = [];
 
     page.on("console", (msg) => {
-      if (msg.type() === "error") errors.push(msg.text().slice(0, 200));
+      if (msg.type() === "error") errors.push(redactSecrets(msg.text().slice(0, 200)));
     });
     page.on("requestfailed", (req) => {
-      failedRequests.push(`${req.method()} ${req.url().slice(0, 150)}: ${req.failure()?.errorText || "failed"}`);
+      const err = req.failure()?.errorText || "failed";
+      failedRequests.push(redactSecrets(`${req.method()} ${req.url().slice(0, 150)}: ${err}`));
     });
 
     if (url) {
+      await checkUrl(url);
       await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
     }
 

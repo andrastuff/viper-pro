@@ -14,7 +14,7 @@ async function callGeminiVision(imageBase64: string, apiKey: string): Promise<st
     contents: [{
       parts: [
         { text: "Describe this web page screenshot concisely in 2-3 sentences: layout, key headings, any visible errors or tables, and whether the page shows a logged-in dashboard or a login form." },
-        { inline_data: { mime_type: "image/png", data: imageBase64 } },
+        { inlineData: { mimeType: "image/png", data: imageBase64 } },
       ],
     }],
   };

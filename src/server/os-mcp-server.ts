@@ -24,6 +24,7 @@ import { registerEvolutionTools } from "../evolution/mcp.js";
 import { assertWorkspaceExecution } from "../workspace/security.js";
 import { registerStatusTool } from "./status-tool.js";
 import { hostError } from "./error-taxonomy.js";
+import { screenshotImage, type AttachedImage } from "./image-result.js";
 import type { FingerprintRecord } from "../runtime/fingerprint.js";
 import { claimsFor, type WorkClaims } from "../coordination/claims.js";
 import { registerClaimTools } from "../coordination/mcp.js";
@@ -33,6 +34,11 @@ import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.
 export interface OsSuiteOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService;
   readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord; readonly claims?: WorkClaims }
+function withImage(result: ReturnType<typeof formatted>, image: AttachedImage) {
+  if (!image.blocks.length && !image.note) return result;
+  const structured = image.note ? { ...result.structuredContent, imageNote: image.note } : result.structuredContent;
+  return { ...result, structuredContent: structured, content: [...result.content, ...image.blocks] };
+}
 /** PLAN 12.9: os_git_status shows who else is working in this repository right now. */
 async function withClaims(name: string, result: unknown, claims?: WorkClaims) {
   if (name !== "os_git_status" || !claims || !result || typeof result !== "object" || !("root" in result)) return result;
@@ -62,7 +68,10 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
     if (options.workspaceContext && !permittedOsTool(tool.name, options.workspaceContext.operator)) continue;
     server.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema,
       annotations: { readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly, openWorldHint: !tool.readOnly } }, async (args, extra) => {
-      try { return formatted(await withClaims(tool.name, await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted: options.workspaceContext?.operator === true }), options.claims)); }
+      try {
+        const result = await withClaims(tool.name, await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted: options.workspaceContext?.operator === true }), options.claims);
+        return withImage(formatted(result), await screenshotImage(tool.name, result, options.workspaceRoot));
+      }
       catch (error) { return toolFailure(error); }
     });
   }

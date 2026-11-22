@@ -15,9 +15,9 @@ export class PythonWorkspace {
   private closing: Promise<void> | undefined;
   constructor(readonly runtime: PythonRuntime, private readonly progressReader?: ProgressReader, admission?: Admission) { this.environments = new PythonEnvironments(runtime); this.kernels = new PythonKernels(runtime, admission); }
   async info(project?: string, query?: string) {
-    if (project === undefined) return { ...this.status(), ...await this.environments.list(query), recentProgress: await this.recentProgress(5) };
+    if (project === undefined) return { ...this.status(), ...await this.location(), ...await this.environments.list(query), recentProgress: await this.recentProgress(5) };
     return { environment: await this.environments.info(project) ?? null, kernels: this.kernels.list(project),
-      projectDirectory: "projects/" + project, progress: await this.progress(project, 6000), ...this.status() };
+      projectDirectory: "projects/" + project, progress: await this.progress(project, 6000), ...this.status(), ...await this.location(project) };
   }
   /** projects/<id>/PROGRESS.md is the hand-off note that lets "lanjut"/"continue" resume work across turns and restarts. */
   private async progress(project: string, bytes: number) {
@@ -59,7 +59,8 @@ export class PythonWorkspace {
     if (Buffer.byteLength(JSON.stringify(params)) > 16384) throw new Error("Python parameters exceed size limit");
     // One-shot default: a file run without kernelId closes its kernel afterwards so slots are not exhausted.
     const keepKernel = input.keepKernel ?? !(input.file !== undefined && input.kernelId === undefined);
-    return this.track(this.kernels.execute(environment, { ...source, params, timeoutMs, kernelId: input.kernelId, keepKernel }, this.signal(signal)));
+    const result = await this.track(this.kernels.execute(environment, { ...source, params, timeoutMs, kernelId: input.kernelId, keepKernel }, this.signal(signal)));
+    return { ...result, ...await this.location(input.project) };
   }
   close() {
     return this.closing ??= (async () => { this.abort.abort(); await this.kernels.shutdown(); await Promise.allSettled([...this.pending]); })();
@@ -78,6 +79,13 @@ export class PythonWorkspace {
       limits: { maxKernels: config.maxKernels, idleMs: config.idleMs, timeoutMs: config.timeoutMs,
         outputBytes: config.maxOutputBytes, memoryMb: config.memoryMb },
       executionNetwork: config.backend === "docker" ? "none" : "host", nativeIsNotOsIsolated: config.backend === "native" };
+  }
+  /** Where relative paths in Python code resolve (PLAN 12.7): kernels chdir into projects/<id>, never the workspace root. */
+  private async location(project?: string) {
+    const paths = this.runtime.paths; const native = this.runtime.config.backend === "native";
+    return { workspaceRoot: paths.workspace, cwd: project ? await paths.runtimePath(await paths.taskDirectory(project)) : null,
+      pathHint: (native ? "" : "Container: only the workspace is mounted, at /workspace. ")
+        + "Kernel cwd is projects/<project>; relative paths resolve there. Use absolute paths for files outside it." };
   }
   private async source(input: ExecuteInput) {
     if ((input.code === undefined) === (input.file === undefined)) throw new Error("Provide exactly one of code or file");

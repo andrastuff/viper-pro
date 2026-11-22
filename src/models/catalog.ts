@@ -58,9 +58,9 @@ export function getProviderCatalog(
         enabled: hasGemini,
         ...(!hasGemini ? { disabledReason: "GEMINI_API_KEY belum dikonfigurasi di .env" } : {}),
         models: [
-          { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", badge: "Ultra Fast", description: "Respon kilat, multimodal, dan efisien" },
-          { id: "gemini-2.0-flash", name: "Gemini 2.0 Flash", badge: "Next-Gen", description: "Generasi terkini dengan latensi sangat rendah" },
-          { id: "gemini-1.5-pro", name: "Gemini 1.5 Pro", badge: "Large Context", description: "Kapasitas konteks masif dan pemahaman mendalam" },
+          { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", badge: "Recommended", description: "Sangat stabil, cepat, dan hemat kuota" },
+          { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", badge: "Fast", description: "Latensi rendah dan keandalan tinggi" },
+          { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", badge: "High Demand", description: "Generasi terkini (rentan 503 saat lonjakan beban)" },
         ],
       },
       {

@@ -20,7 +20,7 @@ export interface ModelSelectionResult {
 }
 
 function resolveInitialModel(provider: SupportedProvider): string {
-  if (provider === "gemini") return process.env.VIPER_GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+  if (provider === "gemini") return process.env.VIPER_GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
   if (provider === "openai") return process.env.VIPER_OPENAI_MODEL?.trim() || "gpt-4o";
   return process.env.VIPER_MODEL?.trim() || "claude-opus-5-5";
 }
@@ -39,7 +39,7 @@ function checkProviderAvailable(provider: SupportedProvider): string | null {
 }
 
 function defaultModelFor(provider: SupportedProvider): string {
-  if (provider === "gemini") return "gemini-3.8-flash";
+  if (provider === "gemini") return "gemini-3.5-flash-lite";
   if (provider === "openai") return "gpt-4o";
   return "claude-3-5-sonnet";
 }

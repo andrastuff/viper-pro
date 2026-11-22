@@ -18,6 +18,8 @@ export interface SandboxExecutionOptions {
   readonly signal?: AbortSignal | undefined;
   readonly preferEngine?: "auto" | "docker" | "native" | undefined;
   readonly dockerConfig?: DockerSandboxConfig | undefined;
+  /** Owner (super user): cwd may be any host folder; such a run is native (a container only mounts the workspace). */
+  readonly unrestricted?: boolean | undefined;
 }
 
 export interface SandboxExecutionResult {

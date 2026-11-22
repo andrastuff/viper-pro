@@ -65,7 +65,7 @@ export class AdaptiveSandboxRunner {
 
   public async execute(options: SandboxExecutionOptions): Promise<SandboxExecutionResult> {
     const preference = options.preferEngine ?? "auto";
-    if (preference === "native") return this.nativeEngine.execute(options);
+    if (preference === "native" || (options.unrestricted && options.cwd !== undefined && preference === "auto")) return this.nativeEngine.execute(options);
     const docker = await this.getDockerState();
 
     if (preference === "docker") {

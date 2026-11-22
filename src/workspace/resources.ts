@@ -56,7 +56,7 @@ export class WorkspaceResourcesPool {
     const skills = new SkillEngine(this.config.skillsDir, { workspaceRoot: root, ...(this.config.python ? { python: this.config.python } : {}), envAllowlist: operator ? this.config.skillEnvAllowlist : [] });
     await skills.init();
     const python = new PythonWorkspace(new PythonRuntime({ ...this.config.workspacePython, backend: requireDocker ? "docker" : this.config.workspacePython.backend }, root, this.config.python), progressReader(progress), this.kernelGate);
-    const jobs = new JobManager(root, { python, requireDocker, admission: this.jobGate });
+    const jobs = new JobManager(root, { python, requireDocker, admission: this.jobGate, unrestricted: ownerHome(record, operator) });
     return { isolation, workspaceRoot: root, python, jobs, skills, requireDocker, progress };
   }
   async close() {

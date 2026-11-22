@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { workspacePath } from "../tools/os/workspace.js";
+import { normalizeOsPath } from "../tools/os/paths.js";
 import { DetailedToolError } from "../tools/os/tool-error.js";
 import type { PythonWorkspace } from "../python/workspace.js";
 import { JOB_MAX_CONCURRENT, JOB_TIMEOUT_DEFAULT_MS, JOB_TIMEOUT_MAX_MS, JOB_WAIT_MAX_MS } from "../config/limits.js";
@@ -15,7 +16,8 @@ export type { JobMeta, JobState, JobStartInput } from "./types.js";
 export class JobManager {
   private readonly live = new Map<string, RunningJob>(); private readonly store: JobStorage;
   private ready: Promise<void> | undefined; private closed = false; private opening = 0;
-  constructor(private readonly workspace: string, private readonly options: { python?: PythonWorkspace | undefined; requireDocker?: boolean | undefined; admission?: Admission } = {}) {
+  /** `unrestricted`: owner jobs may run in any host folder (relative cwd still starts at the workspace). */
+  constructor(private readonly workspace: string, private readonly options: { python?: PythonWorkspace | undefined; requireDocker?: boolean | undefined; admission?: Admission; unrestricted?: boolean } = {}) {
     this.store = new JobStorage(workspace);
   }
   async start(input: JobStartInput) {
@@ -27,7 +29,7 @@ export class JobManager {
   }
   private async launch(input: JobStartInput, release: () => void) {
     const defaultCwd = input.kind === "python" ? "projects/" + input.project : ".";
-    const cwd = await workspacePath(this.workspace, input.cwd ?? defaultCwd);
+    const cwd = this.options.unrestricted ? normalizeOsPath(input.cwd ?? defaultCwd, this.workspace) : await workspacePath(this.workspace, input.cwd ?? defaultCwd);
     if (!(await fs.stat(cwd)).isDirectory()) throw new Error("Invalid job cwd");
     const id = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15) + "-" + randomUUID().replace(/-/g, "").slice(0, 6);
     const directory = await this.store.directory(id); await fs.mkdir(directory, { recursive: true });

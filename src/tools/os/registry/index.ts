@@ -53,6 +53,7 @@ async function dispatchSandbox(name: string, input: Record<string, unknown>, opt
     ...(typeof input.cwd === "string" ? { cwd: input.cwd } : {}),
     ...(typeof input.timeoutMs === "number" ? { timeoutMs: input.timeoutMs } : {}),
     ...preference(input.preferEngine, options.requireDocker),
+    ...(options.unrestricted ? { unrestricted: true } : {}),
     signal: options.signal });
 }
 /** The effective policy, not just what the host could do: never "native" when native execution is refused. */

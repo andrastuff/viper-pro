@@ -103,7 +103,7 @@ Outperforming Hermes is a target, not a measured result. The previous comparison
 | Memory | Engine user memory plus reviewed procedural recipes with provenance | Recipes remain user assertions; no automatic executable skill promotion |
 | Interfaces | Existing shared web UI and typed charts | Dedicated CLI/workspace/time-travel are future phases |
 | Model routing/self-evolution | Planned | Not implemented or benchmarked |
-| Web research / browser | Python prototype only (`projects/viper-browser`), verified fetch/search/screenshot/SSRF guard | Phase 10: native TS tools, extraction quality, search fallback, tests |
+| Web research / browser | Native read-only tools in `src/browser/*` (fetch verified live; screenshot saved but not viewable by agent; search relevance broken) | Phase 11: search quality, sessions/actions, secure login, vision, benchmark vs Hermes |
 
 Detailed audit evidence and limitations must be read before promoting phase checkboxes to production readiness.
 
@@ -270,7 +270,7 @@ flowchart TD
 
 ### Phase 10: Web Research & Browser Control `[P1 - NEXT]` (proposal, open for discussion)
 Goal: let Viper find and read up-to-date references on the internet (docs, changelogs, issues, articles) via native MCP tools, not ad-hoc python_execute scripts.
-Status: PROPOSED. Python prototype verified 2026-11-22: `projects/viper-browser/browse.py` (+ PROGRESS.md). No viper-pro source changed yet.
+Status: IMPLEMENTED (read-only tools in `src/browser/*`: web_search, browser_fetch, browser_extract, web_read_document, browser_screenshot). Live check 2026-11-22: fetch OK; screenshot saves PNG but agent cannot view it; web_search returns irrelevant results without warning (fix in Phase 11 step 1). Original Python prototype: `projects/viper-browser/browse.py`.
 
 **Prototype findings (input for this phase)**
 - Installed Microsoft Edge via `channel: "msedge"` works headless on Windows 11 ARM64 (no Chromium download needed).
@@ -326,6 +326,16 @@ Status: PROPOSED. Python prototype verified 2026-11-22: `projects/viper-browser/
 4. `browser_screenshot` (after image viewing is unblocked).
 5. Interactive sessions with approval.
 6. `web_research` and eval.
+
+### Phase 11: Browser Agent (sessions, actions, secure login, vision) `[P1 - NEXT]`
+Full spec: [PLAN-PHASE11-BROWSER-AGENT.md](PLAN-PHASE11-BROWSER-AGENT.md). Status: PROPOSED (owner: open, proposed for Gemini).
+- [ ] 11.1 `web_search` relevance check + provider fallback + low-relevance warning.
+- [ ] 11.2 Persistent browser sessions + `browser_snapshot` with numbered element refs.
+- [ ] 11.3 `browser_action` (click/fill/select/press/scroll/wait/goto/upload/download) with risk policy; consequential actions require approval.
+- [ ] 11.4 Login: DEFAULT agent-performed login with credentials given in chat (one approval card, then Viper logs in itself; password redacted from history/logs/outputs, moved to origin-bound vault, masked in screenshots); encrypted session token per origin reused until `AUTH_EXPIRED`, revocable. ALTERNATIVE user-assisted login (user types in a visible browser) for sensitive accounts.
+- [ ] 11.5 Vision: agent can see screenshots (engine image fix upstream; interim host-side vision describer).
+- [ ] 11.6 OTP/CAPTCHA handover to the user; bounded upload/download.
+- [ ] 11.7 Fixture test suite + 25-task benchmark vs Hermes (pass: +10 pts success, 0 credential leaks, 0 unapproved actions).
 
 ---
 

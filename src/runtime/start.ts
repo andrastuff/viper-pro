@@ -1,7 +1,9 @@
-import { assertSchemaReady, createDatabasePool, createEngineLearning, createEngineRecall, runEffortFromDatabase, startEngineHost } from "viper-engine";
+import { assertSchemaReady, createDatabasePool, createEngineLearning, createEngineRecall, runEffortFromDatabase } from "viper-engine";
 import { ProcedureBank } from "../procedures/bank.js";
 import { ProcedureEvidenceReader } from "../procedures/evidence.js";
 import { createProModelBinding } from "../models/binding.js";
+import { DynamicModelManager } from "../models/dynamic.js";
+import { startProEngineHost } from "./host.js";
 import type { AppConfig } from "../config/env.js";
 import { createProEngineAdapters, createProHttpOptions } from "./engine-options.js";
 import { authentication, type Authenticate } from "./authentication.js";
@@ -26,7 +28,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
   locks.on("error", () => undefined);
   let lock: SingleInstanceLock | undefined;
   let os: Awaited<ReturnType<typeof startOsMcpHttpServer>> | undefined;
-  let host: Awaited<ReturnType<typeof startEngineHost>> | undefined;
+  let host: Awaited<ReturnType<typeof startProEngineHost>> | undefined;
   const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified);
   let closing: Promise<void> | undefined;
   const close = () => closing ??= (async () => {
@@ -46,7 +48,10 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
       ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}) });
     const osMcpUrl = os.url;
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);
-    const model = (dependencies.createModel ?? createProModelBinding)(config.model, { now: () => Date.now() }, runEffortFromDatabase(pool));
+    const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool));
+    const model = dependencies.createModel
+      ? dependencies.createModel(config.model, { now: () => Date.now() }, runEffortFromDatabase(pool))
+      : modelManager.getBinding();
     const authenticate = async (token: string) => {
       const identity = await auth.authenticate(token);
       if (!identity) return undefined;
@@ -54,7 +59,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
       await ensureOsConnectionForActor(pool, identity.actorId, config.appId, identity.tenantId);
       return identity;
     };
-    host = await startEngineHost(pool, { listen: config.listen,
+    host = await startProEngineHost(pool, { listen: config.listen, modelManager,
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory),
       engine: { ...createProEngineAdapters({ config, osMcpUrl, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope }), model } });
     void lock.lost.then(() => { process.exitCode = 1; return close(); }).catch(() => undefined);

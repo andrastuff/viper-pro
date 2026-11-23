@@ -4,6 +4,7 @@
 // Env (root .env): VIPER_TELEGRAM_BOT_TOKEN (from @BotFather), VIPER_TELEGRAM_ALLOWED_CHAT_IDS (comma separated, required),
 // VIPER_TELEGRAM_VIPER_TOKEN (a Viper API token "vpt_..." from Settings > API tokens), optional VIPER_PRO_URL,
 // VIPER_TELEGRAM_AUTO_CONTINUE (0-10, default 3).
+import "../../runtime/quiet-warnings.js"; // first: hides the node:sqlite ExperimentalWarning
 import path from "node:path";
 import { createEngineClient } from "viper-engine";
 import { TelegramApi } from "./api.js";

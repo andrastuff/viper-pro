@@ -1,3 +1,4 @@
+import "./runtime/quiet-warnings.js"; // first: hides the node:sqlite ExperimentalWarning
 import { runEngineHostUntilSignal } from "viper-engine";
 import { parseAppConfig } from "./config/env.js";
 import { startPro } from "./runtime/start.js";

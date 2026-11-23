@@ -1,3 +1,4 @@
+import "./runtime/quiet-warnings.js"; // first: hides the node:sqlite ExperimentalWarning
 import { migrateDatabase } from "viper-engine";
 import { parseProDatabaseConfig } from "./config/database.js";
 import { lockProDatabase, openProDatabase } from "./runtime/database.js";

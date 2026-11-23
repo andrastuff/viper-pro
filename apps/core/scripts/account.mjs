@@ -4,6 +4,7 @@
 //   npm run account -- token revoke <id>        revoke one (id from the list)
 //   npm run account -- reset-password           new random password for the owner; signs out all browser sessions
 // Needs shell access to this machine and the database from the root .env: that is the trust boundary.
+import "../src/runtime/quiet-warnings.ts"; // first: hides the node:sqlite ExperimentalWarning
 import { randomBytes } from "node:crypto";
 import { parseProDatabaseConfig } from "../src/config/database.ts";
 import { openProDatabase } from "../src/runtime/database.ts";

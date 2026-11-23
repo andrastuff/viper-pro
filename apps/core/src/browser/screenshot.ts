@@ -1,3 +1,4 @@
+import type { Page } from "playwright-core";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { checkUrl } from "./guard.js";
@@ -30,6 +31,20 @@ function sanitizeFileName(name?: string): string {
   return base.endsWith(".png") ? base : `${base}.png`;
 }
 
+/**
+ * Lets the page finish drawing before a capture: network idle (max 5 s), then running CSS/Web animations (entrance
+ * fades such as duluin.com "scroll-reveal"; capped at 3 s because looping animations never finish). Without it the page
+ * was captured blank: right after DOMContentLoaded, or mid fade-in.
+ */
+export async function settlePage(page: Page): Promise<void> {
+  await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => undefined);
+  await page.evaluate(() => Promise.race([
+    Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => undefined))),
+    new Promise(resolve => setTimeout(resolve, 3000)),
+  ])).catch(() => undefined);
+  await page.waitForTimeout(300);
+}
+
 export async function takeScreenshot(options: ScreenshotOptions): Promise<ScreenshotResult> {
   const safeUrl = await checkUrl(options.url, { allowPrivateForTesting: options.allowPrivateForTesting });
   const root = options.workspaceRoot ?? process.cwd();
@@ -45,8 +60,7 @@ export async function takeScreenshot(options: ScreenshotOptions): Promise<Screen
   const pool = getSharedBrowserPool();
   try { await pool.withPage(async page => {
     await page.goto(safeUrl, { timeout: timeoutMs, waitUntil: "domcontentloaded" });
-    // Let client-rendered pages draw their content (duluin.com was captured blank right after DOMContentLoaded).
-    await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => undefined);
+    await settlePage(page);
     if (options.selector) {
       const element = await page.$(options.selector);
       if (!element) throw new Error(`Selector not found: ${options.selector}`);

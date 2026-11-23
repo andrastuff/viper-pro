@@ -54,7 +54,8 @@ export function readEnv(file = ENV_FILE) {
   const values = {};
   for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
     const match = /^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*)$/.exec(line);
-    if (match) values[match[1]] = match[2].replace(/\s+#.*$/, "").trim().replace(/^(['"])(.*)\1$/, "$2");
+    // "KEY=   # note" is empty, like Node's --env-file parser (the spaces before # were already consumed by =\s*).
+    if (match) values[match[1]] = match[2].replace(/(^|\s+)#.*$/, "").trim().replace(/^(['"])(.*)\1$/, "$2");
   }
   return values;
 }

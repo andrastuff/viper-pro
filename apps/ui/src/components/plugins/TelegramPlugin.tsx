@@ -120,10 +120,11 @@ function ConnectSteps({ l, onChange }: { readonly l: TelegramLabels; readonly on
             <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--brand-viper)] text-xs font-semibold text-white">2</span>
             <div className="min-w-0 flex-1 text-sm">
               <div className="font-medium text-foreground">{l.step2}</div>
-              <form onSubmit={(event) => void save(event)} className="mt-2.5 grid gap-2.5">
+              <form onSubmit={(event) => void save(event)} autoComplete="off" className="mt-2.5 grid gap-2.5">
                 <div className="grid gap-1.5">
                   <label className="text-xs font-medium text-foreground/80" htmlFor="telegram-token">{l.tokenLabel}</label>
-                  <input id="telegram-token" type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)}
+                  <input id="telegram-token" name="telegram_bot_token" type="password" autoComplete="new-password" spellCheck={false}
+                    data-1p-ignore="true" data-lpignore="true" data-form-type="other" value={token} onChange={(event) => setToken(event.target.value)}
                     placeholder={l.tokenPlaceholder} className="h-10 rounded-xl border border-input bg-background px-3 font-mono text-sm text-foreground outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15" />
                 </div>
                 <p className="text-xs text-muted-foreground">{l.tokenHint}</p>

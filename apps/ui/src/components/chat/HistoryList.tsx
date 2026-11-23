@@ -85,15 +85,33 @@ function SearchBox({ value, onChange }: { readonly value: string; readonly onCha
   }, []);
 
   return (
-    <label className="flex items-center gap-2 rounded-lg border border-border/80 bg-background px-2.5 shadow-2xs transition-all focus-within:border-[var(--brand-viper)]/60 focus-within:ring-2 focus-within:ring-[var(--brand-viper)]/20">
+    <form
+      role="search"
+      onSubmit={(event) => event.preventDefault()}
+      autoComplete="off"
+      className="flex items-center gap-2 rounded-lg border border-border/80 bg-background px-2.5 shadow-2xs transition-all focus-within:border-[var(--brand-viper)]/60 focus-within:ring-2 focus-within:ring-[var(--brand-viper)]/20"
+    >
       <Search className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="sr-only">{t.history.search}</span>
-      <input ref={inputRef} type="search" value={value} onChange={(event) => onChange(event.target.value)} placeholder={t.history.search}
-        name="conversation-search" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
-        data-1p-ignore="true" data-lpignore="true"
+      <label htmlFor="history-search-input" className="sr-only">{t.history.search}</label>
+      <input
+        ref={inputRef}
+        id="history-search-input"
+        type="search"
+        name="q"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={t.history.search}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        data-1p-ignore="true"
+        data-lpignore="true"
+        data-form-type="other"
         onKeyDown={(event) => { if (event.key === "Escape" && value !== "") { event.preventDefault(); event.stopPropagation(); onChange(""); } }}
-        className="h-8 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground" />
-    </label>
+        className="h-8 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+      />
+    </form>
   );
 }
 

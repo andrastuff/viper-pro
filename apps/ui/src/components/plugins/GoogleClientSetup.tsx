@@ -41,9 +41,9 @@ export function GoogleClientSetup({ callbackPath, onSaved }: { readonly callback
       </label>
       <details className="group rounded-xl border border-border/70 px-4 py-3">
         <summary className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground"><FileJson className="size-4" />{l.orPaste}</summary>
-        <div className="mt-4 grid gap-3">
-          <Field label={l.clientId} value={manual.clientId} autoComplete="off" spellCheck={false} onChange={(event) => setManual({ ...manual, clientId: event.target.value })} />
-          <Field label={l.clientSecret} type="password" autoComplete="off" value={manual.clientSecret} onChange={(event) => setManual({ ...manual, clientSecret: event.target.value })}
+        <form onSubmit={(e) => { e.preventDefault(); void save({ ...manual, clientId: manual.clientId.trim(), clientSecret: manual.clientSecret.trim() }); }} autoComplete="off" className="mt-4 grid gap-3">
+          <Field label={l.clientId} name="google_client_id" value={manual.clientId} autoComplete="off" spellCheck={false} data-1p-ignore="true" data-lpignore="true" data-form-type="other" onChange={(event) => setManual({ ...manual, clientId: event.target.value })} />
+          <Field label={l.clientSecret} name="google_client_secret" type="password" autoComplete="new-password" spellCheck={false} data-1p-ignore="true" data-lpignore="true" data-form-type="other" value={manual.clientSecret} onChange={(event) => setManual({ ...manual, clientSecret: event.target.value })}
             reveal={{ show: t.auth.showPassword, hide: t.auth.hidePassword }} />
           <label className="grid gap-1.5 text-xs font-medium text-foreground/80">{l.clientType}
             <select className={selectClass} value={manual.type} onChange={(event) => setManual({ ...manual, type: event.target.value as "desktop" | "web" })}>
@@ -51,11 +51,11 @@ export function GoogleClientSetup({ callbackPath, onSaved }: { readonly callback
             </select>
           </label>
           <div className="flex justify-end">
-            <Button type="button" size="sm" disabled={!ready || status.kind === "busy"} onClick={() => void save({ ...manual, clientId: manual.clientId.trim(), clientSecret: manual.clientSecret.trim() })}>
+            <Button type="submit" size="sm" disabled={!ready || status.kind === "busy"}>
               <BusyLabel busy={status.kind === "busy"} idle={l.saveClient} working={l.saving} />
             </Button>
           </div>
-        </div>
+        </form>
       </details>
       <RedirectHint uri={typeof window === "undefined" ? callbackPath : `${window.location.origin}${callbackPath}`} />
       <StatusText status={status} />

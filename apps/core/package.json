@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "check": "npm run check:distribution && npm run typecheck && npm run lint",
     "lint": "node scripts/check-source.mjs",
+    "test": "node --env-file-if-exists=../../.env --import tsx --test --test-timeout=150000 \"tests/*.test.mjs\"",
     "check:distribution": "node scripts/verify-distribution.mjs",
     "pack:engine": "node scripts/pack-engine.mjs",
     "db:migrate": "node --env-file-if-exists=../../.env --import tsx src/migrate.ts",

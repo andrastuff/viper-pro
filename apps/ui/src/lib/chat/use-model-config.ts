@@ -27,7 +27,7 @@ export const DEFAULT_CATALOG: ModelCatalogResponse = {
       models: [
         { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", badge: "Recommended", description: "Sangat stabil, cepat, dan hemat kuota" },
         { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", badge: "Fast", description: "Latensi rendah dan keandalan tinggi" },
-        { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", badge: "High Demand", description: "Generasi terkini (rentan 503 saat lonjakan beban)" },
+        { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", badge: "Next-Gen", description: "Model generasi terkini dengan kemampuan multimodal mutakhir" },
       ],
     },
     {

@@ -55,34 +55,54 @@ export function buildFingerprint(env) {
   return { sources, env: createHash("sha256").update(JSON.stringify(baked)).digest("hex").slice(0, 16) };
 }
 
-/** Why a rebuild is needed (empty = the build is current). */
-export function staleReasons(env, stamp = readStamp()) {
-  const reasons = [];
-  if (!fs.existsSync(CORE_MAIN)) reasons.push("core is not built");
-  const server = uiServer(stamp);
-  if (!server || !fs.existsSync(server)) reasons.push("UI is not built");
-  if (reasons.length) return reasons;
-  if (!stamp) return ["no build record"];
+const APP_DIR = { core: "apps/core", ui: "apps/ui" };
+const ALL_APPS = ["core", "ui"];
+
+/** Why each of `apps` needs a rebuild ({ app: reasons }); apps that are current are left out. */
+export function staleApps(env, apps = ALL_APPS, stamp = readStamp()) {
   const now = buildFingerprint(env);
-  for (const [app, at] of Object.entries(now.sources)) if (at > (stamp.sources?.[app] ?? 0)) reasons.push(`${app} changed since the last build`);
-  if (now.env !== stamp.env) reasons.push("build-time settings in .env changed (core address, auth mode or NEXT_PUBLIC_*)");
-  return reasons;
+  const stale = {};
+  for (const app of apps) {
+    const reasons = [];
+    const built = app === "core" ? fs.existsSync(CORE_MAIN) : Boolean(uiServer(stamp) && fs.existsSync(uiServer(stamp)));
+    if (!built) reasons.push(`${app} is not built`);
+    else if (!stamp?.sources) reasons.push("no build record");
+    else if (now.sources[APP_DIR[app]] > (stamp.sources[APP_DIR[app]] ?? 0)) reasons.push(`${APP_DIR[app]} changed since the last build`);
+    // Only the UI bakes .env values in (rewrite target, NEXT_PUBLIC_*); core reads its settings at start.
+    else if (app === "ui" && now.env !== stamp.env) reasons.push("build-time settings in .env changed (core address, auth mode or NEXT_PUBLIC_*)");
+    if (reasons.length) stale[app] = reasons;
+  }
+  return stale;
 }
+
+/** Why a rebuild is needed (empty = the build is current). */
+export function staleReasons(env, stamp = readStamp()) { return Object.values(staleApps(env, ALL_APPS, stamp)).flat(); }
 
 function readStamp() { try { return JSON.parse(fs.readFileSync(STAMP, "utf8")); } catch { return null; } }
 
-/** Builds core and UI, copies the UI's static files next to the standalone server, records the fingerprint. */
-export async function build(env) {
+/**
+ * Builds the given apps (core: dist/; UI: Next standalone + a new release), and records their fingerprints. Per app,
+ * so `viper restart ui` is not blocked by core code that does not compile at the moment (and does not rebuild core).
+ */
+export async function build(env, apps = ALL_APPS) {
   const fingerprint = buildFingerprint(env); // taken before building: edits made during the build count as changes
-  step("Building core");
-  await run("npm", ["--prefix", "apps/core", "run", "build", "--silent"]);
-  step("Building UI (this takes a minute)");
-  await run("npm", ["--prefix", "apps/ui", "run", "build", "--silent"]);
-  const uiRelease = release();
+  const previous = readStamp() ?? {};
+  const stamp = { ...previous, sources: { ...previous.sources }, builtAt: new Date().toISOString() };
+  if (apps.includes("core")) {
+    step("Building core");
+    await run("npm", ["--prefix", "apps/core", "run", "build", "--silent"]);
+    stamp.sources[APP_DIR.core] = fingerprint.sources[APP_DIR.core];
+  }
+  if (apps.includes("ui")) {
+    step("Building UI (this takes a minute)");
+    await run("npm", ["--prefix", "apps/ui", "run", "build", "--silent"]);
+    Object.assign(stamp, { uiRelease: release(), env: fingerprint.env });
+    stamp.sources[APP_DIR.ui] = fingerprint.sources[APP_DIR.ui];
+  }
   fs.mkdirSync(path.dirname(STAMP), { recursive: true });
-  fs.writeFileSync(STAMP, JSON.stringify({ ...fingerprint, uiRelease, builtAt: new Date().toISOString() }, null, 2));
-  pruneReleases(uiRelease);
-  ok(`production build ready (UI release ${uiRelease})`);
+  fs.writeFileSync(STAMP, JSON.stringify(stamp, null, 2));
+  if (apps.includes("ui")) pruneReleases(stamp.uiRelease);
+  ok(`production build ready (${apps.join(" + ")}${apps.includes("ui") ? `, UI release ${stamp.uiRelease}` : ""})`);
 }
 
 /**
@@ -121,11 +141,12 @@ export function productionCommand(app, env) {
     env: { ...values, PORT: env.VIPER_UI_PORT?.trim() || "3100", HOSTNAME: env.VIPER_UI_HOST?.trim() || "127.0.0.1" } };
 }
 
-/** Builds only when needed; returns whether it built. */
-export async function ensureBuild(env, { force = false } = {}) {
-  const reasons = force ? ["requested"] : staleReasons(env);
-  if (reasons.length === 0) { ok("production build is current"); return false; }
-  step(`Production build needed: ${reasons.join("; ")}`);
-  await build(env);
+/** Builds `apps` (default both) only when needed; returns whether it built. */
+export async function ensureBuild(env, { force = false, apps = ALL_APPS } = {}) {
+  const stale = force ? Object.fromEntries(apps.map((app) => [app, ["requested"]])) : staleApps(env, apps);
+  const needed = apps.filter((app) => stale[app]);
+  if (needed.length === 0) { ok(`production build is current (${apps.join(" + ")})`); return false; }
+  step(`Production build needed: ${needed.flatMap((app) => stale[app]).join("; ")}`);
+  await build(env, needed);
   return true;
 }

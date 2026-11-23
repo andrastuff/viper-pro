@@ -85,7 +85,7 @@ async function restart({ target, delaySeconds }) {
   try {
     console.log(paint.yellow(`\nrestart requested (${target}); starting in ${delaySeconds}s`));
     await sleep(delaySeconds * 1000);
-    await ensureBuild(env());
+    await ensureBuild(env(), { apps: target === "all" ? ["core", "ui"] : [target] }); // only what restarts
     for (const app of target === "all" ? ["core", "ui"] : [target]) {
       await stopApp(app);
       launch(app);

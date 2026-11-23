@@ -7,11 +7,12 @@ TypeScript host for the packaged Viper Engine, with durable runs, an approved OS
 Use Node.js 22.16+ and PostgreSQL. Copy the monorepo root `.env.example` to the root `.env` (one file for core and UI; core loads it via `--env-file-if-exists=../../.env`), configure the database/model/cursor secret, and set `VIPER_PRO_WORKSPACE_ROOT` to the existing operator/source directory. User workspaces are allocated separately under the data root. `compose.yaml` starts the dedicated PostgreSQL service only; it does not start the Pro application.
 
 ```sh
-npm ci
-docker compose up -d
+# dari root monorepo
+npm run install:all
+npm run db:up          # PostgreSQL via apps/core/compose.yaml + root .env (opsional bila sudah punya DB)
 npm run db:migrate
-npm run setup:python
-npm run dev
+npm run setup:python   # .venv di root repo
+npm run dev:core
 ```
 
 `setup:python` installs pinned NumPy/pandas/SciPy/matplotlib dependencies into `.venv`. For the optional video skill, also run `npm run setup:python -- --video`. `VIPER_PYTHON_EXECUTABLE` selects another interpreter explicitly. Python dependencies are separate from npm dependencies.

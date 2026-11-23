@@ -32,4 +32,7 @@ and `apps/ui/AGENTS.md`; this file covers the whole repo.
 - Core: `npm run check:core` (distribution, typecheck, source rules: files ≤ 300 lines, functions ≤ 60, complexity
   ≤ 10) and its tests: `cd apps/core; node --env-file=../../.env --import tsx --test tests/*.test.mjs`.
 - UI: `npm run check:ui` from the uppercase path `D:\Development\App\viper-pro` (typecheck, lint, Vitest).
+- A fresh clone has no tests (K4): use `npm run check:static` there. In the working copy always run the full `check`;
+  a Vitest "No test files found" means tests went missing, restore them from the backup instead of skipping.
+- Config: one root `.env` (CORE + UI sections), template `.env.example`. Do not add `.env` files inside `apps/`.
 - Engine changes are made in `viper-engine`, then `npm --prefix apps/core run pack:engine` and `npm --prefix apps/core ci`.

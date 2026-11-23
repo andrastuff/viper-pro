@@ -123,15 +123,16 @@ VIPER_UI_PORT=3100
 ```
 
 ### 3. Jalankan Kontainer
+Dari root monorepo (memakai `.env` root):
 ```bash
-docker compose up --build -d
+npm run ui:docker   # = docker compose -f apps/ui/compose.yaml --env-file .env up --build -d
 ```
 
 > [!IMPORTANT]
 > **Catatan Penting Build-Time Next.js**:
 > Variabel berawalan `NEXT_PUBLIC_*`, `LAUNCHPAD_URL`, dan konfigurasi rewrite backend di-compile langsung ke dalam bundel JavaScript statis pada saat build image. Jika Anda mengubah file `.env`, Anda **wajib** menyertakan flag `--build`:
 > ```bash
-> docker compose up --build -d
+> npm run ui:docker
 > ```
 
 ---

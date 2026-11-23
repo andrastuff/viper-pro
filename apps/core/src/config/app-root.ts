@@ -6,8 +6,16 @@ import path from "node:path";
  * VIPER_PRO_WORKSPACE_ROOT, the same value as config.workspaceRoot, never the process cwd. Today both are the repo
  * folder; after the monorepo move (PLAN-MONOREPO.md) core runs from apps/core while data stays at the repo root.
  */
-export function appRoot(env: Readonly<Record<string, string | undefined>> = process.env): string {
-  return path.resolve(env.VIPER_PRO_WORKSPACE_ROOT?.trim() || ".");
+export function appRoot(env: Readonly<Record<string, string | undefined>> = process.env, cwd = process.cwd()): string {
+  const configured = env.VIPER_PRO_WORKSPACE_ROOT?.trim();
+  return configured ? path.resolve(configured) : monorepoRoot(cwd) ?? path.resolve(cwd);
+}
+
+/** Unset root while running from <repo>/apps/core: the data belongs to the monorepo root, never inside apps/core. */
+function monorepoRoot(cwd: string): string | undefined {
+  const root = path.resolve(cwd, "..", "..");
+  const inside = path.relative(path.join(root, "apps", "core"), path.resolve(cwd)) === "";
+  return inside && fs.existsSync(path.join(root, "apps", "core", "package.json")) ? root : undefined;
 }
 
 export function appPath(...parts: string[]): string { return path.join(appRoot(), ...parts); }

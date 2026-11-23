@@ -1,4 +1,4 @@
-// Agent eval runner (PLAN 12.11). Usage: node --env-file=.env scripts/eval/run.mjs [--label baseline] [--only id,id]
+// Agent eval runner (PLAN 12.11). Usage (from apps/core): node --env-file=../../.env scripts/eval/run.mjs [--label baseline] [--only id,id]
 // [--effort low|medium|high] [--base http://127.0.0.1:4400] [--token dev]. Needs a running Pro. Approvals are accepted
 // automatically: every task only touches its own folder under artifacts/evals/. Metrics come from the engine database.
 import fs from "node:fs/promises";

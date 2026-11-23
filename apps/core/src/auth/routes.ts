@@ -3,6 +3,7 @@ import { z } from "zod";
 import { verifyPassword } from "./crypto.js";
 import { bearer, fail, issues, loopback, publicAccount, type AuthRouteDeps } from "./http.js";
 import { ONBOARDING_ROUTES, registerOnboardingRoutes } from "./onboarding-routes.js";
+import { registerAccountRoutes } from "./account-routes.js";
 import { EMAIL, OwnerExistsError, type Account } from "./store.js";
 
 export type { AuthRouteDeps } from "./http.js";
@@ -31,6 +32,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps) {
     return account ? { account: publicAccount(account) } : { account: { email: null, displayName: "Pengguna lokal", role: "owner", onboarded: true }, interim: true };
   });
   registerOnboardingRoutes(app, deps);
+  registerAccountRoutes(app, deps);
 }
 
 /** needsSetup stays true until the owner finished onboarding. phase: "account" = create the owner, "continue" = sign in. */

@@ -86,9 +86,16 @@ export class AuthStore {
     await this.owner();
   }
 
-  async setPassword(accountId: string, password: string): Promise<void> {
+  /** New password; signs out every browser session except `keepToken` (the one that made the change, if any). */
+  async setPassword(accountId: string, password: string, keepToken?: string): Promise<void> {
     await this.pool.query("UPDATE viper_pro.accounts SET password_hash = $2 WHERE id = $1", [accountId, await hashPassword(password)]);
-    await this.pool.query("UPDATE viper_pro.credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'session' AND revoked_at IS NULL", [accountId, new Date(this.now())]);
+    await this.pool.query(`UPDATE viper_pro.credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'session' AND revoked_at IS NULL
+      AND token_sha256 <> $3`, [accountId, new Date(this.now()), keepToken ? tokenDigest(keepToken) : ""]);
+  }
+
+  async setDisplayName(accountId: string, displayName: string): Promise<void> {
+    await this.pool.query("UPDATE viper_pro.accounts SET display_name = $2 WHERE id = $1", [accountId, displayName.trim().slice(0, 80)]);
+    this.ownerCache = undefined;
   }
 
   async issue(accountId: string, kind: CredentialKind, label?: string): Promise<IssuedCredential> {

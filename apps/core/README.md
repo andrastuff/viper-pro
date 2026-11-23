@@ -4,7 +4,7 @@ TypeScript host for the packaged Viper Engine, with durable runs, an approved OS
 
 ## Local setup
 
-Use Node.js 22.16+ and PostgreSQL. Copy `.env.example` to `.env`, configure the database/model/cursor secret, and set `VIPER_PRO_WORKSPACE_ROOT` to the existing operator/source directory. User workspaces are allocated separately under the data root. `compose.yaml` starts the dedicated PostgreSQL service only; it does not start the Pro application.
+Use Node.js 22.16+ and PostgreSQL. Copy the monorepo root `.env.example` to the root `.env` (one file for core and UI; core loads it via `--env-file-if-exists=../../.env`), configure the database/model/cursor secret, and set `VIPER_PRO_WORKSPACE_ROOT` to the existing operator/source directory. User workspaces are allocated separately under the data root. `compose.yaml` starts the dedicated PostgreSQL service only; it does not start the Pro application.
 
 ```sh
 npm ci
@@ -18,9 +18,9 @@ npm run dev
 
 ## Configuration ownership
 
-Pro reads its own `.env` with `npm run dev` and injects parsed settings into the engine dependency. It does not read a sibling engine/host `.env`. Existing process environment overrides values loaded from `.env`.
+Pro reads the root `.env` with `npm run dev` and injects parsed settings into the engine dependency. It does not read a sibling engine/host `.env`. Existing process environment overrides values loaded from `.env`.
 
-`npm run build` produces `dist/`. `npm start` uses environment provided by the process/container. For explicit local file loading after a build, use `node --env-file=.env dist/main.js`.
+`npm run build` produces `dist/`. `npm start` uses environment provided by the process/container. For explicit local file loading after a build, use `npm start` (loads `../../.env`).
 
 Each run selects low/medium/high effort. `VIPER_RUN_*` settings control cumulative token, model/tool-call and wall-clock ceilings. Approval waiting counts against wall time. A large run budget does not enlarge the model context window or reserve tokens upfront.
 

@@ -94,9 +94,10 @@ docker network create userservices_internal_network
 ```
 
 ### 2. Siapkan File `.env`
-Salin file `.env.example`:
+Di monorepo Viper Pro, UI memakai **`.env` di root repo** (bagian `UI`), yang dimuat `next.config.ts`.
+Salin dari root bila belum ada:
 ```bash
-cp .env.example .env
+cp ../../.env.example ../../.env
 ```
 
 Sesuaikan nilai-nilai penting berikut:

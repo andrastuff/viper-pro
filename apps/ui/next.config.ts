@@ -2,6 +2,15 @@ import type { NextConfig } from "next";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { allowedEmbedOrigins } from "./src/lib/embed/origins";
 import { securityHeaders } from "./src/lib/embed/security-headers";
+import fs from "node:fs";
+import path from "node:path";
+
+// Monorepo: one .env at the repo root holds both the CORE and the UI sections. Next only reads apps/ui/.env*, so load
+// the root file too. Not @next/env's loadEnvConfig: it caches Next's own first load and silently ignores a second
+// directory. process.loadEnvFile never overrides values already set (Docker build args, CI win). The browser only
+// ever receives NEXT_PUBLIC_* values, never the core secrets in the same file.
+const rootEnv = path.resolve(process.cwd(), "..", "..", ".env");
+if (fs.existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const nextConfig: NextConfig = {
   // Self-contained server in .next/standalone for this repo's Compose (docs/deployment.md).

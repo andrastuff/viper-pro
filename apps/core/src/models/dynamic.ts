@@ -159,20 +159,21 @@ async function persistEnvSelection(provider: string, model: string, effort?: str
   try {
     const envPath = firstExisting(".env"); // the .env that was loaded: app root first (monorepo), then cwd
     if (!envPath) return;
+    const modelKey = provider === "gemini" ? "VIPER_GEMINI_MODEL" : provider === "openai" ? "VIPER_OPENAI_MODEL" : "VIPER_MODEL";
     let content = await fs.promises.readFile(envPath, "utf8");
-    content = content.replace(/^VIPER_MODEL_PROVIDER=.*$/m, `VIPER_MODEL_PROVIDER=${provider}`);
-    if (provider === "gemini") {
-      content = content.replace(/^VIPER_GEMINI_MODEL=.*$/m, `VIPER_GEMINI_MODEL=${model}`);
-    } else if (provider === "anthropic") {
-      content = content.replace(/^VIPER_MODEL=.*$/m, `VIPER_MODEL=${model}`);
-    } else if (provider === "openai") {
-      content = content.replace(/^VIPER_OPENAI_MODEL=.*$/m, `VIPER_OPENAI_MODEL=${model}`);
-    }
-    if (effort) {
-      content = content.replace(/^VIPER_MODEL_EFFORT=.*$/m, `VIPER_MODEL_EFFORT=${effort}`);
-    }
+    content = setEnvLine(content, "VIPER_MODEL_PROVIDER", provider);
+    content = setEnvLine(content, modelKey, model);
+    if (effort) content = setEnvLine(content, "VIPER_MODEL_EFFORT", effort);
     await fs.promises.writeFile(envPath, content, "utf8");
   } catch {
     // Non-fatal if .env cannot be rewritten
   }
+}
+
+/** Replaces KEY=... or appends it, so a choice persists even when a lean .env omits the line. */
+export function setEnvLine(content: string, key: string, value: string): string {
+  const line = new RegExp(`^${key}=[^\\r\\n]*`, "m"); // not .*: it would eat the \r of a CRLF line
+  if (line.test(content)) return content.replace(line, `${key}=${value}`);
+  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  return content + (content === "" || content.endsWith("\n") ? "" : eol) + `${key}=${value}${eol}`;
 }

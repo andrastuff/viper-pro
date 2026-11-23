@@ -23,7 +23,7 @@ export class WorkspaceResourcesPool {
     this.kernelGate = new ResourceGate("Python kernel", config.access.maxKernels); this.jobGate = new ResourceGate("Job", config.access.maxJobs);
   }
   /**
-   * Interim until onboarding accounts ship (docs/plans/AUTH-ONBOARDING.md): local mode without verified identities is
+   * Interim until onboarding accounts ship (PLAN-AUTH-ONBOARDING.md at the repo root): local mode without verified identities is
    * a personal machine, so its user is the super user. Multi-user mode always needs verified auth (enforced at start).
    */
   operator(scope: TrustedScope) {
@@ -67,7 +67,7 @@ export class WorkspaceResourcesPool {
   }
 }
 /**
- * Interim (docs/plans/AUTH-ONBOARDING.md, capability "Viper root access"): the owner's private workspace is Viper's own
+ * Interim (PLAN-AUTH-ONBOARDING.md, capability "Viper root access"): the owner's private workspace is Viper's own
  * root, so Viper can read and repair itself and the owner's existing projects/* stay reachable. Other users keep an
  * isolated data folder.
  */

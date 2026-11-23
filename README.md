@@ -1,59 +1,92 @@
 # Viper Pro
 
 A self-hosted autonomous AI agent with a chat UI. It works on your machine's files, shell, Python, background jobs and
-the web (including screenshots), and asks for your approval before risky actions. Your data, chats and API keys stay
-on your machine.
+the web (including screenshots), and asks for your approval before risky actions. Viper stores chat history locally.
+When you use a hosted model, the context needed to answer your request is sent to that provider.
 
-## Quick start (run locally)
+## Install on your laptop
 
-### 1. Requirements
+### 1. Install Node.js
 
-| | |
-| --- | --- |
-| **Node.js 22.16 or newer (22.x)** | Required. [nodejs.org](https://nodejs.org) |
-| **Git** | To get the code. |
-| **An AI model API key** | Anthropic, Google Gemini, OpenAI (or compatible) and others. You can add it later. |
-| Python 3.13 | Optional: data analysis and charts. Found automatically; the first start then installs its packages (a few minutes). |
-| Microsoft Edge or Google Chrome | Optional: used for web pages and screenshots. |
-| PostgreSQL | Optional. The default database is SQLite, nothing to install. |
+Install **Node.js 22.x, version 22.16 or later**, from [nodejs.org](https://nodejs.org). Open a new terminal and run these commands.
 
-### 2. Get the code
-
-```bash
-git clone <repository-url> viper-pro
-cd viper-pro
+```text
+node --version
+npm --version
 ```
 
-### 3. Start it
+The Node version should start with `v22.`. Install Git if you plan to clone the project or use `git pull`.
+Python 3.13 is optional for data analysis and charts. Chrome or Edge is optional for browser tools and screenshots.
+Viper uses SQLite by default and creates its database during setup.
 
-| OS | How |
-| --- | --- |
-| Windows | Double-click **`launch-windows.cmd`** |
-| macOS / Linux | `./launch.sh` |
-| Any | `npm run dev` |
+### 2. Get Viper Pro
 
-The first start installs everything (a few minutes) and creates `.env` with fresh secrets. Leave the terminal window
-open: it is Viper Pro. **Ctrl+C** stops it.
+Download and extract the project ZIP from the repository you have access to, or clone it using the URL from
+**Code**, under **HTTPS**, on that repository page. Open a terminal in the extracted or cloned folder. The correct folder
+contains `package.json`, `launch-windows.cmd`, and `launch.sh`.
 
-### 4. First-time setup in the browser
+The launcher installs the dependencies and creates the project's `.env` with a unique secret. Allow a few minutes
+and keep an internet connection available for the first dependency install.
 
-The browser opens by itself:
+### 3. Start Viper Pro
 
-1. **Siapkan Viper Pro (database)**: click **Lanjut dengan penyimpanan lokal**. Data is stored with SQLite in `.viper/`.
-   (PostgreSQL is under *Opsi lanjutan*, for shared servers.)
-2. **Akun**: enter your email and a password (at least 8 characters). The *Kode setup* is already filled in by the
-   launcher; it proves you are at this computer.
-3. **Model AI**: pick a provider and model and paste its API key. The key is checked and stored encrypted.
-   You can also skip this and add the key later in *Pengaturan → Model AI* (or as `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
-   … in `.env`, then restart).
-4. **Selesai**: confirm your name, tick the risk acknowledgement, click **Mulai dengan Viper**. You are in the chat.
+**Windows (PowerShell)**
 
-You are the owner: Viper runs with your permissions on this computer. Actions such as running commands or sending
-email show an approval card first; check them before approving.
+Run this command from the project folder.
 
-### 5. Next time
+```powershell
+.\launch-windows.cmd
+```
 
-Start the launcher again. It opens the chat at `http://localhost:3100` and asks you to sign in if needed.
+You can also double-click `launch-windows.cmd` in File Explorer. To open PowerShell in the right folder, open that
+folder in File Explorer, type `powershell` into the address bar, and press Enter.
+
+**macOS or Linux (Terminal)**
+
+Run this command from the project folder.
+
+```sh
+sh ./launch.sh
+```
+
+Using `sh` also works with ZIP downloads where the launcher lacks executable permissions.
+
+**Alternative on any platform**
+
+```sh
+npm run dev
+```
+
+Keep the terminal open while using Viper. Press **Ctrl+C** to stop it.
+
+### 4. Complete setup in the browser
+
+1. In the database wizard, select **Lanjut dengan penyimpanan lokal**. SQLite stores the database in `.viper/db`.
+   If you already have a PostgreSQL database, open **Opsi lanjutan**, test the connection, then select **Gunakan PostgreSQL**.
+2. Enter your email and a password of at least eight characters. The launcher includes the one-time setup code in
+   the link. If the browser stays closed, open the setup link printed in the terminal, including the part after `#`.
+3. Pick an AI provider and model. For a hosted provider such as Anthropic, Gemini, OpenAI or Qwen DashScope, enter
+   that provider's API key. Viper stores keys entered in the wizard encrypted. To use local **Ollama**, start Ollama
+   and install a model in it first, then select the installed model. Local Ollama does not require an API key.
+   You can skip this step and configure a model later by opening **Model AI** in **Pengaturan**.
+4. Confirm your name, read and accept the acknowledgement, then select **Mulai dengan Viper**. Try sending
+   **Halo, jelaskan singkat apa yang bisa kamu bantu.**
+
+Viper runs with your permissions on this computer. Review the details of an approval card before approving an action.
+
+### 5. Start it again
+
+Run the same launcher whenever you want to use Viper. The default address is [http://localhost:3100](http://localhost:3100).
+Sign in with the account you created during setup.
+
+Use this command to start Viper and open the browser yourself.
+
+```sh
+npm run dev -- --no-open
+```
+
+On a first run with no database configured, open the **Open database setup** link printed in the terminal. Once
+the database is ready, the terminal prints the next link for owner setup or chat.
 
 ## Everyday use
 
@@ -95,7 +128,8 @@ Linux: see `deploy/viper-pro.service.example` (systemd). Control a running Viper
 | Problem | Fix |
 | --- | --- |
 | "Node.js is not installed" or old Node | Install Node 22.16+ and run the launcher again. |
-| Port 3100 or 4400 already in use | Set `VIPER_UI_PORT` / `VIPER_PRO_PORT` (and `VIPER_PRO_MCP_PORT`, default 4401) in `.env`. |
+| Port 3100 already in use | Stop the other app, or add `VIPER_UI_PORT=3101` to `.env`, restart, and open `http://localhost:3101`. |
+| Core port 4400 already in use | If you set `VIPER_PRO_PORT=4402` in `.env`, also set `VIPER_HOST_URL=http://127.0.0.1:4402` so the UI can reach core. |
 | The setup code expired (30 minutes) | Start the launcher again: it prints a new code and opens the page with it. |
 | Chat says the model has no API key | *Pengaturan → Model AI*: choose the provider and paste the key. |
 | Forgot the password | `npm run account -- reset-password` |
@@ -135,8 +169,9 @@ repacking the engine, run `npm --prefix apps/core install` so the installed engi
 | `npm start` | Production: builds when stale, migrates, supervises core + UI. |
 | `npm run build` | Production build only. |
 | `npm run setup` | Setup only (idempotent). `-- --force` reinstalls dependencies. Headless: selects SQLite by default. |
-| `npm run check` | Core checks + UI typecheck, lint **and tests**. Needs the local test files (not in git, PLAN-MONOREPO K4). |
-| `npm run check:static` | Same without tests: for a fresh clone or CI. |
+| `npm run check` | Core checks + UI typecheck, lint **and tests**. |
+| `npm --prefix apps/core test` | Core test suite (PostgreSQL tests use the `VIPER_DB_*` settings in `.env`). |
+| `npm run check:static` | Same as `check` without tests (quick). |
 | `npm run account -- token create <name>` | API token for scripts and other agents. |
 | `npm run ui:docker` | UI image via `apps/ui/compose.yaml` with the root `.env`. |
 
@@ -158,5 +193,5 @@ they need to be restored alongside chat and account records.
 
 ### Working on this repo
 
-Read `AGENTS.md` first. Claim shared areas before touching them:
+See **`CONTRIBUTING.md`** (setup, tests, code rules, pull requests). Agents also read `AGENTS.md`. Claim shared areas before touching them:
 `npm run claims -- claim <agent> <area>` (areas: `pro-restart`, `engine-repack`, `env`, `monorepo`).

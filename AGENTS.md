@@ -28,15 +28,15 @@ and `apps/ui/AGENTS.md`; this file covers the whole repo.
   Claim `pro-restart` before restarting core, `engine-repack` before repacking the engine, `env` before editing `.env`,
   and file paths for multi-file changes. Viper itself uses the `work_claim` / `work_claims` tools on the same board.
 - One task per commit, message names the task ID. Commit only your own files.
-- Tests, test config and docs are **not tracked** (decision K4): never `git add -f` them; keep the patterns in
-  `.gitignore`.
+- Tests, test config and docs **are tracked** (K4 lifted 2026-11-23 so other developers can contribute): commit the
+  tests with the change they cover, and keep `docs/` current. Agent working notes stay out of git: `docs/handoffs/`,
+  `docs/progress*.md` and dated audit reports (patterns in `.gitignore`). Never commit secrets, real tokens or `.env`.
 
 ## Quality gates
 
 - Core: `npm run check:core` (distribution, typecheck, source rules: files ≤ 300 lines, functions ≤ 60, complexity
-  ≤ 10) and its tests: `cd apps/core; node --env-file=../../.env --import tsx --test tests/*.test.mjs`.
-- UI: `npm run check:ui` from the uppercase path `D:\Development\App\viper-pro` (typecheck, lint, Vitest).
-- A fresh clone has no tests (K4): use `npm run check:static` there. In the working copy always run the full `check`;
-  a Vitest "No test files found" means tests went missing, restore them from the backup instead of skipping.
+  ≤ 10) and its tests: `npm --prefix apps/core test` (per-test timeout; PostgreSQL tests need `VIPER_DB_*` in `.env`).
+- UI: `npm run check:ui` (typecheck, lint, Vitest). On Windows run it from the uppercase path (`D:\...`).
+- CI (`.github/workflows/ci.yml`) runs the same on every pull request. A change is done when both pass.
 - Config: one root `.env` (CORE + UI sections), template `.env.example`. Do not add `.env` files inside `apps/`.
 - Engine changes are made in `viper-engine`, then `npm --prefix apps/core run pack:engine` and `npm --prefix apps/core ci`.

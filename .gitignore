@@ -26,10 +26,8 @@ __pycache__/
 /apps/core/artifacts/
 .tmp-test-os/
 
-# K4: tests, test config and docs are intentionally not tracked (backed up outside the repo instead)
-docs/
-tests/
-test/
-*.test.*
-*.spec.*
-**/scripts/test-*.mjs
+# Tests, test config and docs are tracked (contributors need them). Agent working notes stay local:
+# handoffs between agents, running progress logs and dated audit reports. See CONTRIBUTING.md.
+**/docs/handoffs/
+**/docs/progress*.md
+**/docs/production-audit-*.md

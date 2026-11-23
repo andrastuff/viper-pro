@@ -24,16 +24,3 @@ next-env.d.ts
 /e2e/results/
 /e2e/report/
 
-# Documentation
-docs/
-
-# Tests & test specifications
-tests/
-test/
-*.test.*
-*.spec.*
-e2e/
-playwright*.config.*
-vitest.config.*
-scripts/live-http-driver.mts
-scripts/serve-embed-fixture.mjs

@@ -49,6 +49,48 @@ jobs:
       - name: Live OS smoke test
         run: node --import tsx scripts/os-smoke.mjs
 
+  core-tests:
+    # The full core suite (tests are tracked since K4 was lifted). Tests create and drop throwaway databases on this
+    # PostgreSQL service and use a Python venv for the kernel/skill tests; browser tests skip without Edge/Chrome.
+    name: core tests (ubuntu-latest, PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: viper
+          POSTGRES_PASSWORD: viper-ci-only
+          POSTGRES_DB: viper_pro
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U viper" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      VIPER_DB_HOST: 127.0.0.1
+      VIPER_DB_PORT: "5432"
+      VIPER_DB_USER: viper
+      VIPER_DB_PASSWORD: viper-ci-only
+      VIPER_DB_NAME: viper_pro
+    defaults:
+      run:
+        working-directory: apps/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/core/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: npm ci
+      - name: Python runtime for kernel and skill tests
+        run: npm run setup:python
+      - name: Migrate the test database
+        run: npm run db:migrate
+      - name: Core test suite
+        run: npm test
+
   ui:
     name: ui (ubuntu-latest)
     runs-on: ubuntu-latest

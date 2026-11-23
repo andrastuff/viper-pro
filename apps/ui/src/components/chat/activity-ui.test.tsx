@@ -1,0 +1,110 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatProvider } from "@/lib/chat/use-chat";
+import { ChatStore } from "@/lib/chat/store";
+import type { ChatDriver, ChatMessage, ChatState, SendOptions } from "@/lib/chat/types";
+import { EMPTY_CHAT } from "@/lib/chat/types";
+import { updatePrefs } from "@/lib/prefs";
+import { ActivityTimeline } from "./ActivityTimeline";
+import { Composer } from "./Composer";
+
+class FakeDriver extends ChatStore implements ChatDriver {
+  send = vi.fn<(text: string, options?: SendOptions) => Promise<void>>(async () => undefined);
+  steer = vi.fn<(text: string, options?: SendOptions) => Promise<void>>(async () => undefined);
+  removeQueued = vi.fn();
+  stop = vi.fn(async () => undefined);
+  retry = vi.fn(async () => undefined);
+  decideApproval = vi.fn(async () => undefined);
+  answerInput = vi.fn(async () => undefined);
+  open = vi.fn(async () => undefined);
+  reset = vi.fn(() => this.replace(EMPTY_CHAT));
+  listConversations = vi.fn(async () => []);
+  renameConversation = vi.fn(async () => undefined);
+  deleteConversation = vi.fn(async () => undefined);
+  clearAllConversations = vi.fn(async () => undefined);
+  setState(patch: Partial<ChatState>) { this.set(patch); }
+}
+
+const mount = (driver: FakeDriver, ui: React.ReactNode) => render(<ChatProvider driver={driver} onAuthRequired={() => undefined}>{ui}</ChatProvider>);
+
+const working: ChatMessage = {
+  id: "a1", role: "assistant", text: "", streaming: true, createdAt: 0,
+  activity: { startedAt: Date.now() - 65_000, steps: 3, thinking: false },
+  tools: [
+    { id: "t1", name: "os_file_read", title: "Os file read", status: "succeeded", arguments: { path: "src/main.ts" }, startedAt: 1000, endedAt: 1400, result: "export {}" },
+    { id: "t2", name: "python_execute", title: "Python execute", status: "running", arguments: { file: "run.py" }, startedAt: Date.now() - 3000 },
+  ],
+  timeline: [{ kind: "note", id: "n1", text: "Saya baca kodenya dulu." }, { kind: "tool", id: "t1" }, { kind: "tool", id: "t2" }],
+};
+
+beforeEach(() => { localStorage.clear(); sessionStorage.clear(); updatePrefs({ theme: "system", locale: "id", effort: "medium", pinned: [] }); });
+afterEach(cleanup);
+
+describe("ActivityTimeline", () => {
+  it("shows the run clock and the steps top to bottom while working; a tool row opens its arguments and result", () => {
+    mount(new FakeDriver(), <ActivityTimeline message={working} />);
+    expect(screen.getByRole("status").textContent).toMatch(/^Bekerja · 1m 0[4-6]s$/);
+    expect(screen.getByText("3 langkah · 2 tool")).toBeTruthy();
+    const items = screen.getAllByRole("listitem").map((item) => item.textContent ?? "");
+    expect(items[0]).toBe("Saya baca kodenya dulu.");
+    expect(items[1]).toContain("src/main.ts");
+    expect(items[1]).toContain("400 ms");
+    expect(items[2]).toContain("run.py");
+    fireEvent.click(screen.getByRole("button", { name: "Detail Os file read" }));
+    expect(screen.getByText(/"path": "src\/main.ts"/)).toBeTruthy();
+    expect(screen.getByText("export {}")).toBeTruthy();
+  });
+
+  it("folds to one line when done and reopens on click; a plain answer has no timeline", () => {
+    const done: ChatMessage = { ...working, streaming: false, activity: { startedAt: 0, endedAt: 12_000, steps: 3 },
+      tools: working.tools.map((tool) => ({ ...tool, status: "succeeded" as const, endedAt: 5000 })) };
+    const { rerender } = mount(new FakeDriver(), <ActivityTimeline message={done} />);
+    const toggle = screen.getByRole("button", { name: "Tampilkan atau sembunyikan proses" });
+    expect(toggle.textContent).toContain("Selesai dalam 12 s");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Saya baca kodenya dulu.")).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText("Saya baca kodenya dulu.")).toBeTruthy();
+    rerender(<ChatProvider driver={new FakeDriver()} onAuthRequired={() => undefined}>
+      <ActivityTimeline message={{ id: "a2", role: "assistant", text: "Halo", streaming: false, tools: [], createdAt: 0 }} />
+    </ChatProvider>);
+    expect(screen.queryByRole("button", { name: "Tampilkan atau sembunyikan proses" })).toBeNull();
+  });
+
+  it("says Viper is thinking when no tool runs and no text streams", () => {
+    mount(new FakeDriver(), <ActivityTimeline message={{ ...working, tools: [], timeline: [], activity: { startedAt: Date.now(), steps: 1, thinking: true } }} />);
+    expect(screen.getByText("Berpikir…")).toBeTruthy();
+  });
+});
+
+describe("Composer while Viper works", () => {
+  it("stays open: Enter steers the run, Stop is always there; a host without steering queues instead", () => {
+    const driver = new FakeDriver();
+    driver.setState({ status: "running", conversationId: "c1" });
+    mount(driver, <Composer />);
+    const box = screen.getByLabelText("Arahkan Viper selagi bekerja…") as HTMLTextAreaElement;
+    expect(box.disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "Hentikan" })).toBeTruthy();
+    fireEvent.change(box, { target: { value: "Pakai tabel" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(driver.steer).toHaveBeenCalledWith("Pakai tabel", { effort: "medium" });
+    expect(driver.send).not.toHaveBeenCalled();
+    act(() => driver.setState({ canSteer: false, queued: [{ id: "q1", text: "Lalu ringkas" }] }));
+    expect(screen.getByLabelText("Tulis pesan berikutnya, dikirim setelah Viper selesai")).toBeTruthy();
+    expect(screen.getByText("Lalu ringkas")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hapus dari antrean" }));
+    expect(driver.removeQueued).toHaveBeenCalledWith("q1");
+    fireEvent.click(screen.getByRole("button", { name: "Hentikan" }));
+    expect(driver.stop).toHaveBeenCalled();
+  });
+
+  it("keeps the unsent draft per conversation across a remount (reload)", async () => {
+    const driver = new FakeDriver();
+    driver.setState({ conversationId: "c1" });
+    const first = mount(driver, <Composer />);
+    fireEvent.change(screen.getByLabelText("Tanya Viper"), { target: { value: "draft penting" } });
+    first.unmount();
+    mount(driver, <Composer />);
+    await waitFor(() => expect((screen.getByLabelText("Tanya Viper") as HTMLTextAreaElement).value).toBe("draft penting"));
+  });
+});

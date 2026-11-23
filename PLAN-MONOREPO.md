@@ -244,7 +244,8 @@ Selesai bila: `npm run check` hijau dari `apps/ui` (baseline saat survei: 36 fil
 - **K1. Data runtime tetap di root repo** via `VIPER_PRO_WORKSPACE_ROOT=../..` + perubahan kode di bagian 2a.
 - **K2. viper-ui diabaikan** untuk Viper Pro; fokus penuh di `apps/ui`. Tidak ada sinkronisasi.
 - **K3. Branch utama `main`.** Branch `stabilize/*` boleh dihapus setelah di-merge ke `main` dan tag `monorepo-v1` ada.
-- **K4. Test, config test dan docs tetap tidak dilacak git** (core dan ui, sama seperti sekarang). Akibatnya git tidak
+- **[Dicabut 2026-11-23: test, config test dan docs sekarang dilacak agar developer lain bisa berkontribusi; catatan kerja agent (handoffs, progress, audit bertanggal) tetap di luar git. Lihat CONTRIBUTING.md.]**
+  **K4. Test, config test dan docs tetap tidak dilacak git** (core dan ui, sama seperti sekarang). Akibatnya git tidak
   melindunginya. Pengamannya: backup + manifest di luar repo (Fase 0), pindah dengan verifikasi manifest (Fase 1–2),
   verifikasi dua lapis (Fase 4), dan rollback memulihkan dari backup (bagian 6).
 

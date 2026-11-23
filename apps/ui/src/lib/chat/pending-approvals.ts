@@ -5,7 +5,10 @@ import type { ApprovalView, RunSnapshot } from "@/lib/viper/types";
 const STALE_DECISION = new Set(["APPROVAL_EXPIRED", "APPROVAL_MISMATCH", "REVISION_CONFLICT", "NOT_FOUND", "INVALID_STATE"]);
 
 /** The server refused a decision because the approval was already used, expired or superseded: not a failed run. */
-export const isStaleDecision = (error: unknown) => isViperApiError(error) && STALE_DECISION.has(error.code);
+/** Events that prove a tool call's approval was decided (it ran, finished or failed, a refusal included). */
+export const TOOL_OUTCOME = /^tool\.(started|completed|failed)$/;
+
+export const isStaleDecision =(error: unknown) => isViperApiError(error) && STALE_DECISION.has(error.code);
 
 /**
  * Approvals waiting on the user, oldest first; `current` is the one on screen.
@@ -45,6 +48,21 @@ export class ApprovalQueue {
     this.pending = (waiting ? [...(snapshot.pendingApprovals ?? [])] : this.pending).filter((item) => this.open(item));
     this.current = null;
     return waiting ? this.pending[0] ?? null : null;
+  }
+
+  /**
+   * The tool call started, finished or was refused, so its approval was decided. Needed because the engine has no
+   * "approval decided" event: replaying a run after a page reload brings back every approval.required, already used
+   * ones included, which showed a card whose buttons the server refused. Returns undefined when nothing changed, else
+   * the approval to show next (null = none left).
+   */
+  settle(toolCallId: string): ApprovalView | null | undefined {
+    const decided = this.pending.filter((item) => item.proposal.toolCallId === toolCallId);
+    if (decided.length === 0) return undefined;
+    for (const item of decided) this.answered.add(item.approvalId);
+    this.pending = this.pending.filter((item) => item.proposal.toolCallId !== toolCallId);
+    if (this.current?.proposal.toolCallId === toolCallId) this.current = null;
+    return this.pending[0] ?? null;
   }
 
   /** Run over: nothing waits any more. */

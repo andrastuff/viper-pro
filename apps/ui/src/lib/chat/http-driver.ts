@@ -6,7 +6,7 @@ import {
 import type { HttpDriverOptions } from "./http-driver-options";
 import { ClientToolRunner, withClientActivity } from "./client-tool-runner";
 import { SessionHistory } from "./session-history";
-import { ApprovalQueue, isStaleDecision } from "./pending-approvals";
+import { ApprovalQueue, isStaleDecision, TOOL_OUTCOME } from "./pending-approvals";
 import { AssistantStream } from "./assistant-stream";
 import { InputQueue, steerRun } from "./steering";
 import { withReconnect } from "./resilience";
@@ -199,7 +199,6 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.watcher = controller;
     void watchRun(runId, controller.signal, this.watchHooks).finally(() => { if (this.watcher === controller) this.watcher = null; });
   }
-
   private get watchHooks(): RunWatchHooks {
     return { events: this.api.events, delays: this.delays, cursor: () => this.run?.cursor, onItem: (item) => this.onStreamItem(item),
       isOver: () => isTerminalStatus(this.getState().status), resync: (runId) => this.resync(runId), fail: (error) => this.finish("failed", error),
@@ -222,11 +221,10 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     if (typeof event.payload.revision === "number") this.run.revision = event.payload.revision;
     const handler = this.handlers[event.type];
     if (handler) handler(event);
-    else this.applyActivity(event);
+    else { this.applyActivity(event); this.settleApproval(event); }
     this.answer.observe(event);
     return true;
   }
-
   private readonly handlers: Readonly<Record<string, (event: DurableEvent) => void>> = {
     "run.started": (e) => { this.applyActivity(e); this.set({ status: "running" }); },
     "approval.required": (e) => this.awaitApproval(e.payload.approval as ApprovalView),
@@ -237,6 +235,11 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     "run.cancelled": (e) => this.finish("cancelled", null, e.occurredAt),
   };
 
+  /** A tool event means its approval was decided (also when replayed after a reload): it must not show again. */
+  private settleApproval(event: DurableEvent): void {
+    const next = event.toolCallId && TOOL_OUTCOME.test(event.type) ? this.approvals.settle(event.toolCallId) : undefined;
+    if (next) this.awaitApproval(next); else if (next === null && this.getState().status === "waiting_for_approval") this.set({ approval: null, status: "running" });
+  }
   private awaitApproval(view: ApprovalView): void {
     const current = this.approvals.offer(view); // null: already answered here, or no longer open
     if (current === null) return;
@@ -256,13 +259,11 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.finish(status, status === "failed" || status === "partial" ? endError(snapshot.finalMessage?.id, undefined) : null);
     return true;
   }
-
   private applyPending(snapshot: RunSnapshot): void {
     const next = this.approvals.sync(snapshot);
     if (next) this.awaitApproval(next); else if (snapshot.status === "waiting_for_approval") this.set({ approval: null });
     if (snapshot.status === "waiting_for_input") this.set({ status: "waiting_for_input", input: { question: snapshot.inputQuestion ?? "" } });
   }
-
   private finish(status: RunStatus, error: ChatError | null = null, at?: number): void {
     this.approvals.reset();
     this.endAssistant(at);
@@ -287,7 +288,6 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.set({ queued: [] });
     setTimeout(() => void this.send(text, this.lastOptions), 0);
   }
-
   private detach(): void {
     this.typewriter.cancel();
     this.live.reset();

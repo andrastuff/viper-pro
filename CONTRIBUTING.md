@@ -8,17 +8,18 @@ Thanks for helping. This guide gets you from a fresh clone to a merged change. T
 Requirements: **Node.js 22.16+ (22.x)** and Git. Optional: Python 3.13 (Python tools and their tests), PostgreSQL 16+
 (PostgreSQL tests), Microsoft Edge or Chrome (browser tool tests).
 
-```bash
-git clone <repository-url> viper-pro
-cd viper-pro
-npm run dev            # first run: installs dependencies, creates .env, opens the setup in the browser
+Open the project folder using the instructions in [README.md](README.md). From that folder, run:
+
+```sh
+npm run dev
 ```
 
 Finish the first-run setup in the browser (database → owner account → model → name). Development runs core (:4400)
 and the UI (:3100) with hot reload. `npm run setup` repeats the install steps safely after a `git pull`.
 
-To run core tests against PostgreSQL, put a local server in `.env` (`VIPER_DB_HOST`, `VIPER_DB_PORT`, `VIPER_DB_USER`,
-`VIPER_DB_PASSWORD`). Tests create and drop their own throwaway databases; they never touch your data.
+For PostgreSQL tests, configure a dedicated test server via `VIPER_DB_HOST`, `VIPER_DB_PORT`, `VIPER_DB_USER`,
+`VIPER_DB_PASSWORD`, and `VIPER_DB_NAME`. The test role needs permission to create databases. Use a disposable
+server for the full suite because some tests use the configured database directly.
 
 ## 2. Repository map
 
@@ -52,16 +53,17 @@ Start with `apps/ui/docs/architecture.md` and `apps/ui/docs/decisions.md`.
 
 | Command | What |
 | --- | --- |
-| `npm run check` | Everything: core checks + UI typecheck, lint and tests. Run it before every pull request. |
+| `npm run check` | Core distribution, lint and type checks, plus the UI checks and Vitest suite. |
 | `npm run check:core` | Core distribution check, typecheck and source rules. |
 | `npm --prefix apps/core test` | Core test suite (per-test timeout, so a stuck test fails by name). |
+| `node --test scripts/service.test.mjs` | Launcher and service helper tests. |
 | `npm run check:ui` | UI typecheck, lint and Vitest. |
 | `npm --prefix apps/ui run test:e2e` | Playwright end-to-end tests (needs a running Viper Pro). |
 | `npm run check:static` | Checks without tests, for a quick pass. |
 
 Notes:
 - On Windows, run the UI checks from the uppercase drive path (`D:\…`); a lowercase `d:\` breaks a few path tests.
-- Tests that need PostgreSQL, Python or a browser are skipped when those are not available. CI runs the full set.
+- Some integration tests need PostgreSQL, Python or a supported browser. Review skipped tests alongside failures.
 - Before a release, try the real thing: `npm run dev` on a fresh clone and walk through setup → chat.
 
 ## 5. Open a pull request
@@ -73,8 +75,9 @@ Notes:
 
 ## 6. Documentation
 
-Docs in `apps/*/docs` are part of the code: update them in the same pull request when behaviour changes.
-Plans for larger work go in `PLAN-*.md` or `apps/*/docs/plans/`.
+Track the installation and contribution guides, app READMEs, architecture and decisions, deployment guides,
+security notes, and shared plans that explain a current design or work others can pick up. Update these in the
+same pull request when behaviour changes. Test fixtures and test configuration belong in Git as well.
 
 Kept **out of git** (see `.gitignore`): agent working notes (`docs/handoffs/`), running progress logs
 (`docs/progress*.md`) and dated audit reports. Put lasting conclusions from those into the docs above instead.

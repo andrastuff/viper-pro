@@ -25,7 +25,7 @@ test('tier 1 runs code directly in the Viper container even for users and docker
 });
 
 test('in tier 1, docker-required config does not force the Docker Python backend', () => {
-  const base = { ...process.env, VIPER_SANDBOX_MODE: 'docker-required', VIPER_PYTHON_BACKEND: 'auto' };
+  const base = { VIPER_CURSOR_SECRET: 'a'.repeat(64), VIPER_SANDBOX_MODE: 'docker-required', VIPER_PYTHON_BACKEND: 'auto' };
   const tier1 = parseAppConfig({ ...base, VIPER_CONTAINER: 'true' });
   assert.equal(tier1.requireDocker, false); assert.equal(tier1.workspacePython.backend, 'native'); assert.equal(tier1.container.tier, 1);
   const host = parseAppConfig({ ...base, VIPER_CONTAINER: 'false' });

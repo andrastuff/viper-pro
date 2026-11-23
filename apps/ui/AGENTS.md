@@ -19,7 +19,7 @@ Berlaku untuk Claude, Gemini, GPT/Codex, dan developer manusia.
 ## Urutan baca
 
 1. `README.md`
-2. `docs/development-checklist.md` dan `docs/progress.md` (status sebenarnya)
+2. `../../CONTRIBUTING.md` dan `docs/development-checklist.md`
 3. `docs/development-plan.md` (task kamu)
 4. `docs/architecture.md` dan `docs/decisions.md`
 

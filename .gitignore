@@ -10,6 +10,8 @@ dist/
 # secrets (one .env for core at the root; apps/ui/.env.local is public config but stays local)
 .env
 .env.local
+.env.*
+!.env.example
 /.env.*.tmp
 
 # runtime data at the repo root (PLAN-MONOREPO K1): never code
@@ -25,8 +27,10 @@ __pycache__/
 # core test scratch space (tests mkdtemp under ./artifacts from apps/core)
 /apps/core/artifacts/
 .tmp-test-os/
+**/playwright-report/
+**/test-results/
 
-# Tests, test config and docs are tracked (contributors need them). Agent working notes stay local:
+# Track contributor docs, lasting design records, tests and fixtures. Agent working notes stay local:
 # handoffs between agents, running progress logs and dated audit reports. See CONTRIBUTING.md.
 **/docs/handoffs/
 **/docs/progress*.md

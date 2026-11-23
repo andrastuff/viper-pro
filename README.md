@@ -193,5 +193,7 @@ they need to be restored alongside chat and account records.
 
 ### Working on this repo
 
-See **`CONTRIBUTING.md`** (setup, tests, code rules, pull requests). Agents also read `AGENTS.md`. Claim shared areas before touching them:
+Start with [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, CI, and the documentation policy.
+Use the [UI architecture](apps/ui/docs/architecture.md), [design decisions](apps/ui/docs/decisions.md), and
+[roadmap](PLAN.md) for shared context. Agents also read [AGENTS.md](AGENTS.md). Claim shared areas before editing them.
 `npm run claims -- claim <agent> <area>` (areas: `pro-restart`, `engine-repack`, `env`, `monorepo`).

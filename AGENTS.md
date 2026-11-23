@@ -6,15 +6,13 @@ and `apps/ui/AGENTS.md`; this file covers the whole repo.
 ## Read first
 
 1. `README.md` (layout, how to run)
-2. `PLAN.md` (roadmap, phase owners) and the `PLAN-*.md` relevant to your task
+2. `CONTRIBUTING.md` (setup, CI, and documentation policy), then the plan relevant to your task
 3. The README/AGENTS.md of the app you change
 
 ## Where things are
 
 - Core: `apps/core` (run from there or `npm run dev:core` at the root). UI: `apps/ui` (`npm run dev:ui`).
-- The old repo `D:\Development\App\viper-ui` belongs to viper-host and is **not** part of Viper Pro. Do not edit it
-  for Viper Pro work.
-- The old start command `cd viper-pro; node src/main.ts` no longer works. Start core with `npm run dev:core`.
+- Make Viper Pro UI changes in `apps/ui`. Start core with `npm run dev:core`.
 - Runtime data and the single `.env` stay at the repo root. Never move them into `apps/`.
 
 ## Working together
@@ -28,8 +26,8 @@ and `apps/ui/AGENTS.md`; this file covers the whole repo.
   Claim `pro-restart` before restarting core, `engine-repack` before repacking the engine, `env` before editing `.env`,
   and file paths for multi-file changes. Viper itself uses the `work_claim` / `work_claims` tools on the same board.
 - One task per commit, message names the task ID. Commit only your own files.
-- Tests, test config and docs **are tracked** (K4 lifted 2026-11-23 so other developers can contribute): commit the
-  tests with the change they cover, and keep `docs/` current. Agent working notes stay out of git: `docs/handoffs/`,
+- Track tests and contributor documentation. Keep setup, architecture, operational guides, and shared design plans
+  current. Agent working notes stay local: `docs/handoffs/`,
   `docs/progress*.md` and dated audit reports (patterns in `.gitignore`). Never commit secrets, real tokens or `.env`.
 
 ## Quality gates

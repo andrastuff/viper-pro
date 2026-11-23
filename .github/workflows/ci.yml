@@ -34,8 +34,11 @@ jobs:
           cache: npm
           cache-dependency-path: apps/core/package-lock.json
       - run: npm ci
-      - name: Typecheck
-        run: npx tsc --noEmit
+      - name: Core checks
+        run: npm run check
+      - name: Launcher tests
+        run: node --test scripts/service.test.mjs
+        working-directory: .
       - name: SQLite setup and repeat migration
         env:
           VIPER_DB_DRIVER: sqlite
@@ -44,7 +47,6 @@ jobs:
           npm run db:migrate
           npm run db:migrate
       - name: Platform parser and error tests
-        if: ${{ hashFiles('apps/core/tests/os-darwin.test.mjs') != '' && hashFiles('apps/core/tests/os-darwin-services.test.mjs') != '' && hashFiles('apps/core/tests/artifacts.test.mjs') != '' }}
         run: node --import tsx --test tests/os-darwin.test.mjs tests/os-darwin-services.test.mjs tests/artifacts.test.mjs
       - name: Live OS smoke test
         run: node --import tsx scripts/os-smoke.mjs

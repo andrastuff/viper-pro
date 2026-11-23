@@ -7,9 +7,20 @@ import { ROOT, ok, run, step } from "./launch.mjs";
 
 export const UI_DIR = path.join(ROOT, "apps", "ui");
 export const CORE_DIR = path.join(ROOT, "apps", "core");
-export const UI_SERVER = path.join(UI_DIR, ".next", "standalone", "server.js");
+const STANDALONE = path.join(UI_DIR, ".next", "standalone");
 export const CORE_MAIN = path.join(CORE_DIR, "dist", "main.js");
 const STAMP = path.join(ROOT, ".viper", "state", "build.json");
+/**
+ * The UI runs from a copy of each build (a "release"), not from .next/standalone: on Windows a running server locks
+ * its folder, so `next build` could not replace it and a restart with a rebuild always failed (EBUSY). With releases
+ * the next build writes .next freely while the old release keeps serving; the restart then switches over.
+ */
+const RELEASES = path.join(ROOT, ".viper", "releases");
+
+/** server.js of the current UI release, or null when there is none yet. */
+export function uiServer(stamp = readStamp()) {
+  return stamp?.uiRelease ? path.join(RELEASES, stamp.uiRelease, "server.js") : null;
+}
 
 /**
  * Values Next bakes into the build: the /viper-api rewrite target, NEXT_PUBLIC_* for the browser, and next.config `env`.
@@ -48,7 +59,8 @@ export function buildFingerprint(env) {
 export function staleReasons(env, stamp = readStamp()) {
   const reasons = [];
   if (!fs.existsSync(CORE_MAIN)) reasons.push("core is not built");
-  if (!fs.existsSync(UI_SERVER)) reasons.push("UI is not built");
+  const server = uiServer(stamp);
+  if (!server || !fs.existsSync(server)) reasons.push("UI is not built");
   if (reasons.length) return reasons;
   if (!stamp) return ["no build record"];
   const now = buildFingerprint(env);
@@ -66,23 +78,35 @@ export async function build(env) {
   await run("npm", ["--prefix", "apps/core", "run", "build", "--silent"]);
   step("Building UI (this takes a minute)");
   await run("npm", ["--prefix", "apps/ui", "run", "build", "--silent"]);
-  copyStatic();
+  const uiRelease = release();
   fs.mkdirSync(path.dirname(STAMP), { recursive: true });
-  fs.writeFileSync(STAMP, JSON.stringify({ ...fingerprint, builtAt: new Date().toISOString() }, null, 2));
-  ok("production build ready");
+  fs.writeFileSync(STAMP, JSON.stringify({ ...fingerprint, uiRelease, builtAt: new Date().toISOString() }, null, 2));
+  pruneReleases(uiRelease);
+  ok(`production build ready (UI release ${uiRelease})`);
 }
 
-/** Next's standalone server does not include .next/static and public; it serves them from next to server.js. */
-function copyStatic() {
-  const standalone = path.dirname(UI_SERVER);
-  fs.rmSync(path.join(standalone, ".next", "static"), { recursive: true, force: true });
-  fs.cpSync(path.join(UI_DIR, ".next", "static"), path.join(standalone, ".next", "static"), { recursive: true });
-  fs.rmSync(path.join(standalone, "public"), { recursive: true, force: true });
-  if (fs.existsSync(path.join(UI_DIR, "public"))) fs.cpSync(path.join(UI_DIR, "public"), path.join(standalone, "public"), { recursive: true });
+/**
+ * Copies the standalone server plus what it does not include (.next/static and public, served from next to
+ * server.js) into a new release folder; returns its name.
+ */
+function release() {
+  const name = `ui-${Date.now()}`;
+  const target = path.join(RELEASES, name);
+  fs.cpSync(STANDALONE, target, { recursive: true });
+  fs.cpSync(path.join(UI_DIR, ".next", "static"), path.join(target, ".next", "static"), { recursive: true });
+  if (fs.existsSync(path.join(UI_DIR, "public"))) fs.cpSync(path.join(UI_DIR, "public"), path.join(target, "public"), { recursive: true });
+  return name;
+}
+
+/** Removes older releases; one still serving (locked on Windows) stays and goes on a later build. */
+function pruneReleases(keep) {
+  for (const name of fs.existsSync(RELEASES) ? fs.readdirSync(RELEASES) : []) {
+    if (name !== keep) { try { fs.rmSync(path.join(RELEASES, name), { recursive: true, force: true }); } catch { /* in use */ } }
+  }
 }
 
 /** Matches the command line of a production core or UI process (as opposed to `npm run dev`). */
-export const PRODUCTION_PROCESS = /dist[\\/]main\.js|standalone[\\/]server\.js/;
+export const PRODUCTION_PROCESS = /dist[\\/]main\.js|standalone[\\/]server\.js|releases[\\/]ui-\d+[\\/]server\.js/;
 
 /**
  * How to run an app from the production build. The UI listens on VIPER_UI_HOST (default loopback; a reverse proxy goes
@@ -91,8 +115,10 @@ export const PRODUCTION_PROCESS = /dist[\\/]main\.js|standalone[\\/]server\.js/;
 export function productionCommand(app, env) {
   const values = { ...env, NODE_ENV: "production" };
   if (app === "core") return { cmd: process.execPath, args: [CORE_MAIN], cwd: CORE_DIR, env: values };
-  return { cmd: process.execPath, args: [UI_SERVER], cwd: path.dirname(UI_SERVER),
-    env: { ...values, PORT: "3100", HOSTNAME: env.VIPER_UI_HOST?.trim() || "127.0.0.1" } };
+  const server = uiServer();
+  if (!server) throw new Error("the UI has no production build yet: run npm run build");
+  return { cmd: process.execPath, args: [server], cwd: path.dirname(server),
+    env: { ...values, PORT: env.VIPER_UI_PORT?.trim() || "3100", HOSTNAME: env.VIPER_UI_HOST?.trim() || "127.0.0.1" } };
 }
 
 /** Builds only when needed; returns whether it built. */

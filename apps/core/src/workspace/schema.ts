@@ -1,4 +1,5 @@
 import type { createDatabasePool } from "viper-engine";
+import { AUTH_DDL, AUTH_TABLES } from "../auth/schema.js";
 type Pool = ReturnType<typeof createDatabasePool>;
 const DDL = `CREATE SCHEMA IF NOT EXISTS viper_pro;
 CREATE TABLE IF NOT EXISTS viper_pro.schema_version(version integer PRIMARY KEY);
@@ -29,14 +30,14 @@ INSERT INTO viper_pro.schema_version(version) VALUES(1) ON CONFLICT DO NOTHING;`
 export async function migrateProDatabase(pool: Pool) {
   const tx = await pool.connect();
   try {
-    await tx.query("BEGIN"); await tx.query("SELECT pg_advisory_xact_lock(731854298)"); await tx.query(DDL); await tx.query("COMMIT");
+    await tx.query("BEGIN"); await tx.query("SELECT pg_advisory_xact_lock(731854298)"); await tx.query(DDL); await tx.query(AUTH_DDL); await tx.query("COMMIT");
   } catch (error) { await tx.query("ROLLBACK"); throw error; } finally { tx.release(); }
 }
 export async function assertProSchema(pool: Pool) {
   try {
-    const result = await pool.query("SELECT version FROM viper_pro.schema_version WHERE version=1");
-    if (!result.rowCount) throw new Error("Missing Pro schema");
-    const tables = await pool.query("SELECT bool_and(to_regclass('viper_pro.' || name) IS NOT NULL) AS ready FROM unnest(ARRAY['workspaces','workspace_members','progress','progress_changes','evolution','evolution_changes']) AS name");
+    const result = await pool.query("SELECT version FROM viper_pro.schema_version WHERE version IN (1,2)");
+    if (result.rowCount !== 2) throw new Error("Missing Pro schema");
+    const tables = await pool.query("SELECT bool_and(to_regclass('viper_pro.' || name) IS NOT NULL) AS ready FROM unnest($1::text[]) AS name", [["workspaces", "workspace_members", "progress", "progress_changes", "evolution", "evolution_changes", ...AUTH_TABLES]]);
     if (tables.rows[0].ready !== true) throw new Error("Incomplete Pro schema");
   } catch { throw new Error("Pro workspace database is not migrated; run npm run db:migrate"); }
 }

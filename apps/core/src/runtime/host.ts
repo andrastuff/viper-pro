@@ -11,13 +11,11 @@ export interface ProEngineHostOptions extends EngineHostOptions {
   readonly routes?: (app: FastifyInstance) => void;
 }
 
-function registerRoutes(app: FastifyInstance, modelManager: DynamicModelManager, readiness: () => Promise<unknown>) {
-  app.addHook("onRequest", async (request) => {
-    if ((request.url.startsWith("/api/v1/models") || request.url.startsWith("/health")) && !request.headers.authorization) {
-      request.headers.authorization = "Bearer dev";
-    }
-  });
+/** Served without a bearer token (engine publicRoutes): liveness and readiness carry no user data. */
+export const PUBLIC_HOST_ROUTES = ["/health/live", "/health/ready"] as const;
 
+function registerRoutes(app: FastifyInstance, modelManager: DynamicModelManager, readiness: () => Promise<unknown>) {
+  // Health is public through the engine's publicRoutes (see PUBLIC_HOST_ROUTES); model routes require a signed-in user.
   app.get("/health/live", async () => ({ status: "alive" }));
   app.get("/health/ready", async (_request, reply) => {
     const result = (await readiness()) as { ready: boolean };

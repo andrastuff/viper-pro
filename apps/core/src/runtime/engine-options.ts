@@ -44,6 +44,6 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
   return options;
 }
 export function createProHttpOptions(authenticate: EngineHttpOptions["authenticate"], cursorSecret: Uint8Array,
-  userMemory = true): EngineHttpOptions {
-  return { authenticate, cursorSecret, userMemory, authorizeServer: async () => false };
+  userMemory = true, publicRoutes: readonly string[] = []): EngineHttpOptions {
+  return { authenticate, cursorSecret, userMemory, authorizeServer: async () => false, publicRoutes };
 }

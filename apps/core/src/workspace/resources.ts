@@ -19,7 +19,8 @@ export interface WorkspaceResources { isolation: WorkspaceIsolation; workspaceRo
 export class WorkspaceResourcesPool {
   private cache = new Map<string, Promise<WorkspaceResources>>(); private closed = false;
   private readonly kernelGate: ResourceGate; private readonly jobGate: ResourceGate;
-  constructor(readonly store: WorkspaceStore, private readonly config: AppConfig, private readonly verified: boolean) {
+  constructor(readonly store: WorkspaceStore, private readonly config: AppConfig, private readonly verified: boolean,
+    private readonly ownerActor: () => string | null | undefined = () => undefined) {
     this.kernelGate = new ResourceGate("Python kernel", config.access.maxKernels); this.jobGate = new ResourceGate("Job", config.access.maxJobs);
   }
   /**
@@ -27,6 +28,8 @@ export class WorkspaceResourcesPool {
    * a personal machine, so its user is the super user. Multi-user mode always needs verified auth (enforced at start).
    */
   operator(scope: TrustedScope) {
+    const owner = this.ownerActor(); // after onboarding only the owner account is the super user
+    if (owner) return scope.actorId === owner || operatorFor(scope, this.config.access.operators);
     if (!this.verified) return this.config.access.mode === "local";
     return operatorFor(scope, this.config.access.operators);
   }

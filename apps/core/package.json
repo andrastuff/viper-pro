@@ -18,7 +18,8 @@
     "db:migrate": "node --env-file-if-exists=../../.env --import tsx src/migrate.ts",
     "db:migrate:prod": "node --env-file-if-exists=../../.env dist/migrate.js",
     "start": "node --env-file-if-exists=../../.env dist/main.js",
-    "setup:python": "node --env-file-if-exists=../../.env scripts/setup-python.mjs"
+    "setup:python": "node --env-file-if-exists=../../.env scripts/setup-python.mjs",
+    "account": "node --env-file-if-exists=../../.env --import tsx scripts/account.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

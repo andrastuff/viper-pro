@@ -29,7 +29,11 @@ Requires Node 22.16+, PostgreSQL (your own; `npm run db:up` only for Docker inst
 The first start runs `npm run setup` by itself: installs dependencies, creates `.env` from `.env.example` with a
 generated secret, checks PostgreSQL and creates the database, applies migrations, prepares the Python `.venv`.
 If something is missing (database settings, model API key) it stops and lists exactly what to fill in `.env`.
-Then core (:4400) and UI (:3100) start in one terminal and the browser opens `http://localhost:3100/chat`.
+Then core (:4400) and UI (:3100) start in one terminal and the browser opens. On the very first start that is the
+**setup wizard** (`/setup`, the one-time code is filled in by the launcher and also printed): create the owner account,
+pick the AI model and key, and you land in the chat. Later starts open `/chat` (sign in at `/login` when needed).
+Scripts and other agents use API tokens: `npm run account -- token create <name>`. Forgot the password:
+`npm run account -- reset-password`.
 Ctrl+C stops both. Add `--no-open` to skip the browser. Every setup step is skipped when already done, so
 `npm run setup` is safe to repeat (e.g. after `git pull`).
 

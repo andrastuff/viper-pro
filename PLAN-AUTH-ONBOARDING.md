@@ -5,6 +5,14 @@ the repo root; added the end-to-end target flow, launcher hand-off of the setup 
 recommended answers for the open decisions. Database-agnostic: works on PostgreSQL today and on SQLite after
 `PLAN-SQLITE.md` S3.
 
+**Implementation status (23 Nov 2026, Claude, branch `chore/monorepo`): P1 core + P2 done** for the launcher → setup →
+chat flow. Commits: engine `4cf40f4` (publicRoutes), core `da0670a`, UI `a028ec0`, launcher/CLI (this commit).
+Deviations from the text below, deliberately: scrypt instead of argon2id (built into Node, no native build on
+Windows ARM64); one `credentials` table for sessions and API tokens; the session cookie is `APP_TOKEN` readable by
+the chat client (SameSite=Strict, not HttpOnly; moving the bearer into the Next proxy is a later hardening); CLI is
+`npm run account -- token create|list|revoke` and `reset-password`; audit table, CSRF tokens, passkeys, invites and
+capabilities (P3+) not started. The `/` landing page is still viper-host's HR text (to be replaced for Pro).
+
 ## Target flow (what "done" looks like for P1 + P2)
 
 1. User runs `launch-windows.cmd` / `launch.sh` (or `npm run setup` then `npm run dev`). Setup needs no manual
@@ -119,8 +127,8 @@ the private workspace plus granted mounts. Existing `projects/*` and repo files 
 
 | Phase | Scope | Acceptance |
 | --- | --- | --- |
-| P1 Accounts | `viper_pro.accounts`, `credentials`, `sessions`, `api_tokens`, `audit`; login/logout/session API; CLI `user add/reset/token`; one-time import of `VIPER_PRO_IDENTITIES_JSON` keeping actor ids | Unknown tokens refused; sessions expire/revoke; history of imported actors intact; tests for brute force limits and CSRF |
-| P2 Setup wizard | Setup mode, one-time code handed to the launcher (`/setup#code=`), owner creation, model provider + key (encrypted in DB, live check), health summary, redirect to `/chat`; UI `/setup` + `/login`; launcher opens the right page (`/setup` or `/chat`) | Fresh install → launcher → browser → three screens → `/chat` with a working model, no `.env` editing; setup only on localhost; after finish setup is closed and stays closed after restart; Playwright test of the full flow |
+| P1 Accounts **(core done 23 Nov)** | `viper_pro.accounts`, `credentials`, `sessions`, `api_tokens`, `audit`; login/logout/session API; CLI `user add/reset/token`; one-time import of `VIPER_PRO_IDENTITIES_JSON` keeping actor ids | Unknown tokens refused; sessions expire/revoke; history of imported actors intact; tests for brute force limits and CSRF |
+| P2 Setup wizard **(done 23 Nov)** | Setup mode, one-time code handed to the launcher (`/setup#code=`), owner creation, model provider + key (encrypted in DB, live check), health summary, redirect to `/chat`; UI `/setup` + `/login`; launcher opens the right page (`/setup` or `/chat`) | Fresh install → launcher → browser → three screens → `/chat` with a working model, no `.env` editing; setup only on localhost; after finish setup is closed and stays closed after restart; Playwright test of the full flow |
 | P3 Capabilities | `user_capabilities` (checklist + approval mode per capability), presets; `tool-policy` and workspace access read capabilities instead of the `operator` flag; "Viper root access" replaces the interim owner-home rule; `viper_status` + `GET /api/pro/status` for UI | Checklist enforced by tests per tool; owner unrestricted; agent cannot alter policy; UI capability card |
 | P4 Invites & requests | Invites, signup, access requests, admin user management UI | Invite expiry/one-time use; request → approve → capability active without restart; audited |
 | P5 Project mounts | Projects registry, grants, mount resolution, migration of `projects/*` | Granted paths only; traversal tests; owner sees old projects |

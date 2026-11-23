@@ -3,6 +3,7 @@
 //   npm run dev -- --no-open    do not open the browser (also VIPER_NO_BROWSER=1)
 // Ctrl+C stops what this script started (whole process trees, also on Windows); it never stops a server it reused.
 import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
 import readline from "node:readline";
 import path from "node:path";
 import { LaunchError, ROOT, WINDOWS, ok, openBrowser, paint, probe, readEnv, run, setupDone, step, waitFor } from "./lib/launch.mjs";
@@ -56,9 +57,8 @@ async function main() {
   const env = { ...readEnv(), ...process.env };
   const coreUrl = `http://127.0.0.1:${env.VIPER_PRO_PORT || 4400}`;
   const uiUrl = "http://localhost:3100";
-  // 200 = ready; 401 = answering (auth layer up); 503 = starting. `dev` is the interim local owner token
-  // (PLAN-AUTH-ONBOARDING interim), used so the probe does not create a new actor.
-  const coreUp = async () => [200, 401].includes(await probe(`${coreUrl}/health/ready`, { Authorization: "Bearer dev" }));
+  // /health/ready is public: 200 = ready, 503 = starting (401 = an older core that still wants a token: answering).
+  const coreUp = async () => [200, 401].includes(await probe(`${coreUrl}/health/ready`));
   const uiUp = async () => (await probe(uiUrl)) > 0;
 
   console.log(paint.bold("\nViper Pro\n"));
@@ -78,10 +78,26 @@ async function main() {
   if (!(await coreUp())) throw new LaunchError(`core did not become ready at ${coreUrl}; see the [core] lines above.`);
   await waitFor(async () => exited(ui) || await uiUp(), 180_000);
   if (!(await uiUp())) throw new LaunchError(`UI did not start at ${uiUrl}; see the [ui] lines above.`);
-  const target = `${uiUrl}/chat`;
-  console.log(`\n${paint.green("Viper Pro is ready:")} ${paint.bold(target)}  ${paint.dim("(Ctrl+C to stop)")}\n`);
-  if (!process.argv.includes("--no-open") && !env.VIPER_NO_BROWSER) openBrowser(target);
+  const target = await startPage(coreUrl, uiUrl);
+  console.log(`\n${paint.green("Viper Pro is ready:")} ${paint.bold(target.url)}  ${paint.dim("(Ctrl+C to stop)")}`);
+  if (target.code) console.log(`${paint.yellow("First start:")} create the owner account in the browser. Setup code: ${paint.bold(target.code)}`);
+  console.log("");
+  if (!process.argv.includes("--no-open") && !env.VIPER_NO_BROWSER) openBrowser(target.url);
   if (!children.length) process.exit(0); // everything was already running: nothing to supervise
+}
+
+/**
+ * First start (no owner yet, PLAN-AUTH-ONBOARDING): open the setup wizard with the one-time code core wrote to
+ * .viper/state/setup-code.json (URL fragment: never sent to a server). Otherwise the chat, which asks for sign-in.
+ */
+async function startPage(coreUrl, uiUrl) {
+  try {
+    const response = await fetch(`${coreUrl}/api/pro/setup/status`, { signal: AbortSignal.timeout(3000) });
+    const status = response.ok ? await response.json() : {};
+    if (!status.needsSetup) return { url: `${uiUrl}/chat` };
+    const { code } = JSON.parse(fs.readFileSync(path.join(ROOT, ".viper", "state", "setup-code.json"), "utf8"));
+    return { url: `${uiUrl}/setup#code=${encodeURIComponent(code)}`, code };
+  } catch { return { url: `${uiUrl}/chat` }; }
 }
 
 main().catch((error) => {

@@ -89,6 +89,8 @@ function SearchBox({ value, onChange }: { readonly value: string; readonly onCha
       <Search className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="sr-only">{t.history.search}</span>
       <input ref={inputRef} type="search" value={value} onChange={(event) => onChange(event.target.value)} placeholder={t.history.search}
+        name="conversation-search" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+        data-1p-ignore="true" data-lpignore="true"
         onKeyDown={(event) => { if (event.key === "Escape" && value !== "") { event.preventDefault(); event.stopPropagation(); onChange(""); } }}
         className="h-8 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground" />
     </label>

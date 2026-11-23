@@ -46,7 +46,8 @@ export function TelegramPlugin() {
         </ul>
       ) : null}
       {status && status !== "failed" ? (
-        <Modal open={open} onClose={() => setOpen(false)} title={status.connected ? l.manageTitle : l.title} closeLabel={l.close}
+        <Modal open={open} onClose={() => setOpen(false)} title={status.connected ? l.manageTitle : l.title}
+          description={status.connected ? l.manageSubtitle : l.subtitle} closeLabel={l.close}
           className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
           <TelegramWizard status={status} l={l} onChange={setStatus} />
         </Modal>
@@ -88,15 +89,6 @@ function TelegramWizard({ status, l, onChange }: { readonly status: TelegramStat
   return <ManageView status={status} l={l} onChange={onChange} />;
 }
 
-function Step({ n, title, children }: { readonly n: number; readonly title: string; readonly children: React.ReactNode }) {
-  return (
-    <section className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-3">
-      <span className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-semibold">{n}</span>
-      <div className="min-w-0"><h3 className="text-sm font-semibold">{title}</h3><div className="mt-1.5 grid gap-2 text-sm text-muted-foreground">{children}</div></div>
-    </section>
-  );
-}
-
 function ConnectSteps({ l, onChange }: { readonly l: TelegramLabels; readonly onChange: (status: TelegramStatus) => void }) {
   const { t } = useI18n();
   const [token, setToken] = React.useState("");
@@ -111,23 +103,45 @@ function ConnectSteps({ l, onChange }: { readonly l: TelegramLabels; readonly on
     setToken(""); setResult({ kind: "idle" }); onChange(saved.data);
   };
   return (
-    <div className="grid gap-5">
-      <Step n={1} title={l.step1}>
-        <p>{l.step1Desc}</p>
-        <a href="https://t.me/BotFather" target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-foreground underline-offset-4 hover:underline">
-          {l.openBotFather}<ExternalLink className="size-3.5" />
-        </a>
-      </Step>
-      <Step n={2} title={l.step2}>
-        <form onSubmit={(event) => void save(event)} className="grid gap-2">
-          <label className="text-xs font-medium text-foreground" htmlFor="telegram-token">{l.tokenLabel}</label>
-          <input id="telegram-token" type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)}
-            placeholder={l.tokenPlaceholder} className="h-10 rounded-xl border border-input bg-background px-3 font-mono text-sm text-foreground outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15" />
-          <p className="text-xs">{l.tokenHint}</p>
-          <Button type="submit" className="h-10 rounded-full" disabled={busy || token.trim() === ""}><BusyLabel busy={busy} idle={l.verify} working={l.verify} /></Button>
-        </form>
-      </Step>
-      <Step n={3} title={l.step3}><p>{l.step3Desc}</p></Step>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+      <div className="rounded-2xl border border-border/70 bg-muted/30 p-4">
+        <ol className="grid gap-4">
+          <li className="flex gap-3">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--brand-viper)] text-xs font-semibold text-white">1</span>
+            <div className="min-w-0 flex-1 text-sm">
+              <div className="font-medium text-foreground">{l.step1}</div>
+              <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{l.step1Desc}</p>
+              <a href="https://t.me/BotFather" target="_blank" rel="noreferrer noopener" className="mt-2.5 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--brand-viper)] hover:underline">
+                {l.openBotFather}<ExternalLink className="size-3.5" />
+              </a>
+            </div>
+          </li>
+          <li className="flex gap-3">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--brand-viper)] text-xs font-semibold text-white">2</span>
+            <div className="min-w-0 flex-1 text-sm">
+              <div className="font-medium text-foreground">{l.step2}</div>
+              <form onSubmit={(event) => void save(event)} className="mt-2.5 grid gap-2.5">
+                <div className="grid gap-1.5">
+                  <label className="text-xs font-medium text-foreground/80" htmlFor="telegram-token">{l.tokenLabel}</label>
+                  <input id="telegram-token" type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)}
+                    placeholder={l.tokenPlaceholder} className="h-10 rounded-xl border border-input bg-background px-3 font-mono text-sm text-foreground outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15" />
+                </div>
+                <p className="text-xs text-muted-foreground">{l.tokenHint}</p>
+                <Button type="submit" size="sm" className="h-9 w-fit rounded-full px-5 text-xs font-medium" disabled={busy || token.trim() === ""}>
+                  <BusyLabel busy={busy} idle={l.verify} working={l.verify} />
+                </Button>
+              </form>
+            </div>
+          </li>
+          <li className="flex gap-3">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--brand-viper)]/40 text-xs font-semibold text-white dark:bg-[var(--brand-viper)]/60">3</span>
+            <div className="min-w-0 flex-1 text-sm">
+              <div className="font-medium text-foreground/80">{l.step3}</div>
+              <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{l.step3Desc}</p>
+            </div>
+          </li>
+        </ol>
+      </div>
       <StatusText status={result} />
     </div>
   );
@@ -164,24 +178,51 @@ function PairStep({ status, l, onChange }: { readonly status: Connected; readonl
     window.open(created.data.link, "_blank", "noopener");
   };
   return (
-    <div className="grid gap-5">
-      <p className="rounded-xl bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">✓ @{status.bot.username}</p>
-      <Step n={3} title={l.step3}>
-        <p>{l.step3Desc}</p>
-        {pairing && !expired ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/50 px-3 py-2.5">
-            <span className="inline-flex items-center gap-2 text-foreground"><Loader2 className="size-4 animate-spin" />{l.waitingPair}</span>
-            <a href={pairing.link} target="_blank" rel="noreferrer" className="text-sm font-medium text-foreground underline-offset-4 hover:underline">{l.openTelegram}</a>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-muted/30 p-4">
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-8 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
+            <TelegramIcon className="size-4" />
+          </span>
+          <div>
+            <div className="text-sm font-medium text-foreground">@{status.bot.username}</div>
+            <p className="text-xs text-muted-foreground">{l.desc}</p>
           </div>
-        ) : (
-          <Button type="button" className="h-10 w-fit rounded-full" onClick={() => void link()}>
-            <TelegramIcon className="size-4" />{pairing ? l.newLink : l.openTelegram}
-          </Button>
-        )}
-        {expired ? <p className="text-xs text-destructive">{l.linkExpired}</p> : null}
-      </Step>
+        </div>
+        <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+          ✓ {l.states.running}
+        </span>
+      </div>
+      <div className="rounded-2xl border border-border/70 bg-muted/30 p-4">
+        <div className="flex gap-3">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--brand-viper)] text-xs font-semibold text-white">3</span>
+          <div className="min-w-0 flex-1 text-sm">
+            <div className="font-medium text-foreground">{l.step3}</div>
+            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{l.step3Desc}</p>
+            <div className="mt-4">
+              {pairing && !expired ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background px-3.5 py-2.5">
+                  <span className="inline-flex items-center gap-2 text-xs font-medium text-foreground">
+                    <Loader2 className="size-3.5 animate-spin text-[var(--brand-viper)]" />{l.waitingPair}
+                  </span>
+                  <a href={pairing.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-[var(--brand-viper)] hover:underline">
+                    {l.openTelegram}<ExternalLink className="size-3" />
+                  </a>
+                </div>
+              ) : (
+                <Button type="button" className="h-10 rounded-full px-5 text-xs font-medium" onClick={() => void link()}>
+                  <TelegramIcon className="size-4" />{pairing ? l.newLink : l.openTelegram}
+                </Button>
+              )}
+            </div>
+            {expired ? <p className="mt-2 text-xs text-destructive">{l.linkExpired}</p> : null}
+          </div>
+        </div>
+      </div>
       <StatusText status={result} />
-      <DisconnectButton l={l} onChange={onChange} />
+      <div className="flex justify-start">
+        <DisconnectButton l={l} onChange={onChange} />
+      </div>
     </div>
   );
 }
@@ -200,23 +241,35 @@ function ManageView({ status, l, onChange }: { readonly status: Connected; reado
   };
   const problem = status.state === "running" ? null : l.states[status.state];
   return (
-    <div className="grid gap-4">
-      <div className="grid gap-1 rounded-2xl border border-border/80 p-4 text-sm">
-        <div className="font-semibold">@{status.bot.username}</div>
-        <div className="text-muted-foreground">{l.pairedAs(status.chat?.username ?? null)}</div>
-        <div className={cn("text-xs", problem ? "text-destructive" : "text-emerald-600 dark:text-emerald-400")}>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-muted/30 p-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
+            <TelegramIcon className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold text-foreground">@{status.bot.username}</div>
+            <div className="truncate text-xs text-muted-foreground">{l.pairedAs(status.chat?.username ?? null)}</div>
+          </div>
+        </div>
+        <div className={cn("shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium",
+          status.paused ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+            : problem ? "bg-destructive/10 text-destructive"
+            : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400")}>
           {status.paused ? l.paused : problem ?? l.states.running}
         </div>
       </div>
       <p className="text-xs leading-5 text-muted-foreground">{l.commands}</p>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={() => void test()}><Send />{l.sendTest}</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => void test()}><Send className="size-3.5" />{l.sendTest}</Button>
         {status.paused
-          ? <Button type="button" variant="outline" size="sm" onClick={() => void run(telegramApi.resume)}><Play />{l.resume}</Button>
-          : <Button type="button" variant="outline" size="sm" onClick={() => void run(telegramApi.pause)}><Pause />{l.pause}</Button>}
+          ? <Button type="button" variant="outline" size="sm" onClick={() => void run(telegramApi.resume)}><Play className="size-3.5" />{l.resume}</Button>
+          : <Button type="button" variant="outline" size="sm" onClick={() => void run(telegramApi.pause)}><Pause className="size-3.5" />{l.pause}</Button>}
       </div>
       <StatusText status={result} />
-      <DisconnectButton l={l} onChange={onChange} />
+      <div className="flex justify-start pt-1">
+        <DisconnectButton l={l} onChange={onChange} />
+      </div>
     </div>
   );
 }

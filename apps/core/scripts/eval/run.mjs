@@ -9,8 +9,10 @@ import { TASKS } from "./tasks.mjs";
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, all) =>
   value.startsWith("--") ? [...pairs, [value.slice(2), all[index + 1]]] : pairs, []));
 const base = args.base ?? "http://127.0.0.1:4400";
-// After onboarding the interim "dev" token is refused: create one with `npm run account -- token create eval`.
-const headers = { Authorization: `Bearer ${args.token ?? process.env.VIPER_API_TOKEN ?? "dev"}`, "Content-Type": "application/json" };
+// API token for this machine's agents and scripts: VIPER_API_TOKEN in the root .env (npm run account -- token create <name>).
+const token = args.token ?? process.env.VIPER_API_TOKEN;
+if (!token) { console.error("Set VIPER_API_TOKEN in the root .env (npm run account -- token create eval) or pass --token."); process.exit(1); }
+const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 const label = args.label ?? `eval-${new Date().toISOString().replace(/[:.]/g, "-")}`;
 const only = args.only ? new Set(args.only.split(",")) : undefined;
 const TERMINAL = new Set(["completed", "partial", "failed", "cancelled"]);

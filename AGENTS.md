@@ -19,9 +19,10 @@ and `apps/ui/AGENTS.md`; this file covers the whole repo.
 
 ## Working together
 
-- **API access needs your own token.** Once the owner finished onboarding, the old `Bearer dev` (any token) is
-  refused. Ask the owner for a token or create one on this machine: `npm run account -- token create <agent-name>`,
-  then send `Authorization: Bearer <token>`. One token per agent, so it can be revoked on its own.
+- **API access needs a token.** Since the owner finished onboarding, `Bearer dev` (any token) is refused with 401.
+  Agents and scripts on this machine use `VIPER_API_TOKEN` from the root `.env` (label `local-agents`):
+  `Authorization: Bearer $VIPER_API_TOKEN`. Never print it, paste it into chats or commit it. For a separate,
+  revocable token per agent: `npm run account -- token create <agent-name>` (list/revoke: `token list`, `token revoke <id>`).
 - **Claim before shared actions**, check first, release after:
   `npm run claims -- list`, `npm run claims -- claim <agent> <area> --ttl <min>`, `npm run claims -- release <agent>`.
   Claim `pro-restart` before restarting core, `engine-repack` before repacking the engine, `env` before editing `.env`,

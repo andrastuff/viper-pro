@@ -1,21 +1,33 @@
+# Viper Pro monorepo. apps/ui/.gitignore adds the Next.js patterns (.next/, next-env.d.ts, public/embed/, ...).
+
+# dependencies and builds
 node_modules/
 dist/
+*.tsbuildinfo
+.DS_Store
+*.log
+
+# secrets (one .env for core at the root; apps/ui/.env.local is public config but stays local)
 .env
 .env.local
-*.log
-.DS_Store
+
+# runtime data at the repo root (PLAN-MONOREPO K1): never code
 /artifacts/
+/output/
+/projects/
+.venv/
+.viper/
+.viper-cache/
+__pycache__/
+
+# core test scratch space (tests mkdtemp under ./artifacts from apps/core)
+/apps/core/artifacts/
+.tmp-test-os/
+
+# K4: tests, test config and docs are intentionally not tracked (backed up outside the repo instead)
 docs/
 tests/
+test/
 *.test.*
 *.spec.*
 **/scripts/test-*.mjs
-.tmp-test-os/
-.venv/
-output/
-__pycache__/
-.viper-cache/
-.viper/
-projects/
-/PLAN.md
-/apps/core/artifacts/

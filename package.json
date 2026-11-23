@@ -1,0 +1,18 @@
+{
+  "name": "viper-pro-monorepo",
+  "private": true,
+  "description": "Viper Pro monorepo: apps/core (agent host on viper-engine) and apps/ui (web UI).",
+  "scripts": {
+    "install:all": "npm --prefix apps/core ci && npm --prefix apps/ui ci",
+    "dev:core": "npm --prefix apps/core run dev",
+    "dev:ui": "npm --prefix apps/ui run dev",
+    "check:core": "npm --prefix apps/core run check",
+    "check:ui": "npm --prefix apps/ui run check",
+    "check": "npm run check:core && npm run check:ui",
+    "build:core": "npm --prefix apps/core run build",
+    "build:ui": "npm --prefix apps/ui run build",
+    "build": "npm run build:core && npm run build:ui",
+    "db:migrate": "npm --prefix apps/core run db:migrate",
+    "claims": "node --import ./apps/core/node_modules/tsx/dist/loader.mjs apps/core/scripts/claims.mjs"
+  }
+}

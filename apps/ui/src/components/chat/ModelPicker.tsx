@@ -144,33 +144,6 @@ function ProviderSection({
           />
         ))}
       </ul>
-      {provider.enabled ? (
-        <CustomModelField provider={provider} disabled={disabled} onSelect={onSelect} />
-      ) : null}
-    </div>
-  );
-}
-
-function CustomModelField({ provider, disabled, onSelect }: {
-  readonly provider: ProviderInfo; readonly disabled: boolean;
-  readonly onSelect: (provider: string, model: string) => void;
-}) {
-  const [model, setModel] = React.useState("");
-  const submit = () => { if (!disabled && model.trim()) onSelect(provider.id, model.trim()); };
-  return (
-    <div className="flex gap-2 px-2.5 pt-2">
-      <input value={model} disabled={disabled} onChange={(event) => setModel(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            event.stopPropagation();
-            submit();
-          }
-        }}
-        aria-label={`ID model ${provider.name}`} placeholder={provider.models[0]?.id} maxLength={128} spellCheck={false}
-        className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-xs focus-visible:outline-ring" />
-      <button type="button" onClick={submit} disabled={disabled || !model.trim()}
-        className="rounded-lg bg-accent px-2.5 text-xs font-medium disabled:opacity-50">Pilih</button>
     </div>
   );
 }

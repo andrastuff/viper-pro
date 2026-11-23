@@ -58,6 +58,7 @@ Start with `apps/ui/docs/architecture.md` and `apps/ui/docs/decisions.md`.
 | `npm --prefix apps/core test` | Core test suite (per-test timeout, so a stuck test fails by name). |
 | `node --test scripts/service.test.mjs` | Launcher and service helper tests. |
 | `npm run check:ui` | UI typecheck, lint and Vitest. |
+| `npm --prefix apps/ui run test:embed:offline` | Offline Playwright tests. Build the UI with the fixture settings from CI first. |
 | `npm --prefix apps/ui run test:e2e` | Playwright end-to-end tests (needs a running Viper Pro). |
 | `npm run check:static` | Checks without tests, for a quick pass. |
 
@@ -69,8 +70,8 @@ Notes:
 ## 5. Open a pull request
 
 - Describe what changed, why, and how you verified it (tests added, manual steps).
-- CI (`.github/workflows/ci.yml`) runs on every pull request: core on Linux, macOS and Windows, core tests with
-  PostgreSQL, and the UI checks. A pull request is merged when CI is green and it has been reviewed.
+- CI (`.github/workflows/ci.yml`) runs on every pull request. It checks core and the launcher on Linux,
+  macOS and Windows, runs core tests with PostgreSQL, and runs the UI checks and offline Playwright suite.
 - Keep pull requests focused: one feature or fix each. Large changes: open an issue or a short plan first.
 
 ## 6. Documentation

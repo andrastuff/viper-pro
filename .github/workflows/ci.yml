@@ -108,3 +108,18 @@ jobs:
           cache-dependency-path: apps/ui/package-lock.json
       - run: npm ci
       - run: npm run check
+      - name: Install browser for offline tests
+        run: npx playwright install --with-deps chromium
+      - name: Build the offline embed fixture
+        env:
+          STANDALONE_AUTH: "false"
+          NEXT_PUBLIC_VIPER_EDITION: host
+          NEXT_PUBLIC_ENABLE_MULTI_MODEL: "false"
+          NEXT_PUBLIC_MULTI_MODEL: "false"
+          NEXT_PUBLIC_VIPER_API_URL: /viper-api
+          NEXT_PUBLIC_EMBED_ALLOWED_ORIGINS: http://localhost:3003
+        run: npm run build
+      - name: Offline browser tests
+        env:
+          E2E_BROWSER_CHANNEL: chromium
+        run: npm run test:embed:offline

@@ -4,122 +4,139 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import type { AuthLabels } from "@/lib/auth/labels";
-import { fetchSetupStatus, storeSession, submitSetup, takeCodeFromHash, type AuthResult, type SetupStatus } from "@/lib/auth/pro-auth";
+import { readBrowserToken } from "@/lib/auth/session";
+import { completeOnboarding, fetchOnboarding, fetchSetupStatus, saveModel, storeSession, submitSetup, takeCodeFromHash,
+  type Failure, type OnboardingState } from "@/lib/auth/pro-auth";
 import { AuthShell, FormError } from "./AuthShell";
-import { AccountStep, ModelStep, StepIndicator, SummaryStep, type SetupForm } from "./SetupSteps";
+import { AccountStep, ModelStep, ProfileStep, StepIndicator, type SetupForm } from "./SetupSteps";
 
-const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
-const EMPTY: SetupForm = { code: "", displayName: "", username: "", password: "", confirm: "", provider: "", model: "", apiKey: "" };
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const EMPTY: SetupForm = { code: "", email: "", password: "", confirm: "", provider: "", model: "", apiKey: "", displayName: "" };
 const go = (path: string) => window.location.assign(new URL(path, window.location.origin).toString());
+const CONTINUE_LOGIN = "/login?reason=continue&next=%2Fsetup";
 
-function accountError(form: SetupForm, status: SetupStatus, t: AuthLabels): string | null {
-  if (status.codeRequired && !form.code.trim()) return t.codeHint;
-  if (!form.displayName.trim()) return t.displayNameHint;
-  if (!USERNAME.test(form.username)) return t.usernameHint;
+export function accountError(form: SetupForm, codeRequired: boolean, t: AuthLabels): string | null {
+  if (codeRequired && !form.code.trim()) return t.codeHint;
+  if (!EMAIL.test(form.email.trim())) return t.emailInvalid;
   if (form.password.length < 8) return t.passwordHint;
   return form.password === form.confirm ? null : t.passwordMismatch;
 }
 
-function modelError(form: SetupForm, status: SetupStatus, t: AuthLabels): string | null {
-  const keyMissing = (status.keys?.[form.provider] ?? "missing") === "missing";
-  return !form.model || (keyMissing && form.apiKey.length < 8) ? t.apiKeyHint : null;
+export function modelError(form: SetupForm, state: OnboardingState, t: AuthLabels): string | null {
+  const keyMissing = (state.keys?.[form.provider] ?? "missing") === "missing";
+  return !form.model || (keyMissing && form.apiKey.length < 8) ? t.keyRequired : null;
 }
 
-/** Client-side checks per step; the server validates everything again. */
-export function stepError(step: number, form: SetupForm, status: SetupStatus, t: AuthLabels): string | null {
-  if (step === 0) return accountError(form, status, t);
-  return step === 1 ? modelError(form, status, t) : null;
+/** Server step -> wizard step index (0 account, 1 model, 2 name + finish). */
+export const stepIndex = (step: OnboardingState["step"]) => (step === "model" ? 1 : 2);
+
+/** Prefill from the stored progress: the model core uses now, the computer's account name. */
+function prefill(state: OnboardingState): Partial<SetupForm> {
+  const first = state.providers?.[0];
+  const model = state.current ? { provider: state.current.provider, model: state.current.model } : { provider: first?.id ?? "", model: first?.models[0]?.id ?? "" };
+  return { ...model, displayName: state.suggestedName ?? state.account.displayName };
 }
 
-/** Where to send the user back after a server-side rejection, and what to show. */
-export function rejection(result: Extract<AuthResult, { ok: false }>, t: AuthLabels): { step: number; message: string } {
-  if (result.code === "INVALID_CODE" || result.code === "INVALID_INPUT") return { step: 0, message: result.message || t.codeHint };
-  if (result.code.startsWith("MODEL_") || result.code === "INVALID_MODEL") return { step: 1, message: result.message };
-  return { step: 2, message: result.code === "UNREACHABLE" ? t.serverDown : result.message || t.genericError };
+export function failureMessage(failure: Failure, t: AuthLabels): string {
+  return failure.code === "UNREACHABLE" ? t.serverDown : failure.message || t.genericError;
 }
 
-/** Login name derived from a display name: "Ardi M." -> "ardi-m"; empty when nothing usable remains. */
-export function usernameFrom(name: string): string {
-  const plain = name.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, ""); // é -> e, not e + "-"
-  const slug = plain.replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+|-+$/g, "").slice(0, 32);
-  return USERNAME.test(slug) ? slug : "";
-}
-
-/** Prefill: this computer's account name as owner name and username; the model core currently uses. */
-function defaults(status: SetupStatus): Partial<SetupForm> {
-  const name = status.suggestedName ?? "";
-  return { displayName: name, username: usernameFrom(name), ...modelDefaults(status) };
-}
-
-function modelDefaults(status: SetupStatus): Partial<SetupForm> {
-  if (status.current) return { provider: status.current.provider, model: status.current.model };
-  const first = status.providers?.[0];
-  return { provider: first?.id ?? "", model: first?.models[0]?.id ?? "" };
-}
-
-/** State and actions of the wizard; the component below only renders. */
+/** State and actions; the server keeps the progress, so a reload or a later sign-in resumes at the right step. */
 function useSetupWizard(t: AuthLabels) {
-  const [status, setStatus] = React.useState<SetupStatus | null>(null);
   const [form, setForm] = React.useState<SetupForm>(EMPTY);
-  const [step, setStep] = React.useState(0);
-  const [fromLauncher, setFromLauncher] = React.useState(false);
+  const [step, setStep] = React.useState(-1); // -1 = loading
+  const [state, setState] = React.useState<OnboardingState | null>(null);
+  const [codeRequired, setCodeRequired] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<string | null>(null);
   const change = React.useCallback((patch: Partial<SetupForm>) => setForm((current) => ({ ...current, ...patch })), []);
+
+  const resume = React.useCallback(async (token: string, resumed: boolean) => {
+    const result = await fetchOnboarding(token);
+    if (!result.ok) return result.code === "AUTHENTICATION_REQUIRED" ? go(CONTINUE_LOGIN) : setError(failureMessage(result, t));
+    if (result.data.step === "done") return go("/chat");
+    setState(result.data); change(prefill(result.data)); setStep(stepIndex(result.data.step));
+    if (resumed) setNotice(t.resumed);
+  }, [change, t]);
 
   React.useEffect(() => {
     const code = takeCodeFromHash();
-    void fetchSetupStatus().then((loaded) => {
-      if (loaded === null) return setError(t.serverDown);
-      if (!loaded.needsSetup) return go("/login?reason=setup-done");
-      setFromLauncher(Boolean(code)); setStatus(loaded); change({ code, ...defaults(loaded) });
+    void fetchSetupStatus().then((status) => {
+      if (status === null) return setError(t.serverDown);
+      if (!status.needsSetup) return go("/chat");
+      if (status.phase === "continue") { const token = readBrowserToken(); return token ? void resume(token, true) : go(CONTINUE_LOGIN); }
+      setCodeRequired(Boolean(status.codeRequired) && !code); change({ code }); setStep(0);
     });
-  }, [change, t]);
+  }, [change, resume, t]);
 
-  const next = () => {
-    const problem = status ? stepError(step, form, status, t) : t.serverDown;
-    setError(problem);
-    if (!problem) setStep(step + 1);
-  };
-  const back = () => { setError(null); setStep(step - 1); };
-  const finish = async () => {
-    setBusy(true); setError(null);
-    const result = await submitSetup({ ...(form.code.trim() ? { code: form.code.trim() } : {}), username: form.username, displayName: form.displayName.trim(), password: form.password,
-      model: { provider: form.provider, model: form.model, ...(form.apiKey ? { apiKey: form.apiKey } : {}) } });
-    if (result.ok) { storeSession(result.token, result.expiresAt); go("/chat"); return; }
-    if (result.code === "SETUP_DONE") { go("/login?reason=setup-done"); return; }
-    const target = rejection(result, t);
-    setBusy(false); setStep(target.step); setError(target.message);
-  };
-  return { status, form, step, fromLauncher, busy, error, change, next, back, finish };
+  const submitStep = useStepActions({ form, state, codeRequired, t, resume, setStep, setError, setNotice });
+  const next = async () => { setBusy(true); setError(null); await submitStep(step); setBusy(false); };
+  return { form, step, state, codeRequired, busy, error, notice, change, next };
 }
 
-/** /setup: first-run onboarding (owner account → AI model → summary), then straight into the chat. */
+interface StepDeps {
+  readonly form: SetupForm; readonly state: OnboardingState | null; readonly codeRequired: boolean; readonly t: AuthLabels;
+  readonly resume: (token: string, resumed: boolean) => Promise<void>;
+  readonly setStep: (step: number) => void; readonly setError: (error: string | null) => void; readonly setNotice: (notice: string | null) => void;
+}
+
+/** What "Next" does on each step: validate, save on the server, move on. */
+function useStepActions(deps: StepDeps) {
+  return async (step: number) => {
+    const { form, t } = deps;
+    const token = readBrowserToken() ?? "";
+    if (step === 0) return createAccount(deps);
+    if (step === 1 && deps.state) {
+      const problem = modelError(form, deps.state, t); if (problem) return deps.setError(problem);
+      const saved = await saveModel(token, { provider: form.provider, model: form.model, ...(form.apiKey ? { apiKey: form.apiKey } : {}) });
+      return saved.ok ? deps.setStep(2) : deps.setError(failureMessage(saved, t));
+    }
+    if (!form.displayName.trim()) return deps.setError(t.displayNameRequired);
+    const done = await completeOnboarding(token, form.displayName.trim());
+    return done.ok ? go("/chat") : deps.setError(failureMessage(done, t));
+  };
+}
+
+async function createAccount(deps: StepDeps) {
+  const { form, t } = deps;
+  const problem = accountError(form, deps.codeRequired, t);
+  if (problem) return deps.setError(problem);
+  const result = await submitSetup({ email: form.email.trim().toLowerCase(), password: form.password, ...(form.code.trim() ? { code: form.code.trim() } : {}) });
+  if (!result.ok) return result.code === "SETUP_DONE" ? go(CONTINUE_LOGIN) : deps.setError(failureMessage(result, t));
+  storeSession(result.token, result.expiresAt);
+  deps.setNotice(null);
+  await deps.resume(result.token, false);
+}
+
+/** /setup: owner account → AI model → name, each saved on the server, then the chat (only after the last step). */
 export function SetupWizard() {
   const { t } = useI18n();
   const wizard = useSetupWizard(t.auth);
   return (
     <AuthShell title={t.auth.setupTitle} subtitle={t.auth.setupSubtitle}>
-      <StepIndicator step={wizard.step} t={t.auth} />
-      {wizard.status === null ? <FormError message={wizard.error} /> : <WizardForm wizard={wizard} status={wizard.status} t={t.auth} />}
+      <StepIndicator step={Math.max(0, wizard.step)} t={t.auth} />
+      {wizard.step < 0 ? <FormError message={wizard.error} /> : <WizardForm wizard={wizard} t={t.auth} />}
     </AuthShell>
   );
 }
 
-function WizardForm({ wizard, status, t }: { readonly wizard: ReturnType<typeof useSetupWizard>; readonly status: SetupStatus; readonly t: AuthLabels }) {
-  const { form, step, busy, change } = wizard;
-  const submit = (event: React.FormEvent) => { event.preventDefault(); if (step < 2) wizard.next(); else void wizard.finish(); };
+function StepBody({ wizard, t }: { readonly wizard: ReturnType<typeof useSetupWizard>; readonly t: AuthLabels }) {
+  const { form, step, change, state } = wizard;
+  if (step === 0) return <AccountStep form={form} change={change} t={t} showCode={wizard.codeRequired} />;
+  if (!state) return null;
+  return step === 1 ? <ModelStep form={form} change={change} t={t} state={state} /> : <ProfileStep form={form} change={change} t={t} state={state} />;
+}
+
+function WizardForm({ wizard, t }: { readonly wizard: ReturnType<typeof useSetupWizard>; readonly t: AuthLabels }) {
+  const { form, step, busy } = wizard;
   return (
-    <form onSubmit={submit} className="space-y-5">
-      {step === 0 ? <AccountStep form={form} change={change} t={t} showCode={Boolean(status.codeRequired) && !wizard.fromLauncher} /> : null}
-      {step === 1 ? <ModelStep form={form} change={change} t={t} status={status} /> : null}
-      {step === 2 ? <SummaryStep form={form} t={t} status={status} /> : null}
-      {busy && form.apiKey ? <p className="text-sm text-muted-foreground">{t.checkingKey}</p> : null}
+    <form onSubmit={(event) => { event.preventDefault(); void wizard.next(); }} className="space-y-5">
+      {wizard.notice ? <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">{wizard.notice}</p> : null}
+      <StepBody wizard={wizard} t={t} />
+      {busy && step === 1 && form.apiKey ? <p className="text-sm text-muted-foreground">{t.checkingKey}</p> : null}
       <FormError message={wizard.error} />
-      <div className="flex gap-2">
-        {step > 0 ? <Button type="button" variant="outline" onClick={wizard.back} disabled={busy}>{t.back}</Button> : null}
-        <Button type="submit" className="flex-1" disabled={busy}>{busy ? t.working : step < 2 ? t.next : t.finish}</Button>
-      </div>
+      <Button type="submit" className="w-full" disabled={busy}>{busy ? t.working : step < 2 ? t.next : t.finish}</Button>
     </form>
   );
 }

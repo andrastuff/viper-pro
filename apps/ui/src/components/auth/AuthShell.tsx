@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { ViperIcon } from "@/components/ui/viper-icon";
 import { cn } from "@/lib/utils";
 
@@ -22,19 +23,34 @@ export function AuthShell({ title, subtitle, children }: { readonly title: strin
   );
 }
 
-interface FieldProps extends React.InputHTMLAttributes<HTMLInputElement> { readonly label: string; readonly hint?: string }
+interface FieldProps extends React.InputHTMLAttributes<HTMLInputElement> {
+  readonly label: string; readonly hint?: string | undefined;
+  /** Password field with an eye button to show/hide what was typed (labels for screen readers). */
+  readonly reveal?: { readonly show: string; readonly hide: string };
+}
+
+const inputClass = cn("h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none transition-colors",
+  "placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-60");
 
 /** Labelled input with an optional hint; uses the theme tokens so it follows light and dark mode. */
-export function Field({ label, hint, id, className, ...input }: FieldProps) {
+export function Field({ label, hint, id, className, reveal, type, ...input }: FieldProps) {
   const generated = React.useId();
   const fieldId = id ?? generated;
+  const [visible, setVisible] = React.useState(false);
   // The hint stays outside <label>: the input's accessible name is the label only, the hint is its description.
   return (
     <div className="space-y-1.5">
       <label htmlFor={fieldId} className="block text-sm font-medium">{label}</label>
-      <input id={fieldId} {...input} aria-describedby={hint ? `${fieldId}-hint` : undefined}
-        className={cn("h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none transition-colors",
-          "placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-60", className)} />
+      <div className="relative">
+        <input id={fieldId} {...input} type={reveal && visible ? "text" : type} aria-describedby={hint ? `${fieldId}-hint` : undefined}
+          className={cn(inputClass, reveal ? "pr-10" : "", className)} />
+        {reveal ? (
+          <button type="button" onClick={() => setVisible(!visible)} aria-label={visible ? reveal.hide : reveal.show} aria-pressed={visible}
+            className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-lg text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
+            {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+          </button>
+        ) : null}
+      </div>
       {hint ? <span id={`${fieldId}-hint`} className="block text-xs text-muted-foreground">{hint}</span> : null}
     </div>
   );

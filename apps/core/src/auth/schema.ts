@@ -32,3 +32,15 @@ CREATE TABLE IF NOT EXISTS viper_pro.settings(
  value text NOT NULL,
  updated_at timestamptz NOT NULL);
 INSERT INTO viper_pro.schema_version(version) VALUES(2) ON CONFLICT DO NOTHING;`;
+
+/**
+ * Schema version 3: sign-in by email and resumable onboarding (account -> model -> profile). The account exists after
+ * step 1; onboarding_step remembers where to continue after a sign-in; only onboarded_at unlocks the chat API.
+ */
+export const AUTH_DDL_V3 = `
+ALTER TABLE viper_pro.accounts ADD COLUMN IF NOT EXISTS email text CHECK (email IS NULL OR email ~ '^[^@ ]+@[^@ ]+$');
+ALTER TABLE viper_pro.accounts ADD COLUMN IF NOT EXISTS onboarding_step text CHECK (onboarding_step IS NULL OR onboarding_step IN ('model','profile'));
+ALTER TABLE viper_pro.accounts ADD COLUMN IF NOT EXISTS onboarded_at timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS accounts_email_unique ON viper_pro.accounts(lower(email));
+UPDATE viper_pro.accounts SET onboarded_at = created_at WHERE email IS NULL AND onboarded_at IS NULL AND onboarding_step IS NULL;
+INSERT INTO viper_pro.schema_version(version) VALUES(3) ON CONFLICT DO NOTHING;`;

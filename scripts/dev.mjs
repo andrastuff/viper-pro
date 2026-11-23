@@ -96,6 +96,8 @@ async function startPage(coreUrl, uiUrl) {
     const response = await fetch(`${coreUrl}/api/pro/setup/status`, { signal: AbortSignal.timeout(3000) });
     const status = response.ok ? await response.json() : {};
     if (!status.needsSetup) return { url: `${uiUrl}/chat` };
+    // Owner exists, onboarding unfinished: sign in, then the wizard continues at the saved step.
+    if (status.phase === "continue") return { url: `${uiUrl}/login?reason=continue&next=%2Fsetup` };
     const { code } = JSON.parse(fs.readFileSync(path.join(ROOT, ".viper", "state", "setup-code.json"), "utf8"));
     return { url: `${uiUrl}/setup#code=${encodeURIComponent(code)}`, code };
   } catch { return { url: `${uiUrl}/chat` }; }

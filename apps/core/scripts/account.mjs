@@ -29,7 +29,7 @@ async function main() {
   } else if (command === "reset-password") {
     const password = randomBytes(12).toString("base64url");
     await store.setPassword(owner.id, password);
-    console.log(`New password for ${owner.username}:\n\n  ${password}\n\nAll browser sessions were signed out. Change it after signing in.`);
+    console.log(`New password for ${owner.email ?? owner.username}:\n\n  ${password}\n\nAll browser sessions were signed out. Change it after signing in.`);
   } else {
     console.error(usage); process.exitCode = 1;
   }

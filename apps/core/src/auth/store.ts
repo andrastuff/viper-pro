@@ -4,23 +4,33 @@ import { hashPassword, newToken, tokenDigest, type CredentialKind } from "./cryp
 
 type Pool = ReturnType<typeof createDatabasePool>;
 
+export type OnboardingStep = "model" | "profile";
 export interface Account {
-  readonly id: string; readonly username: string; readonly displayName: string;
+  readonly id: string; readonly username: string; readonly email: string | null; readonly displayName: string;
   readonly role: "owner" | "user"; readonly actorId: string; readonly passwordHash: string;
+  /** Where onboarding continues; null once done. Only an onboarded account may use the chat API. */
+  readonly onboardingStep: OnboardingStep | null; readonly onboarded: boolean;
 }
 export interface IssuedCredential { readonly token: string; readonly expiresAt: Date | null }
 
 export const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+export const EMAIL = /^[^@s]+@[^@s]+.[^@s]+$/;
+/** Internal handle from the email's local part ("Ardi.M+x@duluin.com" -> "ardi.m-x"); "owner" when nothing usable. */
+export function handleFromEmail(email: string): string {
+  const slug = email.split("@")[0]!.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+|-+$/g, "").slice(0, 32);
+  return USERNAME.test(slug) ? slug : "owner";
+}
 /** Browser sessions slide: each use (at most once per hour) pushes the expiry SESSION_TTL_MS into the future. */
 export const SESSION_TTL_MS = 30 * 24 * 3600_000;
 const TOUCH_EVERY_MS = 3600_000;
 
 export class OwnerExistsError extends Error { constructor() { super("The owner account already exists"); } }
 
-const ACCOUNT_COLUMNS = "a.id, a.username, a.display_name, a.role, a.actor_id, a.password_hash";
+const ACCOUNT_COLUMNS = "a.id, a.username, a.email, a.display_name, a.role, a.actor_id, a.password_hash, a.onboarding_step, a.onboarded_at";
 function account(row: Record<string, unknown>): Account {
-  return { id: String(row.id), username: String(row.username), displayName: String(row.display_name),
-    role: row.role === "owner" ? "owner" : "user", actorId: String(row.actor_id), passwordHash: String(row.password_hash) };
+  return { id: String(row.id), username: String(row.username), email: row.email ? String(row.email) : null, displayName: String(row.display_name),
+    role: row.role === "owner" ? "owner" : "user", actorId: String(row.actor_id), passwordHash: String(row.password_hash),
+    onboardingStep: row.onboarding_step === "model" || row.onboarding_step === "profile" ? row.onboarding_step : null, onboarded: row.onboarded_at != null };
 }
 
 /** Accounts, sessions, API tokens and settings in viper_pro (PLAN-AUTH-ONBOARDING P1). Times come from `now`. */
@@ -38,13 +48,18 @@ export class AuthStore {
     return this.ownerCache;
   }
 
-  /** Creates the single owner; a concurrent second attempt fails on the database's unique owner index. */
-  async createOwner(input: { username: string; displayName: string; password: string; actorId: string }): Promise<Account> {
-    if (!USERNAME.test(input.username)) throw new Error("Invalid username");
+  /**
+   * Creates the single owner at onboarding step 1; the account is usable for onboarding only (step "model") until
+   * completeOnboarding(). A concurrent second attempt fails on the database's unique owner index.
+   */
+  async createOwner(input: { email: string; displayName: string; password: string; actorId: string }): Promise<Account> {
+    const email = input.email.trim().toLowerCase();
+    if (!EMAIL.test(email)) throw new Error("Invalid email");
     const row = { id: randomUUID(), hash: await hashPassword(input.password) };
     try {
-      await this.pool.query(`INSERT INTO viper_pro.accounts(id, username, display_name, password_hash, role, actor_id, created_at)
-        VALUES ($1, $2, $3, $4, 'owner', $5, $6)`, [row.id, input.username, input.displayName.trim(), row.hash, input.actorId, new Date(this.now())]);
+      await this.pool.query(`INSERT INTO viper_pro.accounts(id, username, email, display_name, password_hash, role, actor_id, created_at, onboarding_step)
+        VALUES ($1, $2, $3, $4, $5, 'owner', $6, $7, 'model')`, [row.id, handleFromEmail(email), email, input.displayName.trim().slice(0, 80) || handleFromEmail(email),
+        row.hash, input.actorId, new Date(this.now())]);
     } catch (error) {
       if ((error as { code?: string }).code === "23505") throw new OwnerExistsError();
       throw error;
@@ -53,9 +68,22 @@ export class AuthStore {
     return (await this.owner())!;
   }
 
-  async byUsername(username: string): Promise<Account | null> {
-    const result = await this.pool.query(`SELECT ${ACCOUNT_COLUMNS} FROM viper_pro.accounts a WHERE a.username = $1 AND a.disabled_at IS NULL`, [username]);
+  async byEmail(email: string): Promise<Account | null> {
+    const result = await this.pool.query(`SELECT ${ACCOUNT_COLUMNS} FROM viper_pro.accounts a WHERE lower(a.email) = lower($1) AND a.disabled_at IS NULL`, [email.trim()]);
     return result.rows[0] ? account(result.rows[0]) : null;
+  }
+
+  async setOnboardingStep(accountId: string, step: OnboardingStep): Promise<void> {
+    await this.pool.query("UPDATE viper_pro.accounts SET onboarding_step = $2 WHERE id = $1 AND onboarded_at IS NULL", [accountId, step]);
+    this.ownerCache = undefined;
+  }
+
+  /** Last onboarding step: the name to show, then the account may use the chat. */
+  async completeOnboarding(accountId: string, displayName: string): Promise<void> {
+    await this.pool.query("UPDATE viper_pro.accounts SET display_name = $2, onboarding_step = NULL, onboarded_at = $3 WHERE id = $1",
+      [accountId, displayName.trim().slice(0, 80), new Date(this.now())]);
+    this.ownerCache = undefined;
+    await this.owner();
   }
 
   async setPassword(accountId: string, password: string): Promise<void> {

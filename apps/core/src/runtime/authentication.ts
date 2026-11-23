@@ -22,7 +22,9 @@ export function authentication(access: AccessConfig, external?: Authenticate, ac
     if (external) return validate(await external(token));
     if (accounts && /^vp[st]_/.test(token)) {
       const account = await accounts.identify(token);
-      return account ? validate({ actorId: parseId("actor", account.actorId), appId: parseId("app", "viper-pro") }) : undefined;
+      // Onboarding not finished: the session only works on /api/pro/onboarding/* (they check it themselves), never on
+      // the chat API. "Chat only after onboarding" is enforced here, not only by the UI.
+      return account?.onboarded ? validate({ actorId: parseId("actor", account.actorId), appId: parseId("app", "viper-pro") }) : undefined;
     }
     if (access.identities.length) return identityFor(access, token);
     if (access.mode === "local" && !(accounts && await accounts.owner())) return local(token);

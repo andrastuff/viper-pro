@@ -1,7 +1,7 @@
 /**
- * Client side of Viper Pro's own accounts (STANDALONE_AUTH=true, PLAN-AUTH-ONBOARDING P2): first-run setup, sign-in,
- * sign-out. Core is the source of truth; the browser only keeps the session token in the APP_TOKEN cookie that the
- * chat client already sends as a Bearer token.
+ * Client side of Viper Pro's own accounts (STANDALONE_AUTH=true, PLAN-AUTH-ONBOARDING P2): first-run setup, resumable
+ * onboarding, sign-in, sign-out. Core is the source of truth (and refuses the chat API until onboarding is done); the
+ * browser only keeps the session token in the APP_TOKEN cookie that the chat client already sends as a Bearer token.
  */
 import { TOKEN_COOKIES } from "./session";
 
@@ -9,54 +9,71 @@ export interface ModelChoice { readonly id: string; readonly name: string; reado
 export interface ProviderChoice { readonly id: "anthropic" | "gemini" | "openai"; readonly name: string; readonly models: readonly ModelChoice[] }
 export interface SetupStatus {
   readonly needsSetup: boolean;
+  /** account = no owner yet (create it); continue = the owner exists but onboarding is unfinished (sign in). */
+  readonly phase?: "account" | "continue";
   /** The wizard is reachable from the network: the terminal setup code must be entered (or come from the launcher). */
   readonly codeRequired?: boolean;
-  /** This computer's account name, offered as the owner name (local-only setup). */
+}
+export interface PublicAccount { readonly email: string | null; readonly displayName: string; readonly role: string; readonly onboarded: boolean }
+export interface OnboardingState {
+  readonly step: "model" | "profile" | "done";
+  readonly account: PublicAccount;
   readonly suggestedName?: string;
   readonly keys?: Readonly<Record<string, "environment" | "saved" | "missing">>;
   readonly current?: { readonly provider: string; readonly model: string; readonly effort: string };
   readonly providers?: readonly ProviderChoice[];
   readonly health?: { readonly database: string; readonly python: boolean };
 }
-export interface SetupInput {
-  readonly code?: string; readonly username: string; readonly displayName: string; readonly password: string;
-  readonly model: { readonly provider: string; readonly model: string; readonly apiKey?: string };
-}
+export type Failure = { readonly ok: false; readonly code: string; readonly message: string; readonly retryAfterSeconds?: number };
 export type AuthResult =
-  | { readonly ok: true; readonly token: string; readonly expiresAt: string | null }
-  | { readonly ok: false; readonly code: string; readonly message: string; readonly retryAfterSeconds?: number };
+  | { readonly ok: true; readonly token: string; readonly expiresAt: string | null; readonly account?: PublicAccount }
+  | Failure;
 
 const base = () => (process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api").replace(/\/$/, "");
+type ErrorBody = { error?: { code?: string; message?: string; retryAfterSeconds?: number } };
 
-/** null when core cannot be reached (launcher not running, still starting). */
-export async function fetchSetupStatus(fetcher: typeof fetch = fetch): Promise<SetupStatus | null> {
-  try {
-    const response = await fetcher(`${base()}/api/pro/setup/status`, { cache: "no-store" });
-    return response.ok ? ((await response.json()) as SetupStatus) : null;
-  } catch { return null; }
-}
-
-type AuthBody = { token?: string; expiresAt?: string | null; error?: { code?: string; message?: string; retryAfterSeconds?: number } };
-
-export function toAuthResult(status: number, json: AuthBody): AuthResult {
-  if (status >= 200 && status < 300 && json.token) return { ok: true, token: json.token, expiresAt: json.expiresAt ?? null };
+export function failureOf(status: number, json: ErrorBody): Failure {
   const error = json.error ?? {};
-  return { ok: false, code: error.code ?? `HTTP_${status}`, message: error.message ?? "",
-    ...(error.retryAfterSeconds ? { retryAfterSeconds: error.retryAfterSeconds } : {}) };
+  return { ok: false, code: error.code ?? `HTTP_${status}`, message: error.message ?? "", ...(error.retryAfterSeconds ? { retryAfterSeconds: error.retryAfterSeconds } : {}) };
 }
 
-async function post(path: string, body: unknown, fetcher: typeof fetch): Promise<AuthResult> {
+export function toAuthResult(status: number, json: ErrorBody & { token?: string; expiresAt?: string | null; account?: PublicAccount }): AuthResult {
+  if (status >= 200 && status < 300 && json.token) return { ok: true, token: json.token, expiresAt: json.expiresAt ?? null, ...(json.account ? { account: json.account } : {}) };
+  return failureOf(status, json);
+}
+
+async function request<T>(method: string, path: string, token: string | null, body: unknown, fetcher: typeof fetch): Promise<{ ok: true; data: T } | Failure> {
   try {
-    const response = await fetcher(`${base()}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    return toAuthResult(response.status, (await response.json().catch(() => ({}))) as AuthBody);
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetcher(`${base()}${path}`, { method, cache: "no-store", headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const json = (await response.json().catch(() => ({}))) as T & ErrorBody;
+    return response.ok ? { ok: true, data: json } : failureOf(response.status, json);
   } catch { return { ok: false, code: "UNREACHABLE", message: "" }; }
 }
 
-export const submitSetup = (input: SetupInput, fetcher: typeof fetch = fetch) => post("/api/pro/setup", input, fetcher);
-export const signIn = (username: string, password: string, fetcher: typeof fetch = fetch) => post("/api/pro/auth/login", { username, password }, fetcher);
+/** null when core cannot be reached (launcher not running, still starting). */
+export async function fetchSetupStatus(fetcher: typeof fetch = fetch): Promise<SetupStatus | null> {
+  const result = await request<SetupStatus>("GET", "/api/pro/setup/status", null, undefined, fetcher);
+  return result.ok ? result.data : null;
+}
+
+async function credential(path: string, body: unknown, fetcher: typeof fetch): Promise<AuthResult> {
+  const result = await request<{ token?: string; expiresAt?: string | null; account?: PublicAccount }>("POST", path, null, body, fetcher);
+  return result.ok ? toAuthResult(200, result.data) : result;
+}
+
+export const submitSetup = (input: { code?: string; email: string; password: string }, fetcher: typeof fetch = fetch) => credential("/api/pro/setup", input, fetcher);
+export const signIn = (email: string, password: string, fetcher: typeof fetch = fetch) => credential("/api/pro/auth/login", { email, password }, fetcher);
+export const fetchOnboarding = (token: string, fetcher: typeof fetch = fetch) => request<OnboardingState>("GET", "/api/pro/onboarding", token, undefined, fetcher);
+export const saveModel = (token: string, model: { provider: string; model: string; apiKey?: string }, fetcher: typeof fetch = fetch) =>
+  request<{ step: string }>("POST", "/api/pro/onboarding/model", token, model, fetcher);
+export const completeOnboarding = (token: string, displayName: string, fetcher: typeof fetch = fetch) =>
+  request<{ step: string }>("POST", "/api/pro/onboarding/complete", token, { displayName }, fetcher);
 
 export async function signOut(token: string | null, fetcher: typeof fetch = fetch): Promise<void> {
-  if (token) await fetcher(`${base()}/api/pro/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
+  if (token) await request("POST", "/api/pro/auth/logout", token, undefined, fetcher);
   clearSession();
 }
 

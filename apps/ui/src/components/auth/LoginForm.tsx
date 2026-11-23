@@ -3,15 +3,32 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
-import { fetchSetupStatus, safeNext, signIn, storeSession, type AuthResult } from "@/lib/auth/pro-auth";
+import type { AuthLabels } from "@/lib/auth/labels";
+import { fetchSetupStatus, safeNext, signIn, storeSession, type Failure, type SetupStatus } from "@/lib/auth/pro-auth";
 import { AuthShell, Field, FormError } from "./AuthShell";
 
 const go = (path: string) => window.location.assign(new URL(path, window.location.origin).toString());
 
-/** /login: Viper Pro's own sign-in. Sends a fresh install to /setup first; afterwards goes to ?next= (default /chat). */
+function noticeFor(status: SetupStatus | null, reason: string | null, t: AuthLabels): string | null {
+  if (status === null) return t.serverDown;
+  if (status.phase === "continue" || reason === "continue") return t.continueSetup;
+  if (reason === "expired") return t.sessionEnded;
+  return reason === "setup-done" ? t.setupDone : null;
+}
+
+export function loginError(result: Failure, t: AuthLabels): string {
+  if (result.code === "INVALID_LOGIN" || result.code === "INVALID_INPUT") return t.loginFailed;
+  if (result.code === "TOO_MANY_ATTEMPTS") return t.tooMany(result.retryAfterSeconds ?? 900);
+  return result.code === "UNREACHABLE" ? t.serverDown : result.message || t.genericError;
+}
+
+/**
+ * /login: email + password. A fresh install goes to /setup; an owner whose onboarding is unfinished continues it
+ * there after signing in; everyone else goes to ?next= (default /chat).
+ */
 export function LoginForm() {
   const { t } = useI18n();
-  const [username, setUsername] = React.useState("");
+  const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -20,40 +37,30 @@ export function LoginForm() {
   React.useEffect(() => {
     const reason = new URLSearchParams(window.location.search).get("reason");
     void fetchSetupStatus().then((status) => {
-      if (status?.needsSetup) return go("/setup");
-      setNotice(status === null ? t.auth.serverDown : reason === "expired" ? t.auth.sessionEnded : reason === "setup-done" ? t.auth.setupDone : null);
+      if (status?.phase === "account") return go("/setup");
+      setNotice(noticeFor(status, reason, t.auth));
     });
   }, [t]);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true); setError(null);
-    const result = await signIn(username.trim().toLowerCase(), password);
-    if (result.ok) {
-      storeSession(result.token, result.expiresAt);
-      go(safeNext(new URLSearchParams(window.location.search).get("next")));
-      return;
-    }
-    setBusy(false); setError(loginError(result, t.auth));
+    const result = await signIn(email.trim().toLowerCase(), password);
+    if (!result.ok) { setBusy(false); if (result.code === "SETUP_REQUIRED") return go("/setup"); return setError(loginError(result, t.auth)); }
+    storeSession(result.token, result.expiresAt);
+    go(result.account?.onboarded === false ? "/setup" : safeNext(new URLSearchParams(window.location.search).get("next")));
   };
 
   return (
     <AuthShell title={t.auth.loginTitle}>
       <form onSubmit={submit} className="space-y-4">
         {notice ? <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">{notice}</p> : null}
-        <Field label={t.auth.username} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus required />
-        <Field label={t.auth.password} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+        <Field label={t.auth.email} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoFocus required />
+        <Field label={t.auth.password} type="password" reveal={{ show: t.auth.showPassword, hide: t.auth.hidePassword }} value={password}
+          onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
         <FormError message={error} />
-        <Button type="submit" className="w-full" disabled={busy || !username || !password}>{busy ? t.auth.working : t.auth.loginSubmit}</Button>
+        <Button type="submit" className="w-full" disabled={busy || !email || !password}>{busy ? t.auth.working : t.auth.loginSubmit}</Button>
       </form>
     </AuthShell>
   );
-}
-
-function loginError(result: Extract<AuthResult, { ok: false }>, labels: ReturnType<typeof useI18n>["t"]["auth"]): string {
-  if (result.code === "INVALID_LOGIN" || result.code === "INVALID_INPUT") return labels.loginFailed;
-  if (result.code === "TOO_MANY_ATTEMPTS") return labels.tooMany(result.retryAfterSeconds ?? 900);
-  if (result.code === "UNREACHABLE") return labels.serverDown;
-  if (result.code === "SETUP_REQUIRED") { go("/setup"); return ""; }
-  return result.message || labels.genericError;
 }

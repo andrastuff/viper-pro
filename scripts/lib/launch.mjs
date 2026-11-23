@@ -21,10 +21,14 @@ export const warn = (text) => console.log(`  ${paint.yellow("!")} ${text}`);
 export class LaunchError extends Error {}
 export const fail = (text) => { throw new LaunchError(text); };
 
-/** Runs a command in the foreground (inherits the terminal). Rejects on a non-zero exit. */
+/**
+ * Runs a command in the foreground (inherits the terminal). Rejects on a non-zero exit. A shell only for bare
+ * commands such as `npm` (npm.cmd on Windows): a full path like C:\Program Files\nodejs\node.exe would be split at
+ * the space by cmd.exe ("'C:\Program' is not recognized"), which broke the automatic first-start setup.
+ */
 export function run(command, args, options = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: ROOT, stdio: "inherit", shell: WINDOWS, ...options });
+    const child = spawn(command, args, { cwd: ROOT, stdio: "inherit", shell: WINDOWS && !path.isAbsolute(command), ...options });
     child.on("error", reject);
     child.on("exit", (code) => (code === 0 ? resolve() : reject(new LaunchError(`${command} ${args.join(" ")} exited with ${code}`))));
   });

@@ -1,6 +1,9 @@
 # PLAN: Pencarian riwayat obrolan otomatis (conversation_search)
 
-Status: **draf rencana, belum ada kode yang diubah** (2026-11-23).
+Status: **Tahap 1 diimplementasi dan teruji (2026-11-23); aktif setelah restart Pro.**
+Keputusan owner: Telegram ikut (berlabel `source`), semua akun (masing-masing hanya miliknya), obrolan terhapus tidak muncul, obrolan aktif dikecualikan.
+Kode: `apps/core/src/conversations/{text,reader,mcp}.ts`, test `apps/core/tests/conversation-search.test.mjs`. Matikan dengan `VIPER_CONVERSATION_HISTORY_ENABLED=false`.
+Catatan implementasi: "obrolan aktif" = conversation yang punya run berstatus queued/running/waiting_*; sumber `telegram` dideteksi dari judul "Telegram" yang dibuat gateway.
 Pemilik keputusan: owner Viper Pro. Pelengkap skill manual `conversation-journal`.
 
 ## 1. Masalah

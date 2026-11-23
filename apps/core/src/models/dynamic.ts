@@ -70,8 +70,12 @@ export class DynamicModelManager {
 
   /** Provider API key present for the active provider (false = model calls fail until a key is set). */
   public configured(): boolean {
-    if (this.activeProvider === "ollama") return this.ollamaModels?.some(id => matchesOllamaModel(id, this.activeModel)) ?? false;
-    return checkProviderAvailable(this.activeProvider) === null;
+    return this.isConfigured(this.activeProvider, this.activeModel);
+  }
+
+  public isConfigured(provider: Provider, model: string): boolean {
+    if (provider === "ollama") return this.ollamaModels?.some(id => matchesOllamaModel(id, model)) ?? false;
+    return checkProviderAvailable(provider) === null;
   }
 
   private instantiateBinding(provider: SupportedProvider, model: string): ModelBinding {
@@ -104,7 +108,7 @@ export class DynamicModelManager {
     await this.ollamaRefresh;
   }
 
-  public selectModel(provider?: string, model?: string, effort?: string): ModelSelectionResult {
+  public selectModel(provider?: string, model?: string, effort?: string, persist = true): ModelSelectionResult {
     const provRes = validateProviderSelection(provider, this.activeProvider);
     if (!provRes.ok) return provRes;
     const effRes = validateEffortSelection(effort, this.activeEffort);
@@ -112,6 +116,7 @@ export class DynamicModelManager {
     const mod = model?.trim() || (provRes.provider === this.activeProvider ? this.activeModel : PROVIDERS[provRes.provider].defaultModel);
     const modRes = this.validateModel(provRes.provider, mod);
     if (!modRes.ok) return modRes;
+    if (!persist) return { ok: true, current: { provider: provRes.provider, model: mod, effort: effRes.effort } };
     return this.applyModelSelection(provRes.provider, mod, effRes.effort);
   }
 

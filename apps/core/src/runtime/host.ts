@@ -3,6 +3,11 @@ import { assertSchemaReady, createEngineHttpServer, createEngineWorker } from "v
 import type { DynamicModelManager } from "../models/dynamic.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { scopeFromAuthenticatedIdentity } from "viper-engine";
+import { AuthStore } from "../auth/store.js";
+import { modelIdentity, userModelSelection } from "../models/user-selection.js";
+import { bearer } from "../auth/http.js";
+import { registerModelGuard } from "../auth/model-guard.js";
 
 type Pool = Parameters<typeof assertSchemaReady>[0];
 
@@ -18,7 +23,16 @@ export const PUBLIC_HOST_ROUTES = ["/health/live", "/health/ready"] as const;
 const selection = z.object({ provider: z.string().max(40).optional(), model: z.string().max(128).optional(),
   effort: z.enum(["low", "medium", "high"]).optional() }).strict();
 
-function registerRoutes(app: FastifyInstance, modelManager: DynamicModelManager, readiness: () => Promise<unknown>) {
+function registerRoutes(app: FastifyInstance, options: ProEngineHostOptions, preferences: ReturnType<typeof userModelSelection>, readiness: () => Promise<unknown>) {
+  const { modelManager } = options;
+  const identity = (request: Parameters<typeof bearer>[0]) => options.http.authenticate(bearer(request) ?? "");
+  if (options.engine.resolveRunModel) registerModelGuard(app, async request => {
+    const actor = await identity(request);
+    if (!actor) return true;
+    const selection = await preferences.current(scopeFromAuthenticatedIdentity(actor));
+    if (selection.provider === "ollama") await modelManager.refreshCatalog();
+    return modelManager.isConfigured(selection.provider, selection.model);
+  });
   // Health is public through the engine's publicRoutes (see PUBLIC_HOST_ROUTES); model routes require a signed-in user.
   app.get("/health/live", async () => ({ status: "alive" }));
   app.get("/health/ready", async (_request, reply) => {
@@ -26,9 +40,11 @@ function registerRoutes(app: FastifyInstance, modelManager: DynamicModelManager,
     return reply.code(result.ready ? 200 : 503).send(result);
   });
 
-  app.get("/api/v1/models", async (_request, reply) => {
+  app.get("/api/v1/models", async (request, reply) => {
+    const actor = await identity(request);
+    if (!actor) return reply.code(401).send();
     await modelManager.refreshCatalog();
-    return reply.code(200).send(modelManager.getCatalog());
+    return reply.code(200).send({ ...modelManager.getCatalog(), current: await preferences.current(scopeFromAuthenticatedIdentity(actor)) });
   });
 
   app.post("/api/v1/models", async (request, reply) => {
@@ -37,13 +53,27 @@ function registerRoutes(app: FastifyInstance, modelManager: DynamicModelManager,
       return reply.code(400).send({ error: { code: "INVALID_REQUEST", message: "Invalid model selection" } });
     }
     const body = parsed.data;
-    if ((body.provider?.trim().toLowerCase() || modelManager.getCatalog().current.provider) === "ollama") await modelManager.refreshCatalog(true);
-    const result = modelManager.selectModel(body.provider, body.model, body.effort);
+    const actor = await identity(request);
+    if (!actor) return reply.code(401).send();
+    const result = await preferences.select(scopeFromAuthenticatedIdentity(actor), body);
     if (!result.ok) {
       return reply.code(400).send({ error: { code: result.code, message: result.message } });
     }
     return reply.code(200).send({ ok: true, current: result.current });
   });
+}
+
+function queuedResolver(pool: Pool, resolve: NonNullable<ProEngineHostOptions["engine"]["resolveRunModel"]>) {
+  return async (pinned?: { provider: string; model: string }, runId?: string) => {
+    if (pinned || !runId) return resolve(pinned);
+    const result = await pool.query("SELECT payload FROM viper_engine.run_events WHERE run_id = $1 AND type = 'run.queued' ORDER BY sequence LIMIT 1", [runId]);
+    const raw = (result.rows[0] as { payload?: unknown } | undefined)?.payload;
+    const payload = typeof raw === "string" ? JSON.parse(raw) : raw;
+    const queued = payload?.queuedModel;
+    const model = modelIdentity(queued);
+    if (queued !== undefined && !model) throw new Error("Invalid queued model identity");
+    return resolve(model);
+  };
 }
 
 function createCloser(opts: {
@@ -82,13 +112,16 @@ function createReadiness(schemaCheck: () => Promise<unknown>, workerStatus: () =
 
 export async function startProEngineHost(pool: Pool, options: ProEngineHostOptions) {
   await assertSchemaReady(pool);
-  const worker = createEngineWorker(pool, options.engine, { ...options.worker, schemaCheck: false });
-  const app = createEngineHttpServer(pool, options.http);
+  const preferences = userModelSelection(new AuthStore(pool), options.modelManager);
+  const resolve = options.engine.resolveRunModel;
+  const engine = resolve ? { ...options.engine, resolveRunModel: queuedResolver(pool, resolve) } : options.engine;
+  const worker = createEngineWorker(pool, engine, { ...options.worker, schemaCheck: false });
+  const app = createEngineHttpServer(pool, { ...options.http, queuedModel: preferences.current });
   let draining = false;
   let workerFailed = false;
 
   const readiness = createReadiness(() => assertSchemaReady(pool), () => worker.status(), () => draining);
-  registerRoutes(app, options.modelManager, readiness);
+  registerRoutes(app, options, preferences, readiness);
   options.routes?.(app);
 
   const close = createCloser({ app, worker, setDraining: () => { draining = true; }, isWorkerFailed: () => workerFailed });

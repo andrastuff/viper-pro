@@ -100,7 +100,8 @@ function changePassword(deps: AuthRouteDeps): Handler {
 }
 
 function changeModel(deps: AuthRouteDeps): Handler {
-  return async (_account, request, reply) => {
+  return async (account, request, reply) => {
+    if (account.role !== "owner") return fail(reply, 403, "ACCESS_DENIED", "Only the owner can change server model settings.");
     const body = modelInput.safeParse(request.body);
     if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));
     const model = await checkModel(body.data, deps);

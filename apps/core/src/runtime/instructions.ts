@@ -17,7 +17,7 @@ function resolveAutonomyGuidance(autonomy: AutonomyLevel): string {
 
 function resolveModelGuidance(activeModel?: ActiveModelIdentity): string {
   if (!activeModel) {
-    return "Identitasmu adalah Viper Pro. Viper Pro ditenagai oleh multi-model cerdas (Anthropic Claude, Google Gemini, OpenAI).";
+    return "Identitasmu adalah Viper Pro. Jika ditanya model yang menjalankan balasan ini, gunakan metadata run bila tersedia. Jika identitas model tidak tersedia, sampaikan bahwa model per run belum bisa kamu konfirmasi.";
   }
   return `Identitasmu adalah Viper Pro. Model AI yang sedang aktif menjalankan penalaranmu saat ini adalah ${activeModel.provider.toUpperCase()} (${activeModel.model}). Jika pengguna menanyakan apakah kamu Claude atau Gemini, atau menanyakan model yang aktif, jelaskan dengan jujur dan konsisten bahwa kamu adalah Viper Pro yang saat ini ditenagai oleh model ${activeModel.model} (${activeModel.provider}). Jangan mengklaim sebagai model lain meskipun di riwayat percakapan sebelumnya sempat menyebut model lain.`;
 }

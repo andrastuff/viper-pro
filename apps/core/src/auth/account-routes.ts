@@ -102,13 +102,18 @@ function changePassword(deps: AuthRouteDeps): Handler {
 function changeModel(deps: AuthRouteDeps): Handler {
   return async (account, request, reply) => {
     if (account.role !== "owner") return fail(reply, 403, "ACCESS_DENIED", "Only the owner can change server model settings.");
-    const body = modelInput.safeParse(request.body);
+    const body = modelInput.extend({ keyOnly: z.literal(true).optional() }).safeParse(request.body);
     if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));
-    const model = await checkModel(body.data, deps);
+    if (body.data.keyOnly && !body.data.apiKey) return fail(reply, 400, "INVALID_INPUT", "Enter an API key.");
+    const model = await checkModel(body.data, deps, body.data.keyOnly);
     if ("error" in model) return fail(reply, 400, model.error, model.message);
     if (body.data.apiKey) await storeKey(deps.store, deps.box, model.provider, body.data.apiKey);
-    const selected = deps.models.selectModel(model.provider, body.data.model, body.data.effort);
-    if (!selected.ok) return fail(reply, 400, selected.code ?? "INVALID_MODEL", selected.message ?? "The model could not be selected.");
-    return { current: selected.current };
+    if (body.data.keyOnly) return { current: deps.models.getCatalog().current };
+    return modelSelectionResponse(reply, deps.models.selectModel(model.provider, body.data.model, body.data.effort));
   };
+}
+
+function modelSelectionResponse(reply: FastifyReply, selected: ReturnType<AuthRouteDeps["models"]["selectModel"]>) {
+  if (!selected.ok) return fail(reply, 400, selected.code ?? "INVALID_MODEL", selected.message ?? "The model could not be selected.");
+  return { current: selected.current };
 }

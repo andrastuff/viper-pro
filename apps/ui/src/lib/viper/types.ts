@@ -118,6 +118,7 @@ export interface ModelCatalogResponse {
 }
 
 export interface SetModelRequest {
+  readonly addModels?: readonly string[];
   readonly provider?: string;
   readonly model?: string;
   readonly effort?: string;

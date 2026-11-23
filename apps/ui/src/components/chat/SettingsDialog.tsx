@@ -163,6 +163,6 @@ function AccountPanel({ tab, account, setAccount, reload }: {
   }
   const { view } = account;
   if (tab === "profile") return <ProfileSection view={view} onRenamed={(displayName) => setAccount({ ...view, account: { ...view.account, displayName } })} />;
-  if (tab === "model") return <ModelSection key={`${view.model.current.provider}:${view.model.current.model}`} model={view.model} onSaved={reload} />;
+  if (tab === "model") return <ModelSection key={`${view.model.current.provider}:${view.model.current.model}`} model={view.model} onSaved={reload} canManageKeys={view.account.role === "owner"} />;
   return <AboutSection view={view} />;
 }

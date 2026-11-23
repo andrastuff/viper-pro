@@ -49,6 +49,6 @@ export const accountApi = {
   revokeSession: (id: string) => call<void>("DELETE", `/sessions/${encodeURIComponent(id)}`),
   revokeOtherSessions: () => call<{ revoked: number }>("POST", "/sessions/revoke-others", {}),
   acceptTerms: (version: string) => call<{ terms: { accepted: true } }>("POST", "/terms", { version }),
-  saveModel: (input: { provider: string; model: string; effort?: string; apiKey?: string }) =>
+  saveModel: (input: { provider: string; model: string; effort?: string; apiKey?: string; keyOnly?: true }) =>
     call<{ current: AccountView["model"]["current"] }>("POST", "/model", input),
 };

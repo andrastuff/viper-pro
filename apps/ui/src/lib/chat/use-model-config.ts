@@ -49,12 +49,10 @@ export const DEFAULT_CATALOG: ModelCatalogResponse = {
   ],
 };
 
-let cachedCatalog: ModelCatalogResponse | null = null;
-
 export function useModelConfig() {
   const { effort: currentEffort } = usePrefs();
-  const [catalog, setCatalog] = React.useState<ModelCatalogResponse>(cachedCatalog ?? DEFAULT_CATALOG);
-  const [loading, setLoading] = React.useState(!cachedCatalog);
+  const [catalog, setCatalog] = React.useState<ModelCatalogResponse>(DEFAULT_CATALOG);
+  const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -62,7 +60,6 @@ export function useModelConfig() {
     const client = createViperClient({ baseUrl: process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api", getToken: readBrowserToken });
     client.getModels().then((data) => {
       if (!active) return;
-      cachedCatalog = data;
       setCatalog(data);
       if (data.current.effort && data.current.effort !== currentEffort) {
         updatePrefs({ effort: data.current.effort });
@@ -71,7 +68,6 @@ export function useModelConfig() {
       setLoading(false);
     }).catch((err) => {
       if (!active) return;
-      if (!cachedCatalog) setCatalog(DEFAULT_CATALOG);
       setError(err instanceof Error ? err.message : "Gagal memuat katalog model");
       setLoading(false);
     });
@@ -79,7 +75,6 @@ export function useModelConfig() {
     const handler = () => {
       client.getModels().then((data) => {
         if (!active) return;
-        cachedCatalog = data;
         setCatalog(data);
       }).catch(() => undefined);
     };

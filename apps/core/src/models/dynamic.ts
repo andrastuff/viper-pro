@@ -108,13 +108,13 @@ export class DynamicModelManager {
     await this.ollamaRefresh;
   }
 
-  public selectModel(provider?: string, model?: string, effort?: string, persist = true): ModelSelectionResult {
+  public selectModel(provider?: string, model?: string, effort?: string, persist = true, manual = false): ModelSelectionResult {
     const provRes = validateProviderSelection(provider, this.activeProvider);
     if (!provRes.ok) return provRes;
     const effRes = validateEffortSelection(effort, this.activeEffort);
     if (!effRes.ok) return effRes;
     const mod = model?.trim() || (provRes.provider === this.activeProvider ? this.activeModel : PROVIDERS[provRes.provider].defaultModel);
-    const modRes = this.validateModel(provRes.provider, mod);
+    const modRes = this.validateModel(provRes.provider, mod, manual);
     if (!modRes.ok) return modRes;
     if (!persist) return { ok: true, current: { provider: provRes.provider, model: mod, effort: effRes.effort } };
     return this.applyModelSelection(provRes.provider, mod, effRes.effort);
@@ -125,12 +125,12 @@ export class DynamicModelManager {
    * fallback list) would otherwise be persisted to .env and fail every run with a provider 404.
    * OpenAI stays open because compatible endpoints use their own model names.
    */
-  private validateModel(provider: SupportedProvider, model: string): { ok: true } | { ok: false; code: string; message: string } {
+  private validateModel(provider: SupportedProvider, model: string, manual = false): { ok: true } | { ok: false; code: string; message: string } {
     if (!validModelId(model)) return { ok: false, code: "INVALID_MODEL", message: "Model ID tidak valid." };
     const known = this.getCatalog().providers.find(item => item.id === provider)?.models.map(item => item.id) ?? [];
     if (provider === "ollama") return known.some(id => matchesOllamaModel(id, model)) ? { ok: true }
       : { ok: false, code: "INVALID_MODEL", message: "Model tidak ditemukan. Pastikan Ollama berjalan dan model sudah terpasang." };
-    if (PROVIDERS[provider].customModel) return { ok: true };
+    if (manual || PROVIDERS[provider].customModel) return { ok: true };
     return known.includes(model) ? { ok: true }
       : { ok: false, code: "INVALID_MODEL", message: `Model '${model}' tidak tersedia untuk ${provider}. Pilihan: ${known.join(", ")}` };
   }
@@ -168,7 +168,6 @@ export class DynamicModelManager {
   public resolveRunModel(pinned?: { readonly provider: string; readonly model: string }): ModelBinding {
     if (!pinned) return this.currentBinding;
     if (!isProvider(pinned.provider)) throw new Error("Provider checkpoint tidak didukung");
-    if (pinned.provider === this.activeProvider && pinned.model === this.activeModel) return this.currentBinding;
     return this.instantiateBinding(pinned.provider, pinned.model);
   }
 }

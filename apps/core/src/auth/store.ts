@@ -189,6 +189,11 @@ export class AuthStore {
     return result.rows[0] === undefined ? null : String(dbRow(result.rows[0]).value);
   }
 
+  async settingsWithPrefix(prefix: string): Promise<string[]> {
+    const result = await this.pool.query("SELECT value FROM viper_pro.settings WHERE key LIKE $1 ORDER BY key", [prefix + "%"]);
+    return result.rows.map(row => String(dbRow(row).value));
+  }
+
   async saveSetting(key: string, value: string): Promise<void> {
     await this.pool.query(`INSERT INTO viper_pro.settings(key, value, updated_at) VALUES ($1, $2, $3)
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`, [key, value, iso(this.now())]);

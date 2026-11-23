@@ -178,7 +178,7 @@ test("Viper Pro boots from empty SQLite, resumes onboarding and persists chats a
       assert.match(JSON.stringify(view.messages), /Viper Pro SQLite fixture/);
       await request(third, `/api/v1/conversations/${chat.id}`, undefined, memberToken, 404);
       for (const [token, model] of [[chat.token, "owner-model"], [memberToken, "member-model"]]) {
-        await request(third, "/api/v1/models", { provider: "openai", model }, token);
+        await request(third, "/api/v1/models", { provider: "openai", model, addModels: [`${model}-extra`, model] }, token);
         const conversation = await request(third, "/api/v1/conversations", { title: model }, token, 201);
         const run = await request(third, `/api/v1/conversations/${conversation.conversationId}/runs`,
           { input: { content: [{ type: "text", text: "Hi" }] } }, token, 202, { "idempotency-key": model });
@@ -189,7 +189,17 @@ test("Viper Pro boots from empty SQLite, resumes onboarding and persists chats a
         } finally { await db.end(); }
       }
       assert.equal((await request(third, "/api/v1/models", undefined, chat.token)).current.model, "owner-model");
+      await request(third, "/api/v1/models", { provider: "openai", model: "owner-model-extra" }, chat.token);
     } finally { await third.close(); }
+    const reopened = await start();
+    try {
+      const catalog = await request(reopened, "/api/v1/models", undefined, chat.token);
+      const ids = catalog.providers.find(provider => provider.id === "openai").models.map(model => model.id);
+      assert.equal(catalog.current.model, "owner-model-extra");
+      assert.equal(ids.filter(id => id === "owner-model").length, 1);
+      assert.ok(ids.includes("owner-model-extra"));
+      assert.ok(!ids.some(id => id.startsWith("member-model")));
+    } finally { await reopened.close(); }
     await verifyRestore(config, chat.token, chat.id);
   } finally {
     if (originalKey === undefined) delete process.env.OPENAI_API_KEY;

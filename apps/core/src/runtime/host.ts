@@ -21,6 +21,7 @@ export interface ProEngineHostOptions extends EngineHostOptions {
 export const PUBLIC_HOST_ROUTES = ["/health/live", "/health/ready"] as const;
 
 const selection = z.object({ provider: z.string().max(40).optional(), model: z.string().max(128).optional(),
+  addModels: z.array(z.string().trim().min(1).max(128)).max(12).optional(),
   effort: z.enum(["low", "medium", "high"]).optional() }).strict();
 
 function registerRoutes(app: FastifyInstance, options: ProEngineHostOptions, preferences: ReturnType<typeof userModelSelection>, readiness: () => Promise<unknown>) {
@@ -44,7 +45,7 @@ function registerRoutes(app: FastifyInstance, options: ProEngineHostOptions, pre
     const actor = await identity(request);
     if (!actor) return reply.code(401).send();
     await modelManager.refreshCatalog();
-    return reply.code(200).send({ ...modelManager.getCatalog(), current: await preferences.current(scopeFromAuthenticatedIdentity(actor)) });
+    return reply.code(200).send(await preferences.catalog(scopeFromAuthenticatedIdentity(actor)));
   });
 
   app.post("/api/v1/models", async (request, reply) => {

@@ -144,7 +144,7 @@ function ProviderSection({
           />
         ))}
       </ul>
-      {provider.customModel && provider.enabled ? (
+      {provider.enabled ? (
         <CustomModelField provider={provider} disabled={disabled} onSelect={onSelect} />
       ) : null}
     </div>

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">
+<title>{{title}}</title>
+<style>
+{{css}}
+.memo-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12pt;
+  border-bottom: 3px solid var(--primary); padding-bottom: 7pt; margin-bottom: 10pt; }
+.memo-head .kicker { text-transform: uppercase; letter-spacing: .08em; font-size: 7.5pt; color: var(--accent); font-weight: 700; }
+.memo-head .subtitle { font-size: 11pt; color: var(--muted); margin-bottom: 2pt; }
+</style>
+</head>
+<body>
+<header class="memo-head">
+  <div>
+    <div class="kicker">{{kicker}}</div>
+    <h1>{{title}}</h1>
+    <div class="subtitle">{{subtitle}}</div>
+    <div class="meta">{{meta}}</div>
+  </div>
+  {{logo}}
+</header>
+{{disclaimer}}
+<main>
+{{body}}
+</main>
+</body>
+</html>

@@ -1,0 +1,35 @@
+/* Shared styles. Theme values arrive as CSS variables (--primary, --accent, --text, ...). Edit freely. */
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font-family: var(--font-body); color: var(--text); font-size: 10pt; line-height: 1.45; background: var(--background); }
+h1, h2, h3 { font-family: var(--font-heading); color: var(--primary); line-height: 1.2; break-after: avoid; }
+h1 { font-size: 21pt; margin: 0 0 4pt; }
+h2 { font-size: 13pt; margin: 14pt 0 5pt; padding-bottom: 3pt; border-bottom: 1px solid var(--border); }
+h3 { font-size: 11pt; margin: 10pt 0 4pt; }
+p { margin: 0 0 6pt; }
+a { color: var(--accent); text-decoration: none; }
+ul, ol { margin: 0 0 7pt 0; padding-left: 16pt; }
+li { margin-bottom: 2.5pt; }
+li::marker { color: var(--accent); }
+table { width: 100%; border-collapse: collapse; margin: 4pt 0 9pt; font-size: 8.6pt; break-inside: auto; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th { background: var(--primary); color: #fff; text-align: left; font-weight: 600; padding: 5pt 6pt; }
+td { padding: 4.5pt 6pt; border-bottom: 1px solid var(--border); vertical-align: top; }
+tbody tr:nth-child(even) td { background: var(--surface); }
+caption { caption-side: bottom; text-align: left; color: var(--muted); font-size: 7.8pt; padding-top: 3pt; }
+.callout { border-left: 4px solid var(--accent); background: var(--surface); padding: 7pt 10pt; margin: 6pt 0 10pt; break-inside: avoid; }
+.callout.warn { border-color: var(--warn); } .callout.bad { border-color: var(--bad); } .callout.good { border-color: var(--good); }
+.callout .label { font-weight: 700; color: var(--primary); margin-right: 4pt; }
+blockquote { margin: 6pt 0 10pt; padding: 2pt 12pt; border-left: 3px solid var(--border); color: var(--muted); font-style: italic; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8pt; margin: 6pt 0 12pt; }
+.kpi { background: var(--surface); border-top: 3px solid var(--accent); padding: 8pt 10pt; break-inside: avoid; }
+.kpi .value { font-size: 17pt; font-weight: 700; color: var(--primary); }
+.kpi .label { font-size: 8pt; color: var(--muted); }
+figure { margin: 6pt 0 10pt; text-align: center; break-inside: avoid; }
+figure img { max-width: 100%; max-height: 120mm; }
+figcaption { font-size: 8pt; color: var(--muted); margin-top: 3pt; }
+.sources { font-size: 8pt; color: var(--muted); word-break: break-all; }
+.small, .meta { color: var(--muted); font-size: 8.5pt; }
+.pagebreak { break-after: page; height: 0; }
+.logo { max-height: 14mm; max-width: 45mm; }

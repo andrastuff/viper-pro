@@ -1,0 +1,25 @@
+{
+  "name": "default",
+  "colors": {
+    "primary": "#1f3b6f",
+    "accent": "#2f7de1",
+    "text": "#1d2430",
+    "muted": "#5b6575",
+    "background": "#ffffff",
+    "surface": "#f2f5fa",
+    "border": "#c9d2e0",
+    "good": "#1e8e5a",
+    "warn": "#c27c0e",
+    "bad": "#c0392b"
+  },
+  "fonts": {
+    "body": "'Segoe UI', 'Helvetica Neue', Arial, sans-serif",
+    "heading": "'Segoe UI Semibold', 'Segoe UI', Arial, sans-serif",
+    "mono": "Consolas, 'Courier New', monospace",
+    "office": "Calibri"
+  },
+  "page": { "size": "A4", "margin": "18mm 16mm 20mm 16mm" },
+  "brand": { "name": "", "logo": "", "footer": "" },
+  "office": { "docxTemplate": "", "pptxTemplate": "" },
+  "css": ""
+}

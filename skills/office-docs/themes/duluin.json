@@ -1,0 +1,11 @@
+{
+  "name": "duluin",
+  "_note": "Example brand theme. Colors are approximations, not official brand values: replace them and set brand.logo to a workspace or themes/assets PNG/SVG.",
+  "colors": {
+    "primary": "#0b4ea2",
+    "accent": "#f39200",
+    "surface": "#f3f7fc",
+    "border": "#c8d6ea"
+  },
+  "brand": { "name": "Duluin Group", "footer": "Duluin Group" }
+}

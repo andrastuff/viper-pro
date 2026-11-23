@@ -1,0 +1,60 @@
+{
+  "title": "Duluin Gajian dan Pengawasan OJK",
+  "subtitle": "Memo riset singkat",
+  "kicker": "Riset regulasi",
+  "meta": "Disusun oleh Viper (agen AI) | 22 November 2026",
+  "theme": "duluin",
+  "template": "memo",
+  "lang": "id",
+  "footer": "Duluin Gajian dan Pengawasan OJK | bukan nasihat hukum",
+  "disclaimer": "**Bukan nasihat hukum.** Status perizinan harus dikonfirmasi langsung ke OJK (Kontak 157) atau konsultan hukum. Fakta diambil dari halaman yang dibuka 22-11-2026; analisis ditandai terpisah.",
+  "blocks": [
+    {"type": "heading", "text": "1. Ringkasan"},
+    {"type": "kpis", "items": [
+      {"value": "81+", "label": "Perusahaan mitra (klaim)"},
+      {"value": "2.605+", "label": "Karyawan terdaftar (klaim)"},
+      {"value": "30.060+", "label": "Transaksi gaji lebih awal (klaim)"},
+      {"value": "Tinggi", "label": "Peluang masuk pengawasan (analisis)"}
+    ]},
+    {"type": "bullets", "items": [
+      "Duluin Gajian adalah layanan **earned wage access (EWA)**: karyawan menarik sebagian gaji yang sudah dihasilkan sebelum hari gajian, lewat kerja sama dengan pemberi kerja.",
+      "Di sumber yang dibuka **tidak ditemukan klaim terdaftar/berizin OJK**. Situs menautkan keanggotaan **AFTECH**; keanggotaan asosiasi bukan izin OJK.",
+      "Penilaian: Duluin Gajian **kemungkinan besar masuk lingkup pengawasan OJK ke depan**, terutama lewat rezim Inovasi Teknologi Sektor Keuangan (ITSK)."
+    ]},
+    {"type": "heading", "text": "2. Profil Duluin (dari sumber)"},
+    {"type": "table", "widths": [18, 60, 22], "rows": [
+      ["Aspek", "Temuan", "Sumber"],
+      ["Bentuk usaha", "Holding company manajemen karyawan; produk Duluin Gajian, Workin (HR/payroll), Markin (tanda tangan digital), Margin (akuntansi/pajak), Credo (analisis risiko calon debitur), Satu Digital Creative.", "duluin.com/faq"],
+      ["Pendirian", "Jakarta, 8 November 2023, perusahaan teknologi.", "Profil anggota AFTECH"],
+      ["Produk Gajian", "Tarik gaji lebih awal, Bill Payment, Cash Advance.", "duluin.com/duluin-gajian"],
+      ["Klaim biaya", "\"Tidak ada bunga... hanya membayar sesuai yang tertera\" (menyiratkan biaya layanan).", "duluin.com/duluin-gajian"],
+      ["Mitra (klaim)", "Logo BNI, OCBC, Mandiri, BRI, BJB, Permata, BTN; bentuk kerja sama tidak dijelaskan.", "duluin.com/duluin-gajian"],
+      ["Status OJK", "Tidak ditemukan klaim terdaftar/berizin. Ada tautan keanggotaan AFTECH.", "duluin.com, fintech.id"]
+    ]},
+    {"type": "heading", "text": "3. Faktor pengawasan ke depan"},
+    {"type": "table", "widths": [36, 20, 44], "rows": [
+      ["Faktor", "Arah", "Catatan"],
+      ["Menyalurkan dana ke karyawan + bill payment", "Mendorong", "Bersinggungan dengan sistem keuangan."],
+      ["Biaya layanan yang tertera", "Netral-mendorong", "Dapat dinilai sebagai imbal jasa keuangan."],
+      ["Cash Advance dan produk Credo", "Mendorong", "Dekat dengan aktivitas kredit/penilaian kredit."],
+      ["Berbasis gaji yang sudah dihasilkan, potong payroll", "Mengurangi risiko", "Lebih rendah risikonya dibanding pinjaman."],
+      ["Mitra bank besar", "Mendorong", "Bank yang diawasi OJK menuntut kepatuhan mitra."],
+      ["Anggota AFTECH", "Persiapan", "Umumnya prasyarat jalur ITSK, bukan izin."]
+    ]},
+    {"type": "callout", "variant": "good", "label": "Kesimpulan:", "text": "Peluang Duluin Gajian berada di bawah pengawasan OJK **tinggi**. Skenario paling mungkin: pendaftaran/uji di sandbox ITSK, atau bila dana talangan dikenai biaya dan hak tagih, diarahkan ke rezim pembiayaan berizin."},
+    {"type": "heading", "text": "4. Saran langkah"},
+    {"type": "numbered", "items": [
+      "Cek status resmi: Kontak OJK 157 atau daftar penyelenggara di ojk.go.id.",
+      "Minta penjelasan tertulis dari Duluin: sumber dana talangan, struktur biaya, hak tagih bila karyawan resign, status OJK.",
+      "Perusahaan mitra: atur batas penarikan, pemotongan payroll, pelindungan data karyawan (UU PDP), dan mekanisme pengaduan."
+    ]},
+    {"type": "callout", "variant": "warn", "text": "Keterbatasan: mesin pencari memberi hasil tidak relevan untuk Duluin/OJK, dan halaman POJK di situs OJK tidak bisa dibuka (404). Nomor dan isi POJK perlu dicek di JDIH OJK."},
+    {"type": "heading", "text": "5. Sumber (dibuka 22-11-2026)"},
+    {"type": "sources", "items": [
+      "[duluin.com/duluin-gajian](https://duluin.com/duluin-gajian)",
+      "[duluin.com/faq](https://duluin.com/faq)",
+      "[Profil anggota AFTECH](https://fintech.id/en/community/aftech-members/68527f127ba1aac42a690c07)",
+      "[gajigesa.com/ewa-di-indonesia](https://gajigesa.com/ewa-di-indonesia/) (konteks EWA, sumber pesaing)"
+    ]}
+  ]
+}

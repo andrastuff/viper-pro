@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Info, KeyRound, UserRound } from "lucide-react";
 import { Field } from "@/components/auth/AuthShell";
+import { Avatar } from "@/components/chat/ProfileMenu";
 import { Button } from "@/components/ui/button";
 import { accountApi, type AccountView } from "@/lib/auth/account-api";
 import { useI18n } from "@/lib/i18n";
@@ -24,7 +25,8 @@ export function ProfileSection({ view, onRenamed }: { readonly view: AccountView
     setStatus({ kind: "ok", text: l.saved });
   };
   return (
-    <form onSubmit={save}>
+    <form onSubmit={save} className="grid gap-5">
+      <IdentityBanner name={name.trim() || view.account.displayName} email={view.account.email} role={l.roleOwner} />
       <SettingsCard id="profile" icon={<UserRound />} title={l.profileTitle} description={l.profileDesc}
         footer={<><StatusText status={status} />
           <Button type="submit" size="sm" disabled={!dirty || status.kind === "busy"}><BusyLabel busy={status.kind === "busy"} idle={l.save} working={l.saving} /></Button></>}>
@@ -32,11 +34,25 @@ export function ProfileSection({ view, onRenamed }: { readonly view: AccountView
           <Field label={l.displayName} value={name} maxLength={80} onChange={(event) => setName(event.target.value)} autoComplete="nickname" />
           <Field label={l.email} value={view.account.email ?? ""} readOnly disabled hint={l.emailHint} />
         </div>
-        <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
-          {l.role}: <Pill tone="good">{l.roleOwner}</Pill>
-        </div>
       </SettingsCard>
     </form>
+  );
+}
+
+function IdentityBanner({ name, email, role }: { readonly name: string; readonly email: string | null; readonly role: string }) {
+  return (
+    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[var(--brand-viper)] via-[var(--brand-viper)]/85 to-[var(--brand-viper)]/60 p-5 text-white shadow-lg shadow-[var(--brand-viper)]/20 sm:p-6">
+      <div aria-hidden className="absolute -right-12 -top-16 size-48 rounded-full bg-white/10 blur-2xl" />
+      <div aria-hidden className="absolute -bottom-20 left-1/3 size-44 rounded-full bg-black/10 blur-2xl" />
+      <div className="relative flex items-center gap-4">
+        <Avatar name={name} className="size-16 bg-white/20 text-xl ring-4 ring-white/25 backdrop-blur" />
+        <div className="min-w-0">
+          <div className="truncate text-xl font-bold tracking-tight">{name}</div>
+          <div className="truncate text-sm text-white/80">{email}</div>
+          <span className="mt-2 inline-flex rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-medium ring-1 ring-white/25">{role}</span>
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -1,151 +1,164 @@
 "use client";
 
 import * as React from "react";
-import { Cpu, Database, Monitor, Moon, SlidersHorizontal, Sun } from "lucide-react";
-import { useChat } from "@/lib/chat/use-chat";
-import { useI18n, type Locale } from "@/lib/i18n";
-import { updatePrefs, usePrefs, type Theme } from "@/lib/prefs";
+import { Brain, ChevronRight, Cpu, Database, Info, KeyRound, KeySquare, Palette, RefreshCw, UserRound, X } from "lucide-react";
+import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
-import { ConfirmModal, Modal } from "@/components/ui/modal";
-import { cn } from "@/lib/utils";
-import { refreshHistory } from "./use-conversations";
-import { MemoryPanel } from "./MemoryPanel";
-import { ModelSettings } from "./ModelSettings";
+import { ViperIcon } from "@/components/ui/viper-icon";
+import { AboutSection, ProfileSection, SecuritySection } from "@/components/settings/AccountSections";
+import { DataSection, GeneralSection, HostModelSection, MemorySection } from "@/components/settings/AppSections";
+import { ModelSection } from "@/components/settings/ModelSection";
+import { TokensSection } from "@/components/settings/TokensSection";
+import { accountApi, type AccountView } from "@/lib/auth/account-api";
+import { standaloneAuth } from "@/lib/auth/session";
 import { isMultiModelEnabled } from "@/lib/edition";
+import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import { Avatar } from "./ProfileMenu";
 
-type Tab = "general" | "data" | "memory" | "model";
+type Tab = "profile" | "security" | "tokens" | "general" | "model" | "data" | "memory" | "about";
+interface NavItem { readonly id: Tab; readonly label: string; readonly icon: React.ReactNode }
+interface NavGroup { readonly label: string | null; readonly items: readonly NavItem[] }
+type AccountLoad = { readonly kind: "loading" } | { readonly kind: "failed" } | { readonly kind: "ready"; readonly view: AccountView };
 
-/** Settings: General (theme, language) and Data (delete all history). Opened from the profile menu or the panel header. */
+/**
+ * The one settings window: account (profile, security, API tokens) and app (appearance, AI model, data, memory).
+ * Account groups only exist with Viper Pro's own accounts (STANDALONE_AUTH); other editions keep the app settings.
+ */
 export function SettingsDialog({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }) {
   const { t } = useI18n();
-  const [tab, setTab] = React.useState<Tab>("general");
-  const multiModel = isMultiModelEnabled();
-  const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
-    { id: "general", label: t.settings.general, icon: <SlidersHorizontal className="size-4" /> },
-    ...(multiModel ? [{ id: "model" as const, label: "Model & AI", icon: <Cpu className="size-4" /> }] : []),
-    { id: "data", label: t.settings.data, icon: <Database className="size-4" /> },
-    { id: "memory", label: t.memory.title, icon: <Database className="size-4" /> },
-  ];
+  const standalone = standaloneAuth();
+  const groups = useNavGroups(standalone);
+  const [tab, setTab] = React.useState<Tab>(groups[0]!.items[0]!.id);
+  const [account, setAccount, reload] = useAccount(open && standalone);
+  const group = groups.find((item) => item.items.some((entry) => entry.id === tab));
+  const current = group?.items.find((item) => item.id === tab);
   return (
-    <Modal open={open} onClose={onClose} title={t.settings.title} closeLabel={t.nav.close} className="max-w-xl">
-      <div className="flex flex-col gap-4 sm:flex-row sm:gap-6">
-        <div role="tablist" aria-orientation="vertical" className="flex gap-1 sm:w-36 sm:flex-col">
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === item.id}
-              onClick={() => setTab(item.id)}
-              className={cn(
-                "flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                tab === item.id ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-              )}
-            >
-              {item.icon}
-              {item.label}
-            </button>
-          ))}
+    <Modal open={open} onClose={onClose} title={t.account.title} closeLabel={t.nav.close} bare
+      className="h-[min(780px,calc(100dvh-2rem))] max-w-5xl gap-0 overflow-hidden p-0 sm:flex-row">
+      <aside className="flex shrink-0 flex-col gap-4 border-b border-border/70 bg-muted/40 p-3 sm:w-64 sm:border-b-0 sm:border-r sm:p-4">
+        <div className="flex items-center gap-2.5 px-1">
+          <span className="flex size-8 items-center justify-center rounded-xl bg-gradient-to-tr from-[var(--brand-viper)] to-[var(--brand-viper)]/75 text-white shadow-md shadow-[var(--brand-viper)]/25">
+            <ViperIcon size={15} />
+          </span>
+          <span className="text-base font-semibold tracking-tight">{t.account.title}</span>
+          <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label={t.nav.close} className="ml-auto size-8 text-muted-foreground sm:hidden"><X /></Button>
         </div>
-        <div role="tabpanel" className="min-h-48 flex-1">
-          {tab === "general" ? <GeneralSettings /> : null}
-          {tab === "model" ? <ModelSettings /> : null}
-          {tab === "data" ? <DataSettings /> : null}
-          {tab === "memory" ? <MemoryPanel /> : null}
+        {account.kind === "ready" ? <AccountCard view={account.view} /> : null}
+        <SettingsNav groups={groups} tab={tab} onSelect={setTab} />
+      </aside>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="hidden h-14 shrink-0 items-center justify-between border-b border-border/70 px-6 sm:flex">
+          <div className="flex items-center gap-1.5 text-sm">
+            {group?.label ? <><span className="text-muted-foreground">{group.label}</span><ChevronRight className="size-3.5 text-muted-foreground/60" /></> : null}
+            <span className="font-medium">{current?.label}</span>
+          </div>
+          <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label={t.nav.close} className="size-8 text-muted-foreground"><X /></Button>
+        </div>
+        <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto bg-gradient-to-b from-background to-muted/20 p-4 sm:p-6">
+          <div className="mx-auto max-w-2xl">
+            <Panel tab={tab} account={account} setAccount={setAccount} reload={reload} />
+          </div>
         </div>
       </div>
     </Modal>
   );
 }
 
-function Row({ label, children, description }: { readonly label: string; readonly children: React.ReactNode; readonly description?: string }) {
-  return (
-    <div className="flex flex-col gap-2 border-b border-border py-3 first:pt-0 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <div className="text-sm font-medium">{label}</div>
-        {description ? <p className="mt-0.5 text-sm text-muted-foreground">{description}</p> : null}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
-  );
-}
-
-function Segmented<T extends string>({ value, options, onChange, label }: {
-  readonly value: T;
-  readonly options: readonly { value: T; label: string; icon?: React.ReactNode }[];
-  readonly onChange: (value: T) => void;
-  readonly label: string;
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={cn(
-            "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            value === option.value ? "bg-background font-medium text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {option.icon}
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function GeneralSettings() {
-  const { t, locale } = useI18n();
-  const { theme } = usePrefs();
-  const themes: { value: Theme; label: string; icon: React.ReactNode }[] = [
-    { value: "system", label: t.settings.themeSystem, icon: <Monitor className="size-3.5" /> },
-    { value: "light", label: t.settings.themeLight, icon: <Sun className="size-3.5" /> },
-    { value: "dark", label: t.settings.themeDark, icon: <Moon className="size-3.5" /> },
-  ];
-  const locales: { value: Locale; label: string }[] = [{ value: "id", label: "Indonesia" }, { value: "en", label: "English" }];
-  return (
-    <div>
-      <Row label={t.settings.theme}>
-        <Segmented label={t.settings.theme} value={theme} options={themes} onChange={(value) => updatePrefs({ theme: value })} />
-      </Row>
-      <Row label={t.settings.language}>
-        <Segmented label={t.settings.language} value={locale} options={locales} onChange={(value) => updatePrefs({ locale: value })} />
-      </Row>
-    </div>
-  );
-}
-
-function DataSettings() {
+function useNavGroups(standalone: boolean): readonly NavGroup[] {
   const { t } = useI18n();
-  const { driver } = useChat();
-  const [confirming, setConfirming] = React.useState(false);
-  const [done, setDone] = React.useState(false);
-  const clearAll = async () => {
-    await driver.clearAllConversations();
-    updatePrefs({ pinned: [] });
-    refreshHistory();
-    setDone(driver.getState().error === null);
-  };
+  const l = t.account;
+  const app: NavItem[] = [
+    { id: "general", label: l.generalTitle, icon: <Palette /> },
+    ...(standalone || isMultiModelEnabled() ? [{ id: "model" as const, label: l.navModel, icon: <Cpu /> }] : []),
+    { id: "data", label: t.settings.data, icon: <Database /> },
+    { id: "memory", label: t.memory.title, icon: <Brain /> },
+  ];
+  if (!standalone) return [{ label: null, items: app }];
+  return [
+    { label: l.groupAccount, items: [
+      { id: "profile", label: l.navProfile, icon: <UserRound /> },
+      { id: "security", label: l.navSecurity, icon: <KeyRound /> },
+      { id: "tokens", label: l.navTokens, icon: <KeySquare /> },
+    ] },
+    { label: l.groupApp, items: [...app, { id: "about", label: l.navAbout, icon: <Info /> }] },
+  ];
+}
+
+/** Loads the Viper Pro account each time the window opens (fresh model/key status). */
+function useAccount(enabled: boolean): [AccountLoad, (view: AccountView) => void, () => void] {
+  const [load, setLoad] = React.useState<AccountLoad>({ kind: "loading" });
+  const [version, setVersion] = React.useState(0);
+  React.useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    void accountApi.load().then((result) => { if (live) setLoad(result.ok ? { kind: "ready", view: result.data } : { kind: "failed" }); });
+    return () => { live = false; };
+  }, [enabled, version]);
+  return [load, (view) => setLoad({ kind: "ready", view }), () => setVersion((value) => value + 1)];
+}
+
+function SettingsNav({ groups, tab, onSelect }: { readonly groups: readonly NavGroup[]; readonly tab: Tab; readonly onSelect: (tab: Tab) => void }) {
   return (
-    <div>
-      <Row label={t.settings.clearHistory} description={done ? t.settings.cleared : t.settings.clearHistoryDesc}>
-        <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfirming(true)}>
-          {t.settings.clearAll}
-        </Button>
-      </Row>
-      <ConfirmModal
-        open={confirming}
-        onClose={() => setConfirming(false)}
-        onConfirm={() => void clearAll()}
-        title={t.settings.clearTitle}
-        description={t.settings.clearDesc}
-        confirmLabel={t.settings.clearAll}
-        cancelLabel={t.common.cancel}
-      />
+    <nav role="tablist" aria-orientation="vertical" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-col sm:gap-5 sm:overflow-y-auto sm:px-0 sm:pb-0">
+      {groups.map((group) => (
+        <div key={group.label ?? "app"} className="flex gap-1 sm:flex-col sm:gap-0.5">
+          {group.label ? <div className="hidden px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/70 sm:block">{group.label}</div> : null}
+          {group.items.map((item) => (
+            <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => onSelect(item.id)}
+              className={cn("flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4",
+                tab === item.id ? "bg-background font-medium text-foreground shadow-sm ring-1 ring-border/70 [&_svg]:text-[var(--brand-viper)]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground")}>
+              {item.icon}{item.label}
+            </button>
+          ))}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function AccountCard({ view }: { readonly view: AccountView }) {
+  return (
+    <div className="hidden items-center gap-3 rounded-xl border border-border/70 bg-background/70 p-3 shadow-sm sm:flex">
+      <Avatar name={view.account.displayName} className="size-10 text-sm" />
+      <div className="min-w-0">
+        <div className="truncate text-sm font-semibold">{view.account.displayName}</div>
+        <div className="truncate text-xs text-muted-foreground">{view.account.email}</div>
+      </div>
     </div>
   );
+}
+
+function Panel({ tab, account, setAccount, reload }: {
+  readonly tab: Tab; readonly account: AccountLoad; readonly setAccount: (view: AccountView) => void; readonly reload: () => void;
+}) {
+  switch (tab) {
+    case "general": return <GeneralSection />;
+    case "data": return <DataSection />;
+    case "memory": return <MemorySection />;
+    case "security": return <SecuritySection />;
+    case "tokens": return <TokensSection />;
+    default: return <AccountPanel tab={tab} account={account} setAccount={setAccount} reload={reload} />;
+  }
+}
+
+/** Tabs that need the account data: profile, model, about (model falls back to the .env picker without accounts). */
+function AccountPanel({ tab, account, setAccount, reload }: {
+  readonly tab: Tab; readonly account: AccountLoad; readonly setAccount: (view: AccountView) => void; readonly reload: () => void;
+}) {
+  const { t } = useI18n();
+  if (!standaloneAuth()) return <HostModelSection />;
+  if (account.kind === "loading") return <div aria-busy="true" className="h-64 animate-pulse rounded-2xl bg-muted/50" />;
+  if (account.kind === "failed") {
+    return (
+      <div className="rounded-2xl border border-border bg-card p-6 text-center">
+        <p className="text-sm text-muted-foreground">{t.account.accountUnavailable}</p>
+        <Button type="button" variant="outline" size="sm" className="mt-4" onClick={reload}><RefreshCw />{t.account.retry}</Button>
+      </div>
+    );
+  }
+  const { view } = account;
+  if (tab === "profile") return <ProfileSection view={view} onRenamed={(displayName) => setAccount({ ...view, account: { ...view.account, displayName } })} />;
+  if (tab === "model") return <ModelSection key={`${view.model.current.provider}:${view.model.current.model}`} model={view.model} onSaved={reload} />;
+  return <AboutSection view={view} />;
 }

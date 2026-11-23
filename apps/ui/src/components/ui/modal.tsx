@@ -16,6 +16,8 @@ export interface ModalProps {
   readonly className?: string;
   /** Label for the close button (i18n). */
   readonly closeLabel?: string;
+  /** Children draw the whole panel (own header/close); the title stays as the accessible name only. */
+  readonly bare?: boolean;
 }
 
 const emptySubscribe = () => () => {};
@@ -26,7 +28,7 @@ const stack: symbol[] = [];
  * Dialog: portal, focus moves in and returns to the opener, Escape closes it. Escape is handled in the
  * capture phase and marked handled, so the embed bridge does not also close the whole panel.
  */
-export function Modal({ open, onClose, title, description, children, footer, className, closeLabel = "Tutup" }: ModalProps) {
+export function Modal({ open, onClose, title, description, children, footer, className, closeLabel = "Tutup", bare = false }: ModalProps) {
   const mounted = React.useSyncExternalStore(emptySubscribe, () => true, () => false);
   const panelRef = React.useRef<HTMLDivElement>(null);
   const titleId = React.useId();
@@ -68,7 +70,7 @@ export function Modal({ open, onClose, title, description, children, footer, cla
         aria-labelledby={titleId}
         className={cn("relative flex w-full max-w-md flex-col gap-4 rounded-2xl border border-border bg-popover p-5 text-popover-foreground shadow-2xl", className)}
       >
-        <div className="flex items-start justify-between gap-3">
+        {bare ? <h2 id={titleId} className="sr-only">{title}</h2> : <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1">
             <h2 id={titleId} className="text-base font-semibold leading-6">{title}</h2>
             {description ? <p className="text-sm leading-5 text-muted-foreground">{description}</p> : null}
@@ -76,7 +78,7 @@ export function Modal({ open, onClose, title, description, children, footer, cla
           <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label={closeLabel} className="-mr-1.5 -mt-1.5 size-8 shrink-0 text-muted-foreground">
             <X className="size-4" />
           </Button>
-        </div>
+        </div>}
         {children}
         {footer ? <div className="flex items-center justify-end gap-2">{footer}</div> : null}
       </div>

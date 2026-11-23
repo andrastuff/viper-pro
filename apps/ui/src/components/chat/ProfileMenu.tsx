@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronsUpDown, LogOut, Settings, UserCog } from "lucide-react";
+import { ChevronsUpDown, LogOut, Settings } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { initials, useProfile } from "@/lib/profile";
 import { readBrowserToken, standaloneAuth } from "@/lib/auth/session";
@@ -51,7 +51,6 @@ export function ProfileMenu({ onOpenSettings }: { readonly onOpenSettings: () =>
         </div>
       </div>
       <MenuSeparator />
-      {standaloneAuth() ? <MenuItem icon={<UserCog />} onSelect={() => window.location.assign(new URL("/settings", window.location.origin).toString())}>{t.account.title}</MenuItem> : null}
       <MenuItem icon={<Settings />} onSelect={onOpenSettings}>{t.profile.settings}</MenuItem>
       <MenuSeparator />
       <MenuItem icon={<LogOut />} onSelect={logout}>{t.profile.logout}</MenuItem>

@@ -1,9 +1,12 @@
-/** Texts of the account settings page (/settings) and the risk acknowledgement dialog (standalone Viper Pro). */
+/** Texts of the settings window and the risk acknowledgement dialog (standalone Viper Pro). */
 export const accountId = {
-  title: "Pengaturan akun", subtitle: "Kelola profil, keamanan, model AI, dan akses API Viper Pro Anda.",
-  backToChat: "Kembali ke chat", loading: "Memuat pengaturan…", loadFailed: "Pengaturan tidak bisa dimuat.", retry: "Coba lagi",
+  title: "Pengaturan", subtitle: "Kelola profil, keamanan, model AI, dan akses API Viper Pro Anda.",
+  groupAccount: "Akun", groupApp: "Aplikasi", accountUnavailable: "Data akun tidak bisa dimuat. Coba buka ulang pengaturan.",
+  generalTitle: "Tampilan & bahasa", generalDesc: "Atur tema dan bahasa antarmuka di browser ini.",
+  dataDesc: "Kelola riwayat percakapan yang tersimpan.", memoryDesc: "Hal yang diingat Viper tentang Anda dan pekerjaan Anda.",
+  backToChat: "Kembali ke chat", loading: "Memuat pengaturanâ€¦", loadFailed: "Pengaturan tidak bisa dimuat.", retry: "Coba lagi",
   navProfile: "Profil", navSecurity: "Keamanan", navModel: "Model AI", navTokens: "Token API", navAbout: "Tentang",
-  save: "Simpan", saving: "Menyimpan…", saved: "Tersimpan", cancel: "Batal",
+  save: "Simpan", saving: "Menyimpanâ€¦", saved: "Tersimpan", cancel: "Batal",
   profileTitle: "Profil", profileDesc: "Nama yang tampil di Viper dan di menu akun.",
   displayName: "Nama pengguna", email: "Email", emailHint: "Email dipakai untuk masuk.", role: "Peran", roleOwner: "Pemilik (super user)",
   securityTitle: "Ganti password", securityDesc: "Setelah diganti, semua sesi browser lain otomatis keluar. Sesi ini tetap masuk.",
@@ -16,7 +19,7 @@ export const accountId = {
   provider: "Penyedia", model: "Model", effort: "Tingkat penalaran", apiKey: "API key",
   keyEnvironment: "Dari .env server", keySaved: "Tersimpan (terenkripsi)", keyMissing: "Belum ada",
   apiKeyHint: "Kosongkan untuk memakai key yang sudah ada.", apiKeyRequired: "Penyedia ini belum punya API key. Masukkan key-nya.",
-  checkingKey: "Memeriksa API key…", modelSaved: "Model diperbarui.", notConfigured: "Belum ada API key aktif: chat belum bisa menjawab.",
+  checkingKey: "Memeriksa API keyâ€¦", modelSaved: "Model diperbarui.", notConfigured: "Belum ada API key aktif: chat belum bisa menjawab.",
   tokensTitle: "Token API", tokensDesc: "Untuk skrip, agent, atau integrasi yang memanggil Viper Pro. Token tidak bisa mengganti password atau membuat token baru.",
   tokenLabel: "Nama token", tokenLabelHint: "Mis. ci-runner atau laptop-kerja.", createToken: "Buat token",
   newTokenTitle: "Token baru dibuat", newTokenDesc: "Salin sekarang. Token ini tidak akan ditampilkan lagi.",
@@ -41,10 +44,13 @@ export const accountId = {
 export type AccountLabels = typeof accountId;
 
 export const accountEn: AccountLabels = {
-  title: "Account settings", subtitle: "Manage your Viper Pro profile, security, AI model and API access.",
-  backToChat: "Back to chat", loading: "Loading settings…", loadFailed: "Settings could not be loaded.", retry: "Try again",
+  title: "Settings", subtitle: "Manage your Viper Pro profile, security, AI model and API access.",
+  groupAccount: "Account", groupApp: "App", accountUnavailable: "Account data could not be loaded. Reopen settings to try again.",
+  generalTitle: "Appearance & language", generalDesc: "Theme and interface language in this browser.",
+  dataDesc: "Manage the saved conversation history.", memoryDesc: "What Viper remembers about you and your work.",
+  backToChat: "Back to chat", loading: "Loading settingsâ€¦", loadFailed: "Settings could not be loaded.", retry: "Try again",
   navProfile: "Profile", navSecurity: "Security", navModel: "AI model", navTokens: "API tokens", navAbout: "About",
-  save: "Save", saving: "Saving…", saved: "Saved", cancel: "Cancel",
+  save: "Save", saving: "Savingâ€¦", saved: "Saved", cancel: "Cancel",
   profileTitle: "Profile", profileDesc: "The name shown in Viper and in the account menu.",
   displayName: "Username", email: "Email", emailHint: "Your email is used to sign in.", role: "Role", roleOwner: "Owner (super user)",
   securityTitle: "Change password", securityDesc: "Every other browser session is signed out after the change. This one stays signed in.",
@@ -57,7 +63,7 @@ export const accountEn: AccountLabels = {
   provider: "Provider", model: "Model", effort: "Reasoning effort", apiKey: "API key",
   keyEnvironment: "From the server .env", keySaved: "Saved (encrypted)", keyMissing: "Missing",
   apiKeyHint: "Leave empty to keep the existing key.", apiKeyRequired: "This provider has no API key yet. Enter it.",
-  checkingKey: "Checking the API key…", modelSaved: "Model updated.", notConfigured: "No active API key: chat cannot answer yet.",
+  checkingKey: "Checking the API keyâ€¦", modelSaved: "Model updated.", notConfigured: "No active API key: chat cannot answer yet.",
   tokensTitle: "API tokens", tokensDesc: "For scripts, agents or integrations calling Viper Pro. Tokens cannot change the password or create new tokens.",
   tokenLabel: "Token name", tokenLabelHint: "E.g. ci-runner or work-laptop.", createToken: "Create token",
   newTokenTitle: "New token created", newTokenDesc: "Copy it now. It will not be shown again.",

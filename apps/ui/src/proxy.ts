@@ -42,5 +42,5 @@ function withSession(request: NextRequest, path: string) {
 
 // /embed is not guarded here: inside an iframe it must not navigate to the launchpad (see docs/architecture.md).
 export const config = {
-  matcher: ["/chat", "/chat/:path*", "/settings", "/settings/:path*", "/viper-api/:path*", "/api/me"],
+  matcher: ["/chat", "/chat/:path*", "/viper-api/:path*", "/api/me"],
 };

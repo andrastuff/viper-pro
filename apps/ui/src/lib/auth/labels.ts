@@ -14,13 +14,26 @@ export const authId = {
   summaryTitle: "Hampir selesai", summaryOwner: "Akun", summaryModel: "Model", summaryDatabase: "Database",
   summaryPython: "Python", ready: "siap", unavailable: "tidak tersedia",
   checkingKey: "Memeriksa API key ke penyedia…", resumed: "Melanjutkan setup yang belum selesai.",
+  skipModel: "Lewati, atur sendiri di .env",
+  skipHint: "Bisa dilewati: isi API key (mis. ANTHROPIC_API_KEY) di file .env folder Viper Pro, lalu jalankan ulang launcher. Chat baru bisa menjawab setelah key tersedia.",
+  modelSkipped: "Belum diatur (.env)",
+  summaryRole: "Peran", roleOwner: "Pemilik (super user)",
+  termsTitle: "Sebelum mulai, pahami hal berikut",
+  termsItems: [
+    "Anda adalah pemilik: Viper berjalan dengan akses penuh atas nama Anda di komputer ini.",
+    "Viper dapat menjalankan perintah, membaca, membuat, dan mengubah file di komputer ini.",
+    "Tindakan berisiko meminta persetujuan Anda dulu; periksa sebelum menyetujui.",
+    "Pesan dan file yang Anda kirim diproses oleh penyedia model AI yang Anda pilih.",
+  ],
+  termsAccept: "Saya memahami dan menyetujui hal di atas.",
+  start: "Mulai dengan Viper", termsRequired: "Centang persetujuan untuk mulai.",
   loginTitle: "Masuk ke Viper Pro", loginSubmit: "Masuk", loginFailed: "Email atau password salah.",
   continueSetup: "Akun sudah dibuat. Masuk untuk melanjutkan setup.",
   tooMany: (seconds: number) => `Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil(seconds / 60)} menit.`,
   sessionEnded: "Sesi berakhir. Silakan masuk kembali.", serverDown: "Server Viper Pro belum bisa dihubungi. Pastikan launcher berjalan.",
   setupDone: "Viper Pro sudah disiapkan. Silakan masuk.", genericError: "Terjadi kesalahan. Coba lagi.",
 };
-export type AuthLabels = { readonly [K in keyof typeof authId]: (typeof authId)[K] };
+export type AuthLabels = { readonly [K in keyof typeof authId]: (typeof authId)[K] extends string[] ? readonly string[] : (typeof authId)[K] };
 
 export const authEn: AuthLabels = {
   setupTitle: "Welcome to Viper Pro", setupSubtitle: "Set up the owner account and the AI model. You only do this once.",
@@ -37,6 +50,19 @@ export const authEn: AuthLabels = {
   summaryTitle: "Almost done", summaryOwner: "Account", summaryModel: "Model", summaryDatabase: "Database",
   summaryPython: "Python", ready: "ready", unavailable: "unavailable",
   checkingKey: "Checking the API key with the provider…", resumed: "Continuing the unfinished setup.",
+  skipModel: "Skip, set it up in .env myself",
+  skipHint: "You can skip this: put the API key (e.g. ANTHROPIC_API_KEY) in the .env file of the Viper Pro folder, then restart the launcher. The chat answers once a key is available.",
+  modelSkipped: "Not set (.env)",
+  summaryRole: "Role", roleOwner: "Owner (super user)",
+  termsTitle: "Before you start, please understand",
+  termsItems: [
+    "You are the owner: Viper runs with full access on your behalf on this computer.",
+    "Viper can run commands and read, create and change files on this computer.",
+    "Risky actions ask for your approval first; check them before approving.",
+    "Messages and files you send are processed by the AI model provider you chose.",
+  ],
+  termsAccept: "I understand and agree to the above.",
+  start: "Start with Viper", termsRequired: "Tick the agreement to start.",
   loginTitle: "Sign in to Viper Pro", loginSubmit: "Sign in", loginFailed: "Wrong email or password.",
   continueSetup: "The account exists. Sign in to continue the setup.",
   tooMany: (seconds: number) => `Too many attempts. Try again in ${Math.ceil(seconds / 60)} min.`,

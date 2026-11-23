@@ -10,9 +10,17 @@ import type { Account } from "./store.js";
  */
 export const ONBOARDING_ROUTES = ["/api/pro/onboarding", "/api/pro/onboarding/model", "/api/pro/onboarding/complete"] as const;
 
-const modelBody = z.object({ provider: z.string(), model: z.string().min(1).max(100), effort: z.string().optional(),
-  apiKey: z.string().trim().min(8).max(500).optional() }).strict();
-const completeBody = z.object({ displayName: z.string().trim().min(1).max(80) }).strict();
+const modelBody = z.union([
+  z.object({ provider: z.string(), model: z.string().min(1).max(100), effort: z.string().optional(), apiKey: z.string().trim().min(8).max(500).optional() }).strict(),
+  // Skip: the owner sets the provider and key in .env later; the chat then reports the model as not configured.
+  z.object({ skip: z.literal(true) }).strict(),
+]);
+/**
+ * What the owner acknowledges before the first chat. The version is stored with the acceptance, so a changed text can
+ * be asked again later. The wording lives in the UI (apps/ui src/lib/auth/labels.ts, termsItems).
+ */
+export const TERMS_VERSION = "2026-11-23";
+const completeBody = z.object({ displayName: z.string().trim().min(1).max(80), acceptedTerms: z.literal(TERMS_VERSION) }).strict();
 
 /** The signed-in owner who still has onboarding to do, or a reply already sent. */
 async function onboardingAccount(request: FastifyRequest, reply: FastifyReply, deps: AuthRouteDeps): Promise<Account | undefined> {
@@ -35,7 +43,7 @@ function onboardingState(account: Account, deps: AuthRouteDeps) {
   const catalog = deps.models.getCatalog();
   return { step: account.onboardingStep ?? "model", account: publicAccount(account),
     suggestedName: deps.codeRequired ? account.displayName : deps.suggestedName ?? account.displayName,
-    keys: keyStatus(), current: catalog.current,
+    keys: keyStatus(), current: catalog.current, modelConfigured: deps.models.configured(), termsVersion: TERMS_VERSION,
     providers: catalog.providers.map(p => ({ id: p.id, name: p.name, models: p.models.map(m => ({ id: m.id, name: m.name, badge: m.badge })) })),
     health: { database: deps.database, python: deps.python } };
 }
@@ -47,6 +55,7 @@ async function saveModel(request: FastifyRequest, reply: FastifyReply, deps: Aut
   if (account.onboarded) return fail(reply, 409, "ONBOARDING_DONE", "Setup is already complete.");
   const body = modelBody.safeParse(request.body);
   if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));
+  if ("skip" in body.data) { await deps.store.setOnboardingStep(account.id, "profile"); return { step: "profile", skipped: true }; }
   const model = await checkModel(body.data, deps);
   if ("error" in model) return fail(reply, 400, model.error, model.message);
   if (body.data.apiKey) await storeKey(deps.store, deps.box, model.provider, body.data.apiKey);
@@ -64,6 +73,7 @@ async function complete(request: FastifyRequest, reply: FastifyReply, deps: Auth
   if (account.onboardingStep !== "profile") return fail(reply, 409, "STEP_ORDER", "Choose the AI model first.");
   const body = completeBody.safeParse(request.body);
   if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));
+  await deps.store.saveSetting(`terms.${account.id}`, JSON.stringify({ version: body.data.acceptedTerms, acceptedAt: new Date().toISOString() }));
   await deps.store.completeOnboarding(account.id, body.data.displayName);
   console.log(JSON.stringify({ event: "viper_pro_onboarding_complete", email: account.email }));
   return { step: "done" };

@@ -11,7 +11,7 @@ import { AuthShell, FormError } from "./AuthShell";
 import { AccountStep, ModelStep, ProfileStep, StepIndicator, type SetupForm } from "./SetupSteps";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const EMPTY: SetupForm = { code: "", email: "", password: "", confirm: "", provider: "", model: "", apiKey: "", displayName: "" };
+const EMPTY: SetupForm = { code: "", email: "", password: "", confirm: "", provider: "", model: "", apiKey: "", displayName: "", skipped: false, accepted: false };
 const go = (path: string) => window.location.assign(new URL(path, window.location.origin).toString());
 const CONTINUE_LOGIN = "/login?reason=continue&next=%2Fsetup";
 
@@ -70,32 +70,49 @@ function useSetupWizard(t: AuthLabels) {
     });
   }, [change, resume, t]);
 
-  const submitStep = useStepActions({ form, state, codeRequired, t, resume, setStep, setError, setNotice });
-  const next = async () => { setBusy(true); setError(null); await submitStep(step); setBusy(false); };
-  return { form, step, state, codeRequired, busy, error, notice, change, next };
+  const submitStep = useStepActions({ form, state, codeRequired, t, resume, setStep, setError, setNotice, change });
+  const run = async (action: number | "skip") => { setBusy(true); setError(null); await submitStep(action); setBusy(false); };
+  return { form, step, state, codeRequired, busy, error, notice, change, next: () => run(step), skip: () => run("skip") };
 }
 
 interface StepDeps {
   readonly form: SetupForm; readonly state: OnboardingState | null; readonly codeRequired: boolean; readonly t: AuthLabels;
   readonly resume: (token: string, resumed: boolean) => Promise<void>;
   readonly setStep: (step: number) => void; readonly setError: (error: string | null) => void; readonly setNotice: (notice: string | null) => void;
+  readonly change: (patch: Partial<SetupForm>) => void;
 }
 
-/** What "Next" does on each step: validate, save on the server, move on. */
+/** What "Next" (or "skip") does on each step: validate, save on the server, move on. */
 function useStepActions(deps: StepDeps) {
-  return async (step: number) => {
-    const { form, t } = deps;
+  return async (action: number | "skip") => {
     const token = readBrowserToken() ?? "";
-    if (step === 0) return createAccount(deps);
-    if (step === 1 && deps.state) {
-      const problem = modelError(form, deps.state, t); if (problem) return deps.setError(problem);
-      const saved = await saveModel(token, { provider: form.provider, model: form.model, ...(form.apiKey ? { apiKey: form.apiKey } : {}) });
-      return saved.ok ? deps.setStep(2) : deps.setError(failureMessage(saved, t));
-    }
-    if (!form.displayName.trim()) return deps.setError(t.displayNameRequired);
-    const done = await completeOnboarding(token, form.displayName.trim());
-    return done.ok ? go("/chat") : deps.setError(failureMessage(done, t));
+    if (action === 0) return createAccount(deps);
+    if (action === "skip") return skipModel(token, deps);
+    if (action === 1 && deps.state) return chooseModel(token, deps);
+    return finish(token, deps);
   };
+}
+
+async function chooseModel(token: string, deps: StepDeps) {
+  const { form, t } = deps;
+  const problem = modelError(form, deps.state!, t); if (problem) return deps.setError(problem);
+  const saved = await saveModel(token, { provider: form.provider, model: form.model, ...(form.apiKey ? { apiKey: form.apiKey } : {}) });
+  if (!saved.ok) return deps.setError(failureMessage(saved, deps.t));
+  deps.change({ skipped: false }); deps.setStep(2);
+}
+
+async function skipModel(token: string, deps: StepDeps) {
+  const saved = await saveModel(token, { skip: true });
+  if (!saved.ok) return deps.setError(failureMessage(saved, deps.t));
+  deps.change({ skipped: true, apiKey: "" }); deps.setStep(2);
+}
+
+async function finish(token: string, deps: StepDeps) {
+  const { form, t } = deps;
+  if (!form.displayName.trim()) return deps.setError(t.displayNameRequired);
+  if (!form.accepted) return deps.setError(t.termsRequired);
+  const done = await completeOnboarding(token, form.displayName.trim(), deps.state?.termsVersion ?? "");
+  return done.ok ? go("/chat") : deps.setError(failureMessage(done, t));
 }
 
 async function createAccount(deps: StepDeps) {
@@ -125,7 +142,8 @@ function StepBody({ wizard, t }: { readonly wizard: ReturnType<typeof useSetupWi
   const { form, step, change, state } = wizard;
   if (step === 0) return <AccountStep form={form} change={change} t={t} showCode={wizard.codeRequired} />;
   if (!state) return null;
-  return step === 1 ? <ModelStep form={form} change={change} t={t} state={state} /> : <ProfileStep form={form} change={change} t={t} state={state} />;
+  return step === 1 ? <ModelStep form={form} change={change} t={t} state={state} onSkip={() => void wizard.skip()} busy={wizard.busy} />
+    : <ProfileStep form={form} change={change} t={t} state={state} />;
 }
 
 function WizardForm({ wizard, t }: { readonly wizard: ReturnType<typeof useSetupWizard>; readonly t: AuthLabels }) {
@@ -136,7 +154,7 @@ function WizardForm({ wizard, t }: { readonly wizard: ReturnType<typeof useSetup
       <StepBody wizard={wizard} t={t} />
       {busy && step === 1 && form.apiKey ? <p className="text-sm text-muted-foreground">{t.checkingKey}</p> : null}
       <FormError message={wizard.error} />
-      <Button type="submit" className="w-full" disabled={busy}>{busy ? t.working : step < 2 ? t.next : t.finish}</Button>
+      <Button type="submit" className="w-full" disabled={busy || (step === 2 && !form.accepted)}>{busy ? t.working : step < 2 ? t.next : t.start}</Button>
     </form>
   );
 }

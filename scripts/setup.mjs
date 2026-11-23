@@ -51,12 +51,14 @@ function prepareEnv() {
   const env = readEnv();
   const provider = (env.VIPER_MODEL_PROVIDER || "anthropic").toLowerCase();
   const keyName = { anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY" }[provider] ?? "ANTHROPIC_API_KEY";
-  const missing = [["VIPER_DB_HOST", "database host"], ["VIPER_DB_NAME", "database name"], ["VIPER_DB_USER", "database user"], [keyName, `API key for ${provider}`]]
+  const missing = [["VIPER_DB_HOST", "database host"], ["VIPER_DB_NAME", "database name"], ["VIPER_DB_USER", "database user"]]
     .filter(([key]) => !env[key]);
   if (missing.length) {
     fail(`Fill these in ${ENV_FILE} and run setup again:\n${missing.map(([key, what]) => `    ${key}  (${what})`).join("\n")}`);
   }
-  ok(`.env complete (model provider: ${provider})`);
+  // The model API key is optional here: the setup wizard asks for it (stored encrypted), or it can go in .env later.
+  if (env[keyName]) ok(`.env complete (model provider: ${provider}, API key in .env)`);
+  else ok(`.env ready; the ${provider} API key will be asked in the setup wizard (or set ${keyName} in .env)`);
   return env;
 }
 

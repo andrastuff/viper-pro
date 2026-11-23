@@ -21,7 +21,7 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   if (!(await accounts.owner())) await setupCode();
   const limiter = new LoginLimiter();
   return {
-    register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel">) {
+    register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured">) {
       registerAuthRoutes(app, { store: accounts, box, codes, limiter, models, setupCode,
         python: config.workspacePython.enabled, database: "postgres", codeRequired: setupExposed(config), suggestedName: osUserName() });
     },

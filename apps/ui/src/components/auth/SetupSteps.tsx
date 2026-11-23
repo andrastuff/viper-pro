@@ -10,6 +10,8 @@ import { Field } from "./AuthShell";
 export interface SetupForm {
   code: string; email: string; password: string; confirm: string;
   provider: string; model: string; apiKey: string; displayName: string;
+  /** Model step skipped (key goes in .env later); risk acknowledgement ticked on the last step. */
+  skipped: boolean; accepted: boolean;
 }
 type Change = (patch: Partial<SetupForm>) => void;
 interface StepProps { readonly form: SetupForm; readonly change: Change; readonly t: AuthLabels }
@@ -53,8 +55,8 @@ function keyHint(state: string, t: AuthLabels): string {
   return state === "saved" ? t.keySaved : t.apiKeyHint;
 }
 
-/** Step 2: provider, model and API key (optional when the server already has one). */
-export function ModelStep({ form, change, t, state }: StepProps & { readonly state: OnboardingState }) {
+/** Step 2: provider, model and API key (optional when the server already has one); can be skipped for .env. */
+export function ModelStep({ form, change, t, state, onSkip, busy }: StepProps & { readonly state: OnboardingState; readonly onSkip: () => void; readonly busy: boolean }) {
   const providers = state.providers ?? [];
   const models = providers.find((p) => p.id === form.provider)?.models ?? [];
   const keyState = state.keys?.[form.provider] ?? "missing";
@@ -75,11 +77,16 @@ export function ModelStep({ form, change, t, state }: StepProps & { readonly sta
       </label>
       <Field label={t.apiKey} type="password" reveal={{ show: t.showPassword, hide: t.hidePassword }} value={form.apiKey}
         onChange={(e) => change({ apiKey: e.target.value.trim() })} autoComplete="off" hint={keyHint(keyState, t)} required={keyState === "missing"} />
+      <div className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+        <p>{t.skipHint}</p>
+        <button type="button" onClick={onSkip} disabled={busy} className="mt-1 font-medium text-foreground underline underline-offset-4 disabled:opacity-60">{t.skipModel}</button>
+      </div>
     </div>
   );
 }
 
-function modelLabel(form: SetupForm, state: OnboardingState): string {
+function modelLabel(form: SetupForm, state: OnboardingState, t: AuthLabels): string {
+  if (form.skipped || state.modelConfigured === false) return t.modelSkipped;
   const provider = state.providers?.find((p) => p.id === form.provider);
   const model = provider?.models.find((m) => m.id === form.model);
   return `${provider?.name ?? form.provider} · ${model?.name ?? form.model}`;
@@ -88,7 +95,8 @@ function modelLabel(form: SetupForm, state: OnboardingState): string {
 export function summaryRows(form: SetupForm, t: AuthLabels, state: OnboardingState): readonly [string, string][] {
   return [
     [t.summaryOwner, state.account.email ?? form.email],
-    [t.summaryModel, modelLabel(form, state)],
+    [t.summaryRole, t.roleOwner],
+    [t.summaryModel, modelLabel(form, state, t)],
     [t.summaryDatabase, `${state.health?.database ?? "?"} · ${t.ready}`],
     [t.summaryPython, state.health?.python ? t.ready : t.unavailable],
   ];
@@ -109,6 +117,21 @@ export function ProfileStep({ form, change, t, state }: StepProps & { readonly s
           ))}
         </dl>
       </div>
+      <Terms form={form} change={change} t={t} />
     </div>
+  );
+}
+
+/** Risk acknowledgement: what Viper may do as the owner. Ticking it enables "Start with Viper". */
+function Terms({ form, change, t }: StepProps) {
+  return (
+    <fieldset className="space-y-2 rounded-lg border border-border p-3 text-sm">
+      <legend className="px-1 font-medium">{t.termsTitle}</legend>
+      <ul className="list-disc space-y-1 pl-5 text-muted-foreground">{t.termsItems.map((item) => <li key={item}>{item}</li>)}</ul>
+      <label className="flex items-start gap-2 pt-1 font-medium">
+        <input type="checkbox" checked={form.accepted} onChange={(e) => change({ accepted: e.target.checked })} className="mt-0.5 size-4 accent-[var(--brand-viper)]" />
+        {t.termsAccept}
+      </label>
+    </fieldset>
   );
 }

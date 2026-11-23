@@ -23,6 +23,10 @@ export interface OnboardingState {
   readonly current?: { readonly provider: string; readonly model: string; readonly effort: string };
   readonly providers?: readonly ProviderChoice[];
   readonly health?: { readonly database: string; readonly python: boolean };
+  /** The active provider has an API key (false after a skipped model step until .env has one). */
+  readonly modelConfigured?: boolean;
+  /** Version of the risk acknowledgement the last step must accept. */
+  readonly termsVersion?: string;
 }
 export type Failure = { readonly ok: false; readonly code: string; readonly message: string; readonly retryAfterSeconds?: number };
 export type AuthResult =
@@ -67,10 +71,10 @@ async function credential(path: string, body: unknown, fetcher: typeof fetch): P
 export const submitSetup = (input: { code?: string; email: string; password: string }, fetcher: typeof fetch = fetch) => credential("/api/pro/setup", input, fetcher);
 export const signIn = (email: string, password: string, fetcher: typeof fetch = fetch) => credential("/api/pro/auth/login", { email, password }, fetcher);
 export const fetchOnboarding = (token: string, fetcher: typeof fetch = fetch) => request<OnboardingState>("GET", "/api/pro/onboarding", token, undefined, fetcher);
-export const saveModel = (token: string, model: { provider: string; model: string; apiKey?: string }, fetcher: typeof fetch = fetch) =>
+export const saveModel = (token: string, model: { provider: string; model: string; apiKey?: string } | { skip: true }, fetcher: typeof fetch = fetch) =>
   request<{ step: string }>("POST", "/api/pro/onboarding/model", token, model, fetcher);
-export const completeOnboarding = (token: string, displayName: string, fetcher: typeof fetch = fetch) =>
-  request<{ step: string }>("POST", "/api/pro/onboarding/complete", token, { displayName }, fetcher);
+export const completeOnboarding = (token: string, displayName: string, acceptedTerms: string, fetcher: typeof fetch = fetch) =>
+  request<{ step: string }>("POST", "/api/pro/onboarding/complete", token, { displayName, acceptedTerms }, fetcher);
 
 export async function signOut(token: string | null, fetcher: typeof fetch = fetch): Promise<void> {
   if (token) await request("POST", "/api/pro/auth/logout", token, undefined, fetcher);

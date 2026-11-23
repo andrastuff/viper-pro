@@ -8,7 +8,7 @@ import type { Account, AuthStore } from "./store.js";
 
 export interface AuthRouteDeps {
   readonly store: AuthStore; readonly box: SecretBox; readonly codes: SetupCodes; readonly limiter: LoginLimiter;
-  readonly models: Pick<DynamicModelManager, "getCatalog" | "selectModel">;
+  readonly models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured">;
   readonly setupCode: () => Promise<void>; readonly python: boolean; readonly database: string;
   /** UI or core reachable from the network: the terminal setup code must prove local access. */
   readonly codeRequired: boolean;

@@ -68,7 +68,7 @@ export function parseAppConfig(env: Environment = process.env) {
     evolution: parseEvolutionConfig(env),
     listen: { host: env.VIPER_PRO_LISTEN_HOST?.trim() || "0.0.0.0", port: integer(env, "VIPER_PRO_PORT", 4400, 1, 65535) },
     mcpPort: integer(env, "VIPER_PRO_MCP_PORT", 4401, 0, 65535),
-    database: parseDatabaseConfig(env), model: parseProModelConfig(env), cursorSecret: cursorSecret(env),
+    database: parseDatabaseConfig(env), model: modelConfigOrMissingKey(env), cursorSecret: cursorSecret(env),
     safeMode: flag(env, "VIPER_SAFE_MODE", true), userMemory: flag(env, "VIPER_USER_MEMORY_ENABLED", true),
     proceduresEnabled: flag(env, "VIPER_PROCEDURES_ENABLED", true),
     /** Global: containers mandatory everywhere (VIPER_SANDBOX_MODE=docker-required). Workspaces refine this per role. */
@@ -104,3 +104,14 @@ function runLimits(env: Environment) {
     maxCorrections: integer(env, "VIPER_RUN_MAX_CORRECTIONS", 50, 1, 1000),
   };
 }
+
+/**
+ * Model settings for the start-up binding. A missing provider API key is not fatal: the key can be entered in the
+ * setup wizard (PLAN-AUTH-ONBOARDING) or added to .env later; until then model calls fail with "not configured".
+ */
+function modelConfigOrMissingKey(env: Environment) {
+  const provider = env.VIPER_MODEL_PROVIDER?.trim().toLowerCase() || "anthropic";
+  const keyName = provider === "gemini" ? "GEMINI_API_KEY" : provider === "openai" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY";
+  return parseProModelConfig(env[keyName]?.trim() ? env : { ...env, [keyName]: MODEL_KEY_NOT_CONFIGURED });
+}
+export const MODEL_KEY_NOT_CONFIGURED = "not-configured";

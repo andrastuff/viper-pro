@@ -65,6 +65,8 @@ function validateEffortSelection(effort: string | undefined, current: SupportedE
   return { ok: true, effort: eff };
 }
 
+const KEY_NAMES: Readonly<Record<SupportedProvider, string>> = { anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY" };
+
 export class DynamicModelManager {
   private activeProvider: SupportedProvider;
   private activeModel: string;
@@ -82,9 +84,15 @@ export class DynamicModelManager {
     this.currentBinding = this.instantiateBinding(this.activeProvider, this.activeModel);
   }
 
+  /** Provider API key present for the active provider (false = model calls fail until a key is set). */
+  public configured(): boolean { return Boolean(process.env[KEY_NAMES[this.activeProvider]]?.trim()); }
+
   private instantiateBinding(provider: SupportedProvider, model: string): ModelBinding {
+    const keyName = KEY_NAMES[provider];
     const virtualEnv: Record<string, string | undefined> = {
       ...process.env,
+      // No key yet (set in the setup wizard or .env later): bind anyway; calls fail as unauthenticated until then.
+      ...(process.env[keyName]?.trim() ? {} : { [keyName]: "not-configured" }),
       VIPER_MODEL_PROVIDER: provider,
       ...(provider === "gemini" ? { VIPER_GEMINI_MODEL: model } : {}),
       ...(provider === "anthropic" ? { VIPER_MODEL: model } : {}),

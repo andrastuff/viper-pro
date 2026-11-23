@@ -3,6 +3,8 @@
   "private": true,
   "description": "Viper Pro monorepo: apps/core (agent host on viper-engine) and apps/ui (web UI).",
   "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "node scripts/dev.mjs",
     "install:all": "npm --prefix apps/core ci && npm --prefix apps/ui ci",
     "setup:python": "npm --prefix apps/core run setup:python",
     "db:up": "docker compose -f apps/core/compose.yaml --env-file .env up -d",

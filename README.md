@@ -15,23 +15,27 @@ here as a `.tgz` in `apps/core/vendor/`.
 | `.env` | The one config file for both apps, split into a CORE and a UI section. Not tracked. Template: `.env.example`. |
 | `.viper/`, `.venv/`, `output/`, `projects/`, `artifacts/` | Runtime data at the root (not tracked). Core puts it here automatically (or at `VIPER_PRO_WORKSPACE_ROOT`). |
 
-## Run (development)
+## Run
 
-Requires Node 22+, Python 3.13 (skills) and PostgreSQL (your own, or `npm run db:up`, which needs Docker).
+Requires Node 22.16+, PostgreSQL (your own; `npm run db:up` only for Docker installs) and Python 3.13 for skills
+(optional). SQLite as the zero-config default is planned (`PLAN-SQLITE.md`).
 
-```powershell
-cd D:\Development\App\viper-pro      # uppercase drive letter: Vitest on Windows needs it
-npm run install:all                   # npm ci in apps/core and apps/ui
-copy .env.example .env                # first time only, then fill in the CORE and UI sections
-npm run db:up                         # optional: PostgreSQL in Docker, matching the .env.example values
-npm run db:migrate
-npm run setup:python                  # .venv at the repo root for skills
-npm run dev:core                      # http://127.0.0.1:4400
-npm run dev:ui                        # http://localhost:3100 (reads the same root .env)
-```
+| OS | Start |
+| --- | --- |
+| Windows | double-click `launch-windows.cmd` (or `powershell -ExecutionPolicy Bypass -File .\launch-windows.ps1`) |
+| macOS / Linux | `./launch.sh` |
+| Any (npm) | `npm run dev` |
+
+The first start runs `npm run setup` by itself: installs dependencies, creates `.env` from `.env.example` with a
+generated secret, checks PostgreSQL and creates the database, applies migrations, prepares the Python `.venv`.
+If something is missing (database settings, model API key) it stops and lists exactly what to fill in `.env`.
+Then core (:4400) and UI (:3100) start in one terminal and the browser opens `http://localhost:3100/chat`.
+Ctrl+C stops both. Add `--no-open` to skip the browser. Every setup step is skipped when already done, so
+`npm run setup` is safe to repeat (e.g. after `git pull`).
 
 | Command | What |
 | --- | --- |
+| `npm run setup` | Setup only (idempotent). `-- --force` reinstalls dependencies. |
 | `npm run check` | Core checks + UI typecheck, lint **and tests**. Needs the local test files (not in git, PLAN-MONOREPO K4). |
 | `npm run check:static` | Same without tests: for a fresh clone or CI. |
 | `npm run build` | Builds both apps. |

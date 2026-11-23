@@ -274,8 +274,10 @@ tidak terpengaruh karena tidak pernah dipindah (K1).
 1. Docker satu perintah: Dockerfile `apps/core` (Node + Python + Chromium), `compose.yaml` root (postgres + core + ui),
    `.env.example` root, password admin pertama di log.
 2. `compose.host.yml` opsional (akses `docker.sock`/folder host, dengan peringatan setara root).
-3. Launcher host: `launch-windows.ps1` / `launch.sh` (deps, DB via Docker atau yang sudah ada, migrasi, service
-   pm2/NSSM/systemd, `-Update`).
+3. ~~Launcher host~~ **SELESAI 2026-11-23 (dev)**: `launch-windows.cmd`/`.ps1`, `launch.sh`, `npm run setup` (idempoten:
+   deps, `.env` + secret, cek/buat database PostgreSQL, migrasi, `.venv`) dan `npm run dev` (core + UI dalam satu
+   terminal, pakai ulang server yang sudah jalan, buka browser, Ctrl+C mematikan seluruh pohon proses). Sisa: mode
+   service (pm2/NSSM/systemd) dan `-Update` untuk instalasi produksi.
 4. Login standalone sebagai default instalasi publik (`STANDALONE_AUTH=true`); SSO launchpad tetap opsi.
 5. `skills/` ke root + `VIPER_SKILLS_DIR`; kode bersama ke `packages/`.
 6. Backend eksekusi SSH untuk mengelola server lain (pengganti rancangan viper-node).

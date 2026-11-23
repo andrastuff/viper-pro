@@ -1,6 +1,7 @@
 # PLAN-MONOREPO: menyatukan viper-pro dan viper-ui
 
-Status: PROPOSED (Viper, 2026-11-23). Pemilik: belum ditentukan.
+Status: **FASE 0–4 DIKERJAKAN 2026-11-23 (Claude)** di branch `chore/monorepo`; menunggu review pemilik untuk merge ke
+`main` + tag `monorepo-v1` (Fase 4 langkah 4). Disusun oleh Viper.
 Fokus dokumen ini hanya **menyatukan repo**. Docker satu perintah, launcher host, login standalone dan
 pemindahan `skills/` ke root adalah fase lanjutan (lihat bagian terakhir), bukan bagian dari pekerjaan ini.
 

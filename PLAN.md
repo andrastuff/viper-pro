@@ -2,6 +2,10 @@
 
 > **Vision**: An enterprise-grade, polyglot autonomous AI agent engineered to decisively outperform Nous Research Hermes by combining safe, sandboxed OS & Python simulation execution with durable state machines, procedural memory, self-evolving skills, time-travel debugging, and transactional PostgreSQL checkpointing.
 
+> **Monorepo (2026-11-23):** core code paths in this plan (`src/...`, `scripts/...`, `tests/...`, `skills/...`) are
+> relative to `apps/core/`; the web UI is `apps/ui/`. Runtime data and `.env` stay at the repo root. See
+> `PLAN-MONOREPO.md` and `README.md`.
+
 ---
 
 ## 1. Executive Summary

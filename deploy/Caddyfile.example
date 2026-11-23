@@ -1,0 +1,35 @@
+# Viper Pro on your own domain with Caddy (automatic HTTPS).
+#
+# 1. Keep the UI and core on loopback (the defaults):  VIPER_UI_HOST=127.0.0.1 and core on 127.0.0.1:4400.
+#    Only the UI (port 3100) is put behind the proxy. Core is never exposed; the UI forwards /viper-api to it.
+# 2. In the root .env set the public address, so the first-run setup always asks for the terminal setup code:
+#      VIPER_PUBLIC_URL=https://viper.example.com
+# 3. Replace viper.example.com below, then: caddy run --config Caddyfile
+#
+# What Viper Pro needs from the proxy:
+# - Host and X-Forwarded-Proto unchanged (Caddy does this): the session cookie becomes __Host-viper_session with Secure,
+#   and the same-origin check on sign-in compares Origin with Host.
+# - X-Forwarded-For with the visitor address (Caddy sets it): per-visitor login limit, setup-code detection.
+# - No response buffering for /viper-api/*: chat streams (Server-Sent Events) must reach the browser immediately.
+
+viper.example.com {
+	# No `encode` here: compressing the chat event stream would hold it back. Static assets are small and cached.
+	reverse_proxy 127.0.0.1:3100 {
+		flush_interval -1
+		# Long agent runs keep one stream open.
+		transport http {
+			read_timeout 1h
+		}
+	}
+
+	# Sign-in and setup: an extra brake in front of core's own limit (5 failures / 15 min per email and per address).
+	# Requires the caddy-ratelimit plugin; remove this block when it is not installed.
+	# @auth path /api/auth/*
+	# rate_limit @auth {
+	# 	zone auth {
+	# 		key {remote_host}
+	# 		events 20
+	# 		window 1m
+	# 	}
+	# }
+}

@@ -9,6 +9,7 @@ import { AboutSection, ProfileSection, SecuritySection } from "@/components/sett
 import { DataSection, GeneralSection, HostModelSection, MemorySection } from "@/components/settings/AppSections";
 import { ModelSection } from "@/components/settings/ModelSection";
 import { TokensSection } from "@/components/settings/TokensSection";
+import { SessionsSection } from "@/components/settings/SessionsSection";
 import { accountApi, type AccountView } from "@/lib/auth/account-api";
 import { standaloneAuth } from "@/lib/auth/session";
 import { isMultiModelEnabled } from "@/lib/edition";
@@ -136,7 +137,7 @@ function Panel({ tab, account, setAccount, reload }: {
     case "general": return <GeneralSection />;
     case "data": return <DataSection />;
     case "memory": return <MemorySection />;
-    case "security": return <SecuritySection />;
+    case "security": return <div className="grid gap-5"><SecuritySection /><SessionsSection /></div>;
     case "tokens": return <TokensSection />;
     default: return <AccountPanel tab={tab} account={account} setAccount={setAccount} reload={reload} />;
   }

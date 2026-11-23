@@ -41,6 +41,8 @@ const loopbackHost = (host: string) => host === "localhost" || host === "::1" ||
  * request headers: X-Forwarded-For can be supplied by the client and Next keeps it.
  */
 export function setupExposed(config: AppConfig, env: NodeJS.ProcessEnv = process.env): boolean {
+  const publicUrl = env.VIPER_PUBLIC_URL?.trim();
+  if (publicUrl) { try { if (!loopbackHost(new URL(publicUrl).hostname)) return true; } catch { return true; } }
   return !loopbackHost(env.VIPER_UI_HOST?.trim() || "127.0.0.1") || !loopbackHost(config.listen.host);
 }
 

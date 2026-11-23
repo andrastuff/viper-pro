@@ -129,16 +129,38 @@ export class AuthStore {
   }
 
   /** API tokens of an account (label, created, last used); the token itself is never readable again. */
-  async apiTokens(accountId: string) {
+  apiTokens(accountId: string) { return this.credentials(accountId, "api"); }
+  revokeApiToken(accountId: string, idPrefix: string) { return this.revokeCredential(accountId, "api", idPrefix); }
+
+  /** Signed-in browsers (unexpired sessions); `current` marks the one holding `currentToken`. */
+  async sessions(accountId: string, currentToken: string) {
+    const current = tokenDigest(currentToken).slice(0, 12);
+    return (await this.credentials(accountId, "session")).map(session => ({ ...session, current: session.id === current }));
+  }
+
+  /** Signs out one browser session; never the caller's own (that is sign-out). */
+  revokeSession(accountId: string, idPrefix: string, currentToken: string) {
+    return idPrefix === tokenDigest(currentToken).slice(0, 12) ? Promise.resolve(0) : this.revokeCredential(accountId, "session", idPrefix);
+  }
+
+  /** Signs out every other browser session of the account. */
+  async revokeOtherSessions(accountId: string, currentToken: string): Promise<number> {
+    const result = await this.pool.query(`UPDATE viper_pro.credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'session'
+      AND revoked_at IS NULL AND token_sha256 <> $3`, [accountId, new Date(this.now()), tokenDigest(currentToken)]);
+    return result.rowCount ?? 0;
+  }
+
+  private async credentials(accountId: string, kind: CredentialKind) {
     const result = await this.pool.query(`SELECT left(token_sha256, 12) AS id, label, created_at, last_used_at FROM viper_pro.credentials
-      WHERE account_id = $1 AND kind = 'api' AND revoked_at IS NULL ORDER BY created_at`, [accountId]);
+      WHERE account_id = $1 AND kind = $2 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $3) ORDER BY created_at`,
+      [accountId, kind, new Date(this.now())]);
     return result.rows.map(row => ({ id: String(row.id), label: row.label as string | null, createdAt: row.created_at as Date, lastUsedAt: row.last_used_at as Date | null }));
   }
 
-  async revokeApiToken(accountId: string, idPrefix: string): Promise<number> {
+  private async revokeCredential(accountId: string, kind: CredentialKind, idPrefix: string): Promise<number> {
     if (!/^[a-f0-9]{12}$/.test(idPrefix)) return 0;
-    const result = await this.pool.query(`UPDATE viper_pro.credentials SET revoked_at = $3 WHERE account_id = $1 AND kind = 'api'
-      AND left(token_sha256, 12) = $2 AND revoked_at IS NULL`, [accountId, idPrefix, new Date(this.now())]);
+    const result = await this.pool.query(`UPDATE viper_pro.credentials SET revoked_at = $4 WHERE account_id = $1 AND kind = $2
+      AND left(token_sha256, 12) = $3 AND revoked_at IS NULL`, [accountId, kind, idPrefix, new Date(this.now())]);
     return result.rowCount ?? 0;
   }
 

@@ -19,6 +19,7 @@ export interface AccountView {
   readonly about: { readonly database: string; readonly python: boolean };
 }
 export interface ApiToken { readonly id: string; readonly label: string | null; readonly createdAt: string; readonly lastUsedAt: string | null }
+export interface BrowserSession extends ApiToken { readonly current: boolean }
 export type Result<T> = { readonly ok: true; readonly data: T } | Failure;
 
 const base = () => (process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api").replace(/\/$/, "");
@@ -44,6 +45,9 @@ export const accountApi = {
   tokens: () => call<{ tokens: ApiToken[] }>("GET", "/tokens"),
   createToken: (label: string) => call<{ token: string; label: string }>("POST", "/tokens", { label }),
   revokeToken: (id: string) => call<void>("DELETE", `/tokens/${encodeURIComponent(id)}`),
+  sessions: () => call<{ sessions: BrowserSession[] }>("GET", "/sessions"),
+  revokeSession: (id: string) => call<void>("DELETE", `/sessions/${encodeURIComponent(id)}`),
+  revokeOtherSessions: () => call<{ revoked: number }>("POST", "/sessions/revoke-others", {}),
   acceptTerms: (version: string) => call<{ terms: { accepted: true } }>("POST", "/terms", { version }),
   saveModel: (input: { provider: string; model: string; effort?: string; apiKey?: string }) =>
     call<{ current: AccountView["model"]["current"] }>("POST", "/model", input),

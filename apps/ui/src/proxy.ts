@@ -1,10 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { guardChatRequest } from "@/lib/auth/guard";
 import { launchpadConfig, standaloneAuth } from "@/lib/auth/session";
-import { sameOrigin, sessionToken } from "@/lib/auth/session-cookie";
+import { remoteVisitor, sameOrigin, sessionToken } from "@/lib/auth/session-cookie";
 import { setupNeeded } from "@/lib/auth/setup-check";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+/** Sign-in and setup only through /api/auth/* (which sets the HttpOnly cookie and tells core who the visitor is). */
+const CREDENTIAL_ROUTES = new Set(["/viper-api/api/pro/setup", "/viper-api/api/pro/auth/login"]);
 
 /** Next.js 16 Proxy (formerly middleware): sign-in guard for app pages, session injection for API calls. */
 export async function proxy(request: NextRequest) {
@@ -26,8 +28,12 @@ export async function proxy(request: NextRequest) {
  * (CSRF defence on top of SameSite=Lax).
  */
 function withSession(request: NextRequest, path: string) {
+  if (CREDENTIAL_ROUTES.has(path)) return NextResponse.json({ error: { code: "NOT_FOUND", message: "Use /api/auth" } }, { status: 404 });
   const headers = new Headers(request.headers);
-  if (/^Bearer\s+vpt_/i.test(headers.get("authorization") ?? "")) return NextResponse.next();
+  // Only this server says who the visitor is; never a value the browser sent.
+  headers.delete("x-viper-client-ip"); headers.delete("x-viper-remote");
+  if (remoteVisitor(request.headers)) headers.set("x-viper-remote", "1");
+  if (/^Bearer\s+vpt_/i.test(headers.get("authorization") ?? "")) return NextResponse.next({ request: { headers } });
   headers.delete("authorization");
   const token = sessionToken(request.cookies);
   if (token) {

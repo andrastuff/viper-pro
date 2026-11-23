@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { clearSession, isHttps, sameOrigin, sessionToken, setSession, BROWSER_SESSION } from "@/lib/auth/session-cookie";
+import { clearSession, isHttps, remoteVisitor, sameOrigin, sessionToken, setSession, visitorAddress, BROWSER_SESSION } from "@/lib/auth/session-cookie";
 
 /**
  * POST /api/auth/login | setup | logout (STANDALONE_AUTH): the Next server talks to core and keeps the session token
@@ -17,7 +17,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
   const https = isHttps(request);
   if (action === "logout") return logout(request, path, https);
   try {
-    const upstream = await fetch(`${core()}${path}`, { method: "POST", headers: { "Content-Type": "application/json" },
+    const upstream = await fetch(`${core()}${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...visitor(request) },
       body: await request.text(), cache: "no-store", signal: AbortSignal.timeout(20_000) });
     const json = (await upstream.json().catch(() => ({}))) as { token?: string; expiresAt?: string | null; account?: unknown; error?: unknown };
     if (!upstream.ok || !json.token) return NextResponse.json(json, { status: upstream.ok ? 502 : upstream.status, headers: noStore });
@@ -27,6 +27,13 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
   } catch {
     return NextResponse.json({ error: { code: "UNREACHABLE", message: "Viper Pro core is not reachable." } }, { status: 502, headers: noStore });
   }
+}
+
+/** Browser (session label), address (login limit) and whether the visitor came over the network (setup code). */
+function visitor(request: NextRequest): Record<string, string> {
+  const address = visitorAddress(request.headers);
+  return { "User-Agent": request.headers.get("user-agent")?.slice(0, 300) ?? "", ...(address ? { "X-Viper-Client-IP": address } : {}),
+    ...(remoteVisitor(request.headers) ? { "X-Viper-Remote": "1" } : {}) };
 }
 
 async function logout(request: NextRequest, path: string, https: boolean): Promise<Response> {

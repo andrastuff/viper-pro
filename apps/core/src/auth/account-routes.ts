@@ -58,6 +58,19 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     return { terms: { version: TERMS_VERSION, accepted: true } };
   }));
   app.post("/api/pro/account/model", withAccount(deps, changeModel(deps)));
+  registerSessionRoutes(app, deps);
+}
+
+/** Signed-in browsers: list, sign out one, sign out all others (the current one signs out through logout). */
+function registerSessionRoutes(app: FastifyInstance, deps: AuthRouteDeps) {
+  app.get("/api/pro/account/sessions", withAccount(deps, async (account, _request, _reply, token) =>
+    ({ sessions: await deps.store.sessions(account.id, token) }), true));
+  app.delete("/api/pro/account/sessions/:id", withAccount(deps, async (account, request, reply, token) => {
+    const { id } = request.params as { id?: string };
+    return (await deps.store.revokeSession(account.id, id ?? "", token)) ? reply.code(204).send() : fail(reply, 404, "NOT_FOUND", "No other active session with this id.");
+  }, true));
+  app.post("/api/pro/account/sessions/revoke-others", withAccount(deps, async (account, _request, _reply, token) =>
+    ({ revoked: await deps.store.revokeOtherSessions(account.id, token) }), true));
 }
 
 async function accountView(account: Account, deps: AuthRouteDeps) {

@@ -21,6 +21,8 @@ export const fail = (reply: FastifyReply, status: number, code: string, message:
 export const publicAccount = (account: Account) => ({ email: account.email, displayName: account.displayName, role: account.role, onboarded: account.onboarded });
 export const bearer = (request: FastifyRequest) => /^Bearer (\S+)$/i.exec(request.headers.authorization ?? "")?.[1];
 export const loopback = (request: FastifyRequest) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.socket.remoteAddress ?? "");
+/** From another machine, or relayed by the UI's server for a visitor that came over the network (X-Viper-Remote). */
+export const viaNetwork = (request: FastifyRequest) => !loopback(request) || request.headers["x-viper-remote"] === "1";
 export const issues = (error: { issues: readonly { path: readonly PropertyKey[]; message: string }[] }) =>
   error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; ");
 

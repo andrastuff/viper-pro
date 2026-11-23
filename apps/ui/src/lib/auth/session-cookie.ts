@@ -45,6 +45,34 @@ export function clearSession(cookies: CookieWriter, https: boolean): void {
   cookies.set("APP_TOKEN", "", { path: "/", maxAge: 0 }); // pre-HttpOnly versions kept the session here
 }
 
+const LOCAL = /^(localhost|127(?:\.\d{1,3}){3}|::1|::ffff:127(?:\.\d{1,3}){3})$/i;
+
+/** Addresses in X-Forwarded-For (+ X-Real-IP). Next itself adds 127.0.0.1 for a direct local request. */
+function forwardedChain(headers: Headers): string[] {
+  const chain = (headers.get("x-forwarded-for") ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+  const real = headers.get("x-real-ip")?.trim();
+  return real ? [...chain, real] : chain;
+}
+
+function hostname(headers: Headers): string {
+  const host = headers.get("x-forwarded-host") ?? headers.get("host") ?? "";
+  try { return new URL(`http://${host}`).hostname.replace(/^\[|\]$/g, ""); } catch { return host; }
+}
+
+/**
+ * The visitor came through a domain or a reverse proxy, not a browser on this machine: then the first-run setup must
+ * ask for the terminal code even though UI and core listen on loopback. Any non-loopback address in the chain counts
+ * (nginx appends the real client, so a forged "127.0.0.1" at the start does not help), as does a non-local Host.
+ */
+export function remoteVisitor(headers: Headers): boolean {
+  return !LOCAL.test(hostname(headers)) || forwardedChain(headers).some((address) => !LOCAL.test(address));
+}
+
+/** The address the nearest proxy saw (last X-Forwarded-For entry), for core's per-address login limit. */
+export function visitorAddress(headers: Headers): string | undefined {
+  return forwardedChain(headers).at(-1)?.slice(0, 45);
+}
+
 /** Same-origin check for requests that change something (CSRF defence in depth on top of SameSite). */
 export function sameOrigin(request: { headers: Headers; url: string }): boolean {
   const origin = request.headers.get("origin");

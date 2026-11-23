@@ -1,7 +1,7 @@
 import os from "node:os";
 import { detectOs } from "./detector.js";
 import { executeProgram, executeShell } from "./shell.js";
-import { diskLines, posixSockets, windowsDisks, windowsSockets } from "./diagnostic-parsers.js";
+import { darwinSockets, diskLines, parseDarwinService, posixSockets, windowsDisks, windowsSockets } from "./diagnostic-parsers.js";
 import type { NetStatResult, ServiceStatusResult, SystemStatsResult } from "./types.js";
 export async function getSystemStats(): Promise<SystemStatsResult> {
   const info = await detectOs(); const total = os.totalmem(), free = os.freemem();
@@ -17,20 +17,49 @@ async function disks() {
     return windows ? windowsDisks(result.stdout) : diskLines(result.stdout);
   } catch { return undefined; }
 }
+async function fetchWindowsSockets(listening: boolean) {
+  const res = await executeProgram("netstat.exe", ["-ano"], { timeoutMs: 10000, maxBufferBytes: 65536 });
+  if (res.exitCode !== 0) throw new Error("Socket inspection unavailable");
+  return { sockets: windowsSockets(res.stdout, listening), truncated: Boolean(res.truncated) };
+}
+async function fetchDarwinSockets(listening: boolean) {
+  const lsofArgs = ["-iTCP", ...(listening ? ["-sTCP:LISTEN"] : []), "-P", "-n"];
+  let res = await executeProgram("lsof", lsofArgs, { timeoutMs: 10000, maxBufferBytes: 65536 });
+  if (res.exitCode !== 0) res = await executeProgram("netstat", ["-an", "-f", "inet", "-f", "inet6"], { timeoutMs: 10000, maxBufferBytes: 65536 });
+  if (res.exitCode !== 0) throw new Error("Socket inspection unavailable");
+  return { sockets: darwinSockets(res.stdout, listening), truncated: Boolean(res.truncated) };
+}
+async function fetchLinuxSockets(listening: boolean) {
+  const res = await executeProgram("ss", ["-H", listening ? "-lntu" : "-antu"], { timeoutMs: 10000, maxBufferBytes: 65536 });
+  if (res.exitCode !== 0) throw new Error("Socket inspection unavailable");
+  return { sockets: posixSockets(res.stdout), truncated: Boolean(res.truncated) };
+}
 export async function getNetStat(filter: "listening" | "all" = "listening"): Promise<NetStatResult> {
   if (filter !== "listening" && filter !== "all") throw new Error("Invalid socket filter");
-  const windows = process.platform === "win32";
-  const result = await executeProgram(windows ? "netstat.exe" : "ss", windows ? ["-ano"] : ["-H", filter === "listening" ? "-lntu" : "-antu"], { timeoutMs: 10000, maxBufferBytes: 65536 });
-  if (result.exitCode !== 0) throw new Error("Socket inspection unavailable");
-  const sockets = windows ? windowsSockets(result.stdout, filter === "listening") : posixSockets(result.stdout);
-  return { sockets: sockets.slice(0, 200), totalCount: sockets.length, truncated: Boolean(result.truncated) || sockets.length > 200 };
+  const isListening = filter === "listening";
+  const { sockets, truncated } = process.platform === "win32" ? await fetchWindowsSockets(isListening)
+    : process.platform === "darwin" ? await fetchDarwinSockets(isListening)
+    : await fetchLinuxSockets(isListening);
+  return { sockets: sockets.slice(0, 200), totalCount: sockets.length, truncated: truncated || sockets.length > 200 };
+}
+async function windowsService(serviceName: string) {
+  const res = await executeShell(`(Get-Service -Name '${serviceName}').Status.ToString()`, { timeoutMs: 10000 });
+  const val = res.stdout.trim().toLowerCase();
+  const states: Record<string, ServiceStatusResult["status"]> = { running: "active", stopped: "inactive", active: "active", inactive: "inactive", failed: "failed", unknown: "not_found" };
+  return { serviceName, status: states[val] ?? "unknown", details: res.exitCode === 0 ? val : "Service status not confirmed; it may be inactive, absent or inaccessible" };
+}
+async function linuxService(serviceName: string) {
+  const res = await executeProgram("systemctl", ["is-active", "--", serviceName], { timeoutMs: 10000 });
+  const val = res.stdout.trim().toLowerCase();
+  const states: Record<string, ServiceStatusResult["status"]> = { running: "active", stopped: "inactive", active: "active", inactive: "inactive", failed: "failed", unknown: "not_found" };
+  return { serviceName, status: states[val] ?? "unknown", details: res.exitCode === 0 ? val : "Service status not confirmed; it may be inactive, absent or inaccessible" };
 }
 export async function getServiceStatus(serviceName: string): Promise<ServiceStatusResult> {
   if (!/^[a-zA-Z0-9_.@-]{1,128}$/.test(serviceName)) throw new Error("Invalid service name");
-  const windows = process.platform === "win32";
-  const result = windows ? await executeShell(`(Get-Service -Name '${serviceName}').Status.ToString()`, { timeoutMs: 10000 })
-    : await executeProgram("systemctl", ["is-active", "--", serviceName], { timeoutMs: 10000 });
-  const value = result.stdout.trim().toLowerCase();
-  const states: Record<string, ServiceStatusResult["status"]> = { running: "active", stopped: "inactive", active: "active", inactive: "inactive", failed: "failed", unknown: "not_found" };
-  return { serviceName, status: states[value] ?? "unknown", details: result.exitCode === 0 ? value : "Service status not confirmed; it may be inactive, absent or inaccessible" };
+  if (process.platform === "win32") return windowsService(serviceName);
+  if (process.platform === "darwin") {
+    const res = await executeProgram("launchctl", ["list", serviceName], { timeoutMs: 10000 });
+    return parseDarwinService(serviceName, res.exitCode, res.stdout);
+  }
+  return linuxService(serviceName);
 }

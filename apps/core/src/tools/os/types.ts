@@ -4,6 +4,7 @@ export interface OsFingerprint {
   readonly arch: string;
   readonly isWindows11: boolean;
   readonly isLinux: boolean;
+  readonly isDarwin?: boolean;
   readonly distro?: string | undefined;
   readonly distroVersion?: string | undefined;
   readonly user: string;

@@ -12,7 +12,10 @@ function windowsCommand(query: ProcessQuery) {
 }
 export async function listProcesses(query: ProcessQuery = {}, signal?: AbortSignal) {
   const limit = query.limit ?? 25; validate(query, limit); const windows = process.platform === "win32";
-  const result = await executeShell(windows ? windowsCommand({ ...query, limit }) : "ps -eo pid=,ppid=,rss=,stat=,comm=", {
+  const cmd = windows ? windowsCommand({ ...query, limit })
+    : process.platform === "darwin" ? "ps -Ao pid,ppid,rss,state,command"
+    : "ps -eo pid=,ppid=,rss=,stat=,comm=";
+  const result = await executeShell(cmd, {
     timeoutMs: 15000, maxBufferBytes: 65536, ...(signal ? { signal } : {}) });
   if (result.exitCode !== 0 || result.truncated) throw new Error("Process inspection unavailable or exceeds bounds; narrow the filter");
   const parsed = windows ? windowsRows(result.stdout) : filterPosix(result.stdout, query);

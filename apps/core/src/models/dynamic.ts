@@ -42,7 +42,7 @@ function checkProviderAvailable(provider: SupportedProvider): string | null {
 function defaultModelFor(provider: SupportedProvider): string {
   if (provider === "gemini") return "gemini-3.5-flash-lite";
   if (provider === "openai") return "gpt-4o";
-  return "claude-3-5-sonnet";
+  return "claude-opus-5-5";
 }
 
 function validateProviderSelection(provider: string | undefined, current: SupportedProvider): { ok: true; provider: SupportedProvider } | { ok: false; code: string; message: string } {
@@ -107,7 +107,21 @@ export class DynamicModelManager {
     const effRes = validateEffortSelection(effort, this.activeEffort);
     if (!effRes.ok) return effRes;
     const mod = model?.trim() || defaultModelFor(provRes.provider);
+    const modRes = this.validateModel(provRes.provider, mod);
+    if (!modRes.ok) return modRes;
     return this.applyModelSelection(provRes.provider, mod, effRes.effort);
+  }
+
+  /**
+   * Anthropic/Gemini models must be in the catalog: a stale id (e.g. a retired model offered by an outdated UI
+   * fallback list) would otherwise be persisted to .env and fail every run with a provider 404.
+   * OpenAI stays open because compatible endpoints use their own model names.
+   */
+  private validateModel(provider: SupportedProvider, model: string): { ok: true } | { ok: false; code: string; message: string } {
+    if (provider === "openai") return { ok: true };
+    const known = this.getCatalog().providers.find(item => item.id === provider)?.models.map(item => item.id) ?? [];
+    return known.includes(model) ? { ok: true }
+      : { ok: false, code: "INVALID_MODEL", message: `Model '${model}' tidak tersedia untuk ${provider}. Pilihan: ${known.join(", ")}` };
   }
 
   private applyModelSelection(prov: SupportedProvider, mod: string, eff: SupportedEffort): ModelSelectionResult {
@@ -132,7 +146,10 @@ export class DynamicModelManager {
       get model() { return manager.activeModel; },
       gateway: {
         get capabilities() { return manager.currentBinding.gateway.capabilities; },
-        generate: (req, opts) => manager.currentBinding.gateway.generate(req, opts),
+        generate: (req, opts) => {
+          const effectiveReq = req.model !== manager.activeModel ? { ...req, model: manager.activeModel } : req;
+          return manager.currentBinding.gateway.generate(effectiveReq, opts);
+        },
       },
     };
   }

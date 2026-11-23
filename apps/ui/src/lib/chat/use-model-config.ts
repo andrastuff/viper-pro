@@ -14,9 +14,10 @@ export const DEFAULT_CATALOG: ModelCatalogResponse = {
       name: "Anthropic Claude",
       enabled: true,
       models: [
-        { id: "claude-3-5-sonnet", name: "Claude 3.5 Sonnet", badge: "Recommended", description: "Performa terbaik untuk coding & penalaran" },
-        { id: "claude-3-5-haiku", name: "Claude 3.5 Haiku", badge: "Fast", description: "Cepat dan hemat token" },
-        { id: "claude-opus-5-5", name: "Claude Opus 5.5", badge: "Deep", description: "Penalaran mendalam untuk masalah kompleks" },
+        // Keep in sync with apps/core/src/models/catalog.ts: this list is only shown while core's catalog is unreachable,
+        // and core rejects ids that are not in its own catalog.
+        { id: "claude-opus-5-5", name: "Claude Opus 5.5", badge: "Recommended", description: "Penalaran mendalam untuk masalah kompleks & arsitektur" },
+        { id: "claude-haiku-4-5", name: "Claude Haiku 4.5", badge: "Fast", description: "Kecepatan tinggi, hemat token, dan efisien untuk tugas terarah" },
       ],
     },
     {

@@ -47,9 +47,8 @@ export function getProviderCatalog(
         enabled: hasAnthropic,
         ...(!hasAnthropic ? { disabledReason: "ANTHROPIC_API_KEY belum dikonfigurasi di .env" } : {}),
         models: [
-          { id: "claude-3-5-sonnet", name: "Claude 3.5 Sonnet", badge: "Recommended", description: "Performa terbaik untuk coding, refactoring, dan penalaran" },
-          { id: "claude-3-5-haiku", name: "Claude 3.5 Haiku", badge: "Fast", description: "Kecepatan tinggi, hemat token, dan efisien untuk tugas terarah" },
-          { id: "claude-opus-5-5", name: "Claude Opus 5.5", badge: "Deep", description: "Penalaran mendalam untuk masalah kompleks & arsitektur" },
+          { id: "claude-opus-5-5", name: "Claude Opus 5.5", badge: "Recommended", description: "Penalaran mendalam untuk masalah kompleks & arsitektur" },
+          { id: "claude-haiku-4-5", name: "Claude Haiku 4.5", badge: "Fast", description: "Kecepatan tinggi, hemat token, dan efisien untuk tugas terarah" },
         ],
       },
       {
@@ -60,7 +59,7 @@ export function getProviderCatalog(
         models: [
           { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", badge: "Recommended", description: "Sangat stabil, cepat, dan hemat kuota" },
           { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", badge: "Fast", description: "Latensi rendah dan keandalan tinggi" },
-          { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", badge: "High Demand", description: "Generasi terkini (rentan 503 saat lonjakan beban)" },
+          { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", badge: "Next-Gen", description: "Model generasi terkini dengan kemampuan multimodal mutakhir" },
         ],
       },
       {

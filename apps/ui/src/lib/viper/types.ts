@@ -1,0 +1,130 @@
+/**
+ * Subset of the viper-engine v1 HTTP API used by viper-ui (source of truth:
+ * ../viper-engine/artifacts/openapi/v1.json). Kept narrow on purpose: only fields the UI reads.
+ */
+export type RunStatus = "queued" | "running" | "waiting_for_input" | "waiting_for_approval" | "completed" | "partial" | "failed" | "cancelled";
+
+export interface TextContent { readonly type: "text"; readonly text: string }
+export interface JsonContent { readonly type: "json"; readonly data: unknown }
+export type ContentBlock = TextContent | JsonContent | { readonly type: "image" | "audio" };
+
+export interface ToolCallView { readonly id: string; readonly name: string; readonly arguments: Readonly<Record<string, unknown>> }
+
+export type PublicMessage =
+  | { readonly id: string; readonly role: "user"; readonly content: readonly ContentBlock[] }
+  | { readonly id: string; readonly role: "assistant"; readonly content: readonly ContentBlock[]; readonly toolCalls?: readonly ToolCallView[] }
+  | { readonly id: string; readonly role: "tool"; readonly toolCallId: string; readonly outcome: "success" | "error" | "unknown"; readonly content: readonly ContentBlock[] };
+
+export interface McpToolRef { readonly connectionId: string; readonly serverId: string; readonly name: string; readonly definitionVersion: string }
+
+export interface ApprovalBinding { readonly runId: string; readonly toolCallId: string; readonly tool: McpToolRef; readonly argumentsDigest: string }
+
+export interface ApprovalView {
+  readonly approvalId: string;
+  readonly revision: number;
+  readonly status: "pending" | "accepted" | "rejected" | "expired" | "superseded" | "consumed";
+  readonly proposal: ApprovalBinding;
+  readonly arguments: Readonly<Record<string, unknown>>;
+  readonly expiresAt: number;
+}
+
+export interface RunSnapshot {
+  readonly runId: string;
+  readonly conversationId: string;
+  readonly status: RunStatus;
+  readonly revision: number;
+  readonly eventCursor?: string;
+  readonly inputQuestion?: string;
+  readonly pendingApprovals?: readonly ApprovalView[];
+  /** Present when the model delivered an answer, even if the run ended failed/partial. */
+  readonly finalMessage?: { readonly id: string };
+}
+
+/** POST /runs/:id/steer: queued for the run's next step; `messageId` arrives later as a user message.completed. */
+export interface SteerAccepted extends RunAccepted { readonly messageId: string }
+
+export interface RunAccepted { readonly runId: string; readonly conversationId: string; readonly status: RunStatus; readonly revision: number }
+
+/** GET /api/v1/conversations item: summary only, newest activity first; empty conversations are omitted. */
+export interface ConversationSummaryView {
+  readonly conversationId: string;
+  readonly title?: string;
+  readonly messageCount: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+export interface ConversationPage { readonly items: readonly ConversationSummaryView[]; readonly nextCursor?: string }
+
+export interface ConversationSnapshot {
+  readonly conversationId: string;
+  readonly revision: number;
+  readonly title?: string;
+  readonly updatedAt: number;
+  readonly messages: readonly PublicMessage[];
+  readonly nextCursor?: string;
+  /** `firstMessageId`: the run's prompt; its later history is replayed from the run's events. */
+  readonly activeRun?: { readonly id: string; readonly status: RunStatus; readonly revision: number; readonly firstMessageId?: string };
+}
+
+export interface Failure { readonly code: string; readonly message: string; readonly limit?: string }
+
+/** DurableEvent: only the fields the UI uses; `payload` depends on `type`. */
+export interface DurableEvent {
+  readonly eventId: string;
+  readonly sequence: number;
+  readonly runId: string;
+  readonly type: string;
+  /** Engine clock, epoch ms (used for run/tool durations). */
+  readonly occurredAt?: number;
+  readonly toolCallId?: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+}
+
+export interface ApiErrorBody { readonly error: { readonly code: string; readonly message: string; readonly retryable: boolean } }
+
+export interface ModelInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly badge?: string;
+  readonly description: string;
+}
+
+export interface ProviderInfo {
+  readonly id: "anthropic" | "gemini" | "openai";
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly disabledReason?: string;
+  readonly models: readonly ModelInfo[];
+}
+
+export interface EffortInfo {
+  readonly id: "low" | "medium" | "high";
+  readonly name: string;
+  readonly description: string;
+}
+
+export interface ModelCatalogResponse {
+  readonly current: {
+    readonly provider: "anthropic" | "gemini" | "openai";
+    readonly model: string;
+    readonly effort: "low" | "medium" | "high";
+  };
+  readonly providers: readonly ProviderInfo[];
+  readonly efforts: readonly EffortInfo[];
+}
+
+export interface SetModelRequest {
+  readonly provider?: string;
+  readonly model?: string;
+  readonly effort?: string;
+}
+
+export interface SetModelResponse {
+  readonly ok: boolean;
+  readonly current: {
+    readonly provider: "anthropic" | "gemini" | "openai";
+    readonly model: string;
+    readonly effort: "low" | "medium" | "high";
+  };
+}
+

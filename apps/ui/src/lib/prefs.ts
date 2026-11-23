@@ -1,0 +1,84 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+import { PREFS_KEY } from "./theme-boot";
+
+/** Per-browser preferences (localStorage). Never security relevant: losing them only resets the UI. */
+export type Theme = "system" | "light" | "dark";
+export type Locale = "id" | "en";
+export type Effort = "low" | "medium" | "high";
+
+export interface Prefs {
+  readonly theme: Theme;
+  readonly locale: Locale;
+  /** Composer mode for new messages (engine StartRun.options.effort). */
+  readonly effort: Effort;
+  /** Conversation ids pinned to the top of the history. */
+  readonly pinned: readonly string[];
+}
+
+const KEY = PREFS_KEY;
+export const DEFAULT_PREFS: Prefs = Object.freeze({ theme: "system", locale: "id", effort: "medium", pinned: [] });
+
+const listeners = new Set<() => void>();
+let current: Prefs | null = null;
+
+function read(): Prefs {
+  if (current) return current;
+  try {
+    const raw = typeof window === "undefined" ? null : window.localStorage.getItem(KEY);
+    const parsed = raw ? (JSON.parse(raw) as Partial<Prefs>) : {};
+    current = sanitize(parsed);
+  } catch {
+    current = DEFAULT_PREFS;
+  }
+  return current;
+}
+
+function sanitize(value: Partial<Prefs>): Prefs {
+  return {
+    theme: value.theme === "light" || value.theme === "dark" ? value.theme : "system",
+    locale: value.locale === "en" ? "en" : "id",
+    effort: value.effort === "low" || value.effort === "high" ? value.effort : "medium",
+    pinned: Array.isArray(value.pinned) ? value.pinned.filter((id): id is string => typeof id === "string").slice(0, 50) : [],
+  };
+}
+
+export function updatePrefs(patch: Partial<Prefs>): void {
+  current = sanitize({ ...read(), ...patch });
+  try { window.localStorage.setItem(KEY, JSON.stringify(current)); } catch { /* storage blocked: keep in memory */ }
+  applyTheme(current.theme);
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== KEY) return;
+    current = null;
+    applyTheme(read().theme);
+    listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+export function usePrefs(): Prefs {
+  return useSyncExternalStore(subscribe, read, () => DEFAULT_PREFS);
+}
+
+/** `.dark` / `.light` on <html>; "system" follows prefers-color-scheme (globals.css). */
+export function applyTheme(theme: Theme): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  root.classList.toggle("dark", theme === "dark");
+  root.classList.toggle("light", theme === "light");
+}
+
+export function togglePinned(id: string): void {
+  const pinned = read().pinned;
+  updatePrefs({ pinned: pinned.includes(id) ? pinned.filter((value) => value !== id) : [id, ...pinned] });
+}

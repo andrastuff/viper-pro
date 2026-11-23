@@ -1,0 +1,168 @@
+"use client";
+
+import * as React from "react";
+import { Check, ChevronDown, Cpu, Sparkles, Zap, AlertCircle } from "lucide-react";
+import { useModelConfig } from "@/lib/chat/use-model-config";
+import type { ModelInfo, ProviderInfo } from "@/lib/viper/types";
+import { cn } from "@/lib/utils";
+
+function ProviderIcon({ provider }: { readonly provider: string }) {
+  if (provider === "gemini") return <Zap className="size-3.5 text-amber-500 fill-amber-500/20" />;
+  if (provider === "anthropic") return <Sparkles className="size-3.5 text-[var(--brand-viper)] fill-[var(--brand-viper)]/20" />;
+  return <Cpu className="size-3.5 text-blue-500" />;
+}
+
+export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
+  const { catalog, selectModel } = useModelConfig();
+  const [open, setOpen] = React.useState(false);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    if (open) document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [open]);
+
+  const activeProvider = catalog.providers.find((p) => p.id === catalog.current.provider);
+  const activeModel = activeProvider?.models.find((m) => m.id === catalog.current.model);
+  const displayModelName = activeModel?.name ?? catalog.current.model;
+
+  return (
+    <div ref={containerRef} className="relative inline-block text-left">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-haspopup="true"
+        className={cn(
+          "flex h-8 items-center gap-1.5 rounded-full border border-border/80 bg-background/80 px-2.5 text-xs font-medium text-foreground transition outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+          open && "border-ring ring-1 ring-ring",
+        )}
+      >
+        <ProviderIcon provider={catalog.current.provider} />
+        <span className="max-w-[130px] truncate">{displayModelName}</span>
+        <ChevronDown className={cn("size-3 text-muted-foreground transition-transform", open && "rotate-180")} />
+      </button>
+
+      {open ? (
+        <DropdownPanel
+          catalog={catalog}
+          onSelect={(prov, mod) => {
+            void selectModel({ provider: prov, model: mod });
+            setOpen(false);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function DropdownPanel({
+  catalog,
+  onSelect,
+}: {
+  readonly catalog: ReturnType<typeof useModelConfig>["catalog"];
+  readonly onSelect: (provider: string, model: string) => void;
+}) {
+  return (
+    <div className="absolute bottom-full left-0 mb-2 w-80 max-h-96 overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-2xl backdrop-blur-xl z-50">
+      <div className="border-b border-border/60 px-3 py-2">
+        <h3 className="text-xs font-semibold text-foreground">Model & Provider</h3>
+        <p className="text-[11px] text-muted-foreground">Pilih provider dan kapasitas reasoning model</p>
+      </div>
+
+      <div className="divide-y divide-border/40 py-1">
+        {catalog.providers.map((provider) => (
+          <ProviderSection
+            key={provider.id}
+            provider={provider}
+            activeProvider={catalog.current.provider}
+            activeModel={catalog.current.model}
+            onSelect={onSelect}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ProviderSection({
+  provider,
+  activeProvider,
+  activeModel,
+  onSelect,
+}: {
+  readonly provider: ProviderInfo;
+  readonly activeProvider: string;
+  readonly activeModel: string;
+  readonly onSelect: (provider: string, model: string) => void;
+}) {
+  return (
+    <div className={cn("py-2", !provider.enabled && "opacity-50 pointer-events-none")}>
+      <div className="flex items-center justify-between px-2.5 pb-1">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+          <ProviderIcon provider={provider.id} />
+          <span>{provider.name}</span>
+        </div>
+        {!provider.enabled ? (
+          <span className="flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            <AlertCircle className="size-2.5" />
+            Tidak tersedia
+          </span>
+        ) : null}
+      </div>
+
+      <ul className="space-y-0.5">
+        {provider.models.map((model) => (
+          <ModelItem
+            key={model.id}
+            model={model}
+            selected={provider.id === activeProvider && model.id === activeModel}
+            onSelect={() => onSelect(provider.id, model.id)}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ModelItem({
+  model,
+  selected,
+  onSelect,
+}: {
+  readonly model: ModelInfo;
+  readonly selected: boolean;
+  readonly onSelect: () => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onSelect}
+        className={cn(
+          "flex w-full items-start justify-between rounded-xl p-2 text-left transition outline-none hover:bg-accent/70",
+          selected && "bg-accent/90 text-foreground font-medium",
+        )}
+      >
+        <div className="min-w-0 flex-1 space-y-0.5 pr-2">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs">{model.name}</span>
+            {model.badge ? (
+              <span className="rounded-full bg-[var(--brand-viper)]/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--brand-viper)]">
+                {model.badge}
+              </span>
+            ) : null}
+          </div>
+          <p className="text-[10.5px] text-muted-foreground line-clamp-1">{model.description}</p>
+        </div>
+        {selected ? <Check className="size-3.5 shrink-0 text-[var(--brand-viper)] mt-1" /> : null}
+      </button>
+    </li>
+  );
+}

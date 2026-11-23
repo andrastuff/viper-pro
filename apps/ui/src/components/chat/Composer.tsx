@@ -1,0 +1,177 @@
+"use client";
+
+import * as React from "react";
+import { ArrowUp, Square } from "lucide-react";
+import { useChat } from "@/lib/chat/use-chat";
+import { useI18n } from "@/lib/i18n";
+import { usePrefs } from "@/lib/prefs";
+import { BUSY_STATUSES } from "@/lib/chat/types";
+import { cn } from "@/lib/utils";
+import { EffortPicker } from "./EffortPicker";
+import { ModelPicker } from "./ModelPicker";
+import { isMultiModelEnabled } from "@/lib/edition";
+import { QueuedInputs, WorkingStrip } from "./QueuedInputs";
+import { useDraft } from "./use-draft";
+
+const MAX_HEIGHT = 200;
+const MAX_DRAFT = 2000;
+const DRAFT_EVENT = "viper:composer-draft";
+
+/** Puts text in the composer for the user to finish (starter questions that need a name, etc.). */
+export function fillComposer(text: string): void {
+  window.dispatchEvent(new CustomEvent(DRAFT_EVENT, { detail: text }));
+}
+
+function onKeyDownHandler(
+  event: React.KeyboardEvent<HTMLTextAreaElement>,
+  text: string,
+  submit: () => void,
+  messages: readonly { role: string; text: string }[],
+  setText: (v: string) => void,
+) {
+  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    event.preventDefault();
+    submit();
+  } else if (event.key === "ArrowUp" && text === "") {
+    const lastUserMsg = messages.findLast((m) => m.role === "user");
+    if (lastUserMsg) {
+      event.preventDefault();
+      setText(lastUserMsg.text);
+    }
+  }
+}
+
+function submitMessage(
+  driver: ReturnType<typeof useChat>["driver"],
+  text: string,
+  setText: (v: string) => void,
+  status: { answering: boolean; busy: boolean },
+  effort: "low" | "medium" | "high",
+) {
+  const value = text.trim();
+  if (value === "") return;
+  setText("");
+  if (status.answering) void driver.answerInput(value);
+  else if (status.busy) void driver.steer(value, { effort });
+  else void driver.send(value, { effort });
+}
+
+function ComposerPillBar({ disabled, canSend, queueOnly }: { readonly disabled: boolean; readonly canSend: boolean; readonly queueOnly: boolean }) {
+  const showMulti = isMultiModelEnabled();
+  return (
+    <div className="mt-1.5 flex items-center justify-between gap-2">
+      <div className="flex items-center gap-1.5">
+        {showMulti ? <ModelPicker disabled={disabled} /> : null}
+        <EffortPicker disabled={disabled} />
+      </div>
+      <SendOrStop canSend={canSend} queueOnly={queueOnly} />
+    </div>
+  );
+}
+
+/**
+ * Message box: grows with the text (Shift+Enter = new line, Enter = send, IME-safe), mode picker on the
+ * left, send/stop on the right. While Viper asks a question, the same box answers it. While Viper works the
+ * box stays open: Enter steers the run (or queues the message when the host cannot steer) and Stop cancels.
+ * The unsent draft survives a reload.
+ */
+export function Composer({ compact = false }: { readonly compact?: boolean }) {
+  const { state, driver } = useChat();
+  const { t } = useI18n();
+  const { effort } = usePrefs();
+  const [text, setText] = React.useState("");
+  const inputRef = React.useRef<HTMLTextAreaElement>(null);
+  useDrafts(setText, inputRef);
+  useDraft(state.conversationId, text, setText);
+  useAutosize(inputRef, text);
+
+  const answering = state.status === "waiting_for_input";
+  const busy = BUSY_STATUSES.includes(state.status) && !answering;
+  const queueOnly = state.canSteer === false || state.status === "waiting_for_approval";
+  const placeholder = placeholderFor(answering, busy, queueOnly, t.composer);
+  const submit = () => submitMessage(driver, text, setText, { answering, busy }, effort);
+
+  return (
+    <div className="w-full">
+      <QueuedInputs compact={compact} />
+      <form onSubmit={(event) => { event.preventDefault(); submit(); }}
+        className={cn("flex w-full flex-col rounded-3xl border bg-background shadow-sm transition-colors focus-within:border-ring/60",
+          busy ? "border-[var(--brand-viper)]/35" : "border-border", compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3")}>
+        <WorkingStrip queueOnly={queueOnly} />
+        <label htmlFor="viper-composer" className="sr-only">{placeholder}</label>
+        <textarea id="viper-composer" ref={inputRef} rows={1} value={text} placeholder={placeholder}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => onKeyDownHandler(event, text, submit, state.messages, setText)}
+          className={cn("w-full resize-none bg-transparent px-1.5 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60",
+            compact ? "text-sm leading-6" : "text-[15px] leading-6")}
+          style={{ maxHeight: MAX_HEIGHT }} />
+        <ComposerPillBar disabled={busy || answering} canSend={text.trim() !== ""} queueOnly={queueOnly} />
+      </form>
+      <p className={cn("mt-1.5 text-center text-xs text-muted-foreground", compact && "sr-only")}>{t.composer.disclaimer}</p>
+    </div>
+  );
+}
+
+function placeholderFor(answering: boolean, busy: boolean, queueOnly: boolean, labels: ReturnType<typeof useI18n>["t"]["composer"]): string {
+  if (answering) return labels.answering;
+  if (!busy) return labels.placeholder;
+  return queueOnly ? labels.queuePlaceholder : labels.steerPlaceholder;
+}
+
+/** Idle: send. Busy: stop, plus send-guidance (or add-to-queue) once something is typed. */
+function SendOrStop({ canSend, queueOnly }: { readonly canSend: boolean; readonly queueOnly: boolean }) {
+  const { state, driver } = useChat();
+  const { t } = useI18n();
+  const round = "flex size-8 items-center justify-center rounded-full bg-foreground text-background outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring";
+  const working = state.status === "running" || state.status === "queued" || state.status === "waiting_for_approval";
+  const sendLabel = working ? (queueOnly ? t.composer.queueSend : t.composer.steerSend) : t.composer.send;
+  const send = (
+    <button type="submit" disabled={!canSend} aria-label={sendLabel} title={sendLabel}
+      className={cn(round, working && "bg-muted text-foreground", "disabled:bg-muted disabled:text-muted-foreground")}>
+      <ArrowUp className="size-4" />
+    </button>
+  );
+  if (!working) return send;
+  return (
+    <div className="flex items-center gap-1.5">
+      {canSend ? send : null}
+      <button type="button" onClick={() => void driver.stop()} aria-label={t.composer.stop} title={t.composer.stop}
+        className="flex h-8 items-center gap-1.5 rounded-full bg-foreground pl-2.5 pr-3 text-xs font-medium text-background outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring">
+        <Square className="size-3 fill-current" />
+        <span aria-hidden>{t.composer.stop}</span>
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Text that arrives from outside the box: `?prompt=` from landing examples (pre-fill only: a link must never
+ * send a message on the user's behalf) and fillComposer() from starter questions.
+ */
+function useDrafts(setText: (text: string) => void, inputRef: React.RefObject<HTMLTextAreaElement | null>) {
+  React.useEffect(() => {
+    const put = (value: string) => requestAnimationFrame(() => {
+      setText(value.slice(0, MAX_DRAFT));
+      const element = inputRef.current;
+      element?.focus();
+      element?.setSelectionRange(value.length, value.length);
+    });
+    const prompt = new URLSearchParams(window.location.search).get("prompt");
+    const first = prompt ? put(prompt) : undefined;
+    const onDraft = (event: Event) => { put(String((event as CustomEvent<string>).detail ?? "")); };
+    window.addEventListener(DRAFT_EVENT, onDraft);
+    return () => {
+      if (first !== undefined) cancelAnimationFrame(first);
+      window.removeEventListener(DRAFT_EVENT, onDraft);
+    };
+  }, [setText, inputRef]);
+}
+
+function useAutosize(inputRef: React.RefObject<HTMLTextAreaElement | null>, text: string) {
+  React.useLayoutEffect(() => {
+    const element = inputRef.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight, MAX_HEIGHT)}px`;
+  }, [inputRef, text]);
+}

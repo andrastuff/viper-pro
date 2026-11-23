@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo Embed Viper</title>
+  <style>
+    :root {
+      --brand-dulu: #6366f1;
+      --brand-in: #ff6b57;
+    }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 24px;
+      background: #fff;
+      border-bottom: 1px solid #e2e8f0;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+    /* Push mode: one line in the host app's layout. */
+    .app-main {
+      margin-right: var(--viper-offset, 0);
+      transition: margin-right .25s cubic-bezier(0.16, 1, 0.3, 1);
+      padding: 32px 24px;
+      max-width: 900px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      background: #fff;
+      color: #334155;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all .15s ease;
+    }
+    .btn:hover {
+      background: #f1f5f9;
+      border-color: #94a3b8;
+    }
+    .btn-brand {
+      background: var(--brand-dulu);
+      color: #fff;
+      border-color: var(--brand-dulu);
+    }
+    .btn-brand:hover {
+      background: #14665f;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+      border-radius: 9999px;
+      background: var(--brand-in);
+      color: #fff;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .card h2 {
+      margin-top: 0;
+      font-size: 18px;
+    }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    code {
+      background: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Simulates a host dashboard (e.g. workspace.duluin). -->
+  <header>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <strong style="font-size: 16px; letter-spacing: -0.02em;">Dashboard Workspace</strong>
+      <span style="font-size:12px;background:#e2e8f0;padding:2px 8px;border-radius:6px;color:#475569;">Pilot Host</span>
+    </div>
+    <button type="button" class="btn btn-brand" data-viper-toggle aria-label="Buka Ask Viper">
+      <span>Ask Viper</span>
+      <span class="badge" data-viper-badge hidden></span>
+    </button>
+  </header>
+
+  <div class="app-main">
+    <div class="card">
+      <h2>Uji Coba Panel Embed Viper</h2>
+      <p>Halaman ini menyimulasikan aplikasi host (seperti <code>workspace.duluin</code>) yang mengintegrasikan panel obrolan cerdas Viper melalui <code>embed/v1.js</code>.</p>
+      <ul>
+        <li><strong>Mode Push:</strong> Konten dashboard bergeser mulus menyesuaikan lebar panel via CSS variabel <code>--viper-offset</code>.</li>
+        <li><strong>Drag to Resize:</strong> Arahkan kursor ke tepi kiri panel untuk mengubah lebar (320px – 720px). Lebar tersimpan otomatis di <code>localStorage</code>.</li>
+        <li><strong>Aksesibilitas & Keyboard:</strong> Tekan tombol <kbd>Esc</kbd> untuk menutup panel, navigasi fokus otomatis kembali ke tombol pembuka.</li>
+        <li><strong>Responsif:</strong> Di layar mobile (&lt; 768px), panel otomatis menjadi fullscreen overlay.</li>
+      </ul>
+      <div class="btn-group">
+        <button type="button" class="btn" onclick="window.Viper.toggle()">Toggle Panel (JS API)</button>
+        <button type="button" class="btn" onclick="window.Viper.setContext({ page: 'employee-detail', employeeId: 'D-0005', role: 'Staff' })">Kirim Konteks Karyawan</button>
+        <button type="button" class="btn" onclick="simulateUnread(3)">Simulasi 3 Pesan Baru</button>
+        <button type="button" class="btn" onclick="simulateUnread(0)">Bersihkan Badge</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function simulateUnread(count) {
+      window.dispatchEvent(new MessageEvent("message", {
+        data: { source: "viper", version: 1, type: "unread", payload: { count } },
+        origin: window.location.origin,
+        source: document.querySelector("iframe") ? document.querySelector("iframe").contentWindow : null
+      }));
+    }
+  </script>
+  <script src="/embed/v1.js" data-app="workspace" data-mode="push" data-width="420" defer></script>
+</body>
+</html>

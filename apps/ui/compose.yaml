@@ -1,0 +1,24 @@
+# UI only. No backend checkout or cross-project depends_on is needed.
+name: viper-ui
+services:
+  viper-ui:
+    image: ${VIPER_UI_IMAGE:-viper-ui:local}
+    build:
+      context: .
+      args:
+        LAUNCHPAD_URL: ${LAUNCHPAD_URL:-http://localhost:3003}
+        LAUNCHPAD_ACCOUNT_TYPE: ${LAUNCHPAD_ACCOUNT_TYPE:-launchpad_workspace}
+        VIPER_HOST_URL: ${VIPER_DOCKER_HOST_URL:-http://viper-host:4300}
+        NEXT_PUBLIC_VIPER_DRIVER: ${NEXT_PUBLIC_VIPER_DRIVER:-http}
+        NEXT_PUBLIC_VIPER_API_URL: ${NEXT_PUBLIC_VIPER_API_URL:-/viper-api}
+        NEXT_PUBLIC_EMBED_ALLOWED_ORIGINS: ${NEXT_PUBLIC_EMBED_ALLOWED_ORIGINS:?Set NEXT_PUBLIC_EMBED_ALLOWED_ORIGINS in .env}
+        NEXT_PUBLIC_STREAM_RESPONSE: ${NEXT_PUBLIC_STREAM_RESPONSE:-true}
+    init: true
+    restart: unless-stopped
+    ports: ['${VIPER_DOCKER_BIND_HOST:-127.0.0.1}:${VIPER_UI_PORT:-3100}:3100']
+    networks: [services]
+
+networks:
+  services:
+    name: ${VIPER_DOCKER_NETWORK:-userservices_internal_network}
+    external: true

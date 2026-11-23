@@ -1,0 +1,113 @@
+import { extractFileDiff } from "./line-diff";
+import { extractTerminalData } from "./terminal";
+import { toolKind } from "./tool-views";
+import type { ChatMessage, ToolActivity } from "./types";
+
+export type ArtifactKind = "file" | "chart" | "job" | "image";
+
+export interface ArtifactFileDetails {
+  readonly path: string;
+  readonly mode: "create" | "overwrite" | "edit";
+  readonly additions: number;
+  readonly deletions: number;
+  readonly toolId: string;
+  readonly messageId: string;
+}
+
+export interface ArtifactJobDetails {
+  readonly name: string;
+  readonly command: string;
+  readonly status: string;
+  readonly progress?: { readonly percentage: number; readonly label?: string } | null;
+  readonly toolId: string;
+  readonly messageId: string;
+}
+
+export interface ArtifactItem {
+  readonly id: string;
+  readonly kind: ArtifactKind;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly metadata?: string;
+  readonly toolId?: string;
+  readonly messageId: string;
+  readonly fileDetails?: ArtifactFileDetails;
+  readonly jobDetails?: ArtifactJobDetails;
+}
+
+function extractCharts(message: ChatMessage): ArtifactItem[] {
+  if (!message.charts || message.charts.length === 0) return [];
+  return message.charts.map((chart, i) => ({
+    id: `chart-${message.id}-${i}`,
+    kind: "chart",
+    title: chart.spec.title || `Grafik ${chart.spec.chartType}`,
+    subtitle: chart.spec.chartType,
+    messageId: message.id,
+  }));
+}
+
+function extractFileArtifact(tool: ToolActivity, messageId: string): ArtifactItem | null {
+  const diff = extractFileDiff(tool.name, tool.arguments);
+  if (!diff) return null;
+  return {
+    id: `file-${diff.path}`,
+    kind: "file",
+    title: diff.path,
+    subtitle: diff.label,
+    metadata: `+${diff.totalAdditions} −${diff.totalDeletions}`,
+    toolId: tool.id,
+    messageId,
+    fileDetails: {
+      path: diff.path,
+      mode: diff.mode,
+      additions: diff.totalAdditions,
+      deletions: diff.totalDeletions,
+      toolId: tool.id,
+      messageId,
+    },
+  };
+}
+
+function extractJobArtifact(tool: ToolActivity, messageId: string): ArtifactItem {
+  const term = extractTerminalData(tool);
+  return {
+    id: `job-${tool.id}`,
+    kind: "job",
+    title: tool.title,
+    subtitle: term?.command || tool.name,
+    metadata: term?.progress ? `${term.progress.percentage}%` : tool.status,
+    toolId: tool.id,
+    messageId,
+    jobDetails: {
+      name: tool.title,
+      command: term?.command || tool.name,
+      status: tool.status,
+      progress: term?.progress,
+      toolId: tool.id,
+      messageId,
+    },
+  };
+}
+
+/** Extracts all unique artifacts (files, charts, jobs) generated across conversation messages. */
+export function extractConversationArtifacts(messages: readonly ChatMessage[]): readonly ArtifactItem[] {
+  const otherArtifacts: ArtifactItem[] = [];
+  const filesByPath = new Map<string, ArtifactItem>();
+
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    otherArtifacts.push(...extractCharts(message));
+
+    for (const tool of message.tools) {
+      const kind = toolKind(tool.name);
+      if (kind === "file-write" || kind === "file-edit") {
+        const fileItem = extractFileArtifact(tool, message.id);
+        if (fileItem) filesByPath.set(fileItem.title, fileItem);
+      } else if (kind === "job") {
+        otherArtifacts.push(extractJobArtifact(tool, message.id));
+      }
+    }
+  }
+
+  return [...filesByPath.values(), ...otherArtifacts];
+}

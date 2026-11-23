@@ -1,0 +1,148 @@
+"use client";
+
+import * as React from "react";
+import { ChevronDown, CircleAlert, CircleCheck, Hourglass, Loader2 } from "lucide-react";
+import { useChat } from "@/lib/chat/use-chat";
+import { useI18n } from "@/lib/i18n";
+import { formatDuration, timelineOf } from "@/lib/chat/timeline";
+import { extractPlan } from "@/lib/chat/plan";
+import type { ChatMessage, ToolActivity } from "@/lib/chat/types";
+import { cn } from "@/lib/utils";
+import { StepNode, ToolStep } from "./ToolStep";
+import { useNow } from "./use-now";
+
+/** Still working: streaming, or its run clock has not stopped (e.g. waiting for an approval). */
+export function isLive(message: ChatMessage): boolean {
+  return message.streaming || (message.activity !== undefined && message.activity.endedAt === undefined);
+}
+
+/**
+ * The answer's process as a card, top to bottom like a coding agent: a header with the run clock, then narration
+ * and tools on a rail in the order they happened. Open while working, folded to its header when done.
+ */
+export function ActivityTimeline({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
+  const live = isLive(message);
+  const entries = timelineOf(message);
+  const [open, setOpen] = React.useState<boolean | null>(null);
+  const now = useNow(live);
+
+  React.useEffect(() => {
+    const handler = (event: Event) => {
+      const custom = event as CustomEvent<{ messageId?: string }>;
+      if (custom.detail?.messageId === message.id) {
+        setOpen(true);
+      }
+    };
+    window.addEventListener("viper:open-timeline", handler);
+    return () => window.removeEventListener("viper:open-timeline", handler);
+  }, [message.id]);
+
+  if (!live && entries.length === 0) return null;
+  const expanded = open ?? live;
+  const tools = new Map(message.tools.map((tool) => [tool.id, tool]));
+  return (
+    <section className={cn("overflow-hidden rounded-xl border border-border bg-card text-muted-foreground shadow-xs", compact ? "text-xs" : "text-[13px]")}>
+      <Header message={message} live={live} now={now} expanded={expanded} onToggle={() => setOpen(!expanded)} />
+      {expanded ? (
+        <ol className="relative space-y-1.5 border-t border-border px-3 py-2.5">
+          <span aria-hidden className="absolute bottom-4 left-[20px] top-4 w-px bg-border" />
+          {entries.map((entry) => entry.kind === "note"
+            ? <Note key={`note-${entry.id}`} text={entry.text} />
+            : tools.get(entry.id) ? <ToolStep key={`tool-${entry.id}`} tool={tools.get(entry.id)!} now={now} /> : null)}
+          {live ? <LiveStatus message={message} /> : null}
+        </ol>
+      ) : null}
+    </section>
+  );
+}
+
+function Note({ text }: { readonly text: string }) {
+  return (
+    <li className="relative pl-7">
+      <StepNode tone="muted"><span className="size-1 rounded-full bg-current" /></StepNode>
+      <p className="whitespace-pre-wrap break-words py-0.5 leading-6 text-foreground/80">{text}</p>
+    </li>
+  );
+}
+
+type ActivityLabels = ReturnType<typeof useI18n>["t"]["activity"];
+
+/** "Bekerja · 1m 05s" / "Selesai dalam 12 s", plus step and tool counts. */
+function headerText(message: ChatMessage, live: boolean, now: number, labels: ActivityLabels, planLabel?: string | null) {
+  const activity = message.activity;
+  const elapsed = activity ? formatDuration((activity.endedAt ?? now) - activity.startedAt) : null;
+  const count = message.tools.length;
+  const done = elapsed ? labels.doneIn(elapsed) : labels.tools(count);
+  const label = !live ? done : elapsed ? labels.workingFor(elapsed) : labels.working;
+  const steps = planLabel ?? (activity && activity.steps > 0 ? labels.steps(activity.steps) : null);
+  const tools = count > 0 ? labels.tools(count) : null;
+  const meta = [steps, tools].filter((part): part is string => part !== null && part !== label);
+  return { label, meta };
+}
+
+function Header({ message, live, now, expanded, onToggle }: {
+  readonly message: ChatMessage; readonly live: boolean; readonly now: number; readonly expanded: boolean; readonly onToggle: () => void;
+}) {
+  const { t } = useI18n();
+  const plan = extractPlan(message.tools);
+  const planLabel = plan && plan.totalSteps > 0 ? t.plan.stepProgress(plan.currentStep, plan.totalSteps) : null;
+  const { label, meta } = headerText(message, live, now, t.activity, planLabel);
+  return (
+    <button type="button" onClick={onToggle} aria-expanded={expanded} aria-label={t.activity.toggle}
+      className="flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+      <HeaderIcon live={live} failed={message.tools.some((tool) => tool.status === "failed")} />
+      <span role={live ? "status" : undefined} className="truncate font-medium tabular-nums text-foreground">{label}</span>
+      {meta.length > 0 ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{meta.join(" · ")}</span> : null}
+      <ChevronDown className={cn("ml-auto size-4 shrink-0 transition-transform", expanded && "rotate-180")} />
+    </button>
+  );
+}
+
+function HeaderIcon({ live, failed }: { readonly live: boolean; readonly failed: boolean }) {
+  if (live) return <Loader2 className="size-4 shrink-0 animate-spin text-[var(--brand-viper)]" />;
+  if (failed) return <CircleAlert className="size-4 shrink-0 text-destructive" />;
+  return <CircleCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />;
+}
+
+function livePhaseText(tools: readonly ToolActivity[], labels: ReturnType<typeof useI18n>["t"]["activity"]): string {
+  if (tools.length === 0) return labels.thinking;
+  const last = tools.at(-1)?.name ?? "";
+  if (/^(os_file_read|os_grep|os_glob|os_directory_list|search_web|read_page|skill_read)/.test(last)) {
+    return labels.analyzing;
+  }
+  if (/^(os_file_write|os_file_edit)/.test(last)) {
+    return labels.reviewing;
+  }
+  if (/^(os_shell_exec|python_execute|sandbox_exec|os_git_)/.test(last)) {
+    return labels.evaluating;
+  }
+  return labels.thinking;
+}
+
+/** Bottom of the rail while working: waiting for the user, or thinking when no tool runs and no text streams. */
+function LiveStatus({ message }: { readonly message: ChatMessage }) {
+  const { state } = useChat();
+  const { t } = useI18n();
+  const latest = state.messages.findLast((m) => m.role === "assistant")?.id === message.id;
+  if (latest && state.status === "waiting_for_approval") return <WaitingLine text={t.activity.waitingApproval} />;
+  if (latest && state.status === "waiting_for_input") return <WaitingLine text={t.activity.waitingInput} />;
+  if (message.tools.some((tool) => tool.status === "running")) return null;
+  if (message.text !== "" && !message.activity?.thinking) return null;
+  const phase = livePhaseText(message.tools, t.activity);
+
+  return (
+    <li className="relative pl-7">
+      <StepNode tone="live" pulse><span className="size-1.5 rounded-full bg-current" /></StepNode>
+      <span className="viper-shimmer py-0.5 font-medium text-foreground/90">{phase}</span>
+    </li>
+  );
+}
+
+function WaitingLine({ text }: { readonly text: string }) {
+  return (
+    <li className="relative pl-7">
+      <StepNode tone="muted"><Hourglass className="size-2.5 text-amber-600 dark:text-amber-400" strokeWidth={2.5} /></StepNode>
+      <span className="inline-block py-0.5 font-medium text-amber-700 dark:text-amber-400">{text}</span>
+    </li>
+  );
+}

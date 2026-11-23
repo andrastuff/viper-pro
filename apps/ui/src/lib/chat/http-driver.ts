@@ -1,0 +1,300 @@
+import { isViperApiError, type EventStreamItem, type ViperClient } from "@/lib/viper/client";
+import type { ApprovalView, ConversationSnapshot, DurableEvent, RunSnapshot } from "@/lib/viper/types";
+import {
+  approvalFrom, chatError, endError, isTerminalStatus, messagesFromHistory, resolveStreamDelay, TerminalAnswer,
+} from "./http-mapping";
+import type { HttpDriverOptions } from "./http-driver-options";
+import { ClientToolRunner, withClientActivity } from "./client-tool-runner";
+import { SessionHistory } from "./session-history";
+import { applyPendingSnapshot } from "./pending-approvals";
+import { AssistantStream } from "./assistant-stream";
+import { InputQueue, steerRun } from "./steering";
+import { withReconnect } from "./resilience";
+import { beforeActiveTurn, hasContent } from "./timeline";
+import { watchRun, type RunWatchHooks } from "./run-watcher";
+import {
+  BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type ChatDriver, type ChatError, type ConversationSummary, type RunStatus, type SendOptions,
+} from "./types";
+export type { HttpDriverOptions } from "./http-driver-options";
+type ActiveRun = NonNullable<ConversationSnapshot["activeRun"]>;
+
+/** ChatDriver over HTTP/SSE: durable replay, live deltas, client tools, queued approvals, steering and a message queue. */
+export class HttpChatDriver extends AssistantStream implements ChatDriver {
+  private run: { id: string; revision: number; cursor: string | undefined; lastSequence: number } | null = null;
+  private watcher: AbortController | null = null;
+  private approvalView: ApprovalView | null = null;
+  private pendingApprovals: ApprovalView[] = [];
+  private readonly answer = new TerminalAnswer();
+  private readonly history: SessionHistory;
+  private readonly delays: readonly number[];
+  private readonly getContext: () => Readonly<Record<string, unknown>>;
+  private readonly clientTools?: ClientToolRunner;
+  private readonly queue: InputQueue;
+  private lastOptions: SendOptions = {};
+
+  constructor(private readonly api: ViperClient, options: HttpDriverOptions = {}) {
+    super(options.newId ?? (() => crypto.randomUUID()), resolveStreamDelay(options.streamDelayMs));
+    this.delays = options.reconnectDelaysMs ?? [500, 1000, 2000, 4000, 8000];
+    this.getContext = options.getContext ?? (() => ({}));
+    this.history = new SessionHistory(api);
+    this.queue = new InputQueue(this.newId);
+    if (options.clientTools) this.clientTools = new ClientToolRunner(api, options.clientTools, (id, name, status) => this.updateAssistant((m) => withClientActivity(m, id, name, status)));
+  }
+
+  async retry(): Promise<void> {
+    if (BUSY_STATUSES.includes(this.getState().status)) return;
+    const text = this.takeLastUserMessage();
+    if (text === null) return;
+    const current = this.getState().messages;
+    if (current.at(-1)?.role === "assistant") this.set({ messages: current.slice(0, -1) });
+    this.set({ error: null, status: "running" });
+    try {
+      await this.startRun(text, this.lastOptions);
+    } catch (error) {
+      if (!(isViperApiError(error) && error.code === "INVALID_STATE" && (await this.attachToActiveRun()))) {
+        this.finish("failed", chatError(error));
+      }
+    }
+  }
+
+  async send(text: string, options: SendOptions = {}): Promise<void> {
+    this.lastOptions = options;
+    if (BUSY_STATUSES.includes(this.getState().status) || text.trim() === "") return;
+    this.set({ error: null, status: "running" });
+    this.appendUser(text);
+    try {
+      await this.startRun(text, options);
+    } catch (error) {
+      if (!(isViperApiError(error) && error.code === "INVALID_STATE" && (await this.attachToActiveRun()))) this.finish("failed", chatError(error));
+    }
+  }
+
+  /** Mid-run message: steered into the run when the host supports it, otherwise queued for after the run. */
+  async steer(text: string, options: SendOptions = this.lastOptions): Promise<void> {
+    const value = text.trim();
+    const status = this.getState().status;
+    if (value === "") return;
+    if (status === "waiting_for_input") return this.answerInput(value);
+    if (!BUSY_STATUSES.includes(status)) return this.send(value, options);
+    const run = this.run;
+    if (run && status !== "waiting_for_approval" && this.getState().canSteer !== false && (await this.trySteer(run.id, value))) return;
+    this.set({ queued: this.queue.add(value) });
+  }
+
+  removeQueued(id: string): void { this.set({ queued: this.queue.remove(id) }); }
+
+  async decideApproval(decision: ApprovalDecision): Promise<void> {
+    const view = this.approvalView;
+    if (view === null || this.getState().status !== "waiting_for_approval") return;
+    this.approvalView = null;
+    this.pendingApprovals = this.pendingApprovals.filter(a => a.approvalId !== view.approvalId);
+    if (this.pendingApprovals.length > 0) this.awaitApproval(this.pendingApprovals[0]!);
+    else this.set({ approval: null, status: "running" });
+    try {
+      await this.api.decideApproval(view.approvalId, view.revision, view.proposal, decision);
+      if (this.watcher === null && this.run) this.follow(this.run.id, this.run.revision);
+    } catch (error) {
+      this.finish("failed", chatError(error));
+    }
+  }
+
+  async answerInput(text: string): Promise<void> {
+    const run = this.run;
+    if (run === null || this.getState().status !== "waiting_for_input" || text.trim() === "") return;
+    this.appendUser(text);
+    this.set({ input: null, status: "running" });
+    this.beginAssistant();
+    try {
+      await this.api.submitInput(run.id, `input-${this.newId()}`, run.revision, text);
+      if (this.watcher === null) this.follow(run.id, run.revision);
+    } catch (error) { this.finish("failed", chatError(error)); }
+  }
+
+  async stop(): Promise<void> {
+    if (this.run === null || !BUSY_STATUSES.includes(this.getState().status)) return;
+    try {
+      await this.api.cancel(this.run.id); // run.cancelled arrives on the event stream
+    } catch (error) { this.finish("failed", chatError(error)); }
+  }
+
+  async open(conversationId: string): Promise<void> {
+    this.detach();
+    this.replace({ ...EMPTY_CHAT, conversationId, queued: this.queue.load(conversationId) });
+    try {
+      const snapshot = await this.api.conversation(conversationId);
+      this.history.remember(conversationId, snapshot.title ?? "Percakapan", snapshot.updatedAt);
+      const messages = messagesFromHistory(snapshot.messages);
+      // The active run's own steps are replayed from its events (with timings), so they are not shown twice.
+      this.set({ messages: snapshot.activeRun ? beforeActiveTurn(messages, snapshot.activeRun.firstMessageId) : messages });
+      if (snapshot.activeRun) this.attach(snapshot.activeRun);
+    } catch (error) {
+      this.set({ error: chatError(error) });
+    }
+  }
+
+  reset(): void { this.detach(); this.replace({ ...EMPTY_CHAT, queued: this.queue.load(null) }); }
+  /** The user's history from the engine (newest first); this session's list if the host cannot list (older engine). */
+  listConversations(): Promise<readonly ConversationSummary[]> { return this.history.list(); }
+
+  async renameConversation(id: string, title: string): Promise<void> { const error = await this.history.rename(id, title); if (error) this.set({ error }); }
+
+  async deleteConversation(conversationId: string): Promise<void> {
+    const error = await this.history.delete(conversationId); if (error) return this.set({ error });
+    if (this.getState().conversationId === conversationId) this.reset();
+  }
+
+  async clearAllConversations(): Promise<void> {
+    const { deleted, error } = await this.history.deleteAll();
+    const current = this.getState().conversationId;
+    if (current === null || deleted.includes(current)) this.reset();
+    if (error) this.set({ error });
+  }
+
+  /** Rides out a backend restart/outage: retries keep one idempotency key, so a run is never started twice. */
+  private async startRun(text: string, options: SendOptions): Promise<void> {
+    const existing = this.getState().conversationId; const key = `run-${this.newId()}`; const on = this.connectionHook;
+    const conversationId = existing ?? (await withReconnect(() => this.api.createConversation(text), on)).conversationId;
+    this.set({ conversationId });
+    this.queue.adopt(conversationId);
+    this.history.remember(conversationId, text, Date.now(), existing === null);
+    const accepted = await withReconnect(() => this.api.startRun(conversationId, text, key, this.getContext(),
+      { ...(options.effort ? { effort: options.effort } : {}), clientTools: this.clientTools?.names ?? [] }), on);
+    this.beginAssistant();
+    this.follow(accepted.runId, accepted.revision);
+  }
+
+  private appendUser(text: string): void {
+    this.appendMessage({ id: `local-${this.newId()}`, role: "user", text, streaming: false, tools: [], createdAt: Date.now() });
+  }
+
+  /** Steering accepted shows as "sent" until the run reads it (AssistantStream.userTurn); refused = false (queue it). */
+  private async trySteer(runId: string, text: string): Promise<boolean> {
+    const result = await steerRun(this.api, runId, `steer-${this.newId()}`, text);
+    if (result.ok) this.set({ canSteer: true, steering: [...(this.getState().steering ?? []), result.item] });
+    else if (result.unsupported) this.set({ canSteer: false });
+    return result.ok;
+  }
+
+  private readonly connectionHook = (on: boolean) => this.set({ connection: on ? "reconnecting" : "online" });
+
+  private async attachToActiveRun(): Promise<boolean> {
+    const id = this.getState().conversationId;
+    const active = id ? await this.api.conversation(id).then((snapshot) => snapshot.activeRun, () => undefined) : undefined;
+    if (active) this.attach(active);
+    return active !== undefined;
+  }
+
+  private attach(active: ActiveRun): void {
+    const waiting = active.status === "waiting_for_approval" || active.status === "waiting_for_input";
+    this.set({ status: waiting ? active.status : "running" });
+    this.beginAssistant();
+    this.follow(active.id, active.revision);
+  }
+
+  private follow(runId: string, revision: number): void {
+    this.watcher?.abort();
+    if (this.run?.id !== runId) { this.run = { id: runId, revision, cursor: undefined, lastSequence: 0 }; this.answer.reset(); }
+    const controller = new AbortController();
+    this.watcher = controller;
+    void watchRun(runId, controller.signal, this.watchHooks).finally(() => { if (this.watcher === controller) this.watcher = null; });
+  }
+
+  private get watchHooks(): RunWatchHooks {
+    return { events: this.api.events, delays: this.delays, cursor: () => this.run?.cursor, onItem: (item) => this.onStreamItem(item),
+      isOver: () => isTerminalStatus(this.getState().status), resync: (runId) => this.resync(runId), fail: (error) => this.finish("failed", error),
+      reconnecting: this.connectionHook };
+  }
+
+  /** Live deltas and client-tool requests are provisional (no cursor, never progress); durable events apply once. */
+  private onStreamItem(item: EventStreamItem): boolean {
+    if ("open" in item) return false;
+    if (item.delta) { if (this.run?.id === item.delta.runId) this.applyDelta(item.delta); return false; }
+    if (item.clientRequest) { this.clientTools?.handle(item.clientRequest); return false; }
+    if (this.run && item.cursor) this.run.cursor = item.cursor;
+    return this.accept(item.event);
+  }
+
+  /** Applies an event once (by sequence). Returns true when it was new. */
+  private accept(event: DurableEvent): boolean {
+    if (this.run === null || event.runId !== this.run.id || event.sequence <= this.run.lastSequence) return false;
+    this.run.lastSequence = event.sequence;
+    if (typeof event.payload.revision === "number") this.run.revision = event.payload.revision;
+    const handler = this.handlers[event.type];
+    if (handler) handler(event);
+    else this.applyActivity(event);
+    this.answer.observe(event);
+    return true;
+  }
+
+  private readonly handlers: Readonly<Record<string, (event: DurableEvent) => void>> = {
+    "run.started": (e) => { this.applyActivity(e); this.set({ status: "running" }); },
+    "approval.required": (e) => this.awaitApproval(e.payload.approval as ApprovalView),
+    "run.input_required": (e) => this.set({ status: "waiting_for_input", input: { question: String(e.payload.question ?? "") } }),
+    "run.completed": (e) => this.finish("completed", null, e.occurredAt),
+    "run.partial": (e) => this.finish("partial", endError(this.answer.endedWith(e), e.payload.reason), e.occurredAt),
+    "run.failed": (e) => this.finish("failed", endError(this.answer.endedWith(e), e.payload.reason), e.occurredAt),
+    "run.cancelled": (e) => this.finish("cancelled", null, e.occurredAt),
+  };
+
+  private awaitApproval(view: ApprovalView): void {
+    if (!this.pendingApprovals.some((a) => a.approvalId === view.approvalId)) this.pendingApprovals.push(view);
+    const current = this.pendingApprovals[0] ?? view;
+    this.approvalView = current;
+    this.updateAssistant((m) => ({ ...m, streaming: false }));
+    this.set({ status: "waiting_for_approval", approval: approvalFrom(current) });
+  }
+
+  /** Snapshot after a gap/expired cursor or an early end of stream. Returns true when the run is over. */
+  private async resync(runId: string): Promise<boolean> {
+    const snapshot: RunSnapshot = await this.api.run(runId);
+    if (this.run) Object.assign(this.run, { revision: snapshot.revision, cursor: snapshot.eventCursor ?? this.run.cursor });
+    this.applyPending(snapshot);
+    if (!isTerminalStatus(snapshot.status)) return false;
+    const history = await this.api.conversation(snapshot.conversationId);
+    this.set({ messages: messagesFromHistory(history.messages) });
+    const status = snapshot.status as RunStatus;
+    this.finish(status, status === "failed" || status === "partial" ? endError(snapshot.finalMessage?.id, undefined) : null);
+    return true;
+  }
+
+  private applyPending(snapshot: RunSnapshot): void {
+    this.pendingApprovals = applyPendingSnapshot(snapshot, this.pendingApprovals, approval => this.awaitApproval(approval),
+      question => this.set({ status: "waiting_for_input", input: { question } }));
+  }
+
+  private finish(status: RunStatus, error: ChatError | null = null, at?: number): void {
+    this.pendingApprovals = [];
+    this.endAssistant(at);
+    const messages = this.getState().messages.filter((m) => hasContent(m) || this.typewriter.isRevealing(m.id));
+    this.set({ status, error, approval: null, input: null, messages });
+    this.history.settled(this.getState().conversationId, status);
+    this.requeueUnread();
+    this.sendQueuedAfter(status);
+  }
+
+  /** Steering the run never read (cancelled or failed first) is not lost: it waits in the queue. */
+  private requeueUnread(): void {
+    const { steering = [], messages } = this.getState();
+    if (steering.length > 0) this.set({ steering: [], queued: this.queue.requeue(steering, messages) });
+  }
+
+  /** A completed run sends what the user typed meanwhile; after a stop or failure the queue waits for the user. */
+  private sendQueuedAfter(status: RunStatus): void {
+    if (status !== "completed" && status !== "partial") return;
+    const text = this.queue.take();
+    if (text === null) return;
+    this.set({ queued: [] });
+    setTimeout(() => void this.send(text, this.lastOptions), 0);
+  }
+
+  private detach(): void {
+    this.typewriter.cancel();
+    this.live.reset();
+    this.watcher?.abort();
+    this.watcher = null;
+    this.run = null;
+    this.assistantId = null;
+    this.approvalView = null;
+    this.pendingApprovals = [];
+  }
+}

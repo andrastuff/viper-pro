@@ -1,0 +1,183 @@
+/**
+ * CONTRACT between the chat UI (components) and chat data (drivers). UI code imports only these
+ * types and the `useChat` hook; it never calls HTTP/SSE itself. Two drivers implement it:
+ * - MockChatDriver (now): scripted scenarios for building the UI without a backend.
+ * - HttpChatDriver (U2-01): viper-host HTTP + SSE.
+ * Change this file only by agreement (record it in docs/progress.md): both sides depend on it.
+ */
+
+/** Mirrors the engine run lifecycle; `idle` = no run yet in this conversation. */
+export type RunStatus =
+  | "idle"
+  | "queued"
+  | "running"
+  | "waiting_for_approval"
+  | "waiting_for_input"
+  | "completed"
+  | "partial"
+  | "failed"
+  | "cancelled";
+
+export type ToolStatus = "running" | "succeeded" | "failed" | "unknown";
+
+/** A tool the assistant called during its turn (shown as "Mencari data karyawan…"). */
+export interface ToolActivity {
+  /** Set only from the exact native proposal name, before remote alias formatting. */
+  readonly memoryProposal?: true;
+  readonly id: string;
+  /** Tool name as the engine reports it, e.g. hris_employees_get_profile. */
+  readonly name: string;
+  /** Short human label for the UI, e.g. "Profil karyawan"; may fall back to name. */
+  readonly title: string;
+  readonly status: ToolStatus;
+  /** Arguments the model passed (from the assistant tool call); absent for client-only activity. */
+  readonly arguments?: Readonly<Record<string, unknown>>;
+  /** Engine clock (epoch ms) when the tool started / settled; absent in reloaded history. */
+  readonly startedAt?: number;
+  readonly endedAt?: number;
+  /** Readable, bounded tool output (text and JSON) for the detail view; never raw secrets from the UI side. */
+  readonly result?: string;
+  /** Structured tool output (first JSON block, bounded <=64 KB) for specialized views. */
+  readonly resultData?: unknown;
+}
+
+/**
+ * What the assistant did during one answer, top to bottom: narration between steps, tools (by id in
+ * `ChatMessage.tools`). The final answer stays in `ChatMessage.text`.
+ */
+export type TimelineEntry =
+  | { readonly kind: "note"; readonly id: string; readonly text: string }
+  | { readonly kind: "tool"; readonly id: string };
+
+/** Run clock for one answer: shown live while working, as a summary afterwards. */
+export interface RunActivity {
+  readonly startedAt: number;
+  readonly endedAt?: number;
+  /** Last engine step index (model/tool rounds). */
+  readonly steps: number;
+  /** True between `step.started` and the step's first output: the model is thinking. */
+  readonly thinking?: boolean;
+}
+
+/** A message typed while Viper was working: steered into the run, or queued for after it. */
+export interface QueuedInput {
+  readonly id: string;
+  readonly text: string;
+}
+
+export interface ChatMessage {
+  readonly charts?: readonly import("@/lib/charts/types").ChartArtifact[];
+  readonly memorySuggestions?: readonly import("@/lib/memory/types").MemorySuggestion[];
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  /** Markdown for assistant messages (render sanitised); plain text for user messages. */
+  readonly text: string;
+  /** True while assistant text is still arriving. */
+  readonly streaming: boolean;
+  readonly tools: readonly ToolActivity[];
+  readonly createdAt: number;
+  /** Ordered steps (assistant only). Absent = show `tools` in order (mock/older data). */
+  readonly timeline?: readonly TimelineEntry[];
+  readonly activity?: RunActivity;
+}
+
+/** A write action waiting for the user: show tool, summary and arguments, then Accept/Reject. */
+export interface PendingApproval {
+  readonly approvalId: string;
+  readonly toolName: string;
+  readonly toolTitle: string;
+  readonly summary: string;
+  readonly arguments: Readonly<Record<string, unknown>>;
+  /** Epoch ms after which the approval expires; null when unknown. */
+  readonly expiresAt: number | null;
+}
+
+/** The assistant needs more information before it can continue. */
+export interface PendingInput {
+  readonly question: string;
+}
+
+export type ChatErrorKind = "auth" | "network" | "provider" | "not_found" | "unknown";
+
+/** Already user-facing (Indonesian); never contains stack traces or tokens. */
+export interface ChatError {
+  readonly kind: ChatErrorKind;
+  readonly message: string;
+  /** false when "Coba lagi" (re-send the last message) makes no sense, e.g. a failed delete. */
+  readonly retryable?: boolean;
+}
+
+export interface SendOptions {
+  readonly effort?: "low" | "medium" | "high";
+}
+
+export interface ConversationSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly updatedAt: number;
+}
+
+export interface ChatState {
+  readonly conversationId: string | null;
+  readonly messages: readonly ChatMessage[];
+  readonly status: RunStatus;
+  readonly approval: PendingApproval | null;
+  readonly input: PendingInput | null;
+  readonly error: ChatError | null;
+  /** Messages waiting for the current run to end (sent automatically after a completed run). */
+  readonly queued?: readonly QueuedInput[];
+  /** Steering accepted by the run (id = engine message id), not yet read: it joins at the run's next step. */
+  readonly steering?: readonly QueuedInput[];
+  /** "reconnecting" while the backend is unreachable and the UI retries automatically (the run continues server-side). */
+  readonly connection?: "online" | "reconnecting";
+  /**
+   * Whether the host accepts messages during a run (mid-run steering). undefined = not known yet,
+   * false = this host refused, so new messages are queued instead.
+   */
+  readonly canSteer?: boolean;
+}
+
+export type ApprovalDecision = "accept" | "reject";
+
+export interface ChatDriver {
+  getState(): ChatState;
+  /** Called after every state change; returns an unsubscribe function. */
+  subscribe(listener: () => void): () => void;
+  /** Starts a run with a user message (creates the conversation when needed). */
+  /** `effort`: composer mode for this message's run (engine StartRun.options.effort); absent = host default. */
+  send(text: string, options?: SendOptions): Promise<void>;
+  /** Re-sends the last user message after a failed run, removing the failed attempt first (no duplicate). */
+  retry(): Promise<void>;
+  decideApproval(decision: ApprovalDecision): Promise<void>;
+  answerInput(text: string): Promise<void>;
+  /**
+   * A message typed while a run is busy: steered into the run when the host supports it, otherwise
+   * queued and sent after the run completes. When idle it is a normal send.
+   */
+  steer(text: string, options?: SendOptions): Promise<void>;
+  /** Drops a queued message before it is sent. */
+  removeQueued(id: string): void;
+  /** Cancels the running run; closing the panel must NOT call this. */
+  stop(): Promise<void>;
+  open(conversationId: string): Promise<void>;
+  /** Empty, new conversation (no request until the first send). */
+  reset(): void;
+  listConversations(): Promise<readonly ConversationSummary[]>;
+  /** Deletes a single conversation and resets state if active. */
+  renameConversation(conversationId: string, title: string): Promise<void>;
+  deleteConversation(conversationId: string): Promise<void>;
+  /** Clears all saved conversation summaries and resets state. */
+  clearAllConversations(): Promise<void>;
+}
+
+export const EMPTY_CHAT: ChatState = Object.freeze({
+  conversationId: null,
+  messages: [],
+  status: "idle",
+  approval: null,
+  input: null,
+  error: null,
+});
+
+/** Run states in which the composer should be disabled. */
+export const BUSY_STATUSES: readonly RunStatus[] = ["queued", "running", "waiting_for_approval", "waiting_for_input"];

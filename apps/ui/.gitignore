@@ -1,0 +1,39 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.vite/
+playwright-report/
+test-results/
+
+# next.js
+/.next/
+/out/
+/build
+next-env.d.ts
+*.tsbuildinfo
+.DS_Store
+*.pem
+.vercel
+# embed loader build output
+/public/embed/
+# Playwright E2E output (traces contain cookies)
+/e2e/results/
+/e2e/report/
+
+# Documentation
+docs/
+
+# Tests & test specifications
+tests/
+test/
+*.test.*
+*.spec.*
+e2e/
+playwright*.config.*
+vitest.config.*
+scripts/live-http-driver.mts
+scripts/serve-embed-fixture.mjs

@@ -1,0 +1,79 @@
+import { isViperApiError, type EventStreamItem, type ViperClient } from "@/lib/viper/client";
+import { chatError } from "./http-mapping";
+import type { ChatError } from "./types";
+import { isTransient, RECONNECT_BUDGET_MS } from "./resilience";
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export interface RunWatchHooks {
+  readonly events: ViperClient["events"];
+  readonly delays: readonly number[];
+  /** Resume point for the next connection. */
+  readonly cursor: () => string | undefined;
+  /** Applies one stream item; returns true when it was a new durable event (progress). */
+  readonly onItem: (item: EventStreamItem) => boolean;
+  /** The run reached a terminal state (stop reading). */
+  readonly isOver: () => boolean;
+  /** Snapshot after a gap/expired cursor or early end of stream; true when the run is over. */
+  readonly resync: (runId: string) => Promise<boolean>;
+  readonly fail: (error: ChatError) => void;
+  /** Connection lost and being re-established (true) or back (false); the run keeps going on the server meanwhile. */
+  readonly reconnecting?: (on: boolean) => void;
+}
+
+/**
+ * Reads a run's events, reconnects with backoff and re-syncs; stops on a terminal run, abort, 401 or too many failures.
+ * Network outages and backend restarts are ridden out for RECONNECT_BUDGET_MS (the durable run keeps working
+ * server-side), showing "reconnecting" instead of failing; the replay cursor resumes exactly where it stopped.
+ */
+export async function watchRun(runId: string, signal: AbortSignal, hooks: RunWatchHooks): Promise<void> {
+  const outage = { since: undefined as number | undefined };
+  const connected = () => { if (outage.since !== undefined) { outage.since = undefined; hooks.reconnecting?.(false); } };
+  for (let attempt = 0; !signal.aborted; attempt += 1) {
+    try {
+      const progressed = await readStream(runId, signal, hooks, connected);
+      connected();
+      if (hooks.isOver() || (await hooks.resync(runId))) return;
+      if (progressed) attempt = 0;
+    } catch (error) {
+      if (signal.aborted) return;
+      outage.since ??= Date.now();
+      if (await recover(error, runId, attempt, hooks, outage.since)) return;
+    }
+    await wait(hooks.delays[Math.min(attempt, hooks.delays.length - 1)] ?? 1000);
+  }
+}
+
+/**
+ * One SSE connection; returns whether any new event arrived. Stops early at a terminal event. The connection counts as
+ * restored when the stream opens, not at the first event: a run waiting for approval or input sends only heartbeats.
+ */
+async function readStream(runId: string, signal: AbortSignal, hooks: RunWatchHooks, connected: () => void): Promise<boolean> {
+  let progressed = false;
+  for await (const item of hooks.events(runId, hooks.cursor(), signal)) {
+    connected();
+    progressed = hooks.onItem(item) || progressed;
+    if (hooks.isOver()) break;
+  }
+  return progressed;
+}
+
+/** Returns true when watching must stop (auth lost, run over, or retries exhausted). */
+async function recover(error: unknown, runId: string, attempt: number, hooks: RunWatchHooks, outageSince: number): Promise<boolean> {
+  if (isViperApiError(error) && error.status === 401) {
+    hooks.fail(chatError(error));
+    return true;
+  }
+  if (isViperApiError(error) && error.status === 410 && (await hooks.resync(runId))) return true;
+  if (ridingOut(error, outageSince)) { hooks.reconnecting?.(true); return false; }
+  if (attempt < hooks.delays.length) return false;
+  hooks.reconnecting?.(false);
+  hooks.fail({ kind: "network", retryable: false,
+    message: "Koneksi ke Viper terputus terlalu lama. Pekerjaan tetap tersimpan di server; muat ulang halaman untuk melihat hasil terbaru." });
+  return true;
+}
+
+/** A backend outage (network, restart) within the reconnect budget is waited out, not reported as a failure. */
+function ridingOut(error: unknown, outageSince: number): boolean {
+  return isTransient(error) && Date.now() - outageSince < RECONNECT_BUDGET_MS;
+}

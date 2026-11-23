@@ -1,0 +1,120 @@
+"use client";
+
+import * as React from "react";
+import { Check, Copy, Play } from "lucide-react";
+import { ViperIcon } from "@/components/ui/viper-icon";
+import { useChat } from "@/lib/chat/use-chat";
+import { usePrefs } from "@/lib/prefs";
+import type { ChatMessage } from "@/lib/chat/types";
+import { ActivityTimeline } from "./ActivityTimeline";
+import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import { MarkdownRenderer } from "./MarkdownRenderer";
+import { MemorySuggestionCard } from "./MemorySuggestionCard";
+import { MessageCharts } from "@/components/charts/MessageCharts";
+import { FileChangesSummary } from "./tool-views/FileChangesSummary";
+import { DownloadsSummary } from "./tool-views/DownloadsSummary";
+import { PlanChecklist } from "./tool-views/PlanChecklist";
+import { isLimitNotice, QuotaLimitAlert } from "./QuotaLimitAlert";
+
+export function MessageItem({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
+  return message.role === "user" ? <UserMessage message={message} /> : <AssistantMessage message={message} compact={compact} />;
+}
+
+function UserMessage({ message }: { readonly message: ChatMessage }) {
+  return (
+    <div className="flex justify-end">
+      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-muted px-4 py-2.5 text-[15px] leading-6 text-foreground">
+        {message.text}
+      </div>
+    </div>
+  );
+}
+
+function MessageContent({ message, compact, isLimit }: { readonly message: ChatMessage; readonly compact: boolean; readonly isLimit: boolean }) {
+  if (isLimit) return <QuotaLimitAlert message={message} />;
+  if (!message.text) return null;
+  return (
+    <div className={cn("break-words text-foreground", compact ? "text-sm leading-6" : "text-[15px] leading-7")}>
+      <MarkdownRenderer content={message.text} />
+      {message.streaming ? <span aria-hidden className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-foreground/60" /> : null}
+    </div>
+  );
+}
+
+function MessageActions({ message, isLimit }: { readonly message: ChatMessage; readonly isLimit: boolean }) {
+  const { t } = useI18n();
+  if (isLimit) return null;
+  return (
+    <>
+      <ContinueChip message={message} />
+      {!message.streaming && message.text ? (
+        <div className="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          <CopyButton text={message.text} label={t.message.copy} copiedLabel={t.message.copied} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function AssistantMessage({ message, compact }: { readonly message: ChatMessage; readonly compact: boolean }) {
+  const isLimit = isLimitNotice(message.text);
+  return (
+    <div className="group flex gap-3">
+      <span aria-hidden className={cn("mt-0.5 flex shrink-0 items-center justify-center rounded-full bg-[var(--brand-viper)] text-white", compact ? "size-6" : "size-7")}>
+        <ViperIcon size={compact ? 13 : 15} />
+      </span>
+      <div className="min-w-0 flex-1 space-y-2">
+        <PlanChecklist message={message} />
+        <ActivityTimeline message={message} compact={compact} />
+        <MemorySuggestions message={message} />
+        <MessageCharts message={message} />
+        <MessageContent message={message} compact={compact} isLimit={isLimit} />
+        <FileChangesSummary message={message} />
+        <DownloadsSummary message={message} />
+        <MessageActions message={message} isLimit={isLimit} />
+      </div>
+    </div>
+  );
+}
+function MemorySuggestions({ message }: { readonly message: ChatMessage }) {
+  return message.memorySuggestions?.map(suggestion => <MemorySuggestionCard key={suggestion.id} suggestion={suggestion} />);
+}
+
+function ContinueChip({ message }: { readonly message: ChatMessage }) {
+  const { state, driver } = useChat();
+  const { effort } = usePrefs();
+  const isLatest = state.messages.findLast((m) => m.role === "assistant")?.id === message.id;
+  const isEligible = isLatest && !message.streaming && state.status !== "running" && state.status !== "queued" && /ketik\s+(\*\*)?lanjut(\*\*)?/i.test(message.text);
+  if (!isEligible) return null;
+
+  return (
+    <div className="pt-1">
+      <button
+        type="button"
+        onClick={() => void driver.send("lanjut", { effort })}
+        className="flex items-center gap-1.5 rounded-full border border-[var(--brand-viper)]/40 bg-[var(--brand-viper)]/10 px-3 py-1 text-xs font-semibold text-[var(--brand-viper)] transition hover:bg-[var(--brand-viper)]/20 focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Play className="size-3 fill-current" />
+        <span>Lanjutkan</span>
+      </button>
+    </div>
+  );
+}
+
+function CopyButton({ text, label, copiedLabel }: { readonly text: string; readonly label: string; readonly copiedLabel: string }) {
+  const [copied, setCopied] = React.useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch { /* clipboard blocked */ }
+  };
+  return (
+    <button type="button" onClick={() => void copy()} aria-label={copied ? copiedLabel : label} title={copied ? copiedLabel : label}
+      className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+    </button>
+  );
+}

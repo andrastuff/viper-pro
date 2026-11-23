@@ -5,6 +5,7 @@ import { bearer, fail, issues, publicAccount, viaNetwork, type AuthRouteDeps } f
 import { ONBOARDING_ROUTES, registerOnboardingRoutes } from "./onboarding-routes.js";
 import { registerAccountRoutes } from "./account-routes.js";
 import { clientAddress, deviceLabel } from "./client.js";
+import { registerGoogleRoutes } from "../integrations/google/routes.js";
 import { EMAIL, OwnerExistsError, type Account } from "./store.js";
 
 export type { AuthRouteDeps } from "./http.js";
@@ -34,6 +35,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps) {
   });
   registerOnboardingRoutes(app, deps);
   registerAccountRoutes(app, deps);
+  registerGoogleRoutes(app, deps);
 }
 
 /** needsSetup stays true until the owner finished onboarding. phase: "account" = create the owner, "continue" = sign in. */

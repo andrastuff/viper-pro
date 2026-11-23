@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { Brain, ChevronRight, Cpu, Database, Info, KeyRound, KeySquare, Palette, RefreshCw, UserRound, X } from "lucide-react";
+import { Brain, ChevronRight, Cpu, Database, Info, KeyRound, KeySquare, Palette, Puzzle, RefreshCw, UserRound, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { ViperIcon } from "@/components/ui/viper-icon";
 import { AboutSection, ProfileSection, SecuritySection } from "@/components/settings/AccountSections";
 import { DataSection, GeneralSection, HostModelSection, MemorySection } from "@/components/settings/AppSections";
+import { PluginsSection } from "@/components/plugins/PluginsSection";
 import { ModelSection } from "@/components/settings/ModelSection";
 import { TokensSection } from "@/components/settings/TokensSection";
 import { SessionsSection } from "@/components/settings/SessionsSection";
@@ -17,7 +18,7 @@ import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./ProfileMenu";
 
-type Tab = "profile" | "security" | "tokens" | "general" | "model" | "data" | "memory" | "about";
+type Tab = "profile" | "security" | "tokens" | "plugins" | "general" | "model" | "data" | "memory" | "about";
 interface NavItem { readonly id: Tab; readonly label: string; readonly icon: React.ReactNode }
 interface NavGroup { readonly label: string | null; readonly items: readonly NavItem[] }
 type AccountLoad = { readonly kind: "loading" } | { readonly kind: "failed" } | { readonly kind: "ready"; readonly view: AccountView };
@@ -67,7 +68,7 @@ export function SettingsDialog({ open, onClose }: { readonly open: boolean; read
 }
 
 function useNavGroups(standalone: boolean): readonly NavGroup[] {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const l = t.account;
   const app: NavItem[] = [
     { id: "general", label: l.generalTitle, icon: <Palette /> },
@@ -81,6 +82,7 @@ function useNavGroups(standalone: boolean): readonly NavGroup[] {
       { id: "profile", label: l.navProfile, icon: <UserRound /> },
       { id: "security", label: l.navSecurity, icon: <KeyRound /> },
       { id: "tokens", label: l.navTokens, icon: <KeySquare /> },
+      { id: "plugins", label: locale === "en" ? "Plugins" : "Plugin", icon: <Puzzle /> },
     ] },
     { label: l.groupApp, items: [...app, { id: "about", label: l.navAbout, icon: <Info /> }] },
   ];
@@ -135,6 +137,7 @@ function Panel({ tab, account, setAccount, reload }: {
 }) {
   switch (tab) {
     case "general": return <GeneralSection />;
+    case "plugins": return <PluginsSection />;
     case "data": return <DataSection />;
     case "memory": return <MemorySection />;
     case "security": return <div className="grid gap-5"><SecuritySection /><SessionsSection /></div>;

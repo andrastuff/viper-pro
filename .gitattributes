@@ -1,4 +1,21 @@
-* text=auto
-*.sh text eol=lf
+# One line ending in the repository (LF), whatever core.autocrlf each agent's machine uses.
+* text=auto eol=lf
+# Windows-only scripts keep CRLF.
+*.bat text eol=crlf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
+# Binary assets: never touched.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.sqlite binary
+*.db binary

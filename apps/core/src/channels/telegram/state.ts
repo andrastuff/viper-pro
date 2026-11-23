@@ -1,0 +1,34 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+
+/** Per chat: the Viper conversation it continues, and automatic continues used since the last real request. */
+export interface ChatState { conversationId?: string; activeRunId?: string; autoContinues?: number }
+/** Persisted gateway state. `paused` is the kill switch: no new runs until /resume. */
+export interface GatewayState { offset: number; paused: boolean; chats: Record<string, ChatState> }
+
+/** Where a gateway keeps its state: a JSON file (standalone) or the settings table (per-user bots in core). */
+export interface StateStore { load(): Promise<GatewayState>; save(state: GatewayState): Promise<void> }
+
+export function parseGatewayState(raw: Partial<GatewayState> | null | undefined): GatewayState {
+  return { offset: Number.isInteger(raw?.offset) ? raw!.offset! : 0, paused: raw?.paused === true,
+    chats: raw?.chats && typeof raw.chats === "object" ? raw.chats : {} };
+}
+
+export class GatewayStateStore implements StateStore {
+  constructor(readonly file: string) {}
+
+  async load(): Promise<GatewayState> {
+    try {
+      const raw = JSON.parse(await fs.readFile(this.file, "utf8")) as Partial<GatewayState>;
+      return { offset: Number.isInteger(raw.offset) ? raw.offset! : 0, paused: raw.paused === true,
+        chats: raw.chats && typeof raw.chats === "object" ? raw.chats : {} };
+    } catch { return { offset: 0, paused: false, chats: {} }; }
+  }
+
+  async save(state: GatewayState): Promise<void> {
+    await fs.mkdir(path.dirname(this.file), { recursive: true });
+    const temp = `${this.file}.${process.pid}.tmp`;
+    await fs.writeFile(temp, JSON.stringify(state, null, 2));
+    await fs.rename(temp, this.file);
+  }
+}

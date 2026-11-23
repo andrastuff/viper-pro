@@ -1,0 +1,66 @@
+name: ci
+
+# Core checks on all three host platforms (Viper runs natively on each), plus real-OS smoke tests of the
+# platform-specific tools. Parsers are unit-tested everywhere; the smoke step proves the live commands
+# (zsh/launchctl/lsof on macOS, systemctl/ss on Linux, PowerShell/netstat on Windows) actually work.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: core (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: apps/core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/core/package-lock.json
+      - run: npm ci
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: SQLite setup and repeat migration
+        env:
+          VIPER_DB_DRIVER: sqlite
+          VIPER_DB_DIR: ${{ runner.temp }}/viper-pro-sqlite
+        run: |
+          npm run db:migrate
+          npm run db:migrate
+      - name: Platform parser and error tests
+        if: ${{ hashFiles('apps/core/tests/os-darwin.test.mjs') != '' && hashFiles('apps/core/tests/os-darwin-services.test.mjs') != '' && hashFiles('apps/core/tests/artifacts.test.mjs') != '' }}
+        run: node --import tsx --test tests/os-darwin.test.mjs tests/os-darwin-services.test.mjs tests/artifacts.test.mjs
+      - name: Live OS smoke test
+        run: node --import tsx scripts/os-smoke.mjs
+
+  ui:
+    name: ui (ubuntu-latest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ui/package-lock.json
+      - run: npm ci
+      - run: npm run check

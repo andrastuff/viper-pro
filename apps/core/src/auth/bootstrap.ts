@@ -8,6 +8,7 @@ import { LoginLimiter } from "./rate-limit.js";
 import { registerAuthRoutes } from "./routes.js";
 import { SetupCodes } from "./setup-code.js";
 import type { AuthStore } from "./store.js";
+import { createTelegramChannel } from "../channels/telegram/index.js";
 
 /**
  * Account start-up (PLAN-AUTH-ONBOARDING): load model keys saved by the wizard before the model binding is created,
@@ -20,16 +21,22 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   const setupCode = async () => { const issued = await codes.issue(); if (issued) logSetupCode(issued); };
   if (!(await accounts.owner())) await setupCode();
   const limiter = new LoginLimiter();
+  const codeRequired = config.database.driver === "sqlite" || setupExposed(config);
+  // PLAN-CHANNELS: per-user Telegram bots talk to this core over loopback HTTP with each account's own API token.
+  const telegram = createTelegramChannel({ store: accounts, box, coreUrl: `http://127.0.0.1:${config.listen.port}` });
   return {
-    register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured">) {
+    telegram,
+    register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured" | "refreshCatalog">) {
       registerAuthRoutes(app, { store: accounts, box, codes, limiter, models, setupCode,
-        python: config.workspacePython.enabled, database: "postgres", codeRequired: setupExposed(config), suggestedName: osUserName() });
+        python: config.workspacePython.enabled, database: config.database.driver, codeRequired, suggestedName: osUserName() });
+      telegram.register(app);
     },
   };
 }
 
 function logSetupCode(issued: { code: string; expiresAt: number }) {
-  console.log(JSON.stringify({ event: "viper_pro_setup_required", code: issued.code, open: `http://localhost:3100/setup#code=${issued.code}`,
+  const uiPort = process.env.VIPER_UI_PORT?.trim() || "3100";
+  console.log(JSON.stringify({ event: "viper_pro_setup_required", code: issued.code, open: `http://localhost:${uiPort}/setup#code=${issued.code}`,
     expiresAt: new Date(issued.expiresAt).toISOString() }));
 }
 

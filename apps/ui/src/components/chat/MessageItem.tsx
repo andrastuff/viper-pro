@@ -16,6 +16,9 @@ import { FileChangesSummary } from "./tool-views/FileChangesSummary";
 import { DownloadsSummary } from "./tool-views/DownloadsSummary";
 import { PlanChecklist } from "./tool-views/PlanChecklist";
 import { isLimitNotice, QuotaLimitAlert } from "./QuotaLimitAlert";
+import { extractHandoverData, extractScreenshotData } from "./tool-views/browser/types";
+import { BrowserScreenshotView } from "./tool-views/browser/BrowserScreenshotView";
+import { BrowserHandoverCard } from "./tool-views/browser/BrowserHandoverCard";
 
 export function MessageItem({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
   return message.role === "user" ? <UserMessage message={message} /> : <AssistantMessage message={message} compact={compact} />;
@@ -68,12 +71,36 @@ function AssistantMessage({ message, compact }: { readonly message: ChatMessage;
         <PlanChecklist message={message} />
         <ActivityTimeline message={message} compact={compact} />
         <MemorySuggestions message={message} />
+        <BrowserHandoverSection message={message} />
+        <BrowserScreenshotsSection message={message} />
         <MessageCharts message={message} />
         <MessageContent message={message} compact={compact} isLimit={isLimit} />
         <FileChangesSummary message={message} />
         <DownloadsSummary message={message} />
         <MessageActions message={message} isLimit={isLimit} />
       </div>
+    </div>
+  );
+}
+
+function BrowserHandoverSection({ message }: { readonly message: ChatMessage }) {
+  const handoverTool = message.tools.findLast((t) => extractHandoverData(t) !== null);
+  if (!handoverTool) return null;
+  return (
+    <div className="pt-1">
+      <BrowserHandoverCard tool={handoverTool} />
+    </div>
+  );
+}
+
+function BrowserScreenshotsSection({ message }: { readonly message: ChatMessage }) {
+  const screenshotTools = message.tools.filter((t) => extractScreenshotData(t) !== null);
+  if (screenshotTools.length === 0) return null;
+  return (
+    <div className="space-y-2 pt-1">
+      {screenshotTools.map((t) => (
+        <BrowserScreenshotView key={t.id} tool={t} />
+      ))}
     </div>
   );
 }

@@ -20,6 +20,7 @@ import { RiskAcknowledgementGate } from "./RiskAcknowledgement";
 import { IconButton, Sidebar } from "./Sidebar";
 import { Thread } from "./Thread";
 import { ArtifactPanel } from "./ArtifactPanel";
+import { SkillsDialog } from "./SkillsDialog";
 
 export interface ChatScreenProps {
   /** `page` = full page (/chat), `embed` = narrow panel inside another app (/embed). */
@@ -128,6 +129,7 @@ function PageLayout() {
   const sidebarOpen = override ?? desktop; // open on desktop, closed on phones until the user decides
   const [artifactsOpen, setArtifactsOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [skillsOpen, setSkillsOpen] = React.useState(false);
   const isMobile = () => !isDesktop();
 
   useChatKeyboardShortcuts(state.status, driver, setSidebarOpen);
@@ -147,7 +149,8 @@ function PageLayout() {
     <div className="flex h-dvh overflow-hidden bg-background text-foreground">
       <Suspense fallback={null}><OpenFromUrl /></Suspense>
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} onNewChat={newChat} onSelect={select}
-        onOpenSettings={() => setSettingsOpen(true)} />
+        onOpenSettings={() => { setSettingsOpen(true); if (isMobile()) setSidebarOpen(false); }}
+        onOpenSkills={() => { setSkillsOpen(true); if (isMobile()) setSidebarOpen(false); }} />
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center justify-between gap-1 px-2">
           <div className="flex items-center gap-1">
@@ -173,6 +176,7 @@ function PageLayout() {
         </div>
       </main>
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SkillsDialog open={skillsOpen} onClose={() => setSkillsOpen(false)} onRunSkill={(prompt) => fillComposer(prompt)} />
       <RiskAcknowledgementGate />
     </div>
   );

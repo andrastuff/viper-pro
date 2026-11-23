@@ -14,6 +14,7 @@ export const en: Dictionary = {
     settings: "Settings",
     close: "Close",
     closePanel: "Close panel",
+    skills: "Skills",
   },
   brand: {
     title: "Viper Pro",
@@ -95,6 +96,9 @@ export const en: Dictionary = {
     themeLight: "Light",
     themeDark: "Dark",
     language: "Language",
+    autoContinue: "Auto-continue at step limit",
+    autoContinueOff: "Ask first",
+    autoContinueTimes: (count) => `Up to ${count}×`,
     clearHistory: "Delete all history",
     clearHistoryDesc: "Removes every chat from your history. Audit records of actions already taken are kept.",
     clearAll: "Delete all",

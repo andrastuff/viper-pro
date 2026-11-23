@@ -13,6 +13,8 @@ export type ToolKind =
   | "file-read"
   | "search"
   | "system"
+  | "browser-screenshot"
+  | "browser-handover"
   | "other";
 
 const PATTERNS: readonly (readonly [RegExp, ToolKind])[] = [
@@ -25,6 +27,8 @@ const PATTERNS: readonly (readonly [RegExp, ToolKind])[] = [
   [/(grep|search|find)/i, "search"],
   [/(shell|exec|sandbox|command|terminal)/i, "shell"],
   [/(system|os_info|stats|diagnostic|detector)/i, "system"],
+  [/screenshot/i, "browser-screenshot"],
+  [/handover/i, "browser-handover"],
 ];
 
 function normalize(name: string): string {

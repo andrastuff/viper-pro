@@ -7,9 +7,10 @@ import { utf8Prefix } from "../tools/os/files/read.js";
 export function progressReader(store: ProgressStore) {
   return {
     async read(project: string, bytes: number) {
-      const rows = await store.project(project); if (!rows.length) return null;
+      const rows = await store.project(project); const latest = rows[0]; if (!latest) return null;
       const text = rows.map(render).join("\n"); return { source: "database", project, tasks: rows.map(row => ({ task: row.task_id, revision: row.revision })),
-        updatedAt: new Date(rows[0].updated_at).toISOString(), truncated: Buffer.byteLength(text) > bytes, text: utf8Prefix(text, bytes) };
+        updatedAt: (latest.updated_at instanceof Date ? latest.updated_at : new Date(String(latest.updated_at))).toISOString(),
+        truncated: Buffer.byteLength(text) > bytes, text: utf8Prefix(text, bytes) };
     },
     async recent(limit: number) {
       const rows = await store.recent(limit);

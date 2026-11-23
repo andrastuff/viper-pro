@@ -16,6 +16,7 @@ export interface Dictionary {
     readonly settings: string;
     readonly close: string;
     readonly closePanel: string;
+    readonly skills?: string;
   };
   readonly brand: {
     readonly title: string;
@@ -88,6 +89,9 @@ export interface Dictionary {
     readonly themeLight: string;
     readonly themeDark: string;
     readonly language: string;
+    readonly autoContinue: string;
+    readonly autoContinueOff: string;
+    readonly autoContinueTimes: (count: number) => string;
     readonly clearHistory: string;
     readonly clearHistoryDesc: string;
     readonly clearAll: string;

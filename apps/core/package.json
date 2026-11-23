@@ -19,6 +19,7 @@
     "db:migrate": "node --env-file-if-exists=../../.env --import tsx src/migrate.ts",
     "db:migrate:prod": "node --env-file-if-exists=../../.env dist/migrate.js",
     "start": "node --env-file-if-exists=../../.env dist/main.js",
+    "channel:telegram": "node --env-file-if-exists=../../.env --import tsx src/channels/telegram/main.ts",
     "setup:python": "node --env-file-if-exists=../../.env scripts/setup-python.mjs",
     "account": "node --env-file-if-exists=../../.env --import tsx scripts/account.mjs"
   },
@@ -30,7 +31,7 @@
     "pg": "8.23.1",
     "playwright-core": "^1.65.1",
     "turndown": "^7.2.5",
-    "viper-engine": "file:vendor/viper-engine-0.1.0-8a58b9ff8bed0eba.tgz",
+    "viper-engine": "file:vendor/viper-engine-0.1.0-e9c3bcec4e38b93e.tgz",
     "yaml": "2.9.1",
     "zod": "4.6.7",
     "typescript": "5.9.3"

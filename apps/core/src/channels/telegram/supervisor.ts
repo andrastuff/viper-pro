@@ -1,0 +1,125 @@
+import type { EngineClientPort } from "viper-engine";
+import { TelegramApiError, type TelegramPort } from "./api.js";
+import type { TelegramConnection, TelegramConnections } from "./connections.js";
+import { TelegramGateway } from "./gateway.js";
+import type { FollowOptions } from "./runs.js";
+
+type Client = Pick<EngineClientPort, "createConversation" | "startRun" | "run" | "cancel" | "decideApproval">;
+export type BotState = "running" | "stopped" | "token_revoked" | "conflict" | "error";
+export interface BotStatus { readonly state: BotState; readonly lastError: string | null; readonly lastActivityAt: string | null }
+
+export interface SupervisorDeps {
+  readonly connections: TelegramConnections;
+  readonly apiFor: (botToken: string) => TelegramPort;
+  /** Engine client acting as the account (its internal API token). */
+  readonly clientFor: (viperToken: string) => Client;
+  readonly maxAutoContinue: number;
+  readonly follow?: FollowOptions;
+  readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  readonly pollTimeoutSec?: number;
+  readonly log?: (event: Record<string, unknown>) => void;
+}
+
+interface Runner { readonly gateway: TelegramGateway; readonly abort: AbortController; readonly chats: Set<number>; status: BotStatus; done: Promise<void> }
+
+const pause = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
+  const timer = setTimeout(resolve, ms);
+  signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+});
+
+/**
+ * One long-poll loop per connected bot (PLAN-CHANNELS). Each loop acts only as its own account and only for the one
+ * paired private chat. Telegram 401 (token revoked) stops the loop; 409 (another poller on the same bot, e.g. the old
+ * standalone process) and other errors back off and retry. Status is kept for Settings.
+ */
+export class BotSupervisor {
+  private readonly runners = new Map<string, Runner>();
+
+  constructor(private readonly deps: SupervisorDeps) {}
+
+  async startAll() { for (const accountId of await this.deps.connections.accounts()) await this.start(accountId).catch(() => undefined); }
+
+  async start(accountId: string): Promise<void> {
+    await this.stop(accountId);
+    const connection = await this.deps.connections.get(accountId);
+    if (!connection) return;
+    const chats = new Set<number>(connection.chat ? [connection.chat.id] : []);
+    const gateway = await new TelegramGateway({
+      api: this.deps.apiFor(connection.botToken), client: this.deps.clientFor(connection.viperToken),
+      store: this.deps.connections.stateStore(accountId), allowedChats: chats, maxAutoContinue: this.deps.maxAutoContinue,
+      pair: (chatId, code, username) => this.pair(accountId, chats, chatId, code, username),
+      ...(this.deps.follow ? { follow: this.deps.follow } : {}), log: event => this.log({ ...event, accountId }),
+    }).init();
+    const runner: Runner = { gateway, abort: new AbortController(), chats, status: { state: "running", lastError: null, lastActivityAt: null }, done: Promise.resolve() };
+    runner.done = this.loop(accountId, runner);
+    this.runners.set(accountId, runner);
+  }
+
+  async stop(accountId: string): Promise<void> {
+    const runner = this.runners.get(accountId);
+    if (!runner) return;
+    this.runners.delete(accountId);
+    runner.abort.abort();
+    await runner.done;
+    await runner.gateway.idle();
+  }
+
+  async stopAll() { await Promise.all([...this.runners.keys()].map(id => this.stop(id))); }
+
+  /** Kill switch for one account (Settings → Jeda / Aktifkan). Same effect as /stop and /resume in the chat. */
+  async setPaused(accountId: string, paused: boolean): Promise<boolean> {
+    const runner = this.runners.get(accountId);
+    if (runner) { await runner.gateway.setPaused(paused); return true; }
+    const store = this.deps.connections.stateStore(accountId);
+    const state = await store.load();
+    await store.save({ ...state, paused });
+    return false;
+  }
+
+  async paused(accountId: string): Promise<boolean> {
+    return this.runners.get(accountId)?.gateway.paused ?? (await this.deps.connections.stateStore(accountId).load()).paused;
+  }
+
+  status(accountId: string): BotStatus { return this.runners.get(accountId)?.status ?? { state: "stopped", lastError: null, lastActivityAt: null }; }
+
+  async sendTest(accountId: string, connection: TelegramConnection): Promise<void> {
+    if (!connection.chat) throw new Error("No paired chat");
+    await this.deps.apiFor(connection.botToken).send(connection.chat.id, "👋 Pesan uji dari Viper. Koneksi Telegram berfungsi.");
+    const runner = this.runners.get(accountId);
+    if (runner) runner.status = { ...runner.status, lastActivityAt: new Date().toISOString() };
+  }
+
+  private async pair(accountId: string, chats: Set<number>, chatId: number, code: string, username?: string) {
+    if (chats.size > 0) return false; // one private chat per account; disconnect to pair another
+    const paired = await this.deps.connections.pair(accountId, code, chatId, username);
+    if (paired) chats.add(chatId);
+    return paired;
+  }
+
+  private async loop(accountId: string, runner: Runner) {
+    const sleep = this.deps.sleep ?? pause;
+    while (!runner.abort.signal.aborted) {
+      try {
+        await runner.gateway.poll(this.deps.pollTimeoutSec ?? 25);
+        runner.status = { state: "running", lastError: null, lastActivityAt: runner.status.lastActivityAt };
+      } catch (error) {
+        const wait = this.failed(accountId, runner, error);
+        if (wait === undefined) return;
+        await sleep(wait, runner.abort.signal);
+      }
+    }
+  }
+
+  /** Records the failure; returns how long to wait before retrying, or undefined to stop the loop. */
+  private failed(accountId: string, runner: Runner, error: unknown): number | undefined {
+    const status = error instanceof TelegramApiError ? error.status : 0;
+    const message = error instanceof Error ? error.message.slice(0, 200) : "unknown error";
+    const state: BotState = status === 401 || status === 404 ? "token_revoked" : status === 409 ? "conflict" : "error";
+    runner.status = { state, lastError: message, lastActivityAt: runner.status.lastActivityAt };
+    this.log({ event: "telegram_poll_failed", accountId, state, error: message });
+    if (state === "token_revoked") return undefined;
+    return state === "conflict" ? 30_000 : 5_000;
+  }
+
+  private log(event: Record<string, unknown>) { (this.deps.log ?? (value => console.log(JSON.stringify(value))))(event); }
+}

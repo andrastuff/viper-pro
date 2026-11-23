@@ -1,6 +1,7 @@
-import type { createDatabasePool } from "viper-engine";
 import { AUTH_DDL, AUTH_DDL_V3, AUTH_TABLES } from "../auth/schema.js";
-type Pool = ReturnType<typeof createDatabasePool>;
+import { isSqlite } from "../runtime/database.js";
+import type { ProPool } from "../runtime/database.js";
+import { assertProSqlite, migrateProSqlite } from "./sqlite-schema.js";
 const DDL = `CREATE SCHEMA IF NOT EXISTS viper_pro;
 CREATE TABLE IF NOT EXISTS viper_pro.schema_version(version integer PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS viper_pro.workspaces(
@@ -27,13 +28,15 @@ CREATE TABLE IF NOT EXISTS viper_pro.evolution_changes(
  id uuid NOT NULL REFERENCES viper_pro.evolution(id), revision integer NOT NULL, status text NOT NULL,
  body jsonb NOT NULL, actor_id text NOT NULL, at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(id,revision));
 INSERT INTO viper_pro.schema_version(version) VALUES(1) ON CONFLICT DO NOTHING;`;
-export async function migrateProDatabase(pool: Pool) {
+export async function migrateProDatabase(pool: ProPool) {
+  if (isSqlite(pool)) return migrateProSqlite(pool);
   const tx = await pool.connect();
   try {
     await tx.query("BEGIN"); await tx.query("SELECT pg_advisory_xact_lock(731854298)"); await tx.query(DDL); await tx.query(AUTH_DDL); await tx.query(AUTH_DDL_V3); await tx.query("COMMIT");
   } catch (error) { await tx.query("ROLLBACK"); throw error; } finally { tx.release(); }
 }
-export async function assertProSchema(pool: Pool) {
+export async function assertProSchema(pool: ProPool) {
+  if (isSqlite(pool)) return assertProSqlite(pool);
   try {
     const result = await pool.query("SELECT version FROM viper_pro.schema_version WHERE version IN (1,2,3)");
     if (result.rowCount !== 3) throw new Error("Missing Pro schema");

@@ -24,12 +24,17 @@ export const ERROR_CODES = {
   PYTHON_ERROR: { message: "The Python code raised an error.", fix: "Read the traceback in this result, correct the code, and retry in the same kernel.", retryable: true },
   SKILL_FAILED: { message: "The skill did not complete.", fix: "Read the skill schema, revision and runtime requirements before retrying.", retryable: false },
   EXECUTION_FAILED: { message: "No successful result is confirmed.", fix: "Inspect capability requirements and previous evidence before trying a different approach.", retryable: false },
+  PATH_NOT_FOUND: { message: "The path does not exist (or a parent is not a directory). Files may have been moved, e.g. into apps/core or apps/ui after the monorepo move.", fix: "List the parent directory or search for the file name (os_directory_list / os_grep on a higher folder), then retry with the real path. Check os_git_status for recent moves.", retryable: true },
+  OS_PERMISSION_DENIED: { message: "The operating system refused access (file permissions, or macOS privacy protection for Desktop/Documents/Downloads/removable volumes).", fix: "Do not retry unchanged or try to bypass it. Tell the user which path failed. On macOS: System Settings > Privacy & Security > Full Disk Access (or Files and Folders), enable the app running Viper (Terminal/iTerm/node), then restart Viper. Elsewhere: fix ownership/permissions or choose a path inside the workspace.", retryable: false },
 } as const satisfies Record<string, Omit<HostError, "code">>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;
 
 /** Message patterns from host exceptions; the first match wins, so specific rules come before generic ones. */
 export const ERROR_RULES: readonly (readonly [RegExp, ErrorCode])[] = [
+  // OS-level refusals (incl. macOS TCC) first: their messages can also contain words matched by generic rules below.
+  [/\bE(ACCES|PERM)\b|operation not permitted|permission denied/i, "OS_PERMISSION_DENIED"],
+  [/\bENO(ENT|TDIR)\b|no such file or directory|not a directory|Workspace path unavailable/i, "PATH_NOT_FOUND"],
   [/workspace access denied|operator.*(permission required|access denied)|scoped workspace credential|required.*containers/i, "ACCESS_DENIED"],
   [/Python kernel is busy/i, "KERNEL_BUSY"],
   [/Python kernel.*(not found|exited|closed)/i, "KERNEL_UNAVAILABLE"],

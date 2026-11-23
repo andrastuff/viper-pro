@@ -115,6 +115,45 @@ body {
   color: var(--foreground);
 }
 
+/* Custom sleek primary-accented scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--brand-viper) 30%, transparent);
+  border-radius: 9999px;
+  transition: background 0.15s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--brand-viper) 60%, transparent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--brand-viper) 30%, transparent) transparent;
+}
+
+/* Enhanced scrollbar for active conversation thread */
+.thread-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--brand-viper) 45%, transparent) transparent;
+}
+
+.thread-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--brand-viper) 45%, transparent);
+}
+
+.thread-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--brand-viper);
+}
+
 /* Agent activity: a soft breathing opacity shimmer on live status text; static when motion is reduced. */
 .viper-shimmer {
   display: inline-flex;

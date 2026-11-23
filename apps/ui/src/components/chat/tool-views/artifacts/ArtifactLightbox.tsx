@@ -1,0 +1,117 @@
+"use client";
+
+import * as React from "react";
+import { Download, ExternalLink, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { formatBytes, type DownloadItem } from "@/lib/chat/downloads";
+import { fileTypeLabel } from "@/lib/chat/downloads";
+import { getArtifactCategory } from "./types";
+import { cn } from "@/lib/utils";
+
+interface LightboxProps {
+  readonly item: DownloadItem;
+  readonly blobUrl: string;
+  readonly onClose: () => void;
+  readonly onDownload: () => void;
+}
+
+interface HeaderProps {
+  readonly item: DownloadItem;
+  readonly blobUrl: string;
+  readonly isImage: boolean;
+  readonly zoom: number;
+  readonly onZoom: (delta: number) => void;
+  readonly onReset: () => void;
+  readonly onClose: () => void;
+  readonly onDownload: () => void;
+}
+
+function ZoomControls({ zoom, onZoom, onReset }: {
+  readonly zoom: number; readonly onZoom: (d: number) => void; readonly onReset: () => void;
+}) {
+  return (
+    <div className="flex items-center rounded-lg border border-border bg-card p-0.5">
+      <button type="button" onClick={() => onZoom(-0.2)} aria-label="Perkecil" className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+        <ZoomOut className="size-4" />
+      </button>
+      <button type="button" onClick={onReset} aria-label="Reset zoom" className="px-2 font-mono text-xs text-muted-foreground hover:text-foreground">
+        {Math.round(zoom * 100)}%
+      </button>
+      <button type="button" onClick={() => onZoom(0.2)} aria-label="Perbesar" className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+        <ZoomIn className="size-4" />
+      </button>
+      <button type="button" onClick={onReset} aria-label="Reset" className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+        <RotateCcw className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function LightboxHeader({ item, blobUrl, isImage, zoom, onZoom, onReset, onClose, onDownload }: HeaderProps) {
+  const meta = getArtifactCategory(item.mime, item.name);
+  return (
+    <header className="flex h-14 shrink-0 items-center justify-between border-b border-border/70 px-4">
+      <div className="flex items-center gap-2 min-w-0">
+        <span className={cn("rounded-md px-2 py-0.5 font-mono text-xs font-semibold", meta.badgeBg, meta.badgeText)}>
+          {fileTypeLabel(item.name)}
+        </span>
+        <span className="truncate text-sm font-medium text-foreground">{item.name}</span>
+        <span className="text-xs text-muted-foreground tabular-nums">({formatBytes(item.bytes)})</span>
+      </div>
+      <div className="flex items-center gap-2">
+        {isImage ? <ZoomControls zoom={zoom} onZoom={onZoom} onReset={onReset} /> : null}
+        <a href={blobUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-accent">
+          <ExternalLink className="size-3.5" />
+          <span>Buka Tab Baru</span>
+        </a>
+        <button type="button" onClick={onDownload} className="flex items-center gap-1 rounded-lg bg-[var(--brand-viper)] px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[var(--brand-viper)]/90">
+          <Download className="size-3.5" />
+          <span>Unduh</span>
+        </button>
+        <button type="button" onClick={onClose} aria-label="Tutup preview" className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground">
+          <X className="size-5" />
+        </button>
+      </div>
+    </header>
+  );
+}
+
+function LightboxBody({ item, blobUrl, isImage, zoom }: {
+  readonly item: DownloadItem; readonly blobUrl: string; readonly isImage: boolean; readonly zoom: number;
+}) {
+  return (
+    <div className="relative flex flex-1 items-center justify-center overflow-auto p-4">
+      {isImage ? (
+        <div className="flex items-center justify-center transition-transform duration-100 ease-out" style={{ transform: `scale(${zoom})` }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={blobUrl} alt={item.name} className="max-h-[80vh] max-w-[90vw] rounded-lg object-contain shadow-2xl ring-1 ring-border" />
+        </div>
+      ) : (
+        <iframe src={blobUrl} title={item.name} className="size-full max-h-[82vh] max-w-5xl rounded-xl border border-border bg-card shadow-2xl" />
+      )}
+    </div>
+  );
+}
+
+export function ArtifactLightbox({ item, blobUrl, onClose, onDownload }: LightboxProps) {
+  const [zoom, setZoom] = React.useState(1);
+  const isImage = item.mime.startsWith("image/") || /\.(png|jpe?g|webp|svg|gif)$/i.test(item.name);
+
+  React.useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [onClose]);
+
+  const adjustZoom = (delta: number) => {
+    setZoom((prev) => Math.min(3, Math.max(0.5, Number((prev + delta).toFixed(1)))));
+  };
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label={`Preview ${item.name}`} className="fixed inset-0 z-50 flex flex-col bg-background/90 backdrop-blur-md animate-in fade-in duration-200">
+      <LightboxHeader item={item} blobUrl={blobUrl} isImage={isImage} zoom={zoom} onZoom={adjustZoom} onReset={() => setZoom(1)} onClose={onClose} onDownload={onDownload} />
+      <LightboxBody item={item} blobUrl={blobUrl} isImage={isImage} zoom={zoom} />
+    </div>
+  );
+}

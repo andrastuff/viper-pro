@@ -1,19 +1,20 @@
 import type { SecretBox } from "./crypto.js";
 import type { AuthStore } from "./store.js";
+import { compatibleBaseUrl, type Provider } from "../models/providers.js";
 
 /**
  * Model API keys entered in the setup wizard: checked against the provider, stored encrypted in viper_pro.settings
  * and loaded into the process at start. A key already in the environment (.env, Docker, CI) always wins and is
  * never overwritten, so existing installs keep working unchanged.
  */
-export const KEY_ENV = { anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY" } as const;
-export type Provider = keyof typeof KEY_ENV;
-export const isProvider = (value: unknown): value is Provider => typeof value === "string" && value in KEY_ENV;
+export const KEY_ENV = { anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY", qwen: "DASHSCOPE_API_KEY" } as const;
+type KeyProvider = keyof typeof KEY_ENV;
+const keyProviders = Object.keys(KEY_ENV) as KeyProvider[];
 const settingKey = (provider: Provider) => `model.key.${provider}`;
 const fromDatabase = new Set<Provider>();
 
 export async function loadStoredKeys(store: AuthStore, box: SecretBox, env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  for (const provider of Object.keys(KEY_ENV) as Provider[]) {
+  for (const provider of keyProviders) {
     if (env[KEY_ENV[provider]]?.trim()) continue;
     const sealed = await store.setting(settingKey(provider));
     if (!sealed) continue;
@@ -23,17 +24,18 @@ export async function loadStoredKeys(store: AuthStore, box: SecretBox, env: Node
 }
 
 export async function storeKey(store: AuthStore, box: SecretBox, provider: Provider, key: string, env: NodeJS.ProcessEnv = process.env) {
+  if (provider === "ollama") throw new Error("Local Ollama does not require an API key");
   await store.saveSetting(settingKey(provider), box.seal(key));
   env[KEY_ENV[provider]] = key; fromDatabase.add(provider);
 }
 
 /** Where each provider's key comes from, for the wizard and status (never the key itself). */
 export function keyStatus(env: NodeJS.ProcessEnv = process.env) {
-  return Object.fromEntries((Object.keys(KEY_ENV) as Provider[]).map(provider => [provider,
-    env[KEY_ENV[provider]]?.trim() ? (fromDatabase.has(provider) ? "saved" : "environment") : "missing"]));
+  return Object.fromEntries([...keyProviders.map(provider => [provider,
+    env[KEY_ENV[provider]]?.trim() ? (fromDatabase.has(provider) ? "saved" : "environment") : "missing"]), ["ollama", "not_required"]]);
 }
 
-const ENDPOINTS: Record<Provider, (env: NodeJS.ProcessEnv) => { url: string; headers: (key: string) => Record<string, string> }> = {
+const ENDPOINTS: Record<Exclude<KeyProvider, "qwen">, (env: NodeJS.ProcessEnv) => { url: string; headers: (key: string) => Record<string, string> }> = {
   anthropic: () => ({ url: "https://api.anthropic.com/v1/models?limit=1", headers: key => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }) }),
   gemini: env => ({ url: `${(env.GEMINI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com/v1beta/openai/").replace(/\/?$/, "/")}models`,
     headers: key => ({ authorization: `Bearer ${key}` }) }),
@@ -41,11 +43,24 @@ const ENDPOINTS: Record<Provider, (env: NodeJS.ProcessEnv) => { url: string; hea
 };
 
 /** Live check without spending tokens: list models with the key. ok=false carries a short reason for the user. */
-export async function verifyKey(provider: Provider, key: string, env: NodeJS.ProcessEnv = process.env, fetcher: typeof fetch = fetch) {
-  const endpoint = ENDPOINTS[provider](env);
+export async function verifyKey(provider: KeyProvider, key: string, env: NodeJS.ProcessEnv = process.env, fetcher: typeof fetch = fetch, model = "qwen-plus") {
   try {
-    const response = await fetcher(endpoint.url, { headers: endpoint.headers(key), signal: AbortSignal.timeout(10_000) });
+    const response = provider === "qwen" ? await probeQwen(key, model, env, fetcher) : await probeCatalog(provider, key, env, fetcher);
+    await response.body?.cancel().catch(() => undefined);
     if (response.ok) return { ok: true as const };
     return { ok: false as const, reason: response.status === 401 || response.status === 403 ? "rejected" : `provider answered ${response.status}` };
   } catch { return { ok: false as const, reason: "provider unreachable (check the internet connection)" }; }
+}
+
+function probeCatalog(provider: Exclude<KeyProvider, "qwen">, key: string, env: NodeJS.ProcessEnv, fetcher: typeof fetch) {
+  const endpoint = ENDPOINTS[provider](env);
+  return fetcher(endpoint.url, { headers: endpoint.headers(key), signal: AbortSignal.timeout(10_000), redirect: "error" });
+}
+
+function probeQwen(key: string, model: string, env: NodeJS.ProcessEnv, fetcher: typeof fetch) {
+  return fetcher(`${compatibleBaseUrl("qwen", env)}/chat/completions`, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify({ model, messages: [{ role: "user", content: "Hi" }], max_tokens: 1, stream: true }),
+  });
 }

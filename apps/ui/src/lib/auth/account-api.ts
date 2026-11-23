@@ -2,10 +2,10 @@
  * Client of core's account settings API (/api/pro/account*, standalone Viper Pro). Requests carry the placeholder
  * session bearer; proxy.ts replaces it with the HttpOnly session cookie, so no token is ever readable here.
  */
-import { failureOf, type Failure, type ProviderChoice, type PublicAccount } from "./pro-auth";
+import { failureOf, type Failure, type KeyState, type ProviderChoice, type PublicAccount } from "./pro-auth";
 import { readBrowserToken } from "./session";
 
-export type KeyState = "environment" | "saved" | "missing";
+export type { KeyState } from "./pro-auth";
 export interface AccountView {
   readonly account: PublicAccount;
   readonly terms: { readonly version: string; readonly accepted: boolean; readonly acceptedAt: string | null };

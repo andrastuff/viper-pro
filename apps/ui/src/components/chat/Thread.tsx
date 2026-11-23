@@ -25,7 +25,7 @@ export function Thread({ compact = false, onSuggestion }: { readonly compact?: b
 
   return (
     <div className="relative flex flex-1 min-h-0 overflow-hidden">
-      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
+      <div ref={scrollRef} onScroll={onScroll} className="thread-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className={cn("mx-auto flex w-full flex-col", compact ? "gap-5 px-3 py-4" : "max-w-3xl gap-7 px-4 py-8")}>
           {state.messages.length === 0 ? (
             <EmptyState compact={compact} onSuggestion={onSuggestion} />

@@ -1,7 +1,8 @@
 import { osConnectionId, osServerId } from "./connection-scope.js";
+import { isSqlite } from "./database.js";
 
 export interface QueryableDb {
-  query(text: string, values?: unknown[]): Promise<{ rows: unknown[]; rowCount: number | null }>;
+  query(text: string, values?: unknown[]): Promise<{ rows: readonly unknown[]; rowCount: number | null }>;
 }
 
 export async function ensureOsMcpServer(
@@ -11,6 +12,15 @@ export async function ensureOsMcpServer(
   tenantId?: string,
 ): Promise<void> {
   const serverId = osServerId({ appId, ...(tenantId ? { tenantId } : {}) });
+  if (isSqlite(db)) {
+    const at = Date.now();
+    await db.query(`INSERT INTO viper_engine.mcp_servers (id, app_id, tenant_key, transport, endpoint_ref, created_at_ms, updated_at_ms)
+      VALUES (?, ?, ?, 'streamable_http', ?, ?, ?) ON CONFLICT (id) DO UPDATE SET endpoint_ref = excluded.endpoint_ref,
+      enabled = 1, revision = mcp_servers.revision + 1, updated_at_ms = excluded.updated_at_ms
+      WHERE mcp_servers.endpoint_ref IS NOT excluded.endpoint_ref OR mcp_servers.enabled <> 1`,
+    [serverId, appId, tenantId ?? "", serverUrl, at, at]);
+    return;
+  }
   await db.query(
     `INSERT INTO viper_engine.mcp_servers (id, app_id, tenant_key, transport, endpoint_ref)
      VALUES ($1, $2, $3, 'streamable_http', $4)
@@ -35,11 +45,21 @@ export async function ensureOsConnectionForActor(
   const serverId = osServerId(scope);
   const connId = osConnectionId(scope);
 
+  if (isSqlite(db)) {
+    const at = Date.now();
+    await db.query(`INSERT INTO viper_engine.mcp_connections (id, actor_id, app_id, tenant_key, server_id, auth_state, created_at_ms, updated_at_ms)
+      VALUES (?, ?, ?, ?, ?, 'ready', ?, ?) ON CONFLICT (id) DO UPDATE SET auth_state = 'ready', revoked_at_ms = NULL,
+      revision = mcp_connections.revision + 1, updated_at_ms = excluded.updated_at_ms
+      WHERE mcp_connections.auth_state <> 'ready'`, [connId, actorId, appId, tenantId ?? "", serverId, at, at]);
+    return connId;
+  }
+
   await db.query(
     `INSERT INTO viper_engine.mcp_connections (id, actor_id, app_id, tenant_key, server_id, auth_state)
      VALUES ($1, $2, $3, $4, $5, 'ready')
      ON CONFLICT (id) DO UPDATE SET
        auth_state = 'ready',
+       revoked_at = NULL,
        revision = viper_engine.mcp_connections.revision + 1,
        updated_at = now()
      WHERE viper_engine.mcp_connections.auth_state != 'ready'`,

@@ -1,21 +1,24 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme-boot";
 
-const geistSans = Geist({
+// The pinned Next.js package ships these Geist fonts, so production builds work offline.
+const geistSans = localFont({
+  src: "../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2",
   variable: "--font-geist-sans",
-  subsets: ["latin"],
+  weight: "100 900",
 });
 
-const geistMono = Geist_Mono({
+const geistMono = localFont({
+  src: "../../node_modules/next/dist/next-devtools/server/font/geist-mono-latin.woff2",
   variable: "--font-geist-mono",
-  subsets: ["latin"],
+  weight: "100 900",
 });
 
 export const metadata: Metadata = {
-  title: { default: "Ask Viper", template: "%s · Ask Viper" },
-  description: "Asisten AI Duluin yang bekerja langsung dengan aplikasi Anda.",
+  title: { default: "Viper Pro", template: "%s · Viper Pro" },
+  description: "Platform agen AI otonom untuk workspace dan otomasi mandiri.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

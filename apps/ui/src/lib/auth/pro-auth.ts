@@ -5,9 +5,14 @@
  * scripts only ever see the placeholder "session", which proxy.ts swaps for the real token (see session-cookie.ts).
  */
 import { TOKEN_COOKIES } from "./session";
+import type { ModelProviderId } from "@/lib/viper/types";
 
+export type KeyState = "environment" | "saved" | "missing" | "not_required";
 export interface ModelChoice { readonly id: string; readonly name: string; readonly badge?: string }
-export interface ProviderChoice { readonly id: "anthropic" | "gemini" | "openai"; readonly name: string; readonly models: readonly ModelChoice[] }
+export interface ProviderChoice {
+  readonly id: ModelProviderId; readonly name: string; readonly models: readonly ModelChoice[];
+  readonly customModel?: boolean; readonly requiresApiKey?: boolean; readonly disabledReason?: string;
+}
 export interface SetupStatus {
   readonly needsSetup: boolean;
   /** account = no owner yet (create it); continue = the owner exists but onboarding is unfinished (sign in). */
@@ -20,7 +25,7 @@ export interface OnboardingState {
   readonly step: "model" | "profile" | "done";
   readonly account: PublicAccount;
   readonly suggestedName?: string;
-  readonly keys?: Readonly<Record<string, "environment" | "saved" | "missing">>;
+  readonly keys?: Readonly<Record<string, KeyState>>;
   readonly current?: { readonly provider: string; readonly model: string; readonly effort: string };
   readonly providers?: readonly ProviderChoice[];
   readonly health?: { readonly database: string; readonly python: boolean };

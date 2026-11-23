@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { keyStatus, storeKey } from "./model-keys.js";
-import { bearer, checkModel, fail, issues, publicAccount, type AuthRouteDeps } from "./http.js";
+import { bearer, checkModel, fail, issues, modelInput, publicAccount, type AuthRouteDeps } from "./http.js";
 import type { Account } from "./store.js";
 
 /**
@@ -11,7 +11,7 @@ import type { Account } from "./store.js";
 export const ONBOARDING_ROUTES = ["/api/pro/onboarding", "/api/pro/onboarding/model", "/api/pro/onboarding/complete"] as const;
 
 const modelBody = z.union([
-  z.object({ provider: z.string(), model: z.string().min(1).max(100), effort: z.string().optional(), apiKey: z.string().trim().min(8).max(500).optional() }).strict(),
+  modelInput,
   // Skip: the owner sets the provider and key in .env later; the chat then reports the model as not configured.
   z.object({ skip: z.literal(true) }).strict(),
 ]);
@@ -38,13 +38,14 @@ export function registerOnboardingRoutes(app: FastifyInstance, deps: AuthRouteDe
   app.post("/api/pro/onboarding/complete", async (request, reply) => complete(request, reply, deps));
 }
 
-function onboardingState(account: Account, deps: AuthRouteDeps) {
+async function onboardingState(account: Account, deps: AuthRouteDeps) {
   if (account.onboarded) return { step: "done", account: publicAccount(account) };
+  await deps.models.refreshCatalog?.();
   const catalog = deps.models.getCatalog();
   return { step: account.onboardingStep ?? "model", account: publicAccount(account),
     suggestedName: deps.codeRequired ? account.displayName : deps.suggestedName ?? account.displayName,
     keys: keyStatus(), current: catalog.current, modelConfigured: deps.models.configured(), termsVersion: TERMS_VERSION,
-    providers: catalog.providers.map(p => ({ id: p.id, name: p.name, models: p.models.map(m => ({ id: m.id, name: m.name, badge: m.badge })) })),
+    providers: catalog.providers,
     health: { database: deps.database, python: deps.python } };
 }
 

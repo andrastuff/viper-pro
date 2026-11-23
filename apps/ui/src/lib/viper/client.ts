@@ -1,5 +1,6 @@
 import { SseParser } from "./sse";
 import { memoryClient } from "@/lib/memory/client";
+import { skillsClient } from "@/lib/skills/client";
 import type {
   ApiErrorBody, ApprovalBinding, ConversationPage, ConversationSnapshot, DurableEvent,
   ModelCatalogResponse, RunAccepted, RunSnapshot, SetModelRequest, SetModelResponse, SteerAccepted,
@@ -71,7 +72,7 @@ export interface MessageDelta {
   readonly delta: string;
 }
 
-type Requester = <T>(method: "GET" | "POST", path: string, body?: unknown, headers?: Record<string, string>) => Promise<T>;
+type Requester = <T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown, headers?: Record<string, string>) => Promise<T>;
 
 function conversationOps(request: Requester) {
   return {
@@ -107,7 +108,7 @@ export function createViperClient(options: ViperClientOptions) {
   const fetchImpl = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const base = options.baseUrl.replace(/\/$/, "");
 
-  async function request<T>(method: "GET" | "POST", path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  async function request<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     const token = options.getToken();
     let response: Response;
     try {
@@ -151,6 +152,7 @@ export function createViperClient(options: ViperClientOptions) {
 
   return {
     memory: memoryClient(request),
+    skills: skillsClient(request),
     ...conversationOps(request),
     ...runOps(request),
     events,
@@ -175,7 +177,12 @@ async function apiError(response: Response): Promise<ViperApiError> {
   return new ViperApiError(response.status, code, body?.error?.message ?? response.statusText, body?.error?.retryable ?? false);
 }
 
-const MAX_HISTORY_PAGES = 10;
+/**
+ * The engine pages oldest first (max 100 per page) and has no "newest first" cursor, so stopping early drops the NEWEST
+ * turns: a long agent session (each tool call and result is a message) lost its last answer and plan on reload with 10
+ * pages. 200 pages = 20 000 messages; the pages are small and fetched only when a conversation is opened.
+ */
+const MAX_HISTORY_PAGES = 200;
 
 /** Whole history: the engine pages oldest first, so follow nextCursor (bounded) or the newest turns would be missing. */
 async function wholeConversation(request: Requester, id: string): Promise<ConversationSnapshot> {

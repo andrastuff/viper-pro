@@ -1,7 +1,7 @@
 import os from "node:os";
 import { detectOs } from "./detector.js";
 import { executeProgram, executeShell } from "./shell.js";
-import { darwinSockets, diskLines, parseDarwinService, posixSockets, windowsDisks, windowsSockets } from "./diagnostic-parsers.js";
+import { darwinSockets, diskLines, matchLaunchdLabel, parseBrewServices, parseDarwinService, posixSockets, windowsDisks, windowsSockets } from "./diagnostic-parsers.js";
 import type { NetStatResult, ServiceStatusResult, SystemStatsResult } from "./types.js";
 import { listProcesses } from "./processes.js";
 export async function getSystemStats(): Promise<SystemStatsResult> {
@@ -70,9 +70,24 @@ async function linuxService(serviceName: string) {
 export async function getServiceStatus(serviceName: string): Promise<ServiceStatusResult> {
   if (!/^[a-zA-Z0-9_.@-]{1,128}$/.test(serviceName)) throw new Error("Invalid service name");
   if (process.platform === "win32") return windowsService(serviceName);
-  if (process.platform === "darwin") {
-    const res = await executeProgram("launchctl", ["list", serviceName], { timeoutMs: 10000 });
-    return parseDarwinService(serviceName, res.exitCode, res.stdout);
-  }
+  if (process.platform === "darwin") return darwinService(serviceName);
   return linuxService(serviceName);
+}
+/**
+ * macOS: exact launchd label first (com.apple.Finder), then a short name ("nginx") resolved against loaded labels
+ * (homebrew.mxcl.nginx), then Homebrew's own view. A resolved label is reported so the agent sees what was checked.
+ */
+async function darwinService(serviceName: string): Promise<ServiceStatusResult> {
+  const exact = await executeProgram("launchctl", ["list", serviceName], { timeoutMs: 10000 });
+  if (exact.exitCode === 0) return parseDarwinService(serviceName, exact.exitCode, exact.stdout);
+  const all = await executeProgram("launchctl", ["list"], { timeoutMs: 10000, maxBufferBytes: 262144 });
+  const label = all.exitCode === 0 ? matchLaunchdLabel(all.stdout, serviceName) : undefined;
+  if (label) {
+    const res = await executeProgram("launchctl", ["list", label], { timeoutMs: 10000 });
+    const status = parseDarwinService(serviceName, res.exitCode, res.stdout);
+    return { ...status, details: `${status.details} (launchd label: ${label})` };
+  }
+  const brew = await executeProgram("brew", ["services", "list"], { timeoutMs: 15000 }).catch(() => undefined);
+  return (brew?.exitCode === 0 ? parseBrewServices(brew.stdout, serviceName) : undefined)
+    ?? parseDarwinService(serviceName, exact.exitCode, exact.stdout);
 }

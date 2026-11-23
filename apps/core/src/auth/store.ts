@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { createDatabasePool } from "viper-engine";
 import { hashPassword, newToken, tokenDigest, type CredentialKind } from "./crypto.js";
 
-type Pool = ReturnType<typeof createDatabasePool>;
+interface Pool {
+  query(sql: string, values?: unknown[]): Promise<{ rows: readonly unknown[]; rowCount: number | null }>;
+}
 
 export type OnboardingStep = "model" | "profile";
 export interface Account {
@@ -14,7 +15,7 @@ export interface Account {
 export interface IssuedCredential { readonly token: string; readonly expiresAt: Date | null }
 
 export const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
-export const EMAIL = /^[^@s]+@[^@s]+.[^@s]+$/;
+export const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /** Internal handle from the email's local part ("Ardi.M+x@duluin.com" -> "ardi.m-x"); "owner" when nothing usable. */
 export function handleFromEmail(email: string): string {
   const slug = email.split("@")[0]!.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+|-+$/g, "").slice(0, 32);
@@ -27,7 +28,23 @@ const TOUCH_EVERY_MS = 3600_000;
 export class OwnerExistsError extends Error { constructor() { super("The owner account already exists"); } }
 
 const ACCOUNT_COLUMNS = "a.id, a.username, a.email, a.display_name, a.role, a.actor_id, a.password_hash, a.onboarding_step, a.onboarded_at";
-function account(row: Record<string, unknown>): Account {
+function dbRow(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null) throw new Error("Invalid account database row");
+  return Object.fromEntries(Object.entries(value));
+}
+
+function timestamp(value: unknown): Date {
+  if (value instanceof Date) return value;
+  if (typeof value !== "string") throw new Error("Invalid account timestamp");
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) throw new Error("Invalid account timestamp");
+  return date;
+}
+
+const iso = (time: number) => new Date(time).toISOString();
+
+function account(value: unknown): Account {
+  const row = dbRow(value);
   return { id: String(row.id), username: String(row.username), email: row.email ? String(row.email) : null, displayName: String(row.display_name),
     role: row.role === "owner" ? "owner" : "user", actorId: String(row.actor_id), passwordHash: String(row.password_hash),
     onboardingStep: row.onboarding_step === "model" || row.onboarding_step === "profile" ? row.onboarding_step : null, onboarded: row.onboarded_at != null };
@@ -56,14 +73,10 @@ export class AuthStore {
     const email = input.email.trim().toLowerCase();
     if (!EMAIL.test(email)) throw new Error("Invalid email");
     const row = { id: randomUUID(), hash: await hashPassword(input.password) };
-    try {
-      await this.pool.query(`INSERT INTO viper_pro.accounts(id, username, email, display_name, password_hash, role, actor_id, created_at, onboarding_step)
-        VALUES ($1, $2, $3, $4, $5, 'owner', $6, $7, 'model')`, [row.id, handleFromEmail(email), email, input.displayName.trim().slice(0, 80) || handleFromEmail(email),
-        row.hash, input.actorId, new Date(this.now())]);
-    } catch (error) {
-      if ((error as { code?: string }).code === "23505") throw new OwnerExistsError();
-      throw error;
-    }
+    const saved = await this.pool.query(`INSERT INTO viper_pro.accounts(id, username, email, display_name, password_hash, role, actor_id, created_at, onboarding_step)
+      VALUES ($1, $2, $3, $4, $5, 'owner', $6, $7, 'model') ON CONFLICT DO NOTHING`,
+    [row.id, handleFromEmail(email), email, input.displayName.trim().slice(0, 80) || handleFromEmail(email), row.hash, input.actorId, iso(this.now())]);
+    if (saved.rowCount !== 1) throw new OwnerExistsError();
     this.ownerCache = undefined;
     return (await this.owner())!;
   }
@@ -81,7 +94,7 @@ export class AuthStore {
   /** Last onboarding step: the name to show, then the account may use the chat. */
   async completeOnboarding(accountId: string, displayName: string): Promise<void> {
     await this.pool.query("UPDATE viper_pro.accounts SET display_name = $2, onboarding_step = NULL, onboarded_at = $3 WHERE id = $1",
-      [accountId, displayName.trim().slice(0, 80), new Date(this.now())]);
+      [accountId, displayName.trim().slice(0, 80), iso(this.now())]);
     this.ownerCache = undefined;
     await this.owner();
   }
@@ -90,7 +103,7 @@ export class AuthStore {
   async setPassword(accountId: string, password: string, keepToken?: string): Promise<void> {
     await this.pool.query("UPDATE viper_pro.accounts SET password_hash = $2 WHERE id = $1", [accountId, await hashPassword(password)]);
     await this.pool.query(`UPDATE viper_pro.credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'session' AND revoked_at IS NULL
-      AND token_sha256 <> $3`, [accountId, new Date(this.now()), keepToken ? tokenDigest(keepToken) : ""]);
+      AND token_sha256 <> $3`, [accountId, iso(this.now()), keepToken ? tokenDigest(keepToken) : ""]);
   }
 
   async setDisplayName(accountId: string, displayName: string): Promise<void> {
@@ -102,7 +115,7 @@ export class AuthStore {
     const token = newToken(kind);
     const expiresAt = kind === "session" ? new Date(this.now() + SESSION_TTL_MS) : null;
     await this.pool.query(`INSERT INTO viper_pro.credentials(token_sha256, account_id, kind, label, created_at, expires_at)
-      VALUES ($1, $2, $3, $4, $5, $6)`, [tokenDigest(token), accountId, kind, label ?? null, new Date(this.now()), expiresAt]);
+      VALUES ($1, $2, $3, $4, $5, $6)`, [tokenDigest(token), accountId, kind, label ?? null, iso(this.now()), expiresAt?.toISOString() ?? null]);
     return { token, expiresAt };
   }
 
@@ -112,20 +125,23 @@ export class AuthStore {
     const result = await this.pool.query(`SELECT ${ACCOUNT_COLUMNS}, c.token_sha256, c.kind, c.last_used_at, c.expires_at
       FROM viper_pro.credentials c JOIN viper_pro.accounts a ON a.id = c.account_id
       WHERE c.token_sha256 = $1 AND c.revoked_at IS NULL AND a.disabled_at IS NULL`, [tokenDigest(token)]);
-    const row = result.rows[0];
+    if (result.rows[0] === undefined) return null;
+    const row = dbRow(result.rows[0]);
     const now = this.now();
-    if (!row || (row.expires_at && new Date(row.expires_at).getTime() <= now)) return null;
-    if (!row.last_used_at || now - new Date(row.last_used_at).getTime() > TOUCH_EVERY_MS) await this.touch(row.token_sha256, row.kind, now);
+    if (row.expires_at !== null && timestamp(row.expires_at).getTime() <= now) return null;
+    if (row.last_used_at === null || now - timestamp(row.last_used_at).getTime() > TOUCH_EVERY_MS) {
+      await this.touch(String(row.token_sha256), String(row.kind), now);
+    }
     return account(row);
   }
 
   private async touch(digest: string, kind: string, now: number) {
-    await this.pool.query("UPDATE viper_pro.credentials SET last_used_at = $2, expires_at = CASE WHEN kind = 'session' THEN $3::timestamptz ELSE expires_at END WHERE token_sha256 = $1",
-      [digest, new Date(now), kind === "session" ? new Date(now + SESSION_TTL_MS) : null]);
+    await this.pool.query("UPDATE viper_pro.credentials SET last_used_at = $2, expires_at = CASE WHEN kind = 'session' THEN $3 ELSE expires_at END WHERE token_sha256 = $1",
+      [digest, iso(now), kind === "session" ? iso(now + SESSION_TTL_MS) : null]);
   }
 
   async revoke(token: string): Promise<void> {
-    await this.pool.query("UPDATE viper_pro.credentials SET revoked_at = $2 WHERE token_sha256 = $1 AND revoked_at IS NULL", [tokenDigest(token), new Date(this.now())]);
+    await this.pool.query("UPDATE viper_pro.credentials SET revoked_at = $2 WHERE token_sha256 = $1 AND revoked_at IS NULL", [tokenDigest(token), iso(this.now())]);
   }
 
   /** API tokens of an account (label, created, last used); the token itself is never readable again. */
@@ -146,32 +162,36 @@ export class AuthStore {
   /** Signs out every other browser session of the account. */
   async revokeOtherSessions(accountId: string, currentToken: string): Promise<number> {
     const result = await this.pool.query(`UPDATE viper_pro.credentials SET revoked_at = $2 WHERE account_id = $1 AND kind = 'session'
-      AND revoked_at IS NULL AND token_sha256 <> $3`, [accountId, new Date(this.now()), tokenDigest(currentToken)]);
+      AND revoked_at IS NULL AND token_sha256 <> $3`, [accountId, iso(this.now()), tokenDigest(currentToken)]);
     return result.rowCount ?? 0;
   }
 
   private async credentials(accountId: string, kind: CredentialKind) {
-    const result = await this.pool.query(`SELECT left(token_sha256, 12) AS id, label, created_at, last_used_at FROM viper_pro.credentials
+    const result = await this.pool.query(`SELECT substr(token_sha256, 1, 12) AS id, label, created_at, last_used_at FROM viper_pro.credentials
       WHERE account_id = $1 AND kind = $2 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $3) ORDER BY created_at`,
-      [accountId, kind, new Date(this.now())]);
-    return result.rows.map(row => ({ id: String(row.id), label: row.label as string | null, createdAt: row.created_at as Date, lastUsedAt: row.last_used_at as Date | null }));
+      [accountId, kind, iso(this.now())]);
+    return result.rows.map(value => {
+      const row = dbRow(value);
+      return { id: String(row.id), label: row.label === null ? null : String(row.label), createdAt: timestamp(row.created_at),
+        lastUsedAt: row.last_used_at === null ? null : timestamp(row.last_used_at) };
+    });
   }
 
   private async revokeCredential(accountId: string, kind: CredentialKind, idPrefix: string): Promise<number> {
     if (!/^[a-f0-9]{12}$/.test(idPrefix)) return 0;
     const result = await this.pool.query(`UPDATE viper_pro.credentials SET revoked_at = $4 WHERE account_id = $1 AND kind = $2
-      AND left(token_sha256, 12) = $3 AND revoked_at IS NULL`, [accountId, kind, idPrefix, new Date(this.now())]);
+      AND substr(token_sha256, 1, 12) = $3 AND revoked_at IS NULL`, [accountId, kind, idPrefix, iso(this.now())]);
     return result.rowCount ?? 0;
   }
 
   async setting(key: string): Promise<string | null> {
     const result = await this.pool.query("SELECT value FROM viper_pro.settings WHERE key = $1", [key]);
-    return result.rows[0] ? String(result.rows[0].value) : null;
+    return result.rows[0] === undefined ? null : String(dbRow(result.rows[0]).value);
   }
 
   async saveSetting(key: string, value: string): Promise<void> {
     await this.pool.query(`INSERT INTO viper_pro.settings(key, value, updated_at) VALUES ($1, $2, $3)
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`, [key, value, new Date(this.now())]);
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`, [key, value, iso(this.now())]);
   }
 
   /** Owner actor for an existing installation: keep the interim local owner's history (admin-dev) when it exists. */

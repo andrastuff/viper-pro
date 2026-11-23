@@ -3,6 +3,7 @@
 import * as React from "react";
 import { AlertTriangle, Cpu } from "lucide-react";
 import { Field } from "@/components/auth/AuthShell";
+import { ModelIdField } from "@/components/auth/ModelIdField";
 import { Button } from "@/components/ui/button";
 import { accountApi, type AccountView, type KeyState } from "@/lib/auth/account-api";
 import type { AccountLabels } from "@/lib/auth/account-labels";
@@ -42,22 +43,40 @@ export function ModelSection({ model, onSaved }: { readonly model: Model; readon
         {!model.configured ? <Warning text={l.notConfigured} /> : null}
         <ProviderPicker model={model} selected={choice.provider} onPick={pickProvider} l={l} />
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <Select label={l.model} value={choice.model} onChange={(value) => setChoice({ ...choice, model: value })}
-            options={(provider?.models ?? []).map((item) => ({ value: item.id, label: item.badge ? `${item.name} · ${item.badge}` : item.name }))} />
+          <ModelChoiceField label={l.model} provider={provider} value={choice.model} onChange={(value) => setChoice({ ...choice, model: value })} />
           <Select label={l.effort} value={choice.effort} onChange={(value) => setChoice({ ...choice, effort: value })}
             options={model.efforts.map((item) => ({ value: item.id, label: item.name }))} />
         </div>
-        <div className="mt-4">
-          <Field label={l.apiKey} type="password" autoComplete="off" spellCheck={false} value={choice.apiKey} placeholder={keyState === "missing" ? "sk-…" : "••••••••••••"}
-            onChange={(event) => setChoice({ ...choice, apiKey: event.target.value })} reveal={{ show: t.auth.showPassword, hide: t.auth.hidePassword }}
-            hint={keyState === "missing" ? l.apiKeyRequired : l.apiKeyHint} />
-        </div>
+        <ApiKeyInput provider={provider} keyState={keyState} apiKey={choice.apiKey} onChange={(apiKey) => setChoice({ ...choice, apiKey })} l={l} tAuth={t.auth} />
       </SettingsCard>
     </form>
   );
 }
 
+function ApiKeyInput({ provider, keyState, apiKey, onChange, l, tAuth }: {
+  readonly provider?: AccountView["model"]["providers"][number]; readonly keyState: KeyState; readonly apiKey: string;
+  readonly onChange: (val: string) => void; readonly l: AccountLabels; readonly tAuth: { readonly showPassword: string; readonly hidePassword: string };
+}) {
+  if (provider?.requiresApiKey === false) return null;
+  return (
+    <div className="mt-4">
+      <Field label={l.apiKey} type="password" autoComplete="off" spellCheck={false} value={apiKey} placeholder={keyState === "missing" ? "sk-…" : "••••••••••••"}
+        onChange={(event) => onChange(event.target.value)} reveal={{ show: tAuth.showPassword, hide: tAuth.hidePassword }}
+        hint={keyState === "missing" ? l.apiKeyRequired : l.apiKeyHint} />
+    </div>
+  );
+}
+
 type Choice = { readonly provider: string; readonly model: string; readonly effort: string; readonly apiKey: string };
+
+function ModelChoiceField({ label, provider, value, onChange }: {
+  readonly label: string; readonly provider: Model["providers"][number] | undefined;
+  readonly value: string; readonly onChange: (value: string) => void;
+}) {
+  if (provider?.customModel) return <ModelIdField label={label} provider={provider} value={value} onChange={onChange} />;
+  return <Select label={label} value={value} onChange={onChange}
+    options={(provider?.models ?? []).map((item) => ({ value: item.id, label: item.badge ? `${item.name} · ${item.badge}` : item.name }))} />;
+}
 
 function derive(model: Model, choice: Choice) {
   const keyState: KeyState = model.keys[choice.provider] ?? "missing";
@@ -72,7 +91,7 @@ function derive(model: Model, choice: Choice) {
 }
 
 function ProviderPicker({ model, selected, onPick, l }: { readonly model: Model; readonly selected: string; readonly onPick: (id: string) => void; readonly l: AccountLabels }) {
-  const keyText = { environment: l.keyEnvironment, saved: l.keySaved, missing: l.keyMissing } as const;
+  const keyText = { environment: l.keyEnvironment, saved: l.keySaved, missing: l.keyMissing, not_required: null } as const;
   return (
     <div role="radiogroup" aria-label={l.provider} className="grid gap-2.5 sm:grid-cols-3">
       {model.providers.map((item) => {
@@ -86,7 +105,7 @@ function ProviderPicker({ model, selected, onPick, l }: { readonly model: Model;
               <span className="text-sm font-semibold">{item.name}</span>
               <span aria-hidden className={cn("size-4 rounded-full border-2 transition-colors", active ? "border-[var(--brand-viper)] bg-[var(--brand-viper)] shadow-[inset_0_0_0_3px_var(--card)]" : "border-muted-foreground/40")} />
             </span>
-            <Pill tone={state === "missing" ? "muted" : "good"}>{keyText[state]}</Pill>
+            {keyText[state] ? <Pill tone={state === "missing" ? "muted" : "good"}>{keyText[state]}</Pill> : null}
           </button>
         );
       })}

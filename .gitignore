@@ -10,6 +10,7 @@ dist/
 # secrets (one .env for core at the root; apps/ui/.env.local is public config but stays local)
 .env
 .env.local
+/.env.*.tmp
 
 # runtime data at the repo root (PLAN-MONOREPO K1): never code
 /artifacts/

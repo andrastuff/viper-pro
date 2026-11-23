@@ -14,6 +14,7 @@ export const id: Dictionary = {
     settings: "Pengaturan",
     close: "Tutup",
     closePanel: "Tutup panel",
+    skills: "Skills",
   },
   brand: {
     title: "Viper Pro",
@@ -95,6 +96,9 @@ export const id: Dictionary = {
     themeLight: "Terang",
     themeDark: "Gelap",
     language: "Bahasa",
+    autoContinue: "Lanjut otomatis saat batas langkah",
+    autoContinueOff: "Tanya dulu",
+    autoContinueTimes: (count) => `Maks ${count}×`,
     clearHistory: "Hapus semua riwayat",
     clearHistoryDesc: "Menghapus semua obrolan dari riwayat Anda. Catatan audit untuk aksi yang sudah dijalankan tetap disimpan.",
     clearAll: "Hapus semua",

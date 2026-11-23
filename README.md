@@ -17,8 +17,8 @@ here as a `.tgz` in `apps/core/vendor/`.
 
 ## Run
 
-Requires Node 22.16+, PostgreSQL (your own; `npm run db:up` only for Docker installs) and Python 3.13 for skills
-(optional). SQLite as the zero-config default is planned (`PLAN-SQLITE.md`).
+Requires Node 22.16 (Node 22.x). SQLite is the default for new installations. PostgreSQL is optional, and
+Python 3.13 is optional for skills.
 
 | OS | Start |
 | --- | --- |
@@ -26,12 +26,15 @@ Requires Node 22.16+, PostgreSQL (your own; `npm run db:up` only for Docker inst
 | macOS / Linux | `./launch.sh` |
 | Any (npm) | `npm run dev` |
 
-The first start runs `npm run setup` by itself: installs dependencies, creates `.env` from `.env.example` with a
-generated secret, checks PostgreSQL and creates the database, applies migrations, prepares the Python `.venv`.
-If something is missing (database settings, model API key) it stops and lists exactly what to fill in `.env`.
-Then core (:4400) and UI (:3100) start in one terminal and the browser opens. On the very first start that is the
-**setup wizard** (`/setup`, the one-time code is filled in by the launcher and also printed): create the owner account,
-pick the AI model and key, and you land in the chat. Later starts open `/chat` (sign in at `/login` when needed).
+The launcher installs dependencies and generates `.env` with a secret. For a new installation, choose
+**Lanjut dengan penyimpanan lokal** in the optional database step. It creates and migrates SQLite in `.viper/db`.
+To use PostgreSQL, enter and test the connection in the database step, then select **Gunakan Database**.
+An existing `VIPER_DB_HOST` continues to select PostgreSQL unless you explicitly set `VIPER_DB_DRIVER`.
+For headless installation, `npm run setup` selects SQLite by default or uses the database already configured.
+
+After migrations, the launcher starts core (:4400) and UI (:3100), and opens the owner setup page. With SQLite,
+use the one-time code supplied by the launcher. For a headless setup, read the code in the core log. Then create
+the owner, finish onboarding, and configure a model key to chat. Later starts open `/chat` and prompt for login if needed.
 Scripts and other agents use API tokens: `npm run account -- token create <name>`. Forgot the password:
 `npm run account -- reset-password`.
 Ctrl+C stops both. Add `--no-open` to skip the browser. Every setup step is skipped when already done, so
@@ -44,6 +47,18 @@ Ctrl+C stops both. Add `--no-open` to skip the browser. Every setup step is skip
 | `npm run check:static` | Same without tests: for a fresh clone or CI. |
 | `npm run build` | Builds both apps. |
 | `npm run ui:docker` | UI image via `apps/ui/compose.yaml` with the root `.env`. |
+
+## SQLite in production
+
+Run one Viper Pro core per database directory on a local persistent disk. Set `VIPER_DB_DIR` to an absolute path
+if the data should live outside the checkout, and bootstrap with `npm run setup` before running `npm start`.
+Keep the database directory and `.env` private to the service account. On Windows, use a directory with restricted
+NTFS permissions. Use PostgreSQL for a database shared across machines.
+
+For a consistent backup, stop the core cleanly and copy the database directory and its matching encryption secret
+from `.env` (`VIPER_SECRET_KEY`, or `VIPER_CURSOR_SECRET` when a separate key is absent). Protect the backup and test
+restoring it into a separate directory before replacing production data. Back up workspace files separately when
+they need to be restored alongside chat and account records.
 
 ## Working on this repo
 

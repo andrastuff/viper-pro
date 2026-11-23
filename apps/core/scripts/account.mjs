@@ -5,11 +5,12 @@
 //   npm run account -- reset-password           new random password for the owner; signs out all browser sessions
 // Needs shell access to this machine and the database from the root .env: that is the trust boundary.
 import { randomBytes } from "node:crypto";
-import { createDatabasePool, parseDatabaseConfig } from "viper-engine";
+import { parseProDatabaseConfig } from "../src/config/database.ts";
+import { openProDatabase } from "../src/runtime/database.ts";
 import { AuthStore } from "../src/auth/store.ts";
 
 const [command, sub, arg] = process.argv.slice(2);
-const pool = createDatabasePool(parseDatabaseConfig(process.env));
+const pool = await openProDatabase(parseProDatabaseConfig(process.env));
 const store = new AuthStore(pool);
 const usage = "usage: account token create <label> | token list | token revoke <id> | reset-password";
 

@@ -25,9 +25,9 @@ export const DEFAULT_CATALOG: ModelCatalogResponse = {
       name: "Google Gemini",
       enabled: true,
       models: [
+        { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash", badge: "Next-Gen", description: "Performa tinggi, sangat responsif, dan multimodal mutakhir" },
         { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", badge: "Recommended", description: "Sangat stabil, cepat, dan hemat kuota" },
         { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", badge: "Fast", description: "Latensi rendah dan keandalan tinggi" },
-        { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", badge: "Next-Gen", description: "Model generasi terkini dengan kemampuan multimodal mutakhir" },
       ],
     },
     {
@@ -93,6 +93,7 @@ export function useModelConfig() {
 
   const selectModel = React.useCallback(async (payload: SetModelRequest) => {
     try {
+      setError(null);
       const client = createViperClient({ baseUrl: process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api", getToken: readBrowserToken });
       const res = await client.setModel(payload);
       if (res.ok) {

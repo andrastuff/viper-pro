@@ -1,17 +1,16 @@
 import { randomUUID } from "node:crypto";
-import type { createDatabasePool } from "viper-engine";
-type Pool = ReturnType<typeof createDatabasePool>;
+import type { ProPool } from "../runtime/database.js";
 import type { TrustedScope } from "viper-engine";
 export interface WorkspaceRecord { id: string; actor_id: string; app_id: string; tenant_key: string; kind: "private" | "shared" | "evolution"; label: string; role: "owner" | "editor" | "viewer" }
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const owner = (s: TrustedScope) => [s.actorId, s.appId, s.tenantId ?? ""];
 export class WorkspaceStore {
-  constructor(readonly pool: Pool) {}
+  constructor(readonly pool: ProPool) {}
   async personal(scope: TrustedScope) {
     await this.pool.query(`INSERT INTO viper_pro.workspaces(id,actor_id,app_id,tenant_key,kind,label)
       VALUES($1,$2,$3,$4,'private','Personal workspace') ON CONFLICT DO NOTHING`, [randomUUID(), ...owner(scope)]);
     const result = await this.pool.query("SELECT id FROM viper_pro.workspaces WHERE actor_id=$1 AND app_id=$2 AND tenant_key=$3 AND kind='private'", owner(scope));
-    return this.get(scope, result.rows[0].id);
+    return this.get(scope, String(Reflect.get(Object(result.rows[0]), "id")));
   }
   async get(scope: TrustedScope, id: string, write = false): Promise<WorkspaceRecord> {
     if (!UUID.test(id)) throw new Error("Invalid workspace ID");

@@ -1,4 +1,5 @@
 import http from "node:http";
+import path from "node:path";
 import { scopedAccess } from "./scoped-access.js";
 import type { TrustedScope } from "viper-engine";
 import type { ProcedureBank } from "../procedures/bank.js";
@@ -9,6 +10,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { OS_REGISTRY, dispatchOsTool } from "../tools/os/index.js";
 import { utf8Prefix } from "../tools/os/files/read.js";
+import { withPublishedScreenshot } from "../browser/publish-screenshot.js";
 import type { SkillEngine } from "../skills/index.js";
 import { registerSkillTools } from "../skills/mcp.js";
 import { registerPythonTools } from "../python/mcp.js";
@@ -60,19 +62,23 @@ function formatted(value: unknown) {
   const coded = error ? withCode(bounded) : bounded;
   return { isError: error, structuredContent: coded, content: [{ type: "text" as const, text: error ? "Command failed; inspect the structured result." : "OS result attached." }] };
 }
+
 export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
   if (options.workspaceContext) assertWorkspaceExecution(options.workspaceContext);
   if (options.requireDocker && options.python?.runtime.config.backend === "native") throw new Error("Mandatory Docker cannot expose native Python tools");
   const server = new McpServer({ name: "viper-pro-os-suite", version: "0.2.0" });
+  const publish = artifactPublisher(options);
   for (const tool of OS_REGISTRY) {
     if (options.workspaceContext && !permittedOsTool(tool.name, options.workspaceContext.operator)) continue;
     server.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema,
       annotations: { readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly, openWorldHint: !tool.readOnly } }, async (args, extra) => {
       try {
-        const result = await withClaims(tool.name, await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted: options.workspaceContext?.operator === true }), options.claims);
-        return withImage(formatted(result), await screenshotImage(tool.name, result, options.workspaceRoot));
+        const executed = await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted: options.workspaceContext?.operator === true });
+        const withClaim = await withClaims(tool.name, executed, options.claims);
+        const enriched = await withPublishedScreenshot(tool.name, withClaim, publish, options.workspaceRoot);
+        return withImage(formatted(enriched), await screenshotImage(tool.name, enriched, options.workspaceRoot));
       }
-      catch (error) { return toolFailure(error); }
+      catch (error) { return toolFailure(error, options.workspaceRoot); }
     });
   }
   registerExtensions(server, options);
@@ -98,7 +104,7 @@ function registerExtensions(server: McpServer, options: OsSuiteOptions) {
 }
 function registerStatus(server: McpServer, options: OsSuiteOptions) {
   const context = options.workspaceContext;
-  if (context) registerStatusTool(server, context.isolation, context.operator, options.fingerprint);
+  if (context) registerStatusTool(server, context.isolation, context.operator, options.fingerprint, { workspaceRoot: context.workspaceRoot, claims: options.claims });
 }
 function registerEvolution(server: McpServer, options: OsSuiteOptions) {
   if (options.evolution && options.workspaceContext?.operator) registerEvolutionTools(server, options.evolution, options.workspaceContext.scope);

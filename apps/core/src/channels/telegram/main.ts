@@ -1,0 +1,49 @@
+// Telegram channel for Viper Pro (PLAN 14.1): a separate process that talks to core over its normal HTTP API with an
+// API token, so it can be started, stopped and restarted independently of core.
+//   npm --prefix apps/core run channel:telegram
+// Env (root .env): VIPER_TELEGRAM_BOT_TOKEN (from @BotFather), VIPER_TELEGRAM_ALLOWED_CHAT_IDS (comma separated, required),
+// VIPER_TELEGRAM_VIPER_TOKEN (a Viper API token "vpt_..." from Settings > API tokens), optional VIPER_PRO_URL,
+// VIPER_TELEGRAM_AUTO_CONTINUE (0-10, default 3).
+import path from "node:path";
+import { createEngineClient } from "viper-engine";
+import { TelegramApi } from "./api.js";
+import { TelegramGateway } from "./gateway.js";
+import { GatewayStateStore } from "./state.js";
+import { parseAutoContinue } from "../continue.js";
+import { appRoot } from "../../config/app-root.js";
+
+export function parseTelegramConfig(env: NodeJS.ProcessEnv) {
+  const required = (name: string) => { const value = env[name]?.trim(); if (!value) throw new Error(`${name} is required`); return value; };
+  const allowed = required("VIPER_TELEGRAM_ALLOWED_CHAT_IDS").split(",").map(value => value.trim()).filter(Boolean);
+  if (!allowed.length || allowed.some(value => !/^-?\d{1,20}$/.test(value))) throw new Error("VIPER_TELEGRAM_ALLOWED_CHAT_IDS must list numeric chat ids");
+  const viperToken = required("VIPER_TELEGRAM_VIPER_TOKEN");
+  if (!viperToken.startsWith("vpt_")) throw new Error("VIPER_TELEGRAM_VIPER_TOKEN must be a Viper API token (vpt_...) from Settings");
+  return Object.freeze({
+    botToken: required("VIPER_TELEGRAM_BOT_TOKEN"), viperToken, allowedChats: new Set(allowed.map(Number)),
+    baseUrl: env.VIPER_PRO_URL?.trim() || `http://127.0.0.1:${env.VIPER_PRO_PORT?.trim() || "4400"}`,
+    maxAutoContinue: parseAutoContinue(env.VIPER_TELEGRAM_AUTO_CONTINUE),
+    stateFile: path.join(appRoot(env), ".viper", "state", "telegram.json"),
+  });
+}
+
+async function main() {
+  const config = parseTelegramConfig(process.env);
+  const client = createEngineClient({ baseUrl: config.baseUrl, getToken: async () => config.viperToken });
+  const gateway = await new TelegramGateway({ api: new TelegramApi(config.botToken), client, store: new GatewayStateStore(config.stateFile),
+    allowedChats: config.allowedChats, maxAutoContinue: config.maxAutoContinue }).init();
+  let running = true;
+  const stop = () => { running = false; };
+  process.on("SIGINT", stop); process.on("SIGTERM", stop);
+  console.log(JSON.stringify({ event: "telegram_gateway_started", core: config.baseUrl, chats: config.allowedChats.size, autoContinue: config.maxAutoContinue }));
+  while (running) {
+    try { await gateway.poll(); } catch (error) {
+      console.log(JSON.stringify({ event: "telegram_poll_failed", error: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
+      await new Promise(resolve => setTimeout(resolve, 5000));
+    }
+  }
+  await gateway.idle();
+}
+
+if (process.argv[1] && /channels[\\/]telegram[\\/]main\.(ts|js)$/.test(process.argv[1])) {
+  main().catch(error => { console.error(JSON.stringify({ event: "telegram_gateway_failed", error: error instanceof Error ? error.message : String(error) })); process.exit(1); });
+}

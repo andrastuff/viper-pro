@@ -1,0 +1,264 @@
+// Viper Pro service control (Windows, macOS, Linux):  viper <status|start|stop|restart> [core|ui|all] [options]
+//   status            health of core (:4400) and UI (:3100) and which processes serve them
+//   start             start what is not running, in the background (logs: .viper/logs/<app>.log)
+//   stop              stop core/UI (only processes verified to be Viper: launcher state or matching command line)
+//   restart           safe for Viper itself to call: a detached worker outside Viper's process tree waits
+//                     --delay seconds (default 5, so the agent can finish its reply), stops, starts, waits for health
+//   --dry-run         show what would be stopped/started, change nothing
+// In a container the host cannot be managed from inside; see containerRestart() for what happens there.
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { ROOT, readEnv } from "./lib/launch.mjs";
+import { databaseDriver, migrateDatabase, requireDatabaseDriver } from "./lib/database-config.mjs";
+import { WINDOWS, alive, commandLine, inContainer, listeners, sleep, stopTree } from "./lib/service-process.mjs";
+import { PRODUCTION_PROCESS, ensureBuild, productionCommand } from "./lib/production.mjs";
+import { requestRestart, runningSupervisor } from "./lib/supervisor-control.mjs";
+
+const STATE_DIR = path.join(ROOT, ".viper", "state");
+const STATE = path.join(STATE_DIR, "service.json");
+const RESTART_MARKER = path.join(STATE_DIR, "restart.json");
+const LOGS = path.join(ROOT, ".viper", "logs");
+const env = { ...readEnv(), ...process.env };
+const APPS = {
+  core: { port: Number(env.VIPER_PRO_PORT || 4400), marker: /src[\\/]main\.ts|dist[\\/]main\.js/, health: coreHealthy, ready: 120_000 },
+  ui: { port: Number(env.VIPER_UI_PORT?.trim() || 3100), marker: /next/i, health: uiHealthy, ready: 180_000 },
+};
+
+const args = process.argv.slice(2);
+const command = args[0] ?? "status";
+const target = ["core", "ui", "all"].includes(args[1]) ? args[1] : "all";
+const dryRun = args.includes("--dry-run");
+const delay = Number(option("--delay") ?? 5);
+const apps = target === "all" ? ["core", "ui"] : [target];
+
+function option(name) { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; }
+function log(message) {
+  const line = `${new Date().toISOString()} ${message}`;
+  // The detached worker's stdout already goes to service.log: printing too would write every line twice.
+  if (command !== "__worker") console.log(line);
+  fs.mkdirSync(LOGS, { recursive: true });
+  fs.appendFileSync(path.join(LOGS, "service.log"), line + "\n");
+}
+const readState = () => { try { return JSON.parse(fs.readFileSync(STATE, "utf8")); } catch { return {}; } };
+const writeState = (state) => { fs.mkdirSync(STATE_DIR, { recursive: true }); fs.writeFileSync(STATE, JSON.stringify(state, null, 2)); };
+
+async function coreHealthy() {
+  try {
+    const response = await fetch(`http://127.0.0.1:${APPS.core.port}/health/ready`, { signal: AbortSignal.timeout(3000) });
+    const body = await response.json();
+    return response.ok && body.ready === true;
+  } catch { return false; }
+}
+async function uiHealthy() {
+  try {
+    const response = await fetch(`http://127.0.0.1:${APPS.ui.port}/api/health`, { signal: AbortSignal.timeout(3000), redirect: "error" });
+    return response.status === 200 && (await response.json())?.service === "viper-pro-ui";
+  } catch { return false; }
+}
+
+/**
+ * Processes that may be stopped for an app: the launcher we recorded, plus port listeners whose command line is Viper's.
+ * `foreign` collects listeners that are not (or cannot be verified as) Viper's; stop() refuses to start then.
+ */
+function owned(app, foreign = []) {
+  const found = [];
+  const recorded = readState()[app];
+  if (recorded?.pid && alive(recorded.pid) && new RegExp(`apps[\\\\/]${app}`).test(commandLine(recorded.pid))) found.push({ pid: recorded.pid, group: !WINDOWS, why: "started by viper service" });
+  for (const pid of listeners(APPS[app].port)) {
+    if (found.some((item) => item.pid === pid)) continue;
+    const line = commandLineSettled(pid);
+    if (line === null) continue; // exited while we looked: nothing to stop
+    if (APPS[app].marker.test(line)) found.push({ pid, group: false, why: `listens on :${APPS[app].port}`, production: PRODUCTION_PROCESS.test(line) });
+    else foreign.push(`pid ${pid} on :${APPS[app].port} (${line.slice(0, 80) || "command line unavailable"})`);
+  }
+  return found;
+}
+
+/**
+ * Everything to stop, checked before anything is stopped. Before, an unverifiable core was only logged and skipped:
+ * the UI was already down, then "port 4400 still in use" left half a restart (or, if core happened to exit, a "done"
+ * that had not restarted it).
+ */
+function stopPlan() {
+  const foreign = [];
+  const plan = [...apps].reverse().map((app) => ({ app, items: owned(app, foreign) }));
+  if (foreign.length) throw new Error(`not a verified Viper process: ${foreign.join("; ")}. Nothing was stopped.`);
+  return plan;
+}
+
+/** Command line, retried briefly (a process that is just exiting may be unreadable); null once it has exited. */
+function commandLineSettled(pid) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const line = commandLine(pid);
+    if (line) return line;
+    if (!alive(pid)) return null;
+    spawnSleep(300);
+  }
+  return commandLine(pid);
+}
+function spawnSleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+
+async function status() {
+  const report = {};
+  for (const app of ["core", "ui"]) report[app] = { port: APPS[app].port, healthy: await APPS[app].health(), processes: owned(app).map(({ pid, why }) => ({ pid, why })) };
+  console.log(JSON.stringify({ container: inContainer(env), ...report }, null, 2));
+  return report;
+}
+
+async function stop(plan) {
+  // A supervisor would bring stopped apps straight back as crashes: stop it first (it stops its children).
+  const supervisor = runningSupervisor();
+  if (supervisor) {
+    log(`${dryRun ? "[dry-run] would stop" : "stopping"} the ${supervisor.mode} supervisor pid ${supervisor.pid}`);
+    if (!dryRun && !(await stopTree(supervisor.pid, { group: false }))) throw new Error(`could not stop the supervisor pid ${supervisor.pid}`);
+    if (!dryRun) await sleep(1000);
+  }
+  for (const { app, items } of plan ?? stopPlan()) {
+    for (const item of items) {
+      log(`${dryRun ? "[dry-run] would stop" : "stopping"} ${app} pid ${item.pid} (${item.why})`);
+      if (!dryRun && !(await stopTree(item.pid, { group: item.group }))) throw new Error(`could not stop ${app} pid ${item.pid}`);
+    }
+    if (!dryRun) {
+      for (let i = 0; i < 120 && listeners(APPS[app].port).length; i += 1) await sleep(250);
+      if (listeners(APPS[app].port).length) throw new Error(`port ${APPS[app].port} is still in use after stopping ${app}`);
+    }
+  }
+}
+
+/** Same commands as each app's `npm run dev`, without the npm/cmd wrappers (fewer processes, no shell). */
+function devCommand(app) {
+  const cwd = path.join(ROOT, "apps", app);
+  const args = app === "core" ? ["--env-file-if-exists=../../.env", "--import", "tsx", path.join(cwd, "src", "main.ts")]
+    : [path.join(cwd, "scripts", "next.mjs"), "dev"];
+  return { cmd: process.execPath, args, cwd, env };
+}
+
+/**
+ * Dev servers or the production build (`npm start` mode, scripts/lib/production.mjs), detached so they outlive a
+ * restart worker. On Windows through hidden-console.mjs: a detached process has no console, and every console program
+ * below it would otherwise open its own visible window (and write there instead of the log).
+ */
+function spawnApp(app, production, out) {
+  const spec = production ? productionCommand(app, env) : devCommand(app);
+  const options = { cwd: spec.cwd, env: spec.env, detached: true, windowsHide: true, stdio: ["ignore", out, out] };
+  if (!WINDOWS) return spawn(spec.cmd, spec.args, options);
+  return spawn(process.execPath, [path.join(ROOT, "scripts", "lib", "hidden-console.mjs"), spec.cmd, ...spec.args], options);
+}
+
+async function start(production = env.VIPER_MODE === "production") {
+  const driver = databaseDriver(env);
+  if (!driver) throw new Error("Viper Pro is not set up yet. Run the launcher once (launch-windows.ps1 / ./launch.sh).");
+  requireDatabaseDriver(driver);
+  const state = readState();
+  for (const app of apps) {
+    if (await APPS[app].health()) { log(`${app} already running on :${APPS[app].port}`); continue; }
+    if (dryRun) { log(`[dry-run] would start ${app}`); continue; }
+    // Never start into an occupied port (e.g. an unverified process kept it): fail clearly instead of a half restart.
+    for (let i = 0; i < 60 && listeners(APPS[app].port).length; i += 1) await sleep(250);
+    if (listeners(APPS[app].port).length) {
+      throw new Error(`port ${APPS[app].port} is still taken by pid ${listeners(APPS[app].port).join(",")} which is not a verified Viper ${app}; stop it manually`);
+    }
+    if (app === "core") await migrateDatabase(env);
+    fs.mkdirSync(LOGS, { recursive: true });
+    const out = fs.openSync(path.join(LOGS, `${app}.log`), "a");
+    const child = spawnApp(app, production, out);
+    child.unref();
+    state[app] = { pid: child.pid, startedAt: new Date().toISOString() };
+    writeState(state);
+    log(`started ${app} (pid ${child.pid}), waiting for health`);
+    const deadline = Date.now() + APPS[app].ready;
+    while (!(await APPS[app].health())) {
+      if (Date.now() > deadline || !alive(child.pid)) throw new Error(`${app} did not become healthy; see .viper/logs/${app}.log`);
+      await sleep(1000);
+    }
+    log(`${app} healthy on :${APPS[app].port}`);
+  }
+}
+
+/**
+ * Runs restart in a detached process so stopping core (Viper's own process tree) does not kill the restarter.
+ * Under a supervisor (`npm start`) it only asks: the supervisor restarts its own children and keeps guarding them.
+ */
+function scheduleRestart() {
+  const supervisor = runningSupervisor();
+  if (supervisor) {
+    if (!dryRun) requestRestart(target, delay);
+    log(`${dryRun ? "[dry-run] would ask" : "asked"} the ${supervisor.mode} supervisor (pid ${supervisor.pid}) to restart ${target}`);
+    console.log(JSON.stringify({ scheduled: !dryRun, via: "supervisor", target, delaySeconds: delay, log: ".viper/logs/core.log",
+      note: "The supervisor restarts Viper Pro in the background; this session's connection drops and the conversation can be continued once it is back." }));
+    return;
+  }
+  if (dryRun) return worker();
+  // Marker only for a real restart: it tells scripts/dev.mjs that the coming exit is intended, not a crash.
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  fs.writeFileSync(RESTART_MARKER, JSON.stringify({ at: new Date().toISOString(), target }));
+  fs.mkdirSync(LOGS, { recursive: true });
+  const out = fs.openSync(path.join(LOGS, "service.log"), "a");
+  const child = spawn(process.execPath, [path.join(ROOT, "scripts", "service.mjs"), "__worker", target, "--delay", String(delay)],
+    // stdout ignored: the worker writes service.log through log(); piping it there too doubled every line.
+    { cwd: ROOT, detached: true, windowsHide: true, stdio: ["ignore", "ignore", out] });
+  child.unref();
+  console.log(JSON.stringify({ scheduled: true, target, delaySeconds: delay, worker: child.pid, log: ".viper/logs/service.log",
+    note: "Viper restarts in the background; this session's connection drops and the conversation can be continued once it is back (about 30-90 s)." }));
+}
+
+async function worker() {
+  if (!dryRun) await sleep(Math.max(0, delay) * 1000);
+  log(`restart ${target}: begin`);
+  try {
+    const plan = stopPlan();
+    // Keep the mode that is running: a production install must not come back as dev servers (or the reverse).
+    const production = env.VIPER_MODE === "production" || plan.some(({ items }) => items.some((item) => item.production));
+    log(`mode: ${production ? "production" : "development"}`);
+    // Production: rebuild first, while the old version still serves, so code changes take effect with a short gap.
+    if (production && !dryRun) await ensureBuild(env, { apps });
+    const before = Object.fromEntries(plan.map(({ app }) => [app, listeners(APPS[app].port)]));
+    await stop(plan);
+    await start(production);
+    if (!dryRun) verifyRestarted(before);
+    log(`restart ${target}: done`);
+  } finally {
+    if (!dryRun) fs.rmSync(RESTART_MARKER, { force: true }); // a failed restart must not hide a later real crash
+  }
+}
+
+/** "done" only when a new process serves each port; the old pid still answering means nothing was restarted. */
+function verifyRestarted(before) {
+  for (const [app, oldPids] of Object.entries(before)) {
+    const still = listeners(APPS[app].port).filter((pid) => oldPids.includes(pid));
+    if (still.length) throw new Error(`${app} was not restarted: old pid ${still.join(", ")} still serves :${APPS[app].port}`);
+  }
+}
+
+/**
+ * Inside a container processes of the host (or other containers) cannot be managed. The only safe self-restart is to
+ * end the container's main process and let Docker's restart policy start it again, so it is opt-in: set
+ * VIPER_CONTAINER_RESTART=exit in compose together with `restart: unless-stopped` (otherwise Viper would just stop).
+ * Files changed inside the container survive a restart but not a re-create; deploy code changes by rebuilding the image
+ * on the host (`docker compose up -d --build`).
+ */
+async function containerRestart() {
+  if (command === "status") return status();
+  if (command !== "restart" || env.VIPER_CONTAINER_RESTART !== "exit") {
+    throw new Error("Running in a container: start/stop are managed by Docker. From the host use `docker compose restart` "
+      + "(or `docker compose up -d --build` to deploy code). Self-restart inside the container needs VIPER_CONTAINER_RESTART=exit "
+      + "and `restart: unless-stopped` in compose.");
+  }
+  console.log(JSON.stringify({ scheduled: true, mode: "container-exit", delaySeconds: delay }));
+  if (dryRun) return;
+  const child = spawn(process.execPath, ["-e", `setTimeout(() => process.kill(1, "SIGTERM"), ${Math.max(0, delay) * 1000})`], { detached: true, stdio: "ignore" });
+  child.unref();
+}
+
+async function main() {
+  if (inContainer(env)) return containerRestart();
+  if (command === "status") return status();
+  if (command === "stop") return stop();
+  if (command === "start") return start();
+  if (command === "restart") return scheduleRestart();
+  if (command === "__worker") return worker();
+  throw new Error(`unknown command "${command}". Use: status | start | stop | restart [core|ui|all] [--dry-run] [--delay seconds]`);
+}
+
+main().catch((error) => { log(`error: ${error.message}`); process.exit(1); });

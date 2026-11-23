@@ -1,15 +1,16 @@
 // One-time (and after `git pull`) setup for Viper Pro. Every step is idempotent: done steps are skipped.
 //   npm run setup               install deps, .env, database, migrations, Python venv
 //   npm run setup -- --force    reinstall dependencies even if the lockfiles did not change
-// The database is PostgreSQL from .env (PLAN-SQLITE will make SQLite the zero-config default). Docker is never
-// started here: `npm run db:up` is only for Docker-based installs.
+// Uses local SQLite by default or PostgreSQL explicitly configured in .env.
+// Docker is started separately with `npm run db:up`.
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
-import { APPS, ENV_FILE, LaunchError, ROOT, SETUP_MARKER, depsCurrent, fail, markDeps, ok, paint, readEnv, run, step, versionOf, warn, workspaceRoot } from "./lib/launch.mjs";
+import { APPS, ENV_FILE, LaunchError, ROOT, depsCurrent, fail, markDeps, markSetupDone, ok, paint, readEnv, run, step, versionOf, warn, workspaceRoot } from "./lib/launch.mjs";
+import { databaseDriver, migrateDatabase, postgresClient, prepareDatabaseWrite, requireDatabaseDriver } from "./lib/database-config.mjs";
 
 const force = process.argv.includes("--force");
+const prepareOnly = process.argv.includes("--prepare-only");
 
 function checkTools() {
   step("Checking tools");
@@ -40,48 +41,58 @@ async function installDeps() {
 function prepareEnv() {
   step("Preparing .env");
   if (!fs.existsSync(ENV_FILE)) {
-    fs.copyFileSync(path.join(ROOT, ".env.example"), ENV_FILE); ok("created .env from .env.example");
+    const template = fs.readFileSync(path.join(ROOT, ".env.example"));
+    fs.writeFileSync(ENV_FILE, template, { flag: "wx", mode: 0o600 });
+    ok("created .env from .env.example");
   }
   let text = fs.readFileSync(ENV_FILE, "utf8");
   if (!({ ...readEnv(), ...process.env }).VIPER_CURSOR_SECRET) {
     const secret = `VIPER_CURSOR_SECRET=${randomBytes(32).toString("hex")}`;
     text = /^VIPER_CURSOR_SECRET=.*$/m.test(text) ? text.replace(/^VIPER_CURSOR_SECRET=.*$/m, secret) : `${text.trimEnd()}\n${secret}\n`;
+    if (process.platform !== "win32") fs.chmodSync(ENV_FILE, 0o600);
     fs.writeFileSync(ENV_FILE, text); ok("generated VIPER_CURSOR_SECRET");
   }
   const env = { ...readEnv(), ...process.env };
   const provider = (env.VIPER_MODEL_PROVIDER || "anthropic").toLowerCase();
   const keyName = { anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY" }[provider] ?? "ANTHROPIC_API_KEY";
-  const missing = [["VIPER_DB_HOST", "database host"], ["VIPER_DB_NAME", "database name"], ["VIPER_DB_USER", "database user"]]
-    .filter(([key]) => !env[key]);
-  if (missing.length) {
-    fail(`Fill these in ${ENV_FILE} and run setup again:\n${missing.map(([key, what]) => `    ${key}  (${what})`).join("\n")}`);
-  }
   // The model API key is optional here: the setup wizard asks for it (stored encrypted), or it can go in .env later.
   if (env[keyName]) ok(`.env complete (model provider: ${provider}, API key in .env)`);
   else ok(`.env ready; the ${provider} API key will be asked in the setup wizard (or set ${keyName} in .env)`);
   return env;
 }
 
-/** Connects to PostgreSQL with the .env credentials and creates the database when it does not exist yet. */
+/** Migrates the selected database and creates a configured PostgreSQL database when missing. */
 async function prepareDatabase(env) {
+  const configured = databaseDriver(env);
+  const driver = configured || "sqlite";
+  requireDatabaseDriver(driver);
+  if (driver === "sqlite") {
+    step("Preparing local SQLite storage");
+    const settings = { VIPER_DB_DRIVER: "sqlite" };
+    const save = configured ? undefined : prepareDatabaseWrite(settings);
+    await migrateDatabase({ ...process.env, ...settings });
+    save?.();
+    ok("SQLite migrations applied");
+    return;
+  }
+  const missingKeys = ["VIPER_DB_HOST", "VIPER_DB_NAME", "VIPER_DB_USER"].filter(key => !env[key]?.trim());
+  if (missingKeys.length) fail(`Fill in ${missingKeys.join(", ")} in ${ENV_FILE} and run setup again.`);
   step("Checking PostgreSQL");
-  const pg = createRequire(path.join(ROOT, "apps", "core", "package.json"))("pg");
   const name = env.VIPER_DB_NAME;
   if (!/^[a-z_][a-z0-9_]{0,62}$/.test(name)) fail(`VIPER_DB_NAME "${name}" must be lowercase letters, digits or _.`);
-  const config = { host: env.VIPER_DB_HOST, port: Number(env.VIPER_DB_PORT || 5432), user: env.VIPER_DB_USER, password: env.VIPER_DB_PASSWORD ?? "",
-    ssl: env.VIPER_DB_SSL === "true" ? { rejectUnauthorized: false } : undefined, connectionTimeoutMillis: 5000 };
-  const target = new pg.Client({ ...config, database: name });
+  const address = `${env.VIPER_DB_HOST}:${env.VIPER_DB_PORT || 5432}`;
+  const target = postgresClient(env);
   let missing = false;
   try {
     await target.connect();
-    ok(`database ${name} exists (${config.host}:${config.port})`);
+    ok(`database ${name} exists (${address})`);
   } catch (error) {
     if (error.code === "3D000") missing = true;
-    else fail(`Cannot connect to PostgreSQL database ${name} at ${config.host}:${config.port} as ${config.user}: ${error.message}\n` +
+    else fail(`Cannot connect to PostgreSQL database ${name} at ${address} as ${env.VIPER_DB_USER}: ${error.message}\n` +
       "    Start PostgreSQL or fix VIPER_DB_* in .env. Docker installs: npm run db:up.");
   } finally { await target.end().catch(() => {}); }
   if (missing) {
-    const admin = new pg.Client({ ...config, database: "postgres" });
+    const admin = postgresClient({ ...env, VIPER_DB_NAME: "postgres" });
     try {
       await admin.connect();
       try { await admin.query(`CREATE DATABASE "${name}"`); ok(`created database ${name}`); }
@@ -91,7 +102,7 @@ async function prepareDatabase(env) {
         "    Create it with a PostgreSQL administrator or grant this user CREATEDB, then run setup again.");
     } finally { await admin.end().catch(() => {}); }
   }
-  await run("npm", ["--prefix", "apps/core", "run", "db:migrate", "--silent"]);
+  await migrateDatabase();
   ok("migrations applied");
 }
 
@@ -109,11 +120,12 @@ try {
   const hasPython = checkTools();
   await installDeps();
   const env = prepareEnv();
-  await prepareDatabase(env);
+  if (!prepareOnly) await prepareDatabase(env);
   await preparePython(hasPython, env);
-  fs.mkdirSync(path.dirname(SETUP_MARKER), { recursive: true });
-  fs.writeFileSync(SETUP_MARKER, JSON.stringify({ at: new Date().toISOString(), node: process.versions.node }, null, 2));
-  console.log(`\n${paint.green("Setup complete.")} Start Viper with ${paint.bold("npm run dev")} (or the launch script).\n`);
+  if (!prepareOnly) {
+    markSetupDone();
+    console.log(`\n${paint.green("Setup complete.")} Start Viper with ${paint.bold("npm run dev")} (or the launch script).\n`);
+  }
 } catch (error) {
   console.error(`\n${paint.red("Setup stopped:")} ${error instanceof LaunchError ? error.message : error?.stack ?? error}\n`);
   process.exitCode = 1;

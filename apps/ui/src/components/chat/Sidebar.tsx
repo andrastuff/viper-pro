@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { PanelLeftClose, SquarePen } from "lucide-react";
+import { PanelLeftClose, Sparkles, SquarePen } from "lucide-react";
 import { PluginsButton } from "@/components/plugins/PluginsButton";
 import { useI18n } from "@/lib/i18n";
 import { ViperIcon } from "@/components/ui/viper-icon";
@@ -16,10 +16,11 @@ export interface SidebarProps {
   readonly onNewChat: () => void;
   readonly onSelect: (id: string) => void;
   readonly onOpenSettings: () => void;
+  readonly onOpenSkills?: () => void;
 }
 
 /** Full-page sidebar (/chat): brand + collapse, New chat, history, account menu. Overlay below md. */
-export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings }: SidebarProps) {
+export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings, onOpenSkills }: SidebarProps) {
   const { t } = useI18n();
   return (
     <>
@@ -42,15 +43,23 @@ export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings }: 
           </div>
           <IconButton label={t.nav.toggleSidebar} onClick={onClose}><PanelLeftClose /></IconButton>
         </div>
-        <div className="px-2">
+        <div className="space-y-1 px-2">
           <button type="button" onClick={onNewChat}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
-            <SquarePen className="size-4" />
-            {t.nav.newChat}
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+            <SquarePen className="size-4 text-[var(--brand-viper)]" />
+            <span>{t.nav.newChat}</span>
           </button>
+          {onOpenSkills ? (
+            <button type="button" onClick={onOpenSkills}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+              <Sparkles className="size-4 text-[var(--brand-viper)]" />
+              <span>{t.nav.skills ?? "Skills"}</span>
+            </button>
+          ) : null}
           <PluginsButton />
         </div>
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        <div className="my-2 border-t border-border/60 mx-3" />
+        <div className="min-h-0 flex-1 flex flex-col px-2 pb-2">
           <HistoryList onSelect={onSelect} onActiveDeleted={onNewChat} enabled={open} />
         </div>
         <div className="border-t border-border p-2">

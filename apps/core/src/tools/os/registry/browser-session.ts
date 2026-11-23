@@ -9,7 +9,9 @@ import { describeScreenshot } from "../../../browser/vision/describe.js";
 import { registerRedactedSecret, maskPassword } from "../../../browser/secrets/redact.js";
 import { storeSecret, getSecretValue } from "../../../browser/secrets/vault.js";
 import type { Page } from "playwright-core";
-import { appPath } from "../../../config/app-root.js";
+import { appPath, appRoot } from "../../../config/app-root.js";
+import { previewPath } from "../../../server/image-result.js";
+import { settlePage } from "../../../browser/screenshot.js";
 
 const actionStepSchema = z.object({
   type: z.enum(["goto", "click", "fill", "type", "select", "check", "press", "hover", "scroll", "wait", "back", "forward", "reload"]),
@@ -144,16 +146,19 @@ export const browserSessionTools = [
       await fs.mkdir(dir, { recursive: true });
       const filename = `${args.name || "session-shot"}-${Date.now()}.png`;
       const filePath = path.join(dir, filename);
+      await settlePage(session.page);
       await session.page.screenshot({ path: filePath, fullPage: args.fullPage ?? false });
+      await session.page.screenshot({ path: previewPath(filePath), type: "jpeg", quality: 55, scale: "css" }); // for the model
       const snapshot = session.snapshot || (await captureSnapshot(session.page, session.errors, session.failedRequests));
       const vision = await describeScreenshot(filePath, snapshot);
-      return { sessionId: session.id, path: filePath, vision, snapshot };
+      const relPath = path.relative(appRoot(), filePath).replace(/\\/g, "/");
+      return { sessionId: session.id, path: relPath, vision, snapshot };
     },
   ),
 
   define(
     "browser_login",
-    "Log in to a web application with credentials. Redacts passwords, stores encrypted session tokens, and returns status.",
+    "Log in to a web application in your own browser session, with the username and password the user sent in the chat (or a secretRef). Never repeat the password in your messages. If the page then asks for an OTP/2FA code or a CAPTCHA, call browser_login_handover again and wait for the user.",
     {
       sessionId: z.string().optional(),
       url: z.string().url().optional(),
@@ -194,6 +199,38 @@ export const browserSessionTools = [
     async (args) => {
       const closed = await sessionRegistry.closeSession(args.sessionId);
       return { sessionId: args.sessionId, closed };
+    },
+  ),
+
+  define(
+    "browser_login_handover",
+    "Ask the user in the chat for what a login needs: username and password, an OTP/2FA code, or a CAPTCHA answer (shows a login card). The user cannot act in your browser session, so you do the login yourself: end your turn after calling this, and when the user replies with the details call browser_login (or type the code with browser_action), then check the page before continuing.",
+    {
+      url: z.string().url().max(2048).optional(),
+      reason: z.enum(["login_required", "captcha_detected", "mfa_required", "bot_verification"]).default("login_required"),
+      message: z.string().max(500).optional(),
+      sessionId: z.string().optional(),
+    },
+    false,
+    async (args) => {
+      let targetUrl = args.url;
+      let session: BrowserSession | undefined;
+      if (args.sessionId) {
+        try {
+          session = sessionRegistry.getSession(args.sessionId);
+          targetUrl = targetUrl || session.page.url();
+        } catch {
+          // session might not exist yet
+        }
+      }
+      return {
+        handoverRequired: true,
+        url: targetUrl || "",
+        reason: args.reason,
+        message: args.message ?? "Silakan lakukan login atau selesaikan verifikasi di jendela browser, lalu konfirmasi selesai.",
+        sessionId: session?.id,
+        status: "waiting_for_user",
+      };
     },
   ),
 

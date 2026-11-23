@@ -2,6 +2,7 @@ import type { EngineHostOptions } from "viper-engine";
 import { assertSchemaReady, createEngineHttpServer, createEngineWorker } from "viper-engine";
 import type { DynamicModelManager } from "../models/dynamic.js";
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 
 type Pool = Parameters<typeof assertSchemaReady>[0];
 
@@ -14,6 +15,9 @@ export interface ProEngineHostOptions extends EngineHostOptions {
 /** Served without a bearer token (engine publicRoutes): liveness and readiness carry no user data. */
 export const PUBLIC_HOST_ROUTES = ["/health/live", "/health/ready"] as const;
 
+const selection = z.object({ provider: z.string().max(40).optional(), model: z.string().max(128).optional(),
+  effort: z.enum(["low", "medium", "high"]).optional() }).strict();
+
 function registerRoutes(app: FastifyInstance, modelManager: DynamicModelManager, readiness: () => Promise<unknown>) {
   // Health is public through the engine's publicRoutes (see PUBLIC_HOST_ROUTES); model routes require a signed-in user.
   app.get("/health/live", async () => ({ status: "alive" }));
@@ -23,14 +27,17 @@ function registerRoutes(app: FastifyInstance, modelManager: DynamicModelManager,
   });
 
   app.get("/api/v1/models", async (_request, reply) => {
+    await modelManager.refreshCatalog();
     return reply.code(200).send(modelManager.getCatalog());
   });
 
   app.post("/api/v1/models", async (request, reply) => {
-    const body = request.body as { provider?: string; model?: string; effort?: string } | undefined;
-    if (!body || typeof body !== "object") {
-      return reply.code(400).send({ error: { code: "INVALID_REQUEST", message: "Body must be an object" } });
+    const parsed = selection.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: { code: "INVALID_REQUEST", message: "Invalid model selection" } });
     }
+    const body = parsed.data;
+    if ((body.provider?.trim().toLowerCase() || modelManager.getCatalog().current.provider) === "ollama") await modelManager.refreshCatalog(true);
     const result = modelManager.selectModel(body.provider, body.model, body.effort);
     if (!result.ok) {
       return reply.code(400).send({ error: { code: result.code, message: result.message } });

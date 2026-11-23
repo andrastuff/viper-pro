@@ -4,8 +4,10 @@ import type { Clock, RunEffortLookup } from "viper-engine";
 import { createProModelBinding, parseProModelConfig } from "./binding.js";
 import { getProviderCatalog, type ModelCatalog } from "./catalog.js";
 import { firstExisting } from "../config/app-root.js";
+import { listOllamaModels, matchesOllamaModel } from "./ollama.js";
+import { isProvider, providerFrom, providerModel, PROVIDERS, validModelId, type Provider } from "./providers.js";
 
-export type SupportedProvider = "anthropic" | "gemini" | "openai";
+export type SupportedProvider = Provider;
 export type SupportedEffort = "low" | "medium" | "high";
 type ModelBinding = ReturnType<typeof createProModelBinding>;
 
@@ -20,34 +22,14 @@ export interface ModelSelectionResult {
   };
 }
 
-function resolveInitialModel(provider: SupportedProvider): string {
-  if (provider === "gemini") return process.env.VIPER_GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
-  if (provider === "openai") return process.env.VIPER_OPENAI_MODEL?.trim() || "gpt-4o";
-  return process.env.VIPER_MODEL?.trim() || "claude-opus-5-5";
-}
-
 function checkProviderAvailable(provider: SupportedProvider): string | null {
-  if (provider === "anthropic" && !process.env.ANTHROPIC_API_KEY?.trim()) {
-    return "ANTHROPIC_API_KEY belum dikonfigurasi di .env";
-  }
-  if (provider === "gemini" && !process.env.GEMINI_API_KEY?.trim()) {
-    return "GEMINI_API_KEY belum dikonfigurasi di .env";
-  }
-  if (provider === "openai" && !process.env.OPENAI_API_KEY?.trim()) {
-    return "OPENAI_API_KEY belum dikonfigurasi di .env";
-  }
-  return null;
-}
-
-function defaultModelFor(provider: SupportedProvider): string {
-  if (provider === "gemini") return "gemini-3.5-flash-lite";
-  if (provider === "openai") return "gpt-4o";
-  return "claude-opus-5-5";
+  const key = PROVIDERS[provider].keyEnv;
+  return key && !process.env[key]?.trim() ? `${key} belum dikonfigurasi` : null;
 }
 
 function validateProviderSelection(provider: string | undefined, current: SupportedProvider): { ok: true; provider: SupportedProvider } | { ok: false; code: string; message: string } {
-  const prov = (provider?.trim().toLowerCase() as SupportedProvider) || current;
-  if (prov !== "anthropic" && prov !== "gemini" && prov !== "openai") {
+  const prov = provider?.trim().toLowerCase() || current;
+  if (!isProvider(prov)) {
     return { ok: false, code: "INVALID_PROVIDER", message: `Provider '${provider}' tidak didukung` };
   }
   const disabledReason = checkProviderAvailable(prov);
@@ -65,8 +47,6 @@ function validateEffortSelection(effort: string | undefined, current: SupportedE
   return { ok: true, effort: eff };
 }
 
-const KEY_NAMES: Readonly<Record<SupportedProvider, string>> = { anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY" };
-
 export class DynamicModelManager {
   private activeProvider: SupportedProvider;
   private activeModel: string;
@@ -74,29 +54,35 @@ export class DynamicModelManager {
   private currentBinding: ModelBinding;
   private readonly clock: Clock;
   private readonly runEffort: RunEffortLookup | undefined;
+  private ollamaModels: readonly string[] | null = null;
+  private ollamaRefresh: Promise<void> | undefined;
+  private ollamaExpiresAt = 0;
+  private pendingWrite = Promise.resolve();
 
   constructor(clock: Clock, runEffort?: RunEffortLookup | undefined) {
     this.clock = clock;
     this.runEffort = runEffort;
-    this.activeProvider = (process.env.VIPER_MODEL_PROVIDER?.trim().toLowerCase() as SupportedProvider) || "anthropic";
+    this.activeProvider = providerFrom(process.env);
     this.activeEffort = (process.env.VIPER_MODEL_EFFORT?.trim() as SupportedEffort) || "medium";
-    this.activeModel = resolveInitialModel(this.activeProvider);
+    this.activeModel = providerModel(this.activeProvider, process.env);
     this.currentBinding = this.instantiateBinding(this.activeProvider, this.activeModel);
   }
 
   /** Provider API key present for the active provider (false = model calls fail until a key is set). */
-  public configured(): boolean { return Boolean(process.env[KEY_NAMES[this.activeProvider]]?.trim()); }
+  public configured(): boolean {
+    if (this.activeProvider === "ollama") return this.ollamaModels?.some(id => matchesOllamaModel(id, this.activeModel)) ?? false;
+    return checkProviderAvailable(this.activeProvider) === null;
+  }
 
   private instantiateBinding(provider: SupportedProvider, model: string): ModelBinding {
-    const keyName = KEY_NAMES[provider];
+    const entry = PROVIDERS[provider];
+    const keyName = entry.keyEnv;
     const virtualEnv: Record<string, string | undefined> = {
       ...process.env,
       // No key yet (set in the setup wizard or .env later): bind anyway; calls fail as unauthenticated until then.
-      ...(process.env[keyName]?.trim() ? {} : { [keyName]: "not-configured" }),
+      ...(keyName && !process.env[keyName]?.trim() ? { [keyName]: "not-configured" } : {}),
       VIPER_MODEL_PROVIDER: provider,
-      ...(provider === "gemini" ? { VIPER_GEMINI_MODEL: model } : {}),
-      ...(provider === "anthropic" ? { VIPER_MODEL: model } : {}),
-      ...(provider === "openai" ? { VIPER_OPENAI_MODEL: model } : {}),
+      [entry.modelEnv]: model,
     };
     const parsedConfig = parseProModelConfig(virtualEnv);
     if (this.runEffort) {
@@ -106,7 +92,16 @@ export class DynamicModelManager {
   }
 
   public getCatalog(): ModelCatalog {
-    return getProviderCatalog(this.activeProvider, this.activeModel, this.activeEffort);
+    return getProviderCatalog(this.activeProvider, this.activeModel, this.activeEffort, this.ollamaModels);
+  }
+
+  public async refreshCatalog(force = false): Promise<void> {
+    if (!force && Date.now() < this.ollamaExpiresAt) return;
+    this.ollamaRefresh ??= listOllamaModels().then(models => {
+      this.ollamaModels = models;
+      this.ollamaExpiresAt = Date.now() + 10_000;
+    }).finally(() => { this.ollamaRefresh = undefined; });
+    await this.ollamaRefresh;
   }
 
   public selectModel(provider?: string, model?: string, effort?: string): ModelSelectionResult {
@@ -114,7 +109,7 @@ export class DynamicModelManager {
     if (!provRes.ok) return provRes;
     const effRes = validateEffortSelection(effort, this.activeEffort);
     if (!effRes.ok) return effRes;
-    const mod = model?.trim() || defaultModelFor(provRes.provider);
+    const mod = model?.trim() || (provRes.provider === this.activeProvider ? this.activeModel : PROVIDERS[provRes.provider].defaultModel);
     const modRes = this.validateModel(provRes.provider, mod);
     if (!modRes.ok) return modRes;
     return this.applyModelSelection(provRes.provider, mod, effRes.effort);
@@ -126,8 +121,11 @@ export class DynamicModelManager {
    * OpenAI stays open because compatible endpoints use their own model names.
    */
   private validateModel(provider: SupportedProvider, model: string): { ok: true } | { ok: false; code: string; message: string } {
-    if (provider === "openai") return { ok: true };
+    if (!validModelId(model)) return { ok: false, code: "INVALID_MODEL", message: "Model ID tidak valid." };
     const known = this.getCatalog().providers.find(item => item.id === provider)?.models.map(item => item.id) ?? [];
+    if (provider === "ollama") return known.some(id => matchesOllamaModel(id, model)) ? { ok: true }
+      : { ok: false, code: "INVALID_MODEL", message: "Model tidak ditemukan. Pastikan Ollama berjalan dan model sudah terpasang." };
+    if (PROVIDERS[provider].customModel) return { ok: true };
     return known.includes(model) ? { ok: true }
       : { ok: false, code: "INVALID_MODEL", message: `Model '${model}' tidak tersedia untuk ${provider}. Pilihan: ${known.join(", ")}` };
   }
@@ -139,7 +137,7 @@ export class DynamicModelManager {
       this.activeModel = mod;
       this.activeEffort = eff;
       this.currentBinding = newBinding;
-      void persistEnvSelection(prov, mod, eff);
+      this.pendingWrite = this.pendingWrite.then(() => persistEnvSelection(prov, mod, eff));
       return { ok: true, current: { provider: prov, model: mod, effort: eff } };
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Gagal menginisialisasi model binding";
@@ -163,11 +161,11 @@ export class DynamicModelManager {
   }
 }
 
-async function persistEnvSelection(provider: string, model: string, effort?: string): Promise<void> {
+async function persistEnvSelection(provider: Provider, model: string, effort?: string): Promise<void> {
   try {
     const envPath = firstExisting(".env"); // the .env that was loaded: app root first (monorepo), then cwd
     if (!envPath) return;
-    const modelKey = provider === "gemini" ? "VIPER_GEMINI_MODEL" : provider === "openai" ? "VIPER_OPENAI_MODEL" : "VIPER_MODEL";
+    const modelKey = PROVIDERS[provider].modelEnv;
     let content = await fs.promises.readFile(envPath, "utf8");
     content = setEnvLine(content, "VIPER_MODEL_PROVIDER", provider);
     content = setEnvLine(content, modelKey, model);

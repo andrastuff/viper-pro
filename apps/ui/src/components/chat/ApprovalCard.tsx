@@ -5,6 +5,50 @@ import { Clock, ShieldCheck } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
+import { SkillProposalApproval } from "./SkillProposalApproval";
+
+function GenericApprovalView({
+  summary,
+  entries,
+  args,
+}: {
+  readonly summary: string;
+  readonly entries: readonly (readonly [string, unknown])[];
+  readonly args: Readonly<Record<string, unknown>>;
+}) {
+  const { t } = useI18n();
+  const [showRaw, setShowRaw] = React.useState(false);
+
+  return (
+    <>
+      <p className="mt-2 break-words text-sm leading-6 text-foreground">{summary}</p>
+      {entries.length > 0 ? (
+        <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 rounded-xl bg-muted/50 p-3 text-sm">
+          {entries.map(([key, value]) => (
+            <div key={key} className="min-w-0">
+              <dt className="text-xs font-medium text-muted-foreground">{key}</dt>
+              <dd className="mt-1 max-h-48 overflow-y-auto rounded-lg border border-border/60 bg-background/80 p-2.5 font-mono text-xs whitespace-pre-wrap break-words text-foreground">
+                {displayValue(value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => setShowRaw((v) => !v)}
+        className="mt-2 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+      >
+        {showRaw ? t.approval.hideJson : t.approval.showJson}
+      </button>
+      {showRaw ? (
+        <pre className="mt-2 max-h-48 overflow-auto rounded-lg border border-border bg-muted/50 p-3 font-mono text-xs">
+          {JSON.stringify(args, null, 2)}
+        </pre>
+      ) : null}
+    </>
+  );
+}
 
 /** A write action waiting for the user's decision. Every argument is shown in full; buttons lock once expired. */
 export function ApprovalCard() {
@@ -12,7 +56,6 @@ export function ApprovalCard() {
   const { t } = useI18n();
   const approval = state.approval;
   const [submitting, setSubmitting] = React.useState(false);
-  const [showRaw, setShowRaw] = React.useState(false);
   const expired = useExpired(approval?.expiresAt ?? null);
 
   if (approval === null) return null;
@@ -22,6 +65,24 @@ export function ApprovalCard() {
     setSubmitting(true);
     try { await driver.decideApproval(decision); } finally { setSubmitting(false); }
   };
+
+  if (approval.toolName === "skill_propose" || approval.toolTitle === "skill_propose") {
+    return (
+      <div role="alert" className="flex max-h-[min(38rem,75vh)] flex-col rounded-2xl border border-border bg-background p-4 shadow-md">
+        <div className="flex shrink-0 items-start justify-between gap-3 mb-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <ShieldCheck className="size-4 shrink-0 text-[var(--brand-viper)]" />
+            <span className="text-sm font-semibold">{t.approval.title}</span>
+          </div>
+          {approval.expiresAt ? <Countdown expiresAt={approval.expiresAt} expired={expired} /> : null}
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          <SkillProposalApproval args={approval.arguments} onDecide={(d) => void decide(d)} submitting={submitting} expired={expired} />
+        </div>
+      </div>
+    );
+  }
+
   const entries = Object.entries(approval.arguments);
 
   return (
@@ -36,26 +97,7 @@ export function ApprovalCard() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-        <p className="mt-2 break-words text-sm leading-6 text-foreground">{approval.summary}</p>
-        {entries.length > 0 ? (
-          <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 rounded-xl bg-muted/50 p-3 text-sm">
-            {entries.map(([key, value]) => (
-              <div key={key} className="min-w-0">
-                <dt className="text-xs font-medium text-muted-foreground">{key}</dt>
-                <dd className="mt-1 max-h-48 overflow-y-auto rounded-lg border border-border/60 bg-background/80 p-2.5 font-mono text-xs whitespace-pre-wrap break-words text-foreground">
-                  {displayValue(value)}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
-        <button type="button" onClick={() => setShowRaw((value) => !value)}
-          className="mt-2 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-          {showRaw ? t.approval.hideJson : t.approval.showJson}
-        </button>
-        {showRaw ? (
-          <pre className="mt-2 max-h-48 overflow-auto rounded-lg border border-border bg-muted/50 p-3 font-mono text-xs">{JSON.stringify(approval.arguments, null, 2)}</pre>
-        ) : null}
+        <GenericApprovalView summary={approval.summary} entries={entries} args={approval.arguments} />
       </div>
 
       <div className="mt-3 flex shrink-0 justify-end gap-2 border-t border-border/40 pt-3">

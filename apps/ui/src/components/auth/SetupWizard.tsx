@@ -24,7 +24,8 @@ export function accountError(form: SetupForm, codeRequired: boolean, t: AuthLabe
 
 export function modelError(form: SetupForm, state: OnboardingState, t: AuthLabels): string | null {
   const keyMissing = (state.keys?.[form.provider] ?? "missing") === "missing";
-  return !form.model || (keyMissing && form.apiKey.length < 8) ? t.keyRequired : null;
+  if (!form.model.trim()) return t.modelRequired;
+  return keyMissing && form.apiKey.length < 8 ? t.keyRequired : null;
 }
 
 /** Server step -> wizard step index (0 account, 1 model, 2 name + finish). */
@@ -50,6 +51,8 @@ function useSetupWizard(t: AuthLabels) {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
+  // The hash is consumed once. React Strict Mode and language changes can rerun the effect.
+  const setupCode = React.useRef<string | null>(null);
   const change = React.useCallback((patch: Partial<SetupForm>) => setForm((current) => ({ ...current, ...patch })), []);
 
   const resume = React.useCallback(async (token: string, resumed: boolean) => {
@@ -61,13 +64,19 @@ function useSetupWizard(t: AuthLabels) {
   }, [change, t]);
 
   React.useEffect(() => {
-    const code = takeCodeFromHash();
+    if (setupCode.current === null) setupCode.current = takeCodeFromHash();
+    const code = setupCode.current;
+    let cancelled = false;
     void fetchSetupStatus().then((status) => {
+      if (cancelled) return;
       if (status === null) return setError(t.serverDown);
       if (!status.needsSetup) return go("/chat");
       if (status.phase === "continue") { const token = readBrowserToken(); return token ? void resume(token, true) : go(CONTINUE_LOGIN); }
-      setCodeRequired(Boolean(status.codeRequired) && !code); change({ code }); setStep(0);
+      setCodeRequired(Boolean(status.codeRequired));
+      if (code) change({ code });
+      setError(null); setStep(0);
     });
+    return () => { cancelled = true; };
   }, [change, resume, t]);
 
   const submitStep = useStepActions({ form, state, codeRequired, t, resume, setStep, setError, setNotice, change });

@@ -10,6 +10,7 @@ import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { GoogleDialog } from "./GoogleDialog";
 import { pluginLabels, SERVICE_ICONS } from "./plugin-labels";
+import { TelegramPlugin } from "./TelegramPlugin";
 
 function PluginContent({ status, l, onOpen }: {
   readonly status: GoogleStatus | null | "failed";
@@ -27,8 +28,38 @@ function PluginContent({ status, l, onOpen }: {
   );
 }
 
+function GoogleHeader({
+  l,
+  connected,
+  onDisconnect,
+}: {
+  readonly l: ReturnType<typeof pluginLabels>;
+  readonly connected: boolean;
+  readonly onDisconnect: () => void;
+}) {
+  return (
+    <div className="mb-3 flex items-end justify-between gap-3">
+      <div>
+        <div className="text-sm font-semibold">{l.googleGroup}</div>
+        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{l.googleGroupDesc}</p>
+      </div>
+      {connected ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="shrink-0 text-muted-foreground hover:text-destructive"
+          onClick={onDisconnect}
+        >
+          {l.disconnect}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /** Settings → Plugins: connected services. Google Workspace first; other MCP servers join this list later. */
-export function PluginsSection() {
+export function PluginsSection({ hideCardWrapper = false }: { readonly hideCardWrapper?: boolean } = {}) {
   const { locale } = useI18n();
   const l = pluginLabels(locale);
   const [status, setStatus] = React.useState<GoogleStatus | null | "failed">(null);
@@ -41,22 +72,26 @@ export function PluginsSection() {
   }, []);
   const ready = status && status !== "failed" ? status : null;
   const disconnect = async () => { const result = await googleApi.disconnect(); if (result.ok) setStatus(result.data); };
-  return (
-    <SettingsCard id="plugins" icon={<Puzzle />} title={l.title} description={l.subtitle}>
-      <div className="mb-3 flex items-end justify-between gap-3">
-        <div>
-          <div className="text-sm font-semibold">{l.googleGroup}</div>
-          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{l.googleGroupDesc}</p>
-        </div>
-        {ready?.connection.connected ? (
-          <Button type="button" variant="ghost" size="sm" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={() => setConfirming(true)}>{l.disconnect}</Button>
-        ) : null}
-      </div>
+
+  const content = (
+    <>
+      <GoogleHeader l={l} connected={Boolean(ready?.connection.connected)} onDisconnect={() => setConfirming(true)} />
       <PluginContent status={status} l={l} onOpen={() => setDialog(true)} />
       {ready?.connection.email ? <p className="mt-3 text-xs text-muted-foreground">{l.connectedAs(ready.connection.email)}</p> : null}
       {ready ? <GoogleDialog open={dialog} status={ready} onClose={() => setDialog(false)} onChange={setStatus} /> : null}
       <ConfirmModal open={confirming} onClose={() => setConfirming(false)} onConfirm={() => void disconnect()} title={l.disconnect}
         description={l.googleGroupDesc} confirmLabel={l.disconnect} cancelLabel={l.cancel} />
+      <TelegramPlugin />
+    </>
+  );
+
+  if (hideCardWrapper) {
+    return <div className="space-y-4">{content}</div>;
+  }
+
+  return (
+    <SettingsCard id="plugins" icon={<Puzzle />} title={l.title} description={l.subtitle}>
+      {content}
     </SettingsCard>
   );
 }

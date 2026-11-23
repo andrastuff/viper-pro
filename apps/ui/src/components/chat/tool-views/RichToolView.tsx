@@ -11,6 +11,8 @@ function hasDataKey(tool: ToolActivity, key: string): boolean {
   return Boolean(tool.resultData && typeof tool.resultData === "object" && key in tool.resultData);
 }
 
+/** Browser screenshots and login handovers are not rich step views: MessageItem shows them once under the answer (a second
+ * handover card meant a second "done" button that messages the agent again). */
 export function isRichTool(tool: ToolActivity): boolean {
   const kind = toolKind(tool.name);
   if (kind === "file-read") return hasDataKey(tool, "content");

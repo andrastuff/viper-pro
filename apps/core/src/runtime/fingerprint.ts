@@ -16,7 +16,7 @@ export interface FingerprintRecord {
 
 export function fingerprintParts(config: AppConfig, engineBuild: string | null): Record<string, unknown> {
   return { sandboxMode: config.sandboxMode, containerTier: config.container.tier, workspaceRoot: config.workspaceRoot, accessMode: config.access.mode,
-    pythonBackend: config.workspacePython.enabled ? config.workspacePython.backend : "disabled", engineBuild,
+    pythonBackend: config.workspacePython.enabled ? config.workspacePython.backend : "disabled", databaseDriver: config.database.driver, engineBuild,
     toolDiscovery: config.toolDiscovery.mode, limits: config.limits };
 }
 

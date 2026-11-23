@@ -14,10 +14,11 @@ export type Authenticate = (token: string) => Promise<AuthenticatedIdentity | un
  * 4. interim, local mode only and only until the owner account exists: any token maps to a local actor, so existing
  *    scripts and agents keep working until onboarding. After onboarding these tokens are refused.
  */
-export function authentication(access: AccessConfig, external?: Authenticate, accounts?: AuthStore) {
+export function authentication(access: AccessConfig, external?: Authenticate, accounts?: AuthStore, allowLegacyLocal = true) {
   if (access.mode === "multiuser" && !external && !access.identities.length && !accounts) throw new Error("Multi-user mode requires verified authentication: inject authenticate, configure VIPER_PRO_IDENTITIES_JSON or use accounts");
   const local = createProAuthenticator({ appId: "viper-pro" });
   const verified = external !== undefined || access.identities.length > 0;
+  const legacyLocal = allowLegacyLocal && access.mode === "local";
   const authenticate: Authenticate = async token => {
     if (external) return validate(await external(token));
     if (accounts && /^vp[st]_/.test(token)) {
@@ -27,7 +28,7 @@ export function authentication(access: AccessConfig, external?: Authenticate, ac
       return account?.onboarded ? validate({ actorId: parseId("actor", account.actorId), appId: parseId("app", "viper-pro") }) : undefined;
     }
     if (access.identities.length) return identityFor(access, token);
-    if (access.mode === "local" && !(accounts && await accounts.owner())) return local(token);
+    if (legacyLocal && !(accounts && await accounts.owner())) return local(token);
     return undefined;
   };
   return { authenticate, verified };

@@ -28,9 +28,16 @@ export class SkillLoader {
   }
   async get(name: string) { return this.cache.get(sanitizeSkillName(name)); }
   list(): readonly SkillSummary[] {
-    return [...this.cache.values()].map(skill => ({ name: skill.metadata.name, description: skill.metadata.description,
-      parameters: skill.metadata.parameters ?? { type: "object" }, revision: skill.revision,
-      scriptCount: skill.scripts.length, runtimes: [...new Set(skill.scripts.map(script => script.runtime))] }));
+    return [...this.cache.values()].map(skill => ({
+      name: skill.metadata.name,
+      description: skill.metadata.description,
+      parameters: skill.metadata.parameters ?? { type: "object" },
+      revision: skill.revision,
+      scriptCount: skill.scripts.length,
+      runtimes: [...new Set(skill.scripts.map(script => script.runtime))],
+      ...(skill.metadata.version ? { version: skill.metadata.version } : {}),
+      ...(skill.metadata.tags ? { tags: skill.metadata.tags } : {}),
+    }));
   }
   refresh() { return this.loadAll(); }
 }

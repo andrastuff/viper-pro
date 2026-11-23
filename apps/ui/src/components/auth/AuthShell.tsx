@@ -1,40 +1,60 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { AlertCircle, Eye, EyeOff } from "lucide-react";
 import { ViperIcon } from "@/components/ui/viper-icon";
+import { ViperLogo } from "@/components/ui/viper-logo";
 import { cn } from "@/lib/utils";
+
+function AuthBackground() {
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+      {/* Soft radial ambient glow */}
+      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 size-[36rem] rounded-full bg-[var(--brand-viper)]/[0.07] blur-[130px] dark:bg-[var(--brand-viper)]/[0.12]" />
+
+      {/* Subtle modern diagonal grid pattern */}
+      <svg
+        className="absolute inset-0 size-full stroke-foreground/[0.035] [mask-image:radial-gradient(ellipse_at_center,white_20%,transparent_75%)] dark:stroke-white/[0.045]"
+        width="100%"
+        height="100%"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <defs>
+          <pattern
+            id="auth-diagonal-grid"
+            width="28"
+            height="28"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <path d="M 0,0 L 28,0 M 0,0 L 0,28" fill="none" strokeWidth="1" />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#auth-diagonal-grid)" />
+      </svg>
+    </div>
+  );
+}
 
 /** Centered card with modern subtle ambient styling used by /setup and /login. */
 export function AuthShell({
   title,
   subtitle,
   children,
+  logoHref,
 }: {
   readonly title: string;
   readonly subtitle?: string;
   readonly children: React.ReactNode;
+  readonly logoHref?: string;
 }) {
   return (
-    <main className="relative flex min-h-dvh flex-col justify-between items-center bg-gradient-to-b from-background via-background to-muted/20 px-4 py-8 text-foreground selection:bg-[var(--brand-viper)]/20 selection:text-[var(--brand-viper)]">
-      {/* Subtle background glow effect (pure CSS, lightweight) */}
-      <div
-        className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 size-96 rounded-full bg-[var(--brand-viper)]/10 blur-3xl dark:bg-[var(--brand-viper)]/15"
-        aria-hidden
-      />
+    <main className="relative flex min-h-dvh flex-col justify-between items-center bg-gradient-to-b from-background via-background to-muted/20 px-4 py-6 text-foreground selection:bg-[var(--brand-viper)]/20 selection:text-[var(--brand-viper)]">
+      <AuthBackground />
 
-      {/* Top micro-bar */}
-      <header className="relative z-10 w-full max-w-md pt-2">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <span className="flex size-5 items-center justify-center rounded-md bg-[var(--brand-viper)] text-white">
-            <ViperIcon size={11} />
-          </span>
-          <span>Viper Pro</span>
-        </Link>
+      {/* Top bar spanning width, placing logo at top-left */}
+      <header className="relative z-10 flex w-full max-w-6xl items-center justify-between px-2 sm:px-6">
+        <ViperLogo href={logoHref} size="md" />
       </header>
 
       {/* Main card */}
@@ -58,8 +78,8 @@ export function AuthShell({
       </div>
 
       {/* Footer micro-details */}
-      <footer className="relative z-10 w-full max-w-md pb-2 text-center">
-        <p className="text-[11px] text-muted-foreground/80">
+      <footer className="relative z-10 w-full max-w-6xl px-2 sm:px-6 pb-2 text-center">
+        <p className="text-[11px] text-muted-foreground/75">
           Viper Pro · Autonomous Engineering Platform
         </p>
       </footer>

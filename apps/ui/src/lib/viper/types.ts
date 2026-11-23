@@ -89,11 +89,15 @@ export interface ModelInfo {
   readonly description: string;
 }
 
+export type ModelProviderId = "anthropic" | "gemini" | "openai" | "qwen" | "ollama";
+
 export interface ProviderInfo {
-  readonly id: "anthropic" | "gemini" | "openai";
+  readonly id: ModelProviderId;
   readonly name: string;
   readonly enabled: boolean;
   readonly disabledReason?: string;
+  readonly customModel?: boolean;
+  readonly requiresApiKey?: boolean;
   readonly models: readonly ModelInfo[];
 }
 
@@ -105,7 +109,7 @@ export interface EffortInfo {
 
 export interface ModelCatalogResponse {
   readonly current: {
-    readonly provider: "anthropic" | "gemini" | "openai";
+    readonly provider: ModelProviderId;
     readonly model: string;
     readonly effort: "low" | "medium" | "high";
   };
@@ -122,7 +126,7 @@ export interface SetModelRequest {
 export interface SetModelResponse {
   readonly ok: boolean;
   readonly current: {
-    readonly provider: "anthropic" | "gemini" | "openai";
+    readonly provider: ModelProviderId;
     readonly model: string;
     readonly effort: "low" | "medium" | "high";
   };

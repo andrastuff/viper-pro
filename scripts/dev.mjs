@@ -6,7 +6,9 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import readline from "node:readline";
 import path from "node:path";
-import { LaunchError, ROOT, WINDOWS, ok, openBrowser, paint, readEnv, run, setupDone, step, waitFor, warn, workspaceRoot } from "./lib/launch.mjs";
+import { LaunchError, ROOT, WINDOWS, markSetupDone, ok, openBrowser, paint, readEnv, run, setupDone, step, waitFor, warn, workspaceRoot } from "./lib/launch.mjs";
+import { databaseDriver, migrateDatabase, requireDatabaseDriver } from "./lib/database-config.mjs";
+import { startDatabaseWizard } from "./lib/database-wizard.mjs";
 
 const children = [];
 let stopping = false;
@@ -25,6 +27,12 @@ function start(app, label, tint) {
   // stays open on the message instead of looking like a normal stop.
   child.on("exit", (code) => {
     if (stopping) return;
+    if (restartRequested()) {
+      // Only this app is being restarted (by scripts/service.mjs); leave the other one running.
+      console.log(`${tint(label)} ${paint.yellow("stopped by `viper restart`; it continues in the background (logs: .viper/logs).")}`);
+      if (children.every((other) => other.exitCode !== null || other.signalCode !== null)) process.exit(0);
+      return;
+    }
     console.log(`${tint(label)} ${paint.red(`stopped unexpectedly (exit ${code}); stopping Viper Pro. Run the launcher again.`)}`);
     stopAll(1);
   });
@@ -33,6 +41,14 @@ function start(app, label, tint) {
   });
   children.push(child);
   return child;
+}
+
+/** A restart requested via scripts/service.mjs in the last 2 minutes: the exit is intended, not a crash. */
+function restartRequested() {
+  try {
+    const { at } = JSON.parse(fs.readFileSync(path.join(ROOT, ".viper", "state", "restart.json"), "utf8"));
+    return Date.now() - Date.parse(at) < 120_000;
+  } catch { return false; }
 }
 
 /** Kills a child and everything it started (npm → node → next/tsx workers). */
@@ -52,14 +68,36 @@ function stopAll(code = 0) {
 process.on("SIGINT", () => stopAll(0));
 process.on("SIGTERM", () => stopAll(0));
 
-async function main() {
+async function prepareLaunch() {
+  const initialEnv = { ...readEnv(), ...process.env };
+  const driver = databaseDriver(initialEnv);
+  const open = !process.argv.includes("--no-open") && !initialEnv.VIPER_NO_BROWSER;
+  const setup = path.join(ROOT, "scripts", "setup.mjs");
+  if (!driver) {
+    step("Preparing first run");
+    await run(process.execPath, [setup, "--prepare-only"]);
+    const wizard = await startDatabaseWizard();
+    console.log(`\nOpen database setup: ${wizard.url}\n`);
+    if (open) openBrowser(wizard.url);
+    await wizard.selected;
+    markSetupDone();
+    return { wizard, open, migrated: true };
+  }
+  requireDatabaseDriver(driver);
   if (!setupDone()) {
     step("First start: running setup");
-    await run(process.execPath, [path.join(ROOT, "scripts", "setup.mjs")]);
+    await run(process.execPath, [setup]);
+    return { open, migrated: true };
   }
+  return { open, migrated: false };
+}
+
+async function main() {
+  const startup = await prepareLaunch();
   const env = { ...readEnv(), ...process.env };
   const coreUrl = `http://127.0.0.1:${env.VIPER_PRO_PORT || 4400}`;
-  const uiUrl = "http://localhost:3100";
+  const uiPort = env.VIPER_UI_PORT?.trim() || "3100";
+  const uiUrl = `http://localhost:${uiPort}`;
   const coreUp = async () => {
     try {
       const response = await fetch(`${coreUrl}/health/ready`, { signal: AbortSignal.timeout(3000) });
@@ -67,11 +105,13 @@ async function main() {
       return response.ok && body.ready === true && body.code === "ready";
     } catch { return false; }
   };
-  // Check the Next.js page and Viper title rather than accepting any process on port 3100.
+  // UI identity is independent of the setup page and core readiness.
   const uiUp = async () => {
     try {
-      const response = await fetch("http://127.0.0.1:3100/setup", { signal: AbortSignal.timeout(3000) });
-      return response.ok && /<title>Setup[^<]*Viper Pro/.test(await response.text());
+      const response = await fetch(`http://127.0.0.1:${uiPort}/api/health`, {
+        signal: AbortSignal.timeout(3000), redirect: "error",
+      });
+      return response.status === 200 && (await response.json())?.service === "viper-pro-ui";
     } catch { return false; }
   };
 
@@ -80,7 +120,7 @@ async function main() {
   if (await coreUp()) ok(`core already running at ${coreUrl} (reused)`);
   else {
     step("Starting core");
-    await run("npm", ["--prefix", "apps/core", "run", "db:migrate", "--silent"]);
+    if (!startup.migrated) await migrateDatabase();
     core = start("core", "[core]", paint.cyan);
   }
   if (await uiUp()) ok(`UI already running at ${uiUrl} (reused)`);
@@ -96,8 +136,8 @@ async function main() {
   console.log(`\n${paint.green("Viper Pro is ready:")} ${paint.bold(target.url)}  ${paint.dim("(Ctrl+C to stop)")}`);
   if (target.code) console.log(`${paint.yellow("First start:")} create the owner account in the browser. Setup code: ${paint.bold(target.code)}`);
   console.log("");
-  if (!process.argv.includes("--no-open") && !env.VIPER_NO_BROWSER) openBrowser(target.url);
-  if (!children.length) process.exit(0); // everything was already running: nothing to supervise
+  if (startup.wizard) startup.wizard.finish(target.url);
+  else if (startup.open) openBrowser(target.url);
 }
 
 /**

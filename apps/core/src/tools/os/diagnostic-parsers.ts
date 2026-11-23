@@ -68,6 +68,28 @@ export function parseDarwinService(serviceName: string, exitCode: number, stdout
   const hasPid = stdout.includes('"PID" =') || /^\s*\d+\s+/.test(stdout.trim());
   return { serviceName, status: hasPid ? "active" : "inactive", details: hasPid ? "Service is running in launchd" : "Service is loaded in launchd (idle/inactive)" };
 }
+/**
+ * Resolve a short service name against `launchctl list` output (PID\tStatus\tLabel). Prefers Homebrew labels
+ * (homebrew.mxcl.<name>), then a label ending in `.<name>`, then an exact label. Undefined when nothing or several
+ * unrelated labels match, so the caller never guesses.
+ */
+export function matchLaunchdLabel(listOutput: string, name: string): string | undefined {
+  const wanted = name.toLowerCase();
+  const labels = listOutput.split(/\r?\n/).map(line => line.trim().split(/\s+/)[2]).filter((label): label is string => Boolean(label) && label !== "Label");
+  const brew = labels.find(label => label.toLowerCase() === `homebrew.mxcl.${wanted}`);
+  if (brew) return brew;
+  const suffix = labels.filter(label => label.toLowerCase().endsWith(`.${wanted}`));
+  if (suffix.length === 1) return suffix[0];
+  return labels.find(label => label.toLowerCase() === wanted);
+}
+/** `brew services list` (Name Status User File) -> status for one formula, or undefined when not listed. */
+export function parseBrewServices(text: string, name: string): ServiceStatusResult | undefined {
+  const row = text.split(/\r?\n/).slice(1).map(line => line.trim().split(/\s+/)).find(parts => parts[0]?.toLowerCase() === name.toLowerCase());
+  if (!row) return undefined;
+  const raw = (row[1] ?? "").toLowerCase();
+  const status: ServiceStatusResult["status"] = raw === "started" ? "active" : raw === "error" ? "failed" : raw === "none" || raw === "stopped" ? "inactive" : "unknown";
+  return { serviceName: name, status, details: `Homebrew service ${raw || "unknown"}` };
+}
 export function diskLines(text: string) {
   return text.trim().split(/\r?\n/).slice(1).map(line => {
     const parts = line.trim().split(/\s+/); return { filesystem: parts[0] ?? "", size: parts[1] ?? "", used: parts[2] ?? "",

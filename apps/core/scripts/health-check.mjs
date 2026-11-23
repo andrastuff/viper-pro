@@ -6,7 +6,9 @@ try {
   const config = parseAppConfig(process.env);
   console.log("-> App ID:", config.appId);
   console.log("-> Listen:", `${config.listen.host}:${config.listen.port}`);
-  console.log("-> Database Target:", `${config.database.user}@${config.database.host}:${config.database.port}/${config.database.database}`);
+  const database = config.database;
+  console.log("-> Database Target:", database.driver === "sqlite" ? database.directory :
+    `${database.config.user}@${database.config.host}:${database.config.port}/${database.config.database}`);
   console.log("-> Model Provider:", config.model.provider, `(${config.model.model})`);
 
   const osInfo = await detectOs();

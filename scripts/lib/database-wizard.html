@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Database · Viper Pro</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
+    body { margin: 0; background: Canvas; color: CanvasText; }
+    main { max-width: 36rem; margin: 4rem auto; padding: 0 1.25rem; }
+    h1 { margin-block: .4rem; font-size: 2rem; }
+    p { line-height: 1.5; }
+    small { font-size: .8rem; font-weight: normal; vertical-align: middle; }
+    fieldset { border: 0; padding: 0; margin: 0; }
+    label { display: grid; gap: .3rem; margin-bottom: .85rem; }
+    input:not([type=checkbox]), button { border: 1px solid GrayText; border-radius: .5rem; padding: .65rem; font: inherit; }
+    input:not([type=checkbox]) { min-width: 0; }
+    .row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: .75rem; }
+    .check { display: flex; align-items: center; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; }
+    .primary:not(:disabled) { background: #5146c7; border-color: #5146c7; color: white; }
+    #status { min-height: 1.5rem; }
+  </style>
+  <script src="/setup.js" defer></script>
+</head>
+<body>
+  <main>
+    <p>Viper Pro</p>
+    <h1>Database <small>(Opsional)</small></h1>
+    <p id="local-help">Simpan data di komputer ini dengan SQLite. Tidak perlu mengatur database.</p>
+    <button type="button" id="sqlite" class="primary" disabled aria-describedby="local-help">Lanjut dengan penyimpanan lokal</button>
+    <h2>Gunakan PostgreSQL</h2>
+    <p>Masukkan detail database PostgreSQL yang sudah dibuat. Jika memakai Docker Compose bawaan Viper, port default-nya 5434.</p>
+    <form id="postgres" autocomplete="off">
+      <fieldset id="fields" disabled>
+        <div class="row">
+          <label>Host <input name="host" required value="127.0.0.1" placeholder="127.0.0.1" maxlength="255" spellcheck="false"></label>
+          <label>Port <input name="port" required inputmode="numeric" pattern="[0-9]{1,5}" value="5432" placeholder="5432"></label>
+        </div>
+        <label>Nama database <input name="database" required value="viper_pro" placeholder="viper_pro" maxlength="63" spellcheck="false"></label>
+        <label>Username <input name="user" required value="viper_pro" placeholder="viper_pro" maxlength="128" spellcheck="false"></label>
+        <label>Password <input name="password" type="password" placeholder="Password PostgreSQL" maxlength="2048" autocomplete="new-password"></label>
+        <label class="check"><input name="ssl" type="checkbox"> Gunakan TLS dan verifikasi sertifikat</label>
+        <div class="actions">
+          <button type="submit">Tes koneksi</button>
+          <button type="button" id="apply" class="primary" disabled>Gunakan PostgreSQL</button>
+        </div>
+      </fieldset>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

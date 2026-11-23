@@ -100,7 +100,7 @@ export function LoginForm() {
   };
 
   return (
-    <AuthShell title={t.auth.loginTitle} subtitle="Masuk ke workspace lokal atau tim Anda">
+    <AuthShell title={t.auth.loginTitle} subtitle="Masuk ke workspace lokal atau tim Anda" logoHref="/">
       <form onSubmit={submit} className="space-y-4">
         <LoginNotice notice={notice} />
         <Field

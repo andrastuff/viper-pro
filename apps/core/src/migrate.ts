@@ -1,20 +1,23 @@
-import { createDatabasePool, migrateDatabase, parseDatabaseConfig } from "viper-engine";
+import { migrateDatabase } from "viper-engine";
+import { parseProDatabaseConfig } from "./config/database.js";
+import { lockProDatabase, openProDatabase } from "./runtime/database.js";
+import type { ProPool } from "./runtime/database.js";
+import type { SingleInstanceLock } from "./runtime/single-instance.js";
 import { migrateProDatabase } from "./workspace/schema.js";
 
-/**
- * Applies the engine's database migrations to VIPER_DB_*.
- * Ensures schema `viper_engine` and all checkpoint/run tables are initialized in dedicated database.
- */
-let pool: ReturnType<typeof createDatabasePool> | undefined;
+/** Applies engine and Pro migrations to the configured SQLite files or PostgreSQL database. */
+let pool: ProPool | undefined;
+let lock: SingleInstanceLock | undefined;
 
 try {
-  const config = parseDatabaseConfig(process.env);
-  pool = createDatabasePool(config);
+  const config = parseProDatabaseConfig(process.env);
+  if (config.driver === "sqlite") lock = await lockProDatabase(config, "viper-pro", 5000);
+  pool = await openProDatabase(config);
   const report = await migrateDatabase(pool);
   await migrateProDatabase(pool);
   console.log(JSON.stringify({
     event: "viper_pro_migrated",
-    database: config.database,
+    database: config.driver === "sqlite" ? "sqlite" : config.config.database,
     applied: report.applied,
     current: report.current,
   }));
@@ -23,5 +26,5 @@ try {
   console.error(JSON.stringify({ event: "viper_pro_migration_failed", error: message }));
   process.exitCode = 1;
 } finally {
-  await pool?.end();
+  try { await pool?.end(); } finally { await lock?.release(); }
 }

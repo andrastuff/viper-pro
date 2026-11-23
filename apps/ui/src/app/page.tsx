@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { Landing } from "@/components/landing/Landing";
 
 export const metadata: Metadata = {
-  title: "Ask Viper",
-  description: "Asisten Duluin untuk data karyawan, kehadiran, dan jadwal shift. Aksi yang mengubah data selalu menunggu persetujuan Anda.",
+  title: "Viper Pro",
+  description: "Platform agen AI otonom untuk workspace, otomasi mandiri, dan eksekusi tugas cerdas.",
 };
 
 export default function LandingPage() {

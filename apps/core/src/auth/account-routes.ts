@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { verifyPassword } from "./crypto.js";
-import { bearer, checkModel, fail, issues, publicAccount, type AuthRouteDeps } from "./http.js";
+import { bearer, checkModel, fail, issues, modelInput, publicAccount, type AuthRouteDeps } from "./http.js";
 import { keyStatus, storeKey } from "./model-keys.js";
 import { TERMS_VERSION } from "./onboarding-routes.js";
 import type { Account } from "./store.js";
@@ -16,8 +16,6 @@ const profileBody = z.object({ displayName: z.string().trim().min(1).max(80) }).
 const passwordBody = z.object({ currentPassword: z.string().max(200), newPassword: z.string().min(8, "at least 8 characters").max(200) }).strict();
 const tokenBody = z.object({ label: z.string().trim().regex(/^[\w .-]{1,60}$/, "1-60 letters, digits, space, . _ -") }).strict();
 const termsBody = z.object({ version: z.literal(TERMS_VERSION) }).strict();
-const modelBody = z.object({ provider: z.string(), model: z.string().min(1).max(100), effort: z.string().optional(),
-  apiKey: z.string().trim().min(8).max(500).optional() }).strict();
 
 type Handler = (account: Account, request: FastifyRequest, reply: FastifyReply, token: string) => Promise<unknown>;
 
@@ -76,11 +74,12 @@ function registerSessionRoutes(app: FastifyInstance, deps: AuthRouteDeps) {
 async function accountView(account: Account, deps: AuthRouteDeps) {
   const raw = await deps.store.setting(`terms.${account.id}`);
   const accepted = raw ? (JSON.parse(raw) as { version?: string; acceptedAt?: string }) : null;
+  await deps.models.refreshCatalog?.();
   const catalog = deps.models.getCatalog();
   return { account: publicAccount(account),
     terms: { version: TERMS_VERSION, accepted: accepted?.version === TERMS_VERSION, acceptedAt: accepted?.acceptedAt ?? null },
     model: { current: catalog.current, configured: deps.models.configured(), keys: keyStatus(),
-      providers: catalog.providers.map(p => ({ id: p.id, name: p.name, models: p.models.map(m => ({ id: m.id, name: m.name, badge: m.badge })) })),
+      providers: catalog.providers,
       efforts: catalog.efforts.map(e => ({ id: e.id, name: e.name })) },
     about: { database: deps.database, python: deps.python } };
 }
@@ -102,7 +101,7 @@ function changePassword(deps: AuthRouteDeps): Handler {
 
 function changeModel(deps: AuthRouteDeps): Handler {
   return async (_account, request, reply) => {
-    const body = modelBody.safeParse(request.body);
+    const body = modelInput.safeParse(request.body);
     if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));
     const model = await checkModel(body.data, deps);
     if ("error" in model) return fail(reply, 400, model.error, model.message);

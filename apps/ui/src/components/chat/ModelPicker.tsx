@@ -13,8 +13,9 @@ function ProviderIcon({ provider }: { readonly provider: string }) {
 }
 
 export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
-  const { catalog, selectModel } = useModelConfig();
+  const { catalog, selectModel, error } = useModelConfig();
   const [open, setOpen] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -30,13 +31,22 @@ export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
   const activeProvider = catalog.providers.find((p) => p.id === catalog.current.provider);
   const activeModel = activeProvider?.models.find((m) => m.id === catalog.current.model);
   const displayModelName = activeModel?.name ?? catalog.current.model;
+  const choose = async (provider: string, model: string) => {
+    setSaving(true);
+    try { if ((await selectModel({ provider, model })).ok) setOpen(false); }
+    catch { /* The hook exposes the failure to the panel. */ }
+    finally { setSaving(false); }
+  };
 
   return (
     <div ref={containerRef} className="relative inline-block text-left">
       <button
         type="button"
-        disabled={disabled}
-        onClick={() => setOpen(!open)}
+        disabled={disabled || saving}
+        onClick={() => {
+          if (!open) window.dispatchEvent(new Event("viper:model-changed"));
+          setOpen(!open);
+        }}
         aria-expanded={open}
         aria-haspopup="true"
         className={cn(
@@ -52,10 +62,9 @@ export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
       {open ? (
         <DropdownPanel
           catalog={catalog}
-          onSelect={(prov, mod) => {
-            void selectModel({ provider: prov, model: mod });
-            setOpen(false);
-          }}
+          error={error}
+          disabled={saving || Boolean(disabled)}
+          onSelect={(prov, mod) => void choose(prov, mod)}
         />
       ) : null}
     </div>
@@ -64,16 +73,20 @@ export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
 
 function DropdownPanel({
   catalog,
+  error,
+  disabled,
   onSelect,
 }: {
   readonly catalog: ReturnType<typeof useModelConfig>["catalog"];
+  readonly error: string | null;
+  readonly disabled: boolean;
   readonly onSelect: (provider: string, model: string) => void;
 }) {
   return (
     <div className="absolute bottom-full left-0 mb-2 w-80 max-h-96 overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-2xl backdrop-blur-xl z-50">
       <div className="border-b border-border/60 px-3 py-2">
         <h3 className="text-xs font-semibold text-foreground">Model & Provider</h3>
-        <p className="text-[11px] text-muted-foreground">Pilih provider dan kapasitas reasoning model</p>
+        {error ? <p role="alert" className="mt-1 text-xs text-destructive">{error}</p> : null}
       </div>
 
       <div className="divide-y divide-border/40 py-1">
@@ -83,6 +96,7 @@ function DropdownPanel({
             provider={provider}
             activeProvider={catalog.current.provider}
             activeModel={catalog.current.model}
+            disabled={disabled}
             onSelect={onSelect}
           />
         ))}
@@ -95,22 +109,24 @@ function ProviderSection({
   provider,
   activeProvider,
   activeModel,
+  disabled,
   onSelect,
 }: {
   readonly provider: ProviderInfo;
   readonly activeProvider: string;
   readonly activeModel: string;
+  readonly disabled: boolean;
   readonly onSelect: (provider: string, model: string) => void;
 }) {
   return (
-    <div className={cn("py-2", !provider.enabled && "opacity-50 pointer-events-none")}>
+    <div className={cn("py-2", !provider.enabled && "opacity-60")}>
       <div className="flex items-center justify-between px-2.5 pb-1">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
           <ProviderIcon provider={provider.id} />
           <span>{provider.name}</span>
         </div>
         {!provider.enabled ? (
-          <span className="flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+          <span title={provider.disabledReason} className="flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
             <AlertCircle className="size-2.5" />
             Tidak tersedia
           </span>
@@ -123,10 +139,38 @@ function ProviderSection({
             key={model.id}
             model={model}
             selected={provider.id === activeProvider && model.id === activeModel}
+            disabled={disabled || !provider.enabled}
             onSelect={() => onSelect(provider.id, model.id)}
           />
         ))}
       </ul>
+      {provider.customModel && provider.enabled ? (
+        <CustomModelField provider={provider} disabled={disabled} onSelect={onSelect} />
+      ) : null}
+    </div>
+  );
+}
+
+function CustomModelField({ provider, disabled, onSelect }: {
+  readonly provider: ProviderInfo; readonly disabled: boolean;
+  readonly onSelect: (provider: string, model: string) => void;
+}) {
+  const [model, setModel] = React.useState("");
+  const submit = () => { if (!disabled && model.trim()) onSelect(provider.id, model.trim()); };
+  return (
+    <div className="flex gap-2 px-2.5 pt-2">
+      <input value={model} disabled={disabled} onChange={(event) => setModel(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.stopPropagation();
+            submit();
+          }
+        }}
+        aria-label={`ID model ${provider.name}`} placeholder={provider.models[0]?.id} maxLength={128} spellCheck={false}
+        className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-xs focus-visible:outline-ring" />
+      <button type="button" onClick={submit} disabled={disabled || !model.trim()}
+        className="rounded-lg bg-accent px-2.5 text-xs font-medium disabled:opacity-50">Pilih</button>
     </div>
   );
 }
@@ -134,16 +178,19 @@ function ProviderSection({
 function ModelItem({
   model,
   selected,
+  disabled,
   onSelect,
 }: {
   readonly model: ModelInfo;
   readonly selected: boolean;
+  readonly disabled: boolean;
   readonly onSelect: () => void;
 }) {
   return (
     <li>
       <button
         type="button"
+        disabled={disabled}
         onClick={onSelect}
         className={cn(
           "flex w-full items-start justify-between rounded-xl p-2 text-left transition outline-none hover:bg-accent/70",

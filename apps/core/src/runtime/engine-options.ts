@@ -6,8 +6,14 @@ import { OS_TOOLS_DEFINITIONS } from "../tools/os/index.js";
 import { createProInstructions } from "./instructions.js";
 import { decideProTool, requestsRendering } from "./tool-policy.js";
 export { createProInstructions } from "./instructions.js";
-export interface EngineAdaptersOptions { readonly config: AppConfig; readonly osMcpUrl: string; readonly osMcpToken: string; readonly credentialForScope?: (scope: TrustedScope) => string }
-export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope }: EngineAdaptersOptions) {
+export interface EngineAdaptersOptions {
+  readonly config: AppConfig;
+  readonly osMcpUrl: string;
+  readonly osMcpToken: string;
+  readonly credentialForScope?: (scope: TrustedScope) => string;
+  readonly activeModel?: () => { readonly provider: string; readonly model: string };
+}
+export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel }: EngineAdaptersOptions) {
   const readOnly = new Set(OS_TOOLS_DEFINITIONS.filter(tool => tool.annotations?.readOnlyHint).map(tool => tool.name));
   readOnly.add("skill_list"); readOnly.add("skill_read"); readOnly.add("viper_status");
   readOnly.add("python_environment_info"); readOnly.add("job_status"); readOnly.add("job_list");
@@ -29,7 +35,7 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
     },
     policy: { decide: (tool, call) => decideProTool(config, readOnly, tool.definition.ref.name, call?.arguments['tool'], requestsRendering(call?.arguments)) },
     instructions: async () => [parseMessage({ id: "viper-pro-instructions", role: "system",
-      content: [{ type: "text", text: createProInstructions(config.autonomyLevel) }] })],
+      content: [{ type: "text", text: createProInstructions(config.autonomyLevel, activeModel?.()) }] })],
     context: {
       windowTokens: 200000,
       maxInputBytes: 8388608,

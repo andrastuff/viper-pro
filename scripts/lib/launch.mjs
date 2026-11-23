@@ -69,6 +69,11 @@ export function setupDone() {
   return fs.existsSync(SETUP_MARKER) && fs.existsSync(ENV_FILE) && APPS.every(depsCurrent);
 }
 
+export function markSetupDone() {
+  fs.mkdirSync(path.dirname(SETUP_MARKER), { recursive: true });
+  fs.writeFileSync(SETUP_MARKER, JSON.stringify({ at: new Date().toISOString(), node: process.versions.node }, null, 2));
+}
+
 /** GET with a short timeout; resolves to the HTTP status, or 0 when nothing answers. */
 export async function probe(url, headers = {}) {
   try { return (await fetch(url, { headers, signal: AbortSignal.timeout(3000) })).status; } catch { return 0; }

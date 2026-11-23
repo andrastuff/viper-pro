@@ -249,8 +249,10 @@ flowchart TD
 ### Phase 7: Cognitive Tiering & Model-Agnostic Router `[P3 - ADVANCED]`
 - [ ] **7.1. Smart Model Router**:
   - Route simple file/grep tasks to Fast Tier (Claude 3.5 Haiku, Qwen-2.5-Coder) and architecture/math to Reasoning Tier (Claude 3.7 Sonnet, o3-mini).
-- [ ] **7.2. Autonomous Toolmaker Engine**:
-  - Allow agent to synthesize, test in sandbox, and persist new skills into `skills/`.
+- [x] **7.2. Autonomous Toolmaker Engine**:
+  - Allows agent to synthesize, dry-run test in ephemeral sandbox (`skill_dryrun`), and propose new reusable skills (`skill_propose`).
+  - Protected by user approval card in UI with SOP and script code viewer (`SkillProposalApproval.tsx`).
+  - Automatically compiles `SKILL.md` frontmatter, validates safe paths, saves scripts to `skills/<name>/`, and refreshes the live catalog.
 - [ ] **7.3. Time-Travel Scrubber Engine**:
   - Rewind run state to Step $N$ and fork new runs from prior checkpoints.
 - [ ] **7.4. Mid-Flight Steerability Handler**:
@@ -339,6 +341,8 @@ Full spec: [PLAN-PHASE11-BROWSER-AGENT.md](PLAN-PHASE11-BROWSER-AGENT.md). Statu
 - [x] 11.4 Login: DEFAULT agent-performed login with credentials given in chat (`browser_login`, `src/browser/secrets/vault.ts`, `redact.ts`, origin binding, encrypted vault, memory redaction, password masking).
 - [x] 11.5 Vision: agent can see screenshots via interim host-side multimodal vision describer (`src/browser/vision/describe.ts`, `browser_session_screenshot`).
 - [x] 11.6 OTP + CAPTCHA handover protocol, bounded actions, resource gate, SSRF routing guard on persistent sessions.
+- [x] 11.6a UI Enhancement: Visual Artifacts Cards for skill runs (distinct format palettes for PDF, XLSX, DOCX, PNG, ZIP; image thumbnail preview; 1-click download & lightbox).
+- [x] 11.6b UI Enhancement: Live Browser Agent Preview & Visual Inspection (browser chrome mockup, multimodal vision drawer, pan/zoom inspection modal) + Interactive Browser Handover Card (`browser_login_handover` with 1-click resume).
 - [ ] 11.7 Fixture test suite + 25-task benchmark vs Hermes (pass: +10 pts success, 0 credential leaks, 0 unapproved actions).
 
 ### Phase 12: Agent Ergonomics (fewer wasted steps, fewer wrong conclusions) `[P1 - DONE 2026-11-23]`
@@ -517,6 +521,10 @@ Research basis (fetched 2026-11-22, vendor pages, not independently verified):
 
 - Order (quick wins first): 14.6 skill -> 14.1 Telegram -> 14.3 SMTP send -> 14.13 safety layer -> 14.2 MCP (Google) ->
   14.4 -> 14.5 -> 14.8 -> 14.7 -> 14.9 -> 14.10 -> 14.11 -> 14.12 -> 14.14.
+- PROPOSED priority vs Hermes (Viper, 2026-11-23, awaiting owner decision; see 16.7): 13.5 context compaction +
+  engine-side auto-continue -> 14.1 Telegram (then WhatsApp) with a minimal 14.13 (approval inbox, kill switch) ->
+  14.5 scheduler -> 14.2 MCP hub -> 14.8/14.7 memory + learning loop behind the 12.11 eval -> 14.11 local models ->
+  Phase 15. Audit 2026-11-23: none of 13.5, 14.1, 14.2, 14.5, 14.7, 14.8, 14.11 exists in apps/core/src yet.
 - Open questions: Which Telegram/WhatsApp accounts are business-owned? Google Workspace or personal Gmail (OAuth app
   verification)? Which social platforms/accounts first? Local TTS/STT acceptable quality vs provider cost?
   License caution: Odysseus is AGPL-3.0, so adopt ideas only, do not copy code into viper-pro.
@@ -526,6 +534,63 @@ Research basis (fetched 2026-11-22, vendor pages, not independently verified):
 ### Phase 15: Sub-agents & Parallel Lanes `[P3 - ADVANCED]`
 Moved from 12.10. Separate research/coding lanes with their own budgets and tool sets, a coordinator that merges results,
 and claims (12.9) so lanes never edit the same files. Needs the 12.11 eval to prove a benefit before shipping.
+
+---
+
+### Phase 16: Platform Hardening & Self-Operation `[P1 - IN PROGRESS 2026-11-23]`
+Work done in one owner session (Viper, 2026-11-23). All items UNCOMMITTED at time of writing unless noted; verify with
+`git status` before relying on them. Paths are monorepo paths (`apps/core`, `apps/ui`).
+
+- [x] 16.1 Download attachments end to end (completes 14.6b): `apps/ui` `DownloadsSummary` chips under the bubble, fetch +
+  Bearer via `/viper-api/files/...` (no token in URLs, foreign URLs refused before any request), clear 401/404/410
+  messages, PDF/image preview. Live check on :4400: valid link 200 with identical sha256; no login 401; tampered
+  path / wrong workspace / `../../.env` all 404. Agent instruction: name the file and point to the attachment, never a
+  Markdown link (a plain link carries no login and fails with 401).
+- [x] 16.2 macOS support gaps: `office-docs` finds Edge/Chromium/Brave (+ `~/Applications`, snap, Linux Brave);
+  `os_service_status` on macOS resolves short names (`nginx` -> `homebrew.mxcl.nginx`, never guesses on ambiguity) then
+  `brew services`; new error code `OS_PERMISSION_DENIED` (EACCES/EPERM/TCC, Full Disk Access guidance).
+  Tests `tests/os-darwin-services.test.mjs`. OPEN: proof on a real Mac (CI below, or one manual run of `./launch.sh`).
+- [x] 16.3 CI `.github/workflows/ci.yml`: core on ubuntu/macos/windows (typecheck, platform tests, live smoke
+  `apps/core/scripts/os-smoke.mjs`: os_info, shell, processes, stats, netstat, service) + ui `npm run check`.
+  Smoke 6/6 PASS on Windows. OPEN: needs a GitHub push to run; add `scripts/service.test.mjs` to it.
+- [x] 16.4 Agent self-gaps seen in the owner session:
+  - `PATH_NOT_FOUND` error code + safe detail (`ENOENT scandir src`, workspace-relative path) for every OS tool,
+    instead of a bare `EXECUTION_FAILED` (`src/tools/os/tool-error.ts`, `src/server/error-taxonomy.ts`).
+  - `viper_status.repository` (`src/server/repo-awareness.ts`): branch, recent commits with author, uncommitted
+    changes, top-level layout, active claims, so moved files (e.g. the monorepo move) are noticed before acting.
+  - UI auto-continue at the step/token limit (`apps/ui/src/lib/chat/auto-continue.ts`): default max 3 in a row,
+    4 s countdown with Cancel, setting Ask first / 3x / 10x, count resets on a new real request.
+  - Already fixed by others (verified, not redone): engine schema errors name the field; owner `sandbox_exec` outside
+    the workspace. Tests `tests/self-gaps.test.mjs`, `auto-continue.test.ts`; core check clean, ui 39 files/216 tests.
+- [x] 16.5 Self-restart (`viper` / `viper.cmd` / `npm run service --`, `scripts/service.mjs`): status | start | stop |
+  restart [core|ui|all] [--dry-run] [--delay s]. Restart runs in a detached worker outside Viper's process tree, stops
+  only verified Viper processes, migrates, starts in the background (logs `.viper/logs/`), waits for health, never starts
+  into an occupied port. Container: start/stop refused with guidance; restart only with `VIPER_CONTAINER_RESTART=exit`
+  + compose `restart: unless-stopped` (code changes need an image rebuild). `dev.mjs` treats a requested restart as
+  intended, not a crash. LIVE on Windows 2026-11-23 11:37 UTC: core healthy in 7 s, ui in 3 s, new PIDs. Lessons: the
+  restart tool call has no confirmed outcome by design (core dies mid-call; the engine refuses to repeat it), so verify
+  with `viper status` + `service.log`; an old launcher raced the restart (fixed: settled command-line reads, port guard).
+  Instructions: only on user request, dry-run first, last action of the reply.
+  OPEN: reconcile with commit 4a508e2 (production mode, crash restarts, boot services) so there is one restart path.
+- [ ] 16.6 Next for self-operation: (a) `.viper/state/last-restart.json` surfaced in `viper_status`; (b) automatic
+  rollback to the last healthy commit when health fails after restart; (c) a first-class `service_restart` tool
+  (approval card shows the impact, rate limit, audit) instead of a shell command; (d) visual self-check of generated
+  documents (render PDF/DOCX/PPTX pages to images, review with vision before delivery).
+- [x] 16.8 Owner chose priorities 1+2 (2026-11-23). Done (uncommitted): Telegram gateway `apps/core/src/channels/telegram/*`
+  (separate process, `npm --prefix apps/core run channel:telegram`, docs `apps/core/docs/telegram.md`): allowlisted chats,
+  one conversation per chat, approvals as inline buttons (secrets masked, chat-bound), `/stop` kill switch (cancel + pause,
+  persisted) / `/resume`, `/new`, `/status`, `/id`; server-side auto-continue at step limits (`src/channels/continue.ts`,
+  max per request, resets on a new request). Tests `tests/channels-telegram.test.mjs` 8/8, tsc clean. NOT done: a live
+  bot test (needs a bot token, allowed chat id and a vpt_ token from the owner); WhatsApp; engine-side compaction work
+  (engine already summarizes old context with windowTokens 200000 / recentTurns 4; deeper changes belong to the engine
+  repo, `engine-repack` is claimed by codex). Env names not yet in `.env.example` (file claimed by codex sqlite-launcher).
+- [ ] 16.9 Telegram per user (owner decisions 2026-11-23: own bot per user, every user may connect, private chats first,
+  WhatsApp later): design in `PLAN-CHANNELS.md`, menu Settings -> Plugins next to Google. Supersedes the single-user
+  setup of 16.8 (its modules are reused). Step 1 (core: per-account store, pairing, supervisor, routes; 7 tests) DONE
+  2026-11-23, uncommitted; next: wiring in start.ts (after codex releases sqlite-host), Plugins card (after Claude
+  commits PluginsSection), live bot test. Details and the wiring snippet: PLAN-CHANNELS.md section 7.
+- [ ] 16.7 Owner decision needed: priority of the Hermes-parity items (proposal in the Phase 14 notes above) and the
+  engine `.tgz` currently in the working tree (`97618787...`, replaced by another agent, not by Viper).
 
 ## 7. Architectural Invariants for Agents Working on this Repo
 

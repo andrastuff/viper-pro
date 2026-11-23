@@ -5,6 +5,7 @@ import { Brain, Cpu, Database, Monitor, Moon, Palette, Sun } from "lucide-react"
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n, type Locale } from "@/lib/i18n";
 import { updatePrefs, usePrefs, type Theme } from "@/lib/prefs";
+import { AUTO_CONTINUE_CHOICES } from "@/lib/chat/auto-continue";
 import { Button } from "@/components/ui/button";
 import { ConfirmModal } from "@/components/ui/modal";
 import { refreshHistory } from "@/components/chat/use-conversations";
@@ -56,13 +57,15 @@ function Segmented<T extends string>({ value, options, onChange, label }: {
 /** Theme and interface language (stored per browser). */
 export function GeneralSection() {
   const { t, locale } = useI18n();
-  const { theme } = usePrefs();
+  const { theme, autoContinue } = usePrefs();
   const themes: { value: Theme; label: string; icon: React.ReactNode }[] = [
     { value: "system", label: t.settings.themeSystem, icon: <Monitor className="size-3.5" /> },
     { value: "light", label: t.settings.themeLight, icon: <Sun className="size-3.5" /> },
     { value: "dark", label: t.settings.themeDark, icon: <Moon className="size-3.5" /> },
   ];
   const locales: { value: Locale; label: string }[] = [{ value: "id", label: "Indonesia" }, { value: "en", label: "English" }];
+  const continues = AUTO_CONTINUE_CHOICES.map((count) => ({ value: String(count), label: count === 0 ? t.settings.autoContinueOff : t.settings.autoContinueTimes(count) }));
+  const continueValue = AUTO_CONTINUE_CHOICES.includes(autoContinue as (typeof AUTO_CONTINUE_CHOICES)[number]) ? String(autoContinue) : "3";
   return (
     <SettingsCard id="general" icon={<Palette />} title={t.account.generalTitle} description={t.account.generalDesc}>
       <Row label={t.settings.theme}>
@@ -70,6 +73,9 @@ export function GeneralSection() {
       </Row>
       <Row label={t.settings.language}>
         <Segmented label={t.settings.language} value={locale} options={locales} onChange={(value) => updatePrefs({ locale: value })} />
+      </Row>
+      <Row label={t.settings.autoContinue}>
+        <Segmented label={t.settings.autoContinue} value={continueValue} options={continues} onChange={(value) => updatePrefs({ autoContinue: Number(value) })} />
       </Row>
     </SettingsCard>
   );

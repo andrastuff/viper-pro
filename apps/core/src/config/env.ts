@@ -7,7 +7,8 @@ import { parsePythonConfig } from "./python.js";
 import { detectContainer } from "./container.js";
 import { PYTHON_TIMEOUT_DEFAULT_MS, REQUEST_TIMEOUT_MARGIN_MS, TOOL_TIMEOUT_MAX_MS } from "./limits.js";
 import { parseProModelConfig } from "../models/binding.js";
-import { parseBudgetProfiles, parseDatabaseConfig, parseToolDiscoveryConfig } from "viper-engine";
+import { parseBudgetProfiles, parseToolDiscoveryConfig } from "viper-engine";
+import { parseProDatabaseConfig } from "./database.js";
 import { appRoot } from "./app-root.js";
 type Environment = Readonly<Record<string, string | undefined>>;
 export function integer(env: Environment, name: string, fallback: number, min = 1, max = 2147483647) {
@@ -68,7 +69,7 @@ export function parseAppConfig(env: Environment = process.env) {
     evolution: parseEvolutionConfig(env),
     listen: { host: env.VIPER_PRO_LISTEN_HOST?.trim() || "0.0.0.0", port: integer(env, "VIPER_PRO_PORT", 4400, 1, 65535) },
     mcpPort: integer(env, "VIPER_PRO_MCP_PORT", 4401, 0, 65535),
-    database: parseDatabaseConfig(env), model: modelConfigOrMissingKey(env), cursorSecret: cursorSecret(env),
+    database: parseProDatabaseConfig(env), model: modelConfigOrMissingKey(env), cursorSecret: cursorSecret(env),
     safeMode: flag(env, "VIPER_SAFE_MODE", true), userMemory: flag(env, "VIPER_USER_MEMORY_ENABLED", true),
     proceduresEnabled: flag(env, "VIPER_PROCEDURES_ENABLED", true),
     /** Global: containers mandatory everywhere (VIPER_SANDBOX_MODE=docker-required). Workspaces refine this per role. */
@@ -110,8 +111,8 @@ function runLimits(env: Environment) {
  * setup wizard (PLAN-AUTH-ONBOARDING) or added to .env later; until then model calls fail with "not configured".
  */
 function modelConfigOrMissingKey(env: Environment) {
-  const provider = env.VIPER_MODEL_PROVIDER?.trim().toLowerCase() || "anthropic";
-  const keyName = provider === "gemini" ? "GEMINI_API_KEY" : provider === "openai" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY";
-  return parseProModelConfig(env[keyName]?.trim() ? env : { ...env, [keyName]: MODEL_KEY_NOT_CONFIGURED });
+  const keyName = PROVIDERS[providerFrom(env)].keyEnv;
+  return parseProModelConfig(keyName && !env[keyName]?.trim() ? { ...env, [keyName]: MODEL_KEY_NOT_CONFIGURED } : env);
 }
 export const MODEL_KEY_NOT_CONFIGURED = "not-configured";
+import { providerFrom, PROVIDERS } from "../models/providers.js";

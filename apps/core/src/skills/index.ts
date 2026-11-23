@@ -9,6 +9,7 @@ export * from "./types.js";
 export * from "./frontmatter.js";
 export * from "./loader.js";
 export * from "./runner.js";
+export * from "./toolmaker.js";
 
 export class SkillEngine {
   private readonly loader: SkillLoader;
@@ -18,6 +19,14 @@ export class SkillEngine {
   constructor(skillsDir?: string, runnerConfig: SkillRunnerConfig = {}) {
     this.loader = new SkillLoader(skillsDir);
     this.runner = new SkillRunner(runnerConfig);
+  }
+
+  public get loaderRef(): SkillLoader {
+    return this.loader;
+  }
+
+  public get skillsDir(): string {
+    return this.loader.skillsDir;
   }
 
   public async init(): Promise<void> {

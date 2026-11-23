@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Puzzle } from "lucide-react";
+import { Puzzle, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { standaloneAuth } from "@/lib/auth/session";
 import { useI18n } from "@/lib/i18n";
@@ -17,18 +18,51 @@ export function PluginsButton() {
   const l = pluginLabels(locale);
   const [open, setOpen] = React.useState(false);
   if (!standaloneAuth()) return null;
+
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)}
-        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
         <Puzzle className="size-4 text-[var(--brand-viper)]" />
-        {l.title}
+        <span>{l.title}</span>
       </button>
-      <Modal open={open} onClose={() => setOpen(false)} title={l.title} closeLabel={l.cancel} bare
-        className="max-h-[calc(100dvh-2rem)] max-w-3xl overflow-y-auto border-0 bg-transparent p-0 shadow-2xl">
-        <button type="button" onClick={() => setOpen(false)} aria-label={l.cancel}
-          className="absolute right-5 top-5 z-10 flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">✕</button>
-        <PluginsSection />
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={l.title}
+        closeLabel={l.cancel}
+        bare
+        className="max-h-[calc(100dvh-2rem)] max-w-3xl overflow-y-auto p-5"
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between border-b border-border/60 pb-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-[var(--brand-viper)]/10 text-[var(--brand-viper)]">
+                <Puzzle className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-base font-bold tracking-tight text-foreground">{l.title}</h2>
+                <p className="text-xs text-muted-foreground">{l.subtitle}</p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => setOpen(false)}
+              aria-label={l.cancel}
+              className="size-8 text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-4" />
+            </Button>
+          </div>
+          <div>
+            <PluginsSection hideCardWrapper />
+          </div>
+        </div>
       </Modal>
     </>
   );

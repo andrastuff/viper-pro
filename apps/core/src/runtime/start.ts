@@ -1,17 +1,17 @@
-import { assertSchemaReady, createDatabasePool, createEngineLearning, createEngineRecall, runEffortFromDatabase } from "viper-engine";
+import { assertSchemaReady, createEngineLearning, createEngineRecall, runEffortFromDatabase } from "viper-engine";
 import { ProcedureBank } from "../procedures/bank.js";
 import { ProcedureEvidenceReader } from "../procedures/evidence.js";
 import { createProModelBinding } from "../models/binding.js";
 import { DynamicModelManager } from "../models/dynamic.js";
 import { PUBLIC_HOST_ROUTES, startProEngineHost } from "./host.js";
 import { AuthStore } from "../auth/store.js";
-import { prepareAccounts } from "../auth/bootstrap.js";
+import { prepareAccounts, setupExposed } from "../auth/bootstrap.js";
 import { PUBLIC_AUTH_ROUTES } from "../auth/routes.js";
 import type { AppConfig } from "../config/env.js";
 import { createProEngineAdapters, createProHttpOptions } from "./engine-options.js";
 import { authentication, type Authenticate } from "./authentication.js";
 import { ensureOsConnectionForActor, ensureOsMcpServer } from "./provisioning.js";
-import { acquireSingleInstance, type SingleInstanceLock } from "./single-instance.js";
+import { lockProDatabase, openProDatabase } from "./database.js";
 import { startOsMcpHttpServer } from "../server/os-mcp-server.js";
 import { startupFingerprint } from "./fingerprint.js";
 import { WorkClaims, claimsFile } from "../coordination/claims.js";
@@ -25,32 +25,60 @@ import { evaluator } from "../evolution/evaluation.js";
 import { closeSharedBrowserPool } from "../browser/pool.js";
 import { artifactSigner } from "../artifacts/links.js";
 import { registerArtifactRoute } from "../artifacts/route.js";
+import { SkillLoader } from "../skills/loader.js";
+import { registerSkillsRoutes } from "../skills/route.js";
 import type { TrustedScope } from "viper-engine";
 
-export interface ProDependencies { readonly createModel?: typeof createProModelBinding; readonly authenticate?: Authenticate }
-export async function startPro(config: AppConfig, dependencies: ProDependencies = {}) {
-  await assertWorkspace(config.workspaceRoot);
-  const pool = createDatabasePool(config.database);
-  const accounts = new AuthStore(pool);
-  const auth = authentication(config.access, dependencies.authenticate, accounts);
-  const locks = createDatabasePool({ ...config.database, maxConnections: 1 });
-  locks.on("error", () => undefined);
-  let lock: SingleInstanceLock | undefined;
-  let os: Awaited<ReturnType<typeof startOsMcpHttpServer>> | undefined;
-  let host: Awaited<ReturnType<typeof startProEngineHost>> | undefined;
-  const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor());
+function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
   let closing: Promise<void> | undefined;
-  const close = () => closing ??= (async () => {
+  return () => closing ??= (async () => {
     const results = [];
-    for (const work of [() => host?.close(), () => os?.close(), () => workspaces.close(), () => closeSharedBrowserPool(), () => lock?.release(), () => pool.end(), () => locks.end()]) {
+    for (const work of cleanup()) {
       try { await work(); } catch (error) { results.push(error); }
     }
     if (results.length) throw new Error("Pro shutdown failed");
   })();
+}
+
+interface RouteDeps {
+  readonly app: Parameters<typeof registerArtifactRoute>[0];
+  readonly artifacts: ReturnType<typeof artifactSigner>;
+  readonly authenticate: Parameters<typeof registerArtifactRoute>[1]["authenticate"];
+  readonly rootFor: (scope: TrustedScope, workspaceId: string) => Promise<string>;
+  readonly accountRuntime: Awaited<ReturnType<typeof prepareAccounts>>;
+  readonly modelManager: DynamicModelManager;
+  readonly skillsDir: string;
+}
+
+function registerProRoutes(deps: RouteDeps) {
+  registerArtifactRoute(deps.app, { signer: deps.artifacts, authenticate: deps.authenticate, rootFor: deps.rootFor, log: e => console.log(JSON.stringify(e)) });
+  deps.accountRuntime.register(deps.app, deps.modelManager);
+  registerSkillsRoutes(deps.app, new SkillLoader(deps.skillsDir));
+}
+
+export interface ProDependencies { readonly createModel?: typeof createProModelBinding; readonly authenticate?: Authenticate }
+
+function legacyLocalAllowed(config: AppConfig) {
+  return config.database.driver === "postgres" && !setupExposed(config);
+}
+
+export async function startPro(config: AppConfig, dependencies: ProDependencies = {}) {
+  await assertWorkspace(config.workspaceRoot);
+  const lock = await lockProDatabase(config.database, config.appId, config.singletonWaitMs);
+  const pool = await openProDatabase(config.database).catch(async error => { await lock.release(); throw error; });
+  const accounts = new AuthStore(pool);
+  const auth = authentication(config.access, dependencies.authenticate, accounts, legacyLocalAllowed(config));
+  let os: Awaited<ReturnType<typeof startOsMcpHttpServer>> | undefined;
+  let host: Awaited<ReturnType<typeof startProEngineHost>> | undefined;
+  let channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"] | undefined;
+  const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor());
+  const close = createShutdown(() => [
+    () => channels?.supervisor.stopAll(), () => host?.close(), () => os?.close(), () => workspaces.close(),
+    () => closeSharedBrowserPool(), () => pool.end(), () => lock.release(),
+  ]);
   try {
     await assertSchemaReady(pool);
     await assertProSchema(pool);
-    lock = await acquireSingleInstance(() => locks.connect(), config.appId, { waitMs: config.singletonWaitMs });
     const accountRuntime = await prepareAccounts(accounts, config); // before the model binding: loads saved keys
     const procedures = config.proceduresEnabled ? new ProcedureBank(createEngineRecall(pool), createEngineLearning(pool), new ProcedureEvidenceReader(pool)) : undefined;
     const evolution = config.evolution.enabled ? new EvolutionService(config.workspaceRoot, workspaces, new EvolutionStore(pool, workspaces.store), evaluator(config), !config.requireDocker, config.evolution.digest ?? "unconfigured") : undefined;
@@ -73,13 +101,20 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
       return identity;
     };
     const rootFor = async (scope: TrustedScope, workspaceId: string) => (await workspaces.resolve(scope, workspaceId, false)).workspaceRoot;
-    const routes = (app: Parameters<typeof registerArtifactRoute>[0]) => {
-      registerArtifactRoute(app, { signer: artifacts, authenticate, rootFor, log: event => console.log(JSON.stringify(event)) });
-      accountRuntime.register(app, modelManager);
-    };
+    const routes = (app: Parameters<typeof registerArtifactRoute>[0]) =>
+      registerProRoutes({ app, artifacts, authenticate, rootFor, accountRuntime, modelManager, skillsDir: config.skillsDir });
     host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes,
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),
-      engine: { ...createProEngineAdapters({ config, osMcpUrl, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope }), model } });
+      engine: { ...createProEngineAdapters({
+        config,
+        osMcpUrl,
+        osMcpToken: os.accessToken,
+        credentialForScope: os.credentialForScope,
+        activeModel: () => ({ provider: model.provider, model: model.model }),
+      }), model } });
+    // Bots call this core over HTTP, so they start only once it listens; a failing bot never blocks the start.
+    channels = accountRuntime.telegram;
+    void channels.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));
     void lock.lost.then(() => { process.exitCode = 1; return close(); }).catch(() => undefined);
     return { address: host.address, done: host.done, close };
   } catch (error) { await close().catch(() => undefined); throw error; }

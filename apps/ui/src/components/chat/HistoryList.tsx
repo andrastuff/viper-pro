@@ -43,27 +43,31 @@ export function HistoryList({ onSelect, onActiveDeleted, enabled = true }: Histo
   const shown = needle === "" ? list : list.filter((item) => item.title.toLocaleLowerCase().includes(needle));
   const labels = { pinned: t.history.pinned, today: t.history.today, week: t.history.week, older: t.history.older };
   return (
-    <>
-      <SearchBox value={query} onChange={setQuery} />
-      <nav aria-label={t.history.title} className="mt-3 flex flex-col gap-4">
-        {shown.length === 0 ? <p className="px-3 text-sm text-muted-foreground">{t.history.noResults}</p> : null}
-        {groupConversations(shown, pinned).map((group) => (
-          <section key={group.key} aria-label={labels[group.key]}>
-            <h3 className="px-3 pb-1 text-xs font-medium text-muted-foreground">{labels[group.key]}</h3>
-            <ul className="flex flex-col">
-              {group.items.map((item) => (
-                <HistoryRow key={item.id} item={item} active={item.id === state.conversationId} pinned={pinned.includes(item.id)}
-                  onSelect={() => onSelect(item.id)} onDelete={() => setDeleting(item)}
-                  onRename={(title) => void driver.renameConversation(item.id, title)} />
-              ))}
-            </ul>
-          </section>
-        ))}
-      </nav>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="px-1 pb-2 shrink-0">
+        <SearchBox value={query} onChange={setQuery} />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
+        <nav aria-label={t.history.title} className="flex flex-col gap-4">
+          {shown.length === 0 ? <p className="px-3 text-sm text-muted-foreground">{t.history.noResults}</p> : null}
+          {groupConversations(shown, pinned).map((group) => (
+            <section key={group.key} aria-label={labels[group.key]}>
+              <h3 className="px-3 pb-1 text-xs font-medium text-muted-foreground">{labels[group.key]}</h3>
+              <ul className="flex flex-col">
+                {group.items.map((item) => (
+                  <HistoryRow key={item.id} item={item} active={item.id === state.conversationId} pinned={pinned.includes(item.id)}
+                    onSelect={() => onSelect(item.id)} onDelete={() => setDeleting(item)}
+                    onRename={(title) => void driver.renameConversation(item.id, title)} />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </nav>
+      </div>
       <ConfirmModal open={deleting !== null} onClose={() => setDeleting(null)} onConfirm={() => void confirmDelete()}
         title={t.history.deleteTitle} description={t.history.deleteDesc(deleting?.title ?? "")}
         confirmLabel={t.common.delete} cancelLabel={t.common.cancel} />
-    </>
+    </div>
   );
 }
 
@@ -81,12 +85,12 @@ function SearchBox({ value, onChange }: { readonly value: string; readonly onCha
   }, []);
 
   return (
-    <label className="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring">
-      <Search className="size-4 shrink-0 text-muted-foreground" />
+    <label className="flex items-center gap-2 rounded-lg border border-border/80 bg-background px-2.5 shadow-2xs transition-all focus-within:border-[var(--brand-viper)]/60 focus-within:ring-2 focus-within:ring-[var(--brand-viper)]/20">
+      <Search className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="sr-only">{t.history.search}</span>
       <input ref={inputRef} type="search" value={value} onChange={(event) => onChange(event.target.value)} placeholder={t.history.search}
         onKeyDown={(event) => { if (event.key === "Escape" && value !== "") { event.preventDefault(); event.stopPropagation(); onChange(""); } }}
-        className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
+        className="h-8 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground" />
     </label>
   );
 }

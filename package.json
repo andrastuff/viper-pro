@@ -5,6 +5,7 @@
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "dev": "node scripts/dev.mjs",
+    "start": "node scripts/start.mjs",
     "account": "npm --prefix apps/core run account --silent --",
     "install:all": "npm --prefix apps/core ci && npm --prefix apps/ui ci",
     "setup:python": "npm --prefix apps/core run setup:python",
@@ -18,7 +19,7 @@
     "check:static": "npm run check:core && npm --prefix apps/ui run typecheck && npm --prefix apps/ui run lint",
     "build:core": "npm --prefix apps/core run build",
     "build:ui": "npm --prefix apps/ui run build",
-    "build": "npm run build:core && npm run build:ui",
+    "build": "node scripts/start.mjs --build-only",
     "ui:docker": "docker compose -f apps/ui/compose.yaml --env-file .env up --build -d",
     "claims": "node --import ./apps/core/node_modules/tsx/dist/loader.mjs apps/core/scripts/claims.mjs"
   }

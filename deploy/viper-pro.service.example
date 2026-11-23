@@ -1,0 +1,31 @@
+# Viper Pro as a systemd service (Linux): starts at boot, restarts after a crash.
+#
+#   1. Finish the first run once with `npm run dev` (database, owner account, onboarding).
+#   2. Copy this file to /etc/systemd/system/viper-pro.service and adjust User and WorkingDirectory.
+#   3. sudo systemctl daemon-reload && sudo systemctl enable --now viper-pro
+#   4. Logs: journalctl -u viper-pro -f   (also .viper/logs/core.log and ui.log in the install folder)
+#
+# `npm start` builds when the code or build-time .env values changed, migrates the database, then supervises core and
+# UI (a crashed app is restarted with a growing pause). Put a reverse proxy in front: deploy/Caddyfile.example.
+# `viper restart` keeps production mode; afterwards the apps run detached and this unit's main process has exited, so
+# use `systemctl restart viper-pro` instead when the service manager should stay in charge.
+
+[Unit]
+Description=Viper Pro (agent host and web UI)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=viper
+WorkingDirectory=/opt/viper-pro
+Environment=VIPER_MODE=production
+ExecStart=/usr/bin/npm start
+Restart=on-failure
+RestartSec=10
+# The supervisor stops both apps on SIGTERM; give a long agent step time to end.
+TimeoutStopSec=30
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

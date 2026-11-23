@@ -4,6 +4,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import { executeProgram } from "../tools/os/shell.js";
 import { workspacePath } from "../tools/os/workspace.js";
 import type { SkillDefinition, SkillExecutionOptions } from "./types.js";
+import { localVenvPython } from "../config/app-root.js";
 
 export interface SkillRunnerConfig { readonly workspaceRoot?: string; readonly python?: string; readonly envAllowlist?: readonly string[] }
 export class SkillRunner {
@@ -50,9 +51,8 @@ async function runtime(kind: string, file: string, python?: string) {
     bash: { binary: "/bin/bash", args: [file] }, sql: { binary: "psql", args: ["--no-psqlrc", "--set", "ON_ERROR_STOP=1", "-f", file] },
   };
   if (kind !== "python") { const command = commands[kind]; if (!command) throw new Error("Unsupported runtime"); return command; }
-  const local = path.resolve(".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
-  const available = await fs.access(local).then(() => true, () => false);
-  return { binary: python ?? (available ? local : process.platform === "win32" ? "python" : "python3"), args: ["-I", "-X", "utf8", file] };
+  const local = localVenvPython(); // app-root .venv, not cwd (monorepo: core runs from apps/core)
+  return { binary: python ?? local ?? (process.platform === "win32" ? "python" : "python3"), args: ["-I", "-X", "utf8", file] };
 }
 function parsed(text: string, truncated?: boolean): { parsedOutput?: unknown } {
   if (truncated) return {};

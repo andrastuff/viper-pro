@@ -3,10 +3,11 @@ import path from "node:path";
 import { loadSkill } from "./catalog.js";
 import type { SkillDefinition } from "./types.js";
 import { packageFiles } from "./package-files.js";
+import { appPath } from "../config/app-root.js";
 
 /** Execute an immutable copy of the reviewed code, not a mutable live skill directory. */
 export async function skillSnapshot(skill: SkillDefinition) {
-  const root = path.resolve("artifacts"); await fs.mkdir(root, { recursive: true });
+  const root = appPath("artifacts"); await fs.mkdir(root, { recursive: true });
   const folder = await fs.mkdtemp(path.join(root, "skill-execution-"));
   const close = async () => {
     if (path.dirname(folder) !== root || !path.basename(folder).startsWith("skill-execution-")) throw new Error("Invalid snapshot cleanup path");

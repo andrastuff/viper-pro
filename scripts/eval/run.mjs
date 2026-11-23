@@ -89,7 +89,7 @@ async function database() {
   await client.connect(); return client;
 }
 
-const root = path.resolve("artifacts", "evals", label);
+const root = path.resolve(process.env.VIPER_PRO_WORKSPACE_ROOT?.trim() || ".", "artifacts", "evals", label); // app root, not cwd
 await fs.mkdir(root, { recursive: true });
 const db = await database();
 const results = [];

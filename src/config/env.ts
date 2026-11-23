@@ -8,6 +8,7 @@ import { detectContainer } from "./container.js";
 import { PYTHON_TIMEOUT_DEFAULT_MS, REQUEST_TIMEOUT_MARGIN_MS, TOOL_TIMEOUT_MAX_MS } from "./limits.js";
 import { parseProModelConfig } from "../models/binding.js";
 import { parseBudgetProfiles, parseDatabaseConfig, parseToolDiscoveryConfig } from "viper-engine";
+import { appRoot } from "./app-root.js";
 type Environment = Readonly<Record<string, string | undefined>>;
 export function integer(env: Environment, name: string, fallback: number, min = 1, max = 2147483647) {
   const raw = env[name]?.trim() || String(fallback);
@@ -77,7 +78,7 @@ export function parseAppConfig(env: Environment = process.env) {
     maxChatBubbles: integer(env, "VIPER_MAX_CHAT_BUBBLES", 25, 5, 500),
     limits: runLimits(env),
     toolDiscovery: withCorePinned(parseToolDiscoveryConfig(env), env), budgetProfiles: parseBudgetProfiles({ ...env, ...budgets }),
-    workspaceRoot: path.resolve(env.VIPER_PRO_WORKSPACE_ROOT?.trim() || "."),
+    workspaceRoot: appRoot(env),
     skillsDir: path.resolve(env.VIPER_SKILLS_DIR?.trim() || "skills"), python: optional(env.VIPER_PYTHON_EXECUTABLE),
     skillEnvAllowlist: (env.VIPER_SKILL_ENV_ALLOWLIST ?? "").split(",").map(value => value.trim()).filter(Boolean),
     approvalTtlMs: integer(env, "VIPER_APPROVAL_TTL_MS", 300000, 10000, 3600000),

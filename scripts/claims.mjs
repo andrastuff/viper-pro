@@ -5,12 +5,16 @@
 //   node --import tsx scripts/claims.mjs release <agent> [area]
 // Claim "pro-restart" before restarting Pro, "engine-repack" before repacking the engine, "env" before editing .env.
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { WorkClaims, claimsFile } from "../src/coordination/claims.ts";
 
 const [command = "list", ...rest] = process.argv.slice(2);
 const flags = Object.fromEntries(rest.flatMap((value, index) => value.startsWith("--") ? [[value.slice(2), rest[index + 1]]] : []));
 const positional = rest.filter((value, index) => !value.startsWith("--") && !rest[index - 1]?.startsWith("--"));
-const claims = new WorkClaims(claimsFile(path.resolve(process.env.VIPER_PRO_WORKSPACE_ROOT?.trim() || ".")));
+// One board for every agent: VIPER_PRO_WORKSPACE_ROOT when set, else the git root (also correct from apps/core in the
+// monorepo, where a cwd-relative path would create a second, invisible board).
+const gitRoot = () => { try { return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim(); } catch { return "."; } };
+const claims = new WorkClaims(claimsFile(path.resolve(process.env.VIPER_PRO_WORKSPACE_ROOT?.trim() || gitRoot())));
 
 if (command === "list") console.log(JSON.stringify(await claims.list(), null, 2));
 else if (command === "claim" && positional.length >= 2) {

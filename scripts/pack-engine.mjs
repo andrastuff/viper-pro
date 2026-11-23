@@ -5,7 +5,10 @@ import path from "node:path";
 import { npm } from "./npm-command.mjs";
 
 const root = process.cwd();
-const engine = path.resolve(process.argv[2] ?? "../viper-engine");
+// Engine checkout: argument, VIPER_ENGINE_DIR, or the sibling of the repo (../viper-engine today; from apps/core in the
+// monorepo it is ../../../viper-engine).
+const engine = path.resolve(process.argv[2] ?? process.env.VIPER_ENGINE_DIR
+  ?? ["../viper-engine", "../../../viper-engine"].find(candidate => existsSync(path.join(candidate, "package.json"))) ?? "../viper-engine");
 const vendor = path.join(root, "vendor");
 if (!existsSync(path.join(engine, "package.json"))) throw new Error("Engine checkout required to prepare a local artifact");
 mkdirSync(vendor, { recursive: true });

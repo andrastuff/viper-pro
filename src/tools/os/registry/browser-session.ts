@@ -9,6 +9,7 @@ import { describeScreenshot } from "../../../browser/vision/describe.js";
 import { registerRedactedSecret, maskPassword } from "../../../browser/secrets/redact.js";
 import { storeSecret, getSecretValue } from "../../../browser/secrets/vault.js";
 import type { Page } from "playwright-core";
+import { appPath } from "../../../config/app-root.js";
 
 const actionStepSchema = z.object({
   type: z.enum(["goto", "click", "fill", "type", "select", "check", "press", "hover", "scroll", "wait", "back", "forward", "reload"]),
@@ -139,7 +140,7 @@ export const browserSessionTools = [
     true,
     async (args) => {
       const session = sessionRegistry.getSession(args.sessionId);
-      const dir = path.resolve("output/browser");
+      const dir = appPath("output", "browser");
       await fs.mkdir(dir, { recursive: true });
       const filename = `${args.name || "session-shot"}-${Date.now()}.png`;
       const filePath = path.join(dir, filename);

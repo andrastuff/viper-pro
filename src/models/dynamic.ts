@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Clock, RunEffortLookup } from "viper-engine";
 import { createProModelBinding, parseProModelConfig } from "./binding.js";
 import { getProviderCatalog, type ModelCatalog } from "./catalog.js";
+import { firstExisting } from "../config/app-root.js";
 
 export type SupportedProvider = "anthropic" | "gemini" | "openai";
 export type SupportedEffort = "low" | "medium" | "high";
@@ -139,8 +140,8 @@ export class DynamicModelManager {
 
 async function persistEnvSelection(provider: string, model: string, effort?: string): Promise<void> {
   try {
-    const envPath = path.resolve(process.cwd(), ".env");
-    if (!fs.existsSync(envPath)) return;
+    const envPath = firstExisting(".env"); // the .env that was loaded: app root first (monorepo), then cwd
+    if (!envPath) return;
     let content = await fs.promises.readFile(envPath, "utf8");
     content = content.replace(/^VIPER_MODEL_PROVIDER=.*$/m, `VIPER_MODEL_PROVIDER=${provider}`);
     if (provider === "gemini") {

@@ -7,6 +7,7 @@ import type { PythonConfig, ProcessCommand, RunProgram, RuntimeIdentity } from "
 import { PythonPaths } from "./paths.js";
 import { PythonOperationError, safeDiagnostic } from "./errors.js";
 import { TOOL_TIMEOUT_MAX_MS } from "../config/limits.js";
+import { localVenvPython } from "../config/app-root.js";
 export class PythonRuntime {
   readonly paths: PythonPaths;
   private identityPromise: Promise<RuntimeIdentity> | undefined;
@@ -40,8 +41,7 @@ export class PythonRuntime {
   async cleanup(command: ProcessCommand) { return !command.container || cleanupContainer(command.container, this.run); }
   private async basePython() {
     if (this.executable) return this.executable;
-    const local = path.resolve(".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
-    return await fs.access(local).then(() => local, () => process.platform === "win32" ? "python" : "python3");
+    return localVenvPython() ?? (process.platform === "win32" ? "python" : "python3");
   }
   private async probe(): Promise<RuntimeIdentity> {
     const text = await this.execute(undefined, ["-I", "-c", "import sys,json;print(json.dumps({'version':sys.version,'base':sys.base_prefix}))"], Date.now() + 20000);

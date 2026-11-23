@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Code, FileText, Sparkles, Terminal } from "lucide-react";
+import { Code, FileText, Package, Plus, Terminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface ScriptItem {
@@ -36,26 +36,33 @@ function parseProposal(args: Readonly<Record<string, unknown>>): ProposalData {
 
 function ProposalHeader({ data }: { readonly data: ProposalData }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl border border-[var(--brand-viper)]/30 bg-[var(--brand-viper)]/5 p-3.5">
-      <div className="flex items-center gap-2">
-        <span className="flex size-6 items-center justify-center rounded-lg bg-[var(--brand-viper)]/15 text-[var(--brand-viper)]">
-          <Sparkles className="size-3.5" />
-        </span>
-        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-viper)]">Autonomous Toolmaker</span>
-        <span className="ml-auto rounded-full bg-[var(--brand-viper)]/10 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--brand-viper)]">
-          {data.name}
+    <div className="flex flex-col gap-2 rounded-xl border border-border/80 bg-muted/20 p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-background text-foreground">
+            <Package className="size-3.5 text-[var(--brand-viper)]" />
+          </span>
+          <span className="truncate font-mono text-xs font-semibold text-foreground">{data.name}</span>
+        </div>
+        <span className="shrink-0 rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground">
+          Autonomous Toolmaker
         </span>
       </div>
-      <p className="text-xs text-foreground font-medium">{data.description || "Agen mengusulkan skill baru untuk dipasang secara permanen."}</p>
+      <p className="text-xs leading-relaxed text-foreground/90 font-normal">
+        {data.description || "Agen mengusulkan skill baru untuk dipasang secara permanen."}
+      </p>
       {data.explanation ? (
-        <p className="rounded-lg bg-background/60 p-2 text-[11.5px] leading-relaxed text-muted-foreground border border-border/50">
-          <span className="font-semibold text-foreground">Alasan: </span>{data.explanation}
-        </p>
+        <div className="rounded-lg border border-border/60 bg-background/80 p-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
+          <span className="font-semibold text-foreground">Alasan: </span>
+          {data.explanation}
+        </div>
       ) : null}
       {data.tags.length > 0 ? (
         <div className="flex flex-wrap gap-1 pt-0.5">
           {data.tags.map((tag) => (
-            <span key={tag} className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground font-medium">#{tag}</span>
+            <span key={tag} className="rounded-md border border-border/50 bg-background/50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground font-medium">
+              #{tag}
+            </span>
           ))}
         </div>
       ) : null}
@@ -91,7 +98,7 @@ function ProposalScriptsView({ scripts }: { readonly scripts: readonly ScriptIte
             <Terminal className="size-3" />
             <span>{active.file}</span>
           </div>
-          <pre className="max-h-44 overflow-auto p-3 font-mono text-[11px] leading-5 text-foreground">{active.code}</pre>
+          <pre className="thread-scroll max-h-44 overflow-auto p-3 font-mono text-[11px] leading-5 text-foreground">{active.code}</pre>
         </div>
       ) : null}
     </div>
@@ -154,9 +161,9 @@ function ProposalActionButtons({
         size="sm"
         disabled={submitting || expired}
         onClick={() => onDecide("accept")}
-        className="gap-1.5 text-xs bg-[var(--brand-viper)] text-black hover:bg-[var(--brand-viper)]/90 font-medium"
+        className="gap-1.5 text-xs bg-[var(--brand-viper)] text-white hover:bg-[var(--brand-viper)]/90 font-medium shadow-sm"
       >
-        <Sparkles className="size-3.5" /> Pasang ke Katalog Skill
+        <Plus className="size-3.5" /> Pasang ke Katalog Skill
       </Button>
     </div>
   );
@@ -187,7 +194,7 @@ export function SkillProposalApproval({
           scriptCount={data.scripts.length}
         />
         {activeTab === "sop" ? (
-          <div className="max-h-48 overflow-y-auto rounded-xl border border-border/70 bg-background/80 p-3 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap">
+          <div className="thread-scroll max-h-48 overflow-y-auto rounded-xl border border-border/70 bg-background/80 p-3 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap">
             {data.instructions || "Tidak ada instruksi khusus."}
           </div>
         ) : (

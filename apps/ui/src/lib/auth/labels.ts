@@ -2,7 +2,7 @@
 export const authId = {
   setupTitle: "Selamat datang di Viper Pro", setupSubtitle: "Siapkan akun pemilik dan model AI. Hanya perlu sekali.",
   stepAccount: "Akun", stepModel: "Model AI", stepDone: "Selesai",
-  code: "Kode setup", codeHint: "UI ini terbuka ke jaringan: masukkan kode yang tampil di terminal launcher (berlaku 30 menit).",
+  code: "Kode setup", codeHint: "Kode sekali pakai dari terminal launcher, membuktikan Anda pemilik komputer ini. Sudah terisi otomatis bila halaman dibuka oleh launcher (berlaku 30 menit).",
   email: "Email", emailHint: "Dipakai untuk masuk.", emailInvalid: "Masukkan alamat email yang valid.",
   password: "Password", passwordHint: "Minimal 8 karakter.", passwordConfirm: "Ulangi password", passwordMismatch: "Password tidak sama.",
   showPassword: "Tampilkan password", hidePassword: "Sembunyikan password",
@@ -39,7 +39,7 @@ export type AuthLabels = { readonly [K in keyof typeof authId]: (typeof authId)[
 export const authEn: AuthLabels = {
   setupTitle: "Welcome to Viper Pro", setupSubtitle: "Set up the owner account and the AI model. You only do this once.",
   stepAccount: "Account", stepModel: "AI model", stepDone: "Finish",
-  code: "Setup code", codeHint: "This UI is open to the network: enter the code shown in the launcher terminal (valid for 30 minutes).",
+  code: "Setup code", codeHint: "One-time code from the launcher terminal; it proves you own this machine. Filled in automatically when the launcher opened this page (valid for 30 minutes).",
   email: "Email", emailHint: "Used to sign in.", emailInvalid: "Enter a valid email address.",
   password: "Password", passwordHint: "At least 8 characters.", passwordConfirm: "Repeat password", passwordMismatch: "Passwords do not match.",
   showPassword: "Show password", hidePassword: "Hide password",

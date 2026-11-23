@@ -90,9 +90,9 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     const osMcpUrl = os.url;
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);
     const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool));
-    const model = dependencies.createModel
-      ? dependencies.createModel(config.model, { now: () => Date.now() }, runEffortFromDatabase(pool))
-      : modelManager.getBinding();
+    const models = dependencies.createModel
+      ? { model: dependencies.createModel(config.model, { now: () => Date.now() }, runEffortFromDatabase(pool)) }
+      : { model: modelManager.getBinding(), resolveRunModel: modelManager.resolveRunModel.bind(modelManager) };
     const authenticate = async (token: string) => {
       const identity = await auth.authenticate(token);
       if (!identity) return undefined;
@@ -110,8 +110,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
         osMcpUrl,
         osMcpToken: os.accessToken,
         credentialForScope: os.credentialForScope,
-        activeModel: () => ({ provider: model.provider, model: model.model }),
-      }), model } });
+      }), ...models } });
     // Bots call this core over HTTP, so they start only once it listens; a failing bot never blocks the start.
     channels = accountRuntime.telegram;
     void channels.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));

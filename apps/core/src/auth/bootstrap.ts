@@ -9,6 +9,7 @@ import { registerAuthRoutes } from "./routes.js";
 import { SetupCodes } from "./setup-code.js";
 import type { AuthStore } from "./store.js";
 import { createTelegramChannel } from "../channels/telegram/index.js";
+import { registerModelGuard } from "./model-guard.js";
 
 /**
  * Account start-up (PLAN-AUTH-ONBOARDING): load model keys saved by the wizard before the model binding is created,
@@ -30,6 +31,7 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
       registerAuthRoutes(app, { store: accounts, box, codes, limiter, models, setupCode,
         python: config.workspacePython.enabled, database: config.database.driver, codeRequired, suggestedName: osUserName() });
       telegram.register(app);
+      registerModelGuard(app, models);
     },
   };
 }

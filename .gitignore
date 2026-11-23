@@ -16,6 +16,7 @@ dist/
 /artifacts/
 /output/
 /projects/
+/memory/
 .venv/
 .viper/
 .viper-cache/

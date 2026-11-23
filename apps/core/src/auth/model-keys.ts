@@ -42,14 +42,47 @@ const ENDPOINTS: Record<Exclude<KeyProvider, "qwen">, (env: NodeJS.ProcessEnv) =
   openai: env => ({ url: `${(env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/$/, "")}/models`, headers: key => ({ authorization: `Bearer ${key}` }) }),
 };
 
-/** Live check without spending tokens: list models with the key. ok=false carries a short reason for the user. */
+/** Checks the provider. Qwen uses a one-token request to verify the selected model as well as the key. */
 export async function verifyKey(provider: KeyProvider, key: string, env: NodeJS.ProcessEnv = process.env, fetcher: typeof fetch = fetch, model = "qwen-plus") {
   try {
     const response = provider === "qwen" ? await probeQwen(key, model, env, fetcher) : await probeCatalog(provider, key, env, fetcher);
-    await response.body?.cancel().catch(() => undefined);
+    if (response.ok && provider === "qwen") return await verifyQwenStream(response);
+    await discardResponse(response);
     if (response.ok) return { ok: true as const };
-    return { ok: false as const, reason: response.status === 401 || response.status === 403 ? "rejected" : `provider answered ${response.status}` };
+    return rejectedResponse(response.status);
   } catch { return { ok: false as const, reason: "provider unreachable (check the internet connection)" }; }
+}
+
+function rejectedResponse(status: number) {
+  return { ok: false as const, reason: status === 401 || status === 403 ? "rejected" : `provider answered ${status}` };
+}
+
+async function discardResponse(response: Response) {
+  await response.body?.cancel().catch(() => undefined);
+}
+
+async function verifyQwenStream(response: Response) {
+  if (!response.body) return { ok: false as const, reason: "provider returned an empty response" };
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  try {
+    while (text.length < 65536) {
+      const chunk = await reader.read();
+      text += decoder.decode(chunk.value, { stream: !chunk.done });
+      const lines = text.split(/\r?\n/);
+      if (!chunk.done) lines.pop();
+      const event = lines.find(line => line.startsWith("data:"));
+      if (event) {
+        const data = JSON.parse(event.slice(5).trim()) as { error?: unknown; choices?: unknown };
+        return data.error || !Array.isArray(data.choices)
+          ? { ok: false as const, reason: "provider returned an invalid response" }
+          : { ok: true as const };
+      }
+      if (chunk.done) break;
+    }
+    return { ok: false as const, reason: "provider returned an empty response" };
+  } finally { await reader.cancel().catch(() => undefined); }
 }
 
 function probeCatalog(provider: Exclude<KeyProvider, "qwen">, key: string, env: NodeJS.ProcessEnv, fetcher: typeof fetch) {

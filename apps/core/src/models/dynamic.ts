@@ -159,6 +159,13 @@ export class DynamicModelManager {
       },
     };
   }
+
+  public resolveRunModel(pinned?: { readonly provider: string; readonly model: string }): ModelBinding {
+    if (!pinned) return this.currentBinding;
+    if (!isProvider(pinned.provider)) throw new Error("Provider checkpoint tidak didukung");
+    if (pinned.provider === this.activeProvider && pinned.model === this.activeModel) return this.currentBinding;
+    return this.instantiateBinding(pinned.provider, pinned.model);
+  }
 }
 
 async function persistEnvSelection(provider: Provider, model: string, effort?: string): Promise<void> {

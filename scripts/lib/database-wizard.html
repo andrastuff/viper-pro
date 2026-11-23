@@ -5,51 +5,84 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Database · Viper Pro</title>
   <style>
-    :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
-    body { margin: 0; background: Canvas; color: CanvasText; }
-    main { max-width: 36rem; margin: 4rem auto; padding: 0 1.25rem; }
-    h1 { margin-block: .4rem; font-size: 2rem; }
-    p { line-height: 1.5; }
-    small { font-size: .8rem; font-weight: normal; vertical-align: middle; }
+    /* The first screen of a new installation: same look as the UI's setup page (card, brand violet, soft background). */
+    :root { --brand: #5b54e8; --bg: #fafafa; --card: #fff; --text: #18181b; --muted: #71717a; --border: #e4e4e7; --field: #fff;
+      color-scheme: light dark; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #09090b; --card: #18181b; --text: #fafafa; --muted: #a1a1aa; --border: #27272a; --field: #09090b; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 2rem 1rem; color: var(--text);
+      background: radial-gradient(60rem 30rem at 50% -10rem, color-mix(in srgb, var(--brand) 12%, transparent), transparent), var(--bg); }
+    main { width: 100%; max-width: 30rem; background: var(--card); border: 1px solid var(--border); border-radius: 1.25rem;
+      padding: 2rem; box-shadow: 0 20px 40px -20px rgb(0 0 0 / .18); }
+    .brand { display: flex; align-items: center; gap: .85rem; margin-bottom: 1.5rem; }
+    .logo { width: 2.75rem; height: 2.75rem; border-radius: .9rem; display: grid; place-items: center; color: #fff; font-weight: 700;
+      background: linear-gradient(135deg, var(--brand), color-mix(in srgb, var(--brand) 75%, #fff)); box-shadow: 0 6px 16px -6px var(--brand); }
+    h1 { margin: 0; font-size: 1.3rem; letter-spacing: -.01em; }
+    .sub { margin: .1rem 0 0; color: var(--muted); font-size: .85rem; }
+    .option { border: 1.5px solid var(--brand); background: color-mix(in srgb, var(--brand) 6%, transparent); border-radius: 1rem; padding: 1rem 1.1rem; }
+    .option h2 { margin: 0 0 .2rem; font-size: 1rem; display: flex; align-items: center; gap: .5rem; }
+    .badge { font-size: .7rem; font-weight: 600; color: var(--brand); background: color-mix(in srgb, var(--brand) 14%, transparent); padding: .1rem .5rem; border-radius: 99rem; }
+    .option p { margin: 0 0 .85rem; color: var(--muted); font-size: .88rem; }
+    details { margin-top: 1rem; border: 1px solid var(--border); border-radius: 1rem; padding: .85rem 1.1rem; }
+    summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
+    details p { color: var(--muted); font-size: .85rem; margin: .5rem 0 1rem; }
     fieldset { border: 0; padding: 0; margin: 0; }
-    label { display: grid; gap: .3rem; margin-bottom: .85rem; }
-    input:not([type=checkbox]), button { border: 1px solid GrayText; border-radius: .5rem; padding: .65rem; font: inherit; }
-    input:not([type=checkbox]) { min-width: 0; }
+    label { display: grid; gap: .3rem; margin-bottom: .8rem; font-size: .8rem; font-weight: 500; }
+    input:not([type=checkbox]) { width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: .7rem; padding: .6rem .75rem; font: inherit;
+      background: var(--field); color: var(--text); }
+    input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 18%, transparent); }
     .row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: .75rem; }
-    .check { display: flex; align-items: center; }
+    .check { display: flex; align-items: center; gap: .5rem; font-weight: 400; }
     .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
-    button { cursor: pointer; }
-    button:disabled { cursor: default; }
-    .primary:not(:disabled) { background: #5146c7; border-color: #5146c7; color: white; }
-    #status { min-height: 1.5rem; }
+    button { cursor: pointer; font: inherit; font-weight: 600; border-radius: .75rem; padding: .65rem 1rem; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); }
+    button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+    #sqlite { width: 100%; }
+    button:disabled { cursor: default; opacity: .55; }
+    #status { min-height: 1.5rem; margin: 1rem 0 0; font-size: .88rem; text-align: center; color: var(--muted); }
+    footer { margin-top: 1.25rem; text-align: center; color: var(--muted); font-size: .72rem; }
   </style>
   <script src="/setup.js" defer></script>
 </head>
 <body>
   <main>
-    <p>Viper Pro</p>
-    <h1>Database <small>(Opsional)</small></h1>
-    <p id="local-help">Simpan data di komputer ini dengan SQLite. Tidak perlu mengatur database.</p>
-    <button type="button" id="sqlite" class="primary" disabled aria-describedby="local-help">Lanjut dengan penyimpanan lokal</button>
-    <h2>Gunakan PostgreSQL</h2>
-    <p>Masukkan detail database PostgreSQL yang sudah dibuat. Jika memakai Docker Compose bawaan Viper, port default-nya 5434.</p>
-    <form id="postgres" autocomplete="off">
-      <fieldset id="fields" disabled>
-        <div class="row">
-          <label>Host <input name="host" required value="127.0.0.1" placeholder="127.0.0.1" maxlength="255" spellcheck="false"></label>
-          <label>Port <input name="port" required inputmode="numeric" pattern="[0-9]{1,5}" value="5432" placeholder="5432"></label>
-        </div>
-        <label>Nama database <input name="database" required value="viper_pro" placeholder="viper_pro" maxlength="63" spellcheck="false"></label>
-        <label>Username <input name="user" required value="viper_pro" placeholder="viper_pro" maxlength="128" spellcheck="false"></label>
-        <label>Password <input name="password" type="password" placeholder="Password PostgreSQL" maxlength="2048" autocomplete="new-password"></label>
-        <label class="check"><input name="ssl" type="checkbox"> Gunakan TLS dan verifikasi sertifikat</label>
-        <div class="actions">
-          <button type="submit">Tes koneksi</button>
-          <button type="button" id="apply" class="primary" disabled>Gunakan PostgreSQL</button>
-        </div>
-      </fieldset>
-    </form>
+    <div class="brand">
+      <div class="logo" aria-hidden="true">V</div>
+      <div>
+        <h1>Siapkan Viper Pro</h1>
+        <p class="sub">Langkah 1 dari 2 · Tempat menyimpan data</p>
+      </div>
+    </div>
+
+    <section class="option">
+      <h2>Simpan di komputer ini <span class="badge">Disarankan</span></h2>
+      <p id="local-help">SQLite di folder Viper Pro. Tidak perlu memasang atau mengatur database apa pun.</p>
+      <button type="button" id="sqlite" class="primary" disabled aria-describedby="local-help">Lanjut dengan penyimpanan lokal</button>
+    </section>
+
+    <details>
+      <summary>Opsi lanjutan: gunakan PostgreSQL</summary>
+      <p>Untuk server bersama atau tim. Masukkan detail database yang sudah dibuat. Jika memakai Docker Compose bawaan Viper, port default-nya 5434.</p>
+      <form id="postgres" autocomplete="off">
+        <fieldset id="fields" disabled>
+          <div class="row">
+            <label>Host <input name="host" required value="127.0.0.1" placeholder="127.0.0.1" maxlength="255" spellcheck="false"></label>
+            <label>Port <input name="port" required inputmode="numeric" pattern="[0-9]{1,5}" value="5432" placeholder="5432"></label>
+          </div>
+          <label>Nama database <input name="database" required value="viper_pro" placeholder="viper_pro" maxlength="63" spellcheck="false"></label>
+          <label>Username <input name="user" required value="viper_pro" placeholder="viper_pro" maxlength="128" spellcheck="false"></label>
+          <label>Password <input name="password" type="password" placeholder="Password PostgreSQL" maxlength="2048" autocomplete="new-password"></label>
+          <label class="check"><input name="ssl" type="checkbox"> Gunakan TLS dan verifikasi sertifikat</label>
+          <div class="actions">
+            <button type="submit">Tes koneksi</button>
+            <button type="button" id="apply" class="primary" disabled>Gunakan PostgreSQL</button>
+          </div>
+        </fieldset>
+      </form>
+    </details>
+
     <p id="status" role="status" aria-live="polite"></p>
+    <footer>Langkah berikutnya: membuat akun pemilik di browser.</footer>
   </main>
 </body>
 </html>

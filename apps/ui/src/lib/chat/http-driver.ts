@@ -6,7 +6,7 @@ import {
 import type { HttpDriverOptions } from "./http-driver-options";
 import { ClientToolRunner, withClientActivity } from "./client-tool-runner";
 import { SessionHistory } from "./session-history";
-import { applyPendingSnapshot } from "./pending-approvals";
+import { ApprovalQueue, isStaleDecision } from "./pending-approvals";
 import { AssistantStream } from "./assistant-stream";
 import { InputQueue, steerRun } from "./steering";
 import { withReconnect } from "./resilience";
@@ -22,8 +22,7 @@ type ActiveRun = NonNullable<ConversationSnapshot["activeRun"]>;
 export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private run: { id: string; revision: number; cursor: string | undefined; lastSequence: number } | null = null;
   private watcher: AbortController | null = null;
-  private approvalView: ApprovalView | null = null;
-  private pendingApprovals: ApprovalView[] = [];
+  private readonly approvals = new ApprovalQueue();
   private readonly answer = new TerminalAnswer();
   private readonly history: SessionHistory;
   private readonly delays: readonly number[];
@@ -84,17 +83,19 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   removeQueued(id: string): void { this.set({ queued: this.queue.remove(id) }); }
 
   async decideApproval(decision: ApprovalDecision): Promise<void> {
-    const view = this.approvalView;
-    if (view === null || this.getState().status !== "waiting_for_approval") return;
-    this.approvalView = null;
-    this.pendingApprovals = this.pendingApprovals.filter(a => a.approvalId !== view.approvalId);
-    if (this.pendingApprovals.length > 0) this.awaitApproval(this.pendingApprovals[0]!);
-    else this.set({ approval: null, status: "running" });
+    const taken = this.getState().status === "waiting_for_approval" ? this.approvals.take() : null;
+    if (taken === null) return;
+    if (taken.next) this.awaitApproval(taken.next); else this.set({ approval: null, status: "running" });
+    const { approvalId, revision, proposal } = taken.decided;
     try {
-      await this.api.decideApproval(view.approvalId, view.revision, view.proposal, decision);
+      await this.api.decideApproval(approvalId, revision, proposal, decision);
       if (this.watcher === null && this.run) this.follow(this.run.id, this.run.revision);
     } catch (error) {
-      this.finish("failed", chatError(error));
+      // Approval no longer open (used, expired, superseded): not a failed run; show what really waits now.
+      const run = this.run;
+      if (!isStaleDecision(error) || !run) return this.finish("failed", chatError(error));
+      await this.resync(run.id).then((over) => { if (!over && this.watcher === null) this.follow(run.id, run.revision); },
+        (resyncError: unknown) => this.finish("failed", chatError(resyncError)));
     }
   }
 
@@ -237,9 +238,8 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   };
 
   private awaitApproval(view: ApprovalView): void {
-    if (!this.pendingApprovals.some((a) => a.approvalId === view.approvalId)) this.pendingApprovals.push(view);
-    const current = this.pendingApprovals[0] ?? view;
-    this.approvalView = current;
+    const current = this.approvals.offer(view); // null: already answered here, or no longer open
+    if (current === null) return;
     this.updateAssistant((m) => ({ ...m, streaming: false }));
     this.set({ status: "waiting_for_approval", approval: approvalFrom(current) });
   }
@@ -258,12 +258,13 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   }
 
   private applyPending(snapshot: RunSnapshot): void {
-    this.pendingApprovals = applyPendingSnapshot(snapshot, this.pendingApprovals, approval => this.awaitApproval(approval),
-      question => this.set({ status: "waiting_for_input", input: { question } }));
+    const next = this.approvals.sync(snapshot);
+    if (next) this.awaitApproval(next); else if (snapshot.status === "waiting_for_approval") this.set({ approval: null });
+    if (snapshot.status === "waiting_for_input") this.set({ status: "waiting_for_input", input: { question: snapshot.inputQuestion ?? "" } });
   }
 
   private finish(status: RunStatus, error: ChatError | null = null, at?: number): void {
-    this.pendingApprovals = [];
+    this.approvals.reset();
     this.endAssistant(at);
     const messages = this.getState().messages.filter((m) => hasContent(m) || this.typewriter.isRevealing(m.id));
     this.set({ status, error, approval: null, input: null, messages });
@@ -294,7 +295,6 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.watcher = null;
     this.run = null;
     this.assistantId = null;
-    this.approvalView = null;
-    this.pendingApprovals = [];
+    this.approvals.clear();
   }
 }

@@ -1,13 +1,59 @@
+import { isViperApiError } from "@/lib/viper/client";
 import type { ApprovalView, RunSnapshot } from "@/lib/viper/types";
-export function mergePending(existing: readonly ApprovalView[], incoming: readonly ApprovalView[] = []) {
-  const queue = [...existing];
-  for (const item of incoming) if (!queue.some(previous => previous.approvalId === item.approvalId)) queue.push(item);
-  return queue;
-}
-export function applyPendingSnapshot(snapshot: RunSnapshot, existing: readonly ApprovalView[],
-  onApproval: (approval: ApprovalView) => void, onInput: (question: string) => void) {
-  const queue = snapshot.status === "waiting_for_approval" ? mergePending(existing, snapshot.pendingApprovals) : [...existing];
-  if (snapshot.status === "waiting_for_approval" && queue[0]) onApproval(queue[0]);
-  if (snapshot.status === "waiting_for_input") onInput(snapshot.inputQuestion ?? "");
-  return queue;
+
+/** Engine refusals meaning "this approval is not open any more" (viper-engine contracts/api/failure.ts). */
+const STALE_DECISION = new Set(["APPROVAL_EXPIRED", "APPROVAL_MISMATCH", "REVISION_CONFLICT", "NOT_FOUND", "INVALID_STATE"]);
+
+/** The server refused a decision because the approval was already used, expired or superseded: not a failed run. */
+export const isStaleDecision = (error: unknown) => isViperApiError(error) && STALE_DECISION.has(error.code);
+
+/**
+ * Approvals waiting on the user, oldest first; `current` is the one on screen.
+ *
+ * The run snapshot is the source of truth and replaces the queue instead of extending it. It also lists approvals that
+ * were just accepted but not yet consumed (status "accepted"), and one fetched a moment before a decision still shows
+ * that approval as pending. Merging those back once put an answered approval in front of the new one, with an expired
+ * countdown and a decision the server refuses, so the real request (a restart) could never be approved.
+ */
+export class ApprovalQueue {
+  private pending: ApprovalView[] = [];
+  /** Answered from this browser: a lagging snapshot or a replayed event must never show them again. */
+  private readonly answered = new Set<string>();
+  current: ApprovalView | null = null;
+
+  /** An approval the server asks for; returns the one to show (the oldest open), or null when it is not open. */
+  offer(view: ApprovalView): ApprovalView | null {
+    if (!this.open(view)) return null;
+    if (!this.pending.some((item) => item.approvalId === view.approvalId)) this.pending.push(view);
+    this.current = this.pending[0] ?? view;
+    return this.current;
+  }
+
+  /** The shown approval is being answered: returns it and the next one to show. */
+  take(): { readonly decided: ApprovalView; readonly next: ApprovalView | null } | null {
+    const decided = this.current;
+    if (decided === null) return null;
+    this.current = null;
+    this.answered.add(decided.approvalId);
+    this.pending = this.pending.filter((item) => item.approvalId !== decided.approvalId);
+    return { decided, next: this.pending[0] ?? null };
+  }
+
+  /** Replaces the queue from a run snapshot; returns the approval to show, if the run waits for one. */
+  sync(snapshot: RunSnapshot): ApprovalView | null {
+    const waiting = snapshot.status === "waiting_for_approval";
+    this.pending = (waiting ? [...(snapshot.pendingApprovals ?? [])] : this.pending).filter((item) => this.open(item));
+    this.current = null;
+    return waiting ? this.pending[0] ?? null : null;
+  }
+
+  /** Run over: nothing waits any more. */
+  reset(): void { this.pending = []; this.current = null; }
+
+  /** Another conversation: forget everything, including what was answered. */
+  clear(): void { this.reset(); this.answered.clear(); }
+
+  private open(view: ApprovalView): boolean {
+    return (view.status ?? "pending") === "pending" && !this.answered.has(view.approvalId);
+  }
 }

@@ -1,7 +1,8 @@
 /**
  * Client side of Viper Pro's own accounts (STANDALONE_AUTH=true, PLAN-AUTH-ONBOARDING P2): first-run setup, resumable
- * onboarding, sign-in, sign-out. Core is the source of truth (and refuses the chat API until onboarding is done); the
- * browser only keeps the session token in the APP_TOKEN cookie that the chat client already sends as a Bearer token.
+ * onboarding, sign-in, sign-out. Core is the source of truth (and refuses the chat API until onboarding is done).
+ * Sign-in and setup go through the Next server (/api/auth/*), which keeps the session token in an HttpOnly cookie; page
+ * scripts only ever see the placeholder "session", which proxy.ts swaps for the real token (see session-cookie.ts).
  */
 import { TOKEN_COOKIES } from "./session";
 
@@ -46,12 +47,12 @@ export function toAuthResult(status: number, json: ErrorBody & { token?: string;
   return failureOf(status, json);
 }
 
-async function request<T>(method: string, path: string, token: string | null, body: unknown, fetcher: typeof fetch): Promise<{ ok: true; data: T } | Failure> {
+async function request<T>(method: string, path: string, token: string | null, body: unknown, fetcher: typeof fetch, url = `${base()}${path}`): Promise<{ ok: true; data: T } | Failure> {
   try {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await fetcher(`${base()}${path}`, { method, cache: "no-store", headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const response = await fetcher(url, { method, cache: "no-store", headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const json = (await response.json().catch(() => ({}))) as T & ErrorBody;
     return response.ok ? { ok: true, data: json } : failureOf(response.status, json);
   } catch { return { ok: false, code: "UNREACHABLE", message: "" }; }
@@ -63,31 +64,32 @@ export async function fetchSetupStatus(fetcher: typeof fetch = fetch): Promise<S
   return result.ok ? result.data : null;
 }
 
-async function credential(path: string, body: unknown, fetcher: typeof fetch): Promise<AuthResult> {
-  const result = await request<{ token?: string; expiresAt?: string | null; account?: PublicAccount }>("POST", path, null, body, fetcher);
+/** /api/auth/login|setup on the Next server: it sets the HttpOnly cookie and returns token "session". */
+async function credential(action: "login" | "setup", body: unknown, fetcher: typeof fetch): Promise<AuthResult> {
+  const result = await request<{ token?: string; expiresAt?: string | null; account?: PublicAccount }>("POST", "", null, body, fetcher, `/api/auth/${action}`);
   return result.ok ? toAuthResult(200, result.data) : result;
 }
 
-export const submitSetup = (input: { code?: string; email: string; password: string }, fetcher: typeof fetch = fetch) => credential("/api/pro/setup", input, fetcher);
-export const signIn = (email: string, password: string, fetcher: typeof fetch = fetch) => credential("/api/pro/auth/login", { email, password }, fetcher);
+export const submitSetup = (input: { code?: string; email: string; password: string }, fetcher: typeof fetch = fetch) => credential("setup", input, fetcher);
+export const signIn = (email: string, password: string, fetcher: typeof fetch = fetch) => credential("login", { email, password }, fetcher);
 export const fetchOnboarding = (token: string, fetcher: typeof fetch = fetch) => request<OnboardingState>("GET", "/api/pro/onboarding", token, undefined, fetcher);
 export const saveModel = (token: string, model: { provider: string; model: string; apiKey?: string } | { skip: true }, fetcher: typeof fetch = fetch) =>
   request<{ step: string }>("POST", "/api/pro/onboarding/model", token, model, fetcher);
 export const completeOnboarding = (token: string, displayName: string, acceptedTerms: string, fetcher: typeof fetch = fetch) =>
   request<{ step: string }>("POST", "/api/pro/onboarding/complete", token, { displayName, acceptedTerms }, fetcher);
 
-export async function signOut(token: string | null, fetcher: typeof fetch = fetch): Promise<void> {
-  if (token) await request("POST", "/api/pro/auth/logout", token, undefined, fetcher);
+/** Revokes the session in core and removes the cookies (the Next server does both; the token never reaches JS). */
+export async function signOut(_token?: string | null, fetcher: typeof fetch = fetch): Promise<void> {
+  await fetcher("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => undefined);
   clearSession();
 }
 
-/** Session cookie read by the chat client (not HttpOnly for that reason; SameSite=Strict, Secure on https). */
-export function storeSession(token: string, expiresAt: string | null, doc: Document = document): void {
-  const maxAge = expiresAt ? Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000)) : 30 * 24 * 3600;
-  const secure = doc.location?.protocol === "https:" ? "; Secure" : "";
-  doc.cookie = `${TOKEN_COOKIES[0]}=${encodeURIComponent(token)}; path=/; max-age=${maxAge}; SameSite=Strict${secure}`;
+export function storeSession(_token: string, _expiresAt: string | null): void {
+  void _token;
+  void _expiresAt;
 }
 
+/** Removes cookies of versions that kept the session readable by scripts. */
 export function clearSession(doc: Document = document): void {
   for (const name of TOKEN_COOKIES) doc.cookie = `${name}=; path=/; max-age=0; SameSite=Strict`;
 }

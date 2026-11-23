@@ -1,0 +1,118 @@
+"use client";
+
+import * as React from "react";
+import { AlertTriangle, Cpu } from "lucide-react";
+import { Field } from "@/components/auth/AuthShell";
+import { Button } from "@/components/ui/button";
+import { accountApi, type AccountView, type KeyState } from "@/lib/auth/account-api";
+import type { AccountLabels } from "@/lib/auth/account-labels";
+import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import { BusyLabel, Pill, SettingsCard, StatusText, failureText, selectClass, useStatus } from "./settings-ui";
+
+type Model = AccountView["model"];
+
+/** Provider cards, model and effort, optional new API key (checked against the provider before it is saved). */
+export function ModelSection({ model, onSaved }: { readonly model: Model; readonly onSaved: () => void }) {
+  const { t } = useI18n();
+  const l = t.account;
+  const [choice, setChoice] = React.useState({ provider: model.current.provider, model: model.current.model, effort: model.current.effort, apiKey: "" });
+  const [status, setStatus] = useStatus();
+  const { provider, keyState, needsKey, dirty } = derive(model, choice);
+  const pickProvider = (id: string) => {
+    const next = model.providers.find((item) => item.id === id);
+    setChoice({ ...choice, provider: id, model: id === model.current.provider ? model.current.model : next?.models[0]?.id ?? "", apiKey: "" });
+  };
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (needsKey) return setStatus({ kind: "error", text: l.apiKeyRequired });
+    setStatus({ kind: "busy" });
+    const apiKey = choice.apiKey.trim();
+    const result = await accountApi.saveModel({ provider: choice.provider, model: choice.model, effort: choice.effort, ...(apiKey ? { apiKey } : {}) });
+    if (!result.ok) return setStatus({ kind: "error", text: failureText(result, l) });
+    setChoice((current) => ({ ...current, apiKey: "" }));
+    setStatus({ kind: "ok", text: l.modelSaved });
+    onSaved();
+  };
+  return (
+    <form onSubmit={save}>
+      <SettingsCard id="model" icon={<Cpu />} title={l.modelTitle} description={l.modelDesc}
+        footer={<><StatusText status={status} />
+          <Button type="submit" size="sm" disabled={!dirty || status.kind === "busy"}><BusyLabel busy={status.kind === "busy"} idle={l.save} working={l.checkingKey} /></Button></>}>
+        {!model.configured ? <Warning text={l.notConfigured} /> : null}
+        <ProviderPicker model={model} selected={choice.provider} onPick={pickProvider} l={l} />
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <Select label={l.model} value={choice.model} onChange={(value) => setChoice({ ...choice, model: value })}
+            options={(provider?.models ?? []).map((item) => ({ value: item.id, label: item.badge ? `${item.name} · ${item.badge}` : item.name }))} />
+          <Select label={l.effort} value={choice.effort} onChange={(value) => setChoice({ ...choice, effort: value })}
+            options={model.efforts.map((item) => ({ value: item.id, label: item.name }))} />
+        </div>
+        <div className="mt-4">
+          <Field label={l.apiKey} type="password" autoComplete="off" spellCheck={false} value={choice.apiKey} placeholder={keyState === "missing" ? "sk-…" : "••••••••••••"}
+            onChange={(event) => setChoice({ ...choice, apiKey: event.target.value })} reveal={{ show: t.auth.showPassword, hide: t.auth.hidePassword }}
+            hint={keyState === "missing" ? l.apiKeyRequired : l.apiKeyHint} />
+        </div>
+      </SettingsCard>
+    </form>
+  );
+}
+
+type Choice = { readonly provider: string; readonly model: string; readonly effort: string; readonly apiKey: string };
+
+function derive(model: Model, choice: Choice) {
+  const keyState: KeyState = model.keys[choice.provider] ?? "missing";
+  const typedKey = choice.apiKey.trim().length > 0;
+  const { current } = model;
+  return {
+    provider: model.providers.find((item) => item.id === choice.provider) ?? model.providers[0],
+    keyState,
+    needsKey: keyState === "missing" && !typedKey,
+    dirty: typedKey || choice.provider !== current.provider || choice.model !== current.model || choice.effort !== current.effort,
+  };
+}
+
+function ProviderPicker({ model, selected, onPick, l }: { readonly model: Model; readonly selected: string; readonly onPick: (id: string) => void; readonly l: AccountLabels }) {
+  const keyText = { environment: l.keyEnvironment, saved: l.keySaved, missing: l.keyMissing } as const;
+  return (
+    <div role="radiogroup" aria-label={l.provider} className="grid gap-2.5 sm:grid-cols-3">
+      {model.providers.map((item) => {
+        const state: KeyState = model.keys[item.id] ?? "missing";
+        const active = item.id === selected;
+        return (
+          <button key={item.id} type="button" role="radio" aria-checked={active} onClick={() => onPick(item.id)}
+            className={cn("group flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left outline-none transition-all focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15",
+              active ? "border-[var(--brand-viper)] bg-[var(--brand-viper)]/[0.06] shadow-sm shadow-[var(--brand-viper)]/10" : "border-border/80 hover:border-input hover:bg-muted/40")}>
+            <span className="flex w-full items-center justify-between gap-2">
+              <span className="text-sm font-semibold">{item.name}</span>
+              <span aria-hidden className={cn("size-4 rounded-full border-2 transition-colors", active ? "border-[var(--brand-viper)] bg-[var(--brand-viper)] shadow-[inset_0_0_0_3px_var(--card)]" : "border-muted-foreground/40")} />
+            </span>
+            <Pill tone={state === "missing" ? "muted" : "good"}>{keyText[state]}</Pill>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Select({ label, value, options, onChange }: {
+  readonly label: string; readonly value: string; readonly options: readonly { value: string; label: string }[]; readonly onChange: (value: string) => void;
+}) {
+  const id = React.useId();
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-xs font-medium tracking-wide text-foreground/80">{label}</label>
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)} className={selectClass}>
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function Warning({ text }: { readonly text: string }) {
+  return (
+    <div role="status" className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span>{text}</span>
+    </div>
+  );
+}

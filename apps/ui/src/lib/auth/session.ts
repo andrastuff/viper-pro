@@ -1,3 +1,5 @@
+import { BROWSER_SESSION, SIGNED_IN_MARKER } from "./session-cookie";
+
 /**
  * Session facts shared by the proxy (server) and the browser. The token itself is issued by the
  * launchpad (workspace.duluin) and stored in a parent-domain cookie; viper-ui never creates it.
@@ -50,7 +52,16 @@ export function tokenFromCookieHeader(cookieHeader: string): string | null {
   return null;
 }
 
-/** Browser only: the current token, or null when the user is not signed in at the launchpad. */
+/**
+ * Browser only: the token for the Authorization header, or null when signed out. Standalone (Viper Pro) sessions live
+ * in an HttpOnly cookie, so scripts get the placeholder "session" and proxy.ts substitutes the real token.
+ */
 export function readBrowserToken(): string | null {
-  return typeof document === "undefined" ? null : tokenFromCookieHeader(document.cookie);
+  if (typeof document === "undefined") return null;
+  if (standaloneAuth()) return signedIn(document.cookie) ? BROWSER_SESSION : null;
+  return tokenFromCookieHeader(document.cookie);
+}
+
+function signedIn(cookieHeader: string): boolean {
+  return cookieHeader.split(";").some((part) => part.trim() === `${SIGNED_IN_MARKER}=1`);
 }

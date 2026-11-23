@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { ChevronsUpDown, LogOut, Settings } from "lucide-react";
+import { ChevronsUpDown, LogOut, Settings, UserCog } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { initials, useProfile } from "@/lib/profile";
 import { readBrowserToken, standaloneAuth } from "@/lib/auth/session";
 import { signOut } from "@/lib/auth/pro-auth";
 import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
+import { cn } from "@/lib/utils";
 
 /** Account button at the bottom of the sidebar; opens upwards: identity, Settings, Log out. */
 export function ProfileMenu({ onOpenSettings }: { readonly onOpenSettings: () => void }) {
@@ -50,6 +51,7 @@ export function ProfileMenu({ onOpenSettings }: { readonly onOpenSettings: () =>
         </div>
       </div>
       <MenuSeparator />
+      {standaloneAuth() ? <MenuItem icon={<UserCog />} onSelect={() => window.location.assign(new URL("/settings", window.location.origin).toString())}>{t.account.title}</MenuItem> : null}
       <MenuItem icon={<Settings />} onSelect={onOpenSettings}>{t.profile.settings}</MenuItem>
       <MenuSeparator />
       <MenuItem icon={<LogOut />} onSelect={logout}>{t.profile.logout}</MenuItem>
@@ -57,9 +59,9 @@ export function ProfileMenu({ onOpenSettings }: { readonly onOpenSettings: () =>
   );
 }
 
-export function Avatar({ name }: { readonly name: string }) {
+export function Avatar({ name, className }: { readonly name: string; readonly className?: string }) {
   return (
-    <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--brand-viper)] text-xs font-semibold text-white">
+    <span aria-hidden className={cn("flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--brand-viper)] text-xs font-semibold text-white", className)}>
       {initials(name)}
     </span>
   );

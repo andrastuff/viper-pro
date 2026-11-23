@@ -16,6 +16,7 @@ import { ClarificationBox } from "./ClarificationBox";
 import { Composer, fillComposer } from "./Composer";
 import { HistoryList } from "./HistoryList";
 import { SettingsDialog } from "./SettingsDialog";
+import { RiskAcknowledgementGate } from "./RiskAcknowledgement";
 import { IconButton, Sidebar } from "./Sidebar";
 import { Thread } from "./Thread";
 import { ArtifactPanel } from "./ArtifactPanel";
@@ -172,6 +173,7 @@ function PageLayout() {
         </div>
       </main>
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <RiskAcknowledgementGate />
     </div>
   );
 }

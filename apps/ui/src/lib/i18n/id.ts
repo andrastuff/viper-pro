@@ -1,10 +1,12 @@
 import type { Dictionary } from "./dictionaries";
 import { memoryId } from "@/lib/memory/labels";
 import { authId } from "@/lib/auth/labels";
+import { accountId } from "@/lib/auth/account-labels";
 
 export const id: Dictionary = {
   memory: memoryId,
   auth: authId,
+  account: accountId,
   nav: {
     newChat: "Obrolan baru",
     toggleSidebar: "Buka atau tutup sidebar",

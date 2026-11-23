@@ -1,4 +1,5 @@
 import { LOGIN_RETURN_PARAMS, TOKEN_COOKIES, loginUrl, standaloneAuth, type LaunchpadConfig } from "./session";
+import { SESSION_COOKIES } from "./session-cookie";
 
 export type GuardDecision =
   | { readonly kind: "next" }
@@ -22,7 +23,8 @@ export function guardChatRequest(request: GuardRequest, config: LaunchpadConfig,
     for (const name of returnParams) url.searchParams.delete(name);
     return { kind: "redirect", location: url.toString() };
   }
-  if (TOKEN_COOKIES.some((name) => request.hasCookie(name))) return { kind: "next" };
+  // Standalone: the HttpOnly Viper Pro session cookie (a leftover readable APP_TOKEN no longer counts).
+  if ((standalone ? SESSION_COOKIES : TOKEN_COOKIES).some((name) => request.hasCookie(name))) return { kind: "next" };
   // Standalone: viper-pro's own sign-in page; never the SSO launchpad.
   if (standalone) return { kind: "redirect", location: new URL(`/login?next=${encodeURIComponent(url.pathname)}`, url.origin).toString() };
   return { kind: "redirect", location: loginUrl(url.toString(), config) };

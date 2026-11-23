@@ -8,6 +8,7 @@ export interface Suggestion {
 export interface Dictionary {
   readonly memory: import("@/lib/memory/labels").MemoryLabels;
   readonly auth: import("@/lib/auth/labels").AuthLabels;
+  readonly account: import("@/lib/auth/account-labels").AccountLabels;
   readonly nav: {
     readonly newChat: string;
     readonly toggleSidebar: string;

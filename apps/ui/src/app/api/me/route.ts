@@ -45,8 +45,8 @@ async function proProfile(token: string): Promise<Response> {
     const response = await fetch(`${core}/api/pro/auth/me`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5_000), cache: "no-store" });
     if (response.status === 401) return json({ error: "unauthenticated" }, 401);
     if (!response.ok) return json({ error: "unavailable" }, 503);
-    const { account } = (await response.json()) as { account?: { displayName?: string; username?: string } };
-    return json({ name: account?.displayName ?? "", email: account?.username ? `@${account.username}` : "" });
+    const { account } = (await response.json()) as { account?: { displayName?: string; email?: string | null } };
+    return json({ name: account?.displayName ?? "", email: account?.email ?? "" });
   } catch {
     return json({ error: "unavailable" }, 503);
   }

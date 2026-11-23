@@ -9,7 +9,7 @@ docs/
 tests/
 *.test.*
 *.spec.*
-scripts/test-*.mjs
+**/scripts/test-*.mjs
 .tmp-test-os/
 .venv/
 output/
@@ -18,3 +18,4 @@ __pycache__/
 .viper/
 projects/
 /PLAN.md
+/apps/core/artifacts/

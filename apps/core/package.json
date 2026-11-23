@@ -8,16 +8,16 @@
     "node": ">=22.16.0"
   },
   "scripts": {
-    "dev": "node --env-file-if-exists=.env --import tsx src/main.ts",
+    "dev": "node --env-file-if-exists=../../.env --import tsx src/main.ts",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "check": "npm run check:distribution && npm run typecheck && npm run lint",
     "lint": "node scripts/check-source.mjs",
     "check:distribution": "node scripts/verify-distribution.mjs",
     "pack:engine": "node scripts/pack-engine.mjs",
-    "db:migrate": "node --env-file-if-exists=.env --import tsx src/migrate.ts",
-    "db:migrate:prod": "node dist/migrate.js",
-    "start": "node dist/main.js",
+    "db:migrate": "node --env-file-if-exists=../../.env --import tsx src/migrate.ts",
+    "db:migrate:prod": "node --env-file-if-exists=../../.env dist/migrate.js",
+    "start": "node --env-file-if-exists=../../.env dist/main.js",
     "setup:python": "node scripts/setup-python.mjs"
   },
   "dependencies": {

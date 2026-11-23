@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { PanelLeftClose, SquarePen } from "lucide-react";
+import { PluginsButton } from "@/components/plugins/PluginsButton";
 import { useI18n } from "@/lib/i18n";
 import { ViperIcon } from "@/components/ui/viper-icon";
 import { cn } from "@/lib/utils";
@@ -47,6 +48,7 @@ export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings }: 
             <SquarePen className="size-4" />
             {t.nav.newChat}
           </button>
+          <PluginsButton />
         </div>
         <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-2 pb-4">
           <HistoryList onSelect={onSelect} onActiveDeleted={onNewChat} enabled={open} />

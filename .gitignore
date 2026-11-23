@@ -4,7 +4,7 @@ dist/
 .env.local
 *.log
 .DS_Store
-artifacts/
+/artifacts/
 docs/
 tests/
 *.test.*

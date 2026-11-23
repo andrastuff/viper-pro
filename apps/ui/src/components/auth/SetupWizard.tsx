@@ -12,8 +12,9 @@ const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 const EMPTY: SetupForm = { code: "", displayName: "", username: "", password: "", confirm: "", provider: "", model: "", apiKey: "" };
 const go = (path: string) => window.location.assign(new URL(path, window.location.origin).toString());
 
-function accountError(form: SetupForm, t: AuthLabels): string | null {
-  if (!form.code.trim() || !form.displayName.trim()) return t.codeHint;
+function accountError(form: SetupForm, status: SetupStatus, t: AuthLabels): string | null {
+  if (status.codeRequired && !form.code.trim()) return t.codeHint;
+  if (!form.displayName.trim()) return t.displayNameHint;
   if (!USERNAME.test(form.username)) return t.usernameHint;
   if (form.password.length < 8) return t.passwordHint;
   return form.password === form.confirm ? null : t.passwordMismatch;
@@ -26,7 +27,7 @@ function modelError(form: SetupForm, status: SetupStatus, t: AuthLabels): string
 
 /** Client-side checks per step; the server validates everything again. */
 export function stepError(step: number, form: SetupForm, status: SetupStatus, t: AuthLabels): string | null {
-  if (step === 0) return accountError(form, t);
+  if (step === 0) return accountError(form, status, t);
   return step === 1 ? modelError(form, status, t) : null;
 }
 
@@ -37,8 +38,20 @@ export function rejection(result: Extract<AuthResult, { ok: false }>, t: AuthLab
   return { step: 2, message: result.code === "UNREACHABLE" ? t.serverDown : result.message || t.genericError };
 }
 
-/** Preselect the model core currently uses, else the first offered one. */
+/** Login name derived from a display name: "Ardi M." -> "ardi-m"; empty when nothing usable remains. */
+export function usernameFrom(name: string): string {
+  const plain = name.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, ""); // é -> e, not e + "-"
+  const slug = plain.replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+|-+$/g, "").slice(0, 32);
+  return USERNAME.test(slug) ? slug : "";
+}
+
+/** Prefill: this computer's account name as owner name and username; the model core currently uses. */
 function defaults(status: SetupStatus): Partial<SetupForm> {
+  const name = status.suggestedName ?? "";
+  return { displayName: name, username: usernameFrom(name), ...modelDefaults(status) };
+}
+
+function modelDefaults(status: SetupStatus): Partial<SetupForm> {
   if (status.current) return { provider: status.current.provider, model: status.current.model };
   const first = status.providers?.[0];
   return { provider: first?.id ?? "", model: first?.models[0]?.id ?? "" };
@@ -71,7 +84,7 @@ function useSetupWizard(t: AuthLabels) {
   const back = () => { setError(null); setStep(step - 1); };
   const finish = async () => {
     setBusy(true); setError(null);
-    const result = await submitSetup({ code: form.code.trim(), username: form.username, displayName: form.displayName.trim(), password: form.password,
+    const result = await submitSetup({ ...(form.code.trim() ? { code: form.code.trim() } : {}), username: form.username, displayName: form.displayName.trim(), password: form.password,
       model: { provider: form.provider, model: form.model, ...(form.apiKey ? { apiKey: form.apiKey } : {}) } });
     if (result.ok) { storeSession(result.token, result.expiresAt); go("/chat"); return; }
     if (result.code === "SETUP_DONE") { go("/login?reason=setup-done"); return; }
@@ -98,7 +111,7 @@ function WizardForm({ wizard, status, t }: { readonly wizard: ReturnType<typeof 
   const submit = (event: React.FormEvent) => { event.preventDefault(); if (step < 2) wizard.next(); else void wizard.finish(); };
   return (
     <form onSubmit={submit} className="space-y-5">
-      {step === 0 ? <AccountStep form={form} change={change} t={t} codeFromLauncher={wizard.fromLauncher} /> : null}
+      {step === 0 ? <AccountStep form={form} change={change} t={t} showCode={Boolean(status.codeRequired) && !wizard.fromLauncher} /> : null}
       {step === 1 ? <ModelStep form={form} change={change} t={t} status={status} /> : null}
       {step === 2 ? <SummaryStep form={form} t={t} status={status} /> : null}
       {busy && form.apiKey ? <p className="text-sm text-muted-foreground">{t.checkingKey}</p> : null}

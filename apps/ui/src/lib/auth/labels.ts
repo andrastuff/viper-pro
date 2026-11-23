@@ -2,8 +2,9 @@
 export const authId = {
   setupTitle: "Selamat datang di Viper Pro", setupSubtitle: "Siapkan akun pemilik dan model AI. Hanya perlu sekali.",
   stepAccount: "Akun", stepModel: "Model AI", stepDone: "Selesai",
-  code: "Kode setup", codeHint: "Kode tampil di terminal launcher (berlaku 30 menit).",
-  displayName: "Nama tampilan", username: "Username", usernameHint: "3–32 huruf kecil, angka, titik, _ atau -.",
+  code: "Kode setup", codeHint: "UI ini terbuka ke jaringan: masukkan kode yang tampil di terminal launcher (berlaku 30 menit).",
+  displayName: "Nama pengguna", displayNameHint: "Diambil dari akun komputer ini; boleh diubah.",
+  username: "Username", usernameHint: "Untuk masuk. 3–32 huruf kecil, angka, titik, _ atau -.",
   password: "Password", passwordHint: "Minimal 8 karakter.", passwordConfirm: "Ulangi password", passwordMismatch: "Password tidak sama.",
   provider: "Penyedia model", model: "Model", apiKey: "API key", apiKeyHint: "Disimpan terenkripsi di database Viper Pro.",
   keyFromEnv: "API key sudah tersedia di konfigurasi server. Kosongkan bila tidak ingin menggantinya.",
@@ -22,8 +23,9 @@ export type AuthLabels = { readonly [K in keyof typeof authId]: (typeof authId)[
 export const authEn: AuthLabels = {
   setupTitle: "Welcome to Viper Pro", setupSubtitle: "Set up the owner account and the AI model. You only do this once.",
   stepAccount: "Account", stepModel: "AI model", stepDone: "Done",
-  code: "Setup code", codeHint: "Shown in the launcher terminal (valid for 30 minutes).",
-  displayName: "Display name", username: "Username", usernameHint: "3–32 lowercase letters, digits, dot, _ or -.",
+  code: "Setup code", codeHint: "This UI is open to the network: enter the code shown in the launcher terminal (valid for 30 minutes).",
+  displayName: "Your name", displayNameHint: "Taken from this computer's account; you can change it.",
+  username: "Username", usernameHint: "For signing in. 3–32 lowercase letters, digits, dot, _ or -.",
   password: "Password", passwordHint: "At least 8 characters.", passwordConfirm: "Repeat password", passwordMismatch: "Passwords do not match.",
   provider: "Model provider", model: "Model", apiKey: "API key", apiKeyHint: "Stored encrypted in the Viper Pro database.",
   keyFromEnv: "An API key is already configured on the server. Leave empty to keep it.",

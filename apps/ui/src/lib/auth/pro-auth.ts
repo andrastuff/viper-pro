@@ -9,13 +9,17 @@ export interface ModelChoice { readonly id: string; readonly name: string; reado
 export interface ProviderChoice { readonly id: "anthropic" | "gemini" | "openai"; readonly name: string; readonly models: readonly ModelChoice[] }
 export interface SetupStatus {
   readonly needsSetup: boolean;
+  /** The wizard is reachable from the network: the terminal setup code must be entered (or come from the launcher). */
+  readonly codeRequired?: boolean;
+  /** This computer's account name, offered as the owner name (local-only setup). */
+  readonly suggestedName?: string;
   readonly keys?: Readonly<Record<string, "environment" | "saved" | "missing">>;
   readonly current?: { readonly provider: string; readonly model: string; readonly effort: string };
   readonly providers?: readonly ProviderChoice[];
   readonly health?: { readonly database: string; readonly python: boolean };
 }
 export interface SetupInput {
-  readonly code: string; readonly username: string; readonly displayName: string; readonly password: string;
+  readonly code?: string; readonly username: string; readonly displayName: string; readonly password: string;
   readonly model: { readonly provider: string; readonly model: string; readonly apiKey?: string };
 }
 export type AuthResult =

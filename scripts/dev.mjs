@@ -59,7 +59,8 @@ async function main() {
   const uiUrl = "http://localhost:3100";
   // /health/ready is public: 200 = ready, 503 = starting (401 = an older core that still wants a token: answering).
   const coreUp = async () => [200, 401].includes(await probe(`${coreUrl}/health/ready`));
-  const uiUp = async () => (await probe(uiUrl)) > 0;
+  // The UI listens on 127.0.0.1 by default (VIPER_UI_HOST); the browser still opens localhost (one cookie origin).
+  const uiUp = async () => (await probe("http://127.0.0.1:3100")) > 0;
 
   console.log(paint.bold("\nViper Pro\n"));
   let core, ui;

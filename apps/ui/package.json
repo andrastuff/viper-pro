@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3100",
+    "dev": "node scripts/next.mjs dev",
     "build": "npm run build:embed && next build",
-    "start": "next start -p 3100",
+    "start": "node scripts/next.mjs start",
     "build:embed": "esbuild loader/embed.ts --bundle --minify --format=iife --target=es2020 --outfile=public/embed/v1.js",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",

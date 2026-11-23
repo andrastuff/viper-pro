@@ -14,11 +14,15 @@ export interface AuthRouteDeps {
   readonly store: AuthStore; readonly box: SecretBox; readonly codes: SetupCodes; readonly limiter: LoginLimiter;
   readonly models: Pick<DynamicModelManager, "getCatalog" | "selectModel">;
   readonly setupCode: () => Promise<void>; readonly python: boolean; readonly database: string;
+  /** UI or core reachable from the network: the terminal setup code must prove local access. */
+  readonly codeRequired: boolean;
+  /** Prefill for the owner name (the OS account), only offered when setup is local-only. */
+  readonly suggestedName?: string | undefined;
 }
 
 const password = z.string().min(8, "at least 8 characters").max(200);
 const setupBody = z.object({
-  code: z.string().min(4).max(20), username: z.string().trim().toLowerCase().regex(USERNAME, "3-32 letters, digits, . _ -"),
+  code: z.string().max(20).optional(), username: z.string().trim().toLowerCase().regex(USERNAME, "3-32 letters, digits, . _ -"),
   displayName: z.string().trim().min(1).max(80), password,
   model: z.object({ provider: z.string(), model: z.string().min(1).max(100), effort: z.string().optional(),
     apiKey: z.string().trim().min(8).max(500).optional() }).strict(),
@@ -50,7 +54,8 @@ async function setupStatus(deps: AuthRouteDeps) {
   if (await deps.store.owner()) return { needsSetup: false };
   await deps.setupCode();
   const catalog = deps.models.getCatalog();
-  return { needsSetup: true, keys: keyStatus(), current: catalog.current,
+  return { needsSetup: true, codeRequired: deps.codeRequired, ...(deps.codeRequired || !deps.suggestedName ? {} : { suggestedName: deps.suggestedName }),
+    keys: keyStatus(), current: catalog.current,
     providers: catalog.providers.map(p => ({ id: p.id, name: p.name, models: p.models.map(m => ({ id: m.id, name: m.name, badge: m.badge })) })),
     efforts: catalog.efforts.map(e => ({ id: e.id, name: e.name })),
     health: { database: deps.database, python: deps.python } };
@@ -58,11 +63,12 @@ async function setupStatus(deps: AuthRouteDeps) {
 
 /** Validates everything (code, account, model key) before creating anything, so a failure leaves no half setup. */
 async function setup(request: FastifyRequest, reply: FastifyReply, deps: AuthRouteDeps) {
-  if (!loopback(request)) return fail(reply, 403, "SETUP_LOCAL_ONLY", "Setup is only possible on this computer.");
   if (await deps.store.owner()) return fail(reply, 409, "SETUP_DONE", "Viper Pro is already set up. Sign in instead.");
   const body = setupBody.safeParse(request.body);
   if (!body.success) return fail(reply, 400, "INVALID_INPUT", body.error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; "));
-  if (!deps.codes.valid(body.data.code)) return fail(reply, 403, "INVALID_CODE", "The setup code is wrong or expired. Use the code shown in the terminal.");
+  // A direct request from another machine, or a UI exposed to the network, must show the terminal code.
+  const needsCode = deps.codeRequired || !loopback(request);
+  if (needsCode && !deps.codes.valid(body.data.code)) return fail(reply, 403, "INVALID_CODE", "The setup code is wrong or expired. Use the code shown in the terminal.");
   const model = await checkModel(body.data.model, deps);
   if ("error" in model) return fail(reply, 400, model.error, model.message);
   let owner: Account;

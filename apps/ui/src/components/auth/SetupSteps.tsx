@@ -33,13 +33,13 @@ export function StepIndicator({ step, t }: { readonly step: number; readonly t: 
   );
 }
 
-export function AccountStep({ form, change, t, codeFromLauncher }: StepProps & { readonly codeFromLauncher: boolean }) {
+export function AccountStep({ form, change, t, showCode }: StepProps & { readonly showCode: boolean }) {
   return (
     <div className="space-y-4">
-      {codeFromLauncher ? null : <Field label={t.code} hint={t.codeHint} value={form.code} onChange={(e) => change({ code: e.target.value.toUpperCase() })} autoComplete="off" required />}
-      <Field label={t.displayName} value={form.displayName} onChange={(e) => change({ displayName: e.target.value })} autoComplete="name" autoFocus required />
+      {!showCode ? null : <Field label={t.code} hint={t.codeHint} value={form.code} onChange={(e) => change({ code: e.target.value.toUpperCase() })} autoComplete="off" required />}
+      <Field label={t.displayName} hint={form.displayName ? t.displayNameHint : undefined} value={form.displayName} onChange={(e) => change({ displayName: e.target.value })} autoComplete="name" required />
       <Field label={t.username} hint={t.usernameHint} value={form.username} onChange={(e) => change({ username: e.target.value.toLowerCase() })} autoComplete="username" required />
-      <Field label={t.password} hint={t.passwordHint} type="password" value={form.password} onChange={(e) => change({ password: e.target.value })} autoComplete="new-password" required />
+      <Field label={t.password} hint={t.passwordHint} type="password" autoFocus value={form.password} onChange={(e) => change({ password: e.target.value })} autoComplete="new-password" required />
       <Field label={t.passwordConfirm} type="password" value={form.confirm} onChange={(e) => change({ confirm: e.target.value })} autoComplete="new-password" required />
     </div>
   );

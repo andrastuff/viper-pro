@@ -1,3 +1,4 @@
+import os from "node:os";
 import type { FastifyInstance } from "fastify";
 import type { AppConfig } from "../config/env.js";
 import type { DynamicModelManager } from "../models/dynamic.js";
@@ -22,7 +23,7 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   return {
     register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel">) {
       registerAuthRoutes(app, { store: accounts, box, codes, limiter, models, setupCode,
-        python: config.workspacePython.enabled, database: "postgres" });
+        python: config.workspacePython.enabled, database: "postgres", codeRequired: setupExposed(config), suggestedName: osUserName() });
     },
   };
 }
@@ -30,4 +31,19 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
 function logSetupCode(issued: { code: string; expiresAt: number }) {
   console.log(JSON.stringify({ event: "viper_pro_setup_required", code: issued.code, open: `http://localhost:3100/setup#code=${issued.code}`,
     expiresAt: new Date(issued.expiresAt).toISOString() }));
+}
+
+const loopbackHost = (host: string) => host === "localhost" || host === "::1" || host.startsWith("127.");
+
+/**
+ * The setup code is only needed when someone other than this computer's user could reach the wizard first: the UI
+ * listens beyond loopback (VIPER_UI_HOST, same root .env; default 127.0.0.1) or core itself does. Not decided from
+ * request headers: X-Forwarded-For can be supplied by the client and Next keeps it.
+ */
+export function setupExposed(config: AppConfig, env: NodeJS.ProcessEnv = process.env): boolean {
+  return !loopbackHost(env.VIPER_UI_HOST?.trim() || "127.0.0.1") || !loopbackHost(config.listen.host);
+}
+
+function osUserName(): string | undefined {
+  try { return os.userInfo().username.trim().slice(0, 80) || undefined; } catch { return undefined; }
 }

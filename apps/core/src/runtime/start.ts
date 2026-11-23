@@ -1,6 +1,7 @@
 import { assertSchemaReady, createEngineLearning, createEngineRecall, runEffortFromDatabase } from "viper-engine";
 import { ProcedureBank } from "../procedures/bank.js";
 import { ProcedureEvidenceReader } from "../procedures/evidence.js";
+import { ConversationHistoryReader } from "../conversations/reader.js";
 import { createProModelBinding } from "../models/binding.js";
 import { DynamicModelManager } from "../models/dynamic.js";
 import { PUBLIC_HOST_ROUTES, startProEngineHost } from "./host.js";
@@ -58,6 +59,11 @@ function registerProRoutes(deps: RouteDeps) {
 
 export interface ProDependencies { readonly createModel?: typeof createProModelBinding; readonly authenticate?: Authenticate }
 
+/** PLAN-CONVERSATION-SEARCH: owner-scoped chat history tools, on unless VIPER_CONVERSATION_HISTORY_ENABLED=false. */
+function historyOption(config: AppConfig, pool: ConstructorParameters<typeof ConversationHistoryReader>[0]) {
+  return config.conversationHistory ? { history: new ConversationHistoryReader(pool) } : {};
+}
+
 function legacyLocalAllowed(config: AppConfig) {
   return config.database.driver === "postgres" && !setupExposed(config);
 }
@@ -86,7 +92,8 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     const fingerprint = await startupFingerprint(config);
     os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces, artifacts,
       ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
-      ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}) });
+      ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}),
+      ...historyOption(config, pool) });
     const osMcpUrl = os.url;
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);
     const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool));

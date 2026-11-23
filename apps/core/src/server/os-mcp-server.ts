@@ -4,6 +4,8 @@ import { scopedAccess } from "./scoped-access.js";
 import type { TrustedScope } from "viper-engine";
 import type { ProcedureBank } from "../procedures/bank.js";
 import { registerProcedureTools } from "../procedures/mcp.js";
+import type { ConversationHistoryReader } from "../conversations/reader.js";
+import { registerConversationTools } from "../conversations/mcp.js";
 import { handleMedia } from "./media-route.js";
 import { toolFailure } from "./tool-errors.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -34,6 +36,7 @@ import { publishArtifact, type ArtifactSigner } from "../artifacts/links.js";
 import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.js";
 
 export interface OsSuiteOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
+  readonly history?: ConversationHistoryReader;
   readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService;
   readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord; readonly claims?: WorkClaims }
 function withImage(result: ReturnType<typeof formatted>, image: AttachedImage) {
@@ -100,7 +103,12 @@ function registerExtensions(server: McpServer, options: OsSuiteOptions) {
   if (options.workspaces && options.workspaceContext) registerWorkspaceTools(server, options.workspaces, options.workspaceContext.scope, options.workspaceContext.workspace.id, options.workspaceContext.workspaceRoot);
   registerEvolution(server, options);
   registerStatus(server, options);
+  registerHistory(server, options);
   if (options.claims) registerClaimTools(server, options.claims);
+}
+/** Chat history is always the caller's own: scope comes from the verified credential, not from tool arguments. */
+function registerHistory(server: McpServer, options: OsSuiteOptions) {
+  if (options.history) registerConversationTools(server, options.history, options.workspaceContext?.scope ?? options.scope);
 }
 function registerStatus(server: McpServer, options: OsSuiteOptions) {
   const context = options.workspaceContext;

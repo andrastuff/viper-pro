@@ -72,6 +72,8 @@ export function parseAppConfig(env: Environment = process.env) {
     database: parseProDatabaseConfig(env), model: modelConfigOrMissingKey(env), cursorSecret: cursorSecret(env),
     safeMode: flag(env, "VIPER_SAFE_MODE", true), userMemory: flag(env, "VIPER_USER_MEMORY_ENABLED", true),
     proceduresEnabled: flag(env, "VIPER_PROCEDURES_ENABLED", true),
+    /** Owner-scoped conversation_search/recent/read tools over the user's own chats (PLAN-CONVERSATION-SEARCH). */
+    conversationHistory: flag(env, "VIPER_CONVERSATION_HISTORY_ENABLED", true),
     /** Global: containers mandatory everywhere (VIPER_SANDBOX_MODE=docker-required). Workspaces refine this per role. */
     requireDocker: dockerRequired,
     workspacePython: python,

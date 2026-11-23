@@ -23,7 +23,7 @@ export function guardChatRequest(request: GuardRequest, config: LaunchpadConfig,
     return { kind: "redirect", location: url.toString() };
   }
   if (TOKEN_COOKIES.some((name) => request.hasCookie(name))) return { kind: "next" };
-  // Standalone: viper-pro authenticates (its own login/onboarding); never send the user to the SSO launchpad.
-  if (standalone) return { kind: "next" };
+  // Standalone: viper-pro's own sign-in page; never the SSO launchpad.
+  if (standalone) return { kind: "redirect", location: new URL(`/login?next=${encodeURIComponent(url.pathname)}`, url.origin).toString() };
   return { kind: "redirect", location: loginUrl(url.toString(), config) };
 }

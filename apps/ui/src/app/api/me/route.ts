@@ -11,8 +11,8 @@ export async function GET(request: Request): Promise<Response> {
   const token = bearer(request);
   const base = (process.env.SSO_API_URL ?? "").replace(/\/$/, "");
   if (token === "") return json({ error: "unauthenticated" }, 401);
-  // Standalone (viper-pro auth): no SSO call; the account profile will come from viper-pro once onboarding ships.
-  if (standaloneAuth()) return json({ name: "Pengguna lokal", email: "" });
+  // Standalone (viper-pro accounts): the profile comes from core's /api/pro/auth/me.
+  if (standaloneAuth()) return proProfile(token);
   if (base === "") return json({ error: "unavailable" }, 503);
   try {
     const response = await fetch(`${base}/users/signin-cookies`, {
@@ -37,4 +37,17 @@ export function displayProfile(body: unknown): { name: string; email: string } {
   const user = (root.user && typeof root.user === "object" ? root.user : root) as Record<string, unknown>;
   const text = (value: unknown) => (typeof value === "string" ? value : "");
   return { name: text(user.name) || text(user.username), email: text(user.email) };
+}
+
+async function proProfile(token: string): Promise<Response> {
+  const core = (process.env.VIPER_HOST_URL ?? "http://127.0.0.1:4300").replace(/\/$/, "");
+  try {
+    const response = await fetch(`${core}/api/pro/auth/me`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5_000), cache: "no-store" });
+    if (response.status === 401) return json({ error: "unauthenticated" }, 401);
+    if (!response.ok) return json({ error: "unavailable" }, 503);
+    const { account } = (await response.json()) as { account?: { displayName?: string; username?: string } };
+    return json({ name: account?.displayName ?? "", email: account?.username ? `@${account.username}` : "" });
+  } catch {
+    return json({ error: "unavailable" }, 503);
+  }
 }

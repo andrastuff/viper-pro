@@ -4,7 +4,8 @@ import * as React from "react";
 import { ChevronsUpDown, LogOut, Settings } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { initials, useProfile } from "@/lib/profile";
-import { clearBrowserToken, standaloneAuth } from "@/lib/auth/session";
+import { readBrowserToken, standaloneAuth } from "@/lib/auth/session";
+import { signOut } from "@/lib/auth/pro-auth";
 import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
 
 /** Account button at the bottom of the sidebar; opens upwards: identity, Settings, Log out. */
@@ -13,7 +14,8 @@ export function ProfileMenu({ onOpenSettings }: { readonly onOpenSettings: () =>
   const profile = useProfile();
   const name = profile?.name || "—";
   const logout = () => {
-    if (standaloneAuth()) { clearBrowserToken(); window.location.assign(new URL("/", window.location.origin).toString()); return; }
+    // Standalone: revoke the session in viper-pro (not only the cookie), then its sign-in page.
+    if (standaloneAuth()) { void signOut(readBrowserToken()).then(() => window.location.assign(new URL("/login", window.location.origin).toString())); return; }
     const launchpad = (process.env.LAUNCHPAD_URL ?? "").replace(/\/$/, "");
     window.location.assign(new URL("/auth/signin?logout=true", launchpad || window.location.origin).toString());
   };

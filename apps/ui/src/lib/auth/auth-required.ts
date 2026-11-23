@@ -22,9 +22,10 @@ export interface AuthContext {
  */
 export function authRequiredAction(context: AuthContext, config: LaunchpadConfig = launchpadConfig(), standalone = standaloneAuth()): AuthAction {
   if (context.embedded) return { kind: "notify-parent" };
-  if (standalone) return { kind: "stay" };
   const current = new URL(context.href);
   const back = context.conversationId ? new URL(`/chat/${encodeURIComponent(context.conversationId)}`, current.origin) : current;
+  // Standalone: session expired or an interim token closed by onboarding: viper-pro's own sign-in, then back here.
+  if (standalone) return { kind: "redirect", location: new URL(`/login?reason=expired&next=${encodeURIComponent(back.pathname)}`, current.origin).toString() };
   return { kind: "redirect", location: loginUrl(back.toString(), config) };
 }
 

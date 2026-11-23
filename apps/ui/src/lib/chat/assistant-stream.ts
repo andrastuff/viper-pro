@@ -6,6 +6,7 @@ import { ChatStore } from "./store";
 import { hasContent, hasTool, patchTool, withActivity, withActivityEnd, withNote, withTools } from "./timeline";
 import { Typewriter } from "./typewriter";
 import type { ChatMessage } from "./types";
+import { maskSecrets } from "./mask-secrets";
 
 type Update = (message: ChatMessage) => ChatMessage;
 
@@ -116,7 +117,7 @@ export abstract class AssistantStream extends ChatStore {
     const calls = message.toolCalls ?? [];
     if (calls.length > 0) {
       const before = this.live.discard();
-      const tools = calls.map((call) => ({ ...toolActivity(call.id, call.name), arguments: call.arguments }));
+      const tools = calls.map((call) => ({ ...toolActivity(call.id, call.name), arguments: maskSecrets(call.arguments) }));
       this.updateAssistant((m) => withTools(withNote({ ...withActivity(m, { thinking: false }), text: before ?? m.text }, message.id, text), tools));
       return;
     }

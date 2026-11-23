@@ -4,6 +4,7 @@ import { withChartResults } from "@/lib/charts/messages";
 import type { ApprovalView, ContentBlock, DurableEvent, Failure, PublicMessage } from "@/lib/viper/types";
 import type { ChatError, ChatMessage, PendingApproval, ToolActivity, ToolStatus } from "./types";
 import { patchTool, toolResultData, toolResultText, withNote, withTools } from "./timeline";
+import { maskSecrets } from "./mask-secrets";
 
 /** Labels for known tools; anything else is humanised from its name. */
 const TOOL_TITLES: Readonly<Record<string, string>> = {
@@ -125,7 +126,7 @@ export function messagesFromHistory(history: readonly PublicMessage[], createdAt
  */
 function mergeAssistant(out: ChatMessage[], message: Extract<PublicMessage, { role: "assistant" }>, createdAt: number): void {
   const last = out.at(-1);
-  const tools = (message.toolCalls ?? []).map((call) => ({ ...toolActivity(call.id, call.name, "unknown"), arguments: call.arguments }));
+  const tools = (message.toolCalls ?? []).map((call) => ({ ...toolActivity(call.id, call.name, "unknown"), arguments: maskSecrets(call.arguments) }));
   const text = textOf(message.content);
   const base: ChatMessage = last?.role === "assistant" ? last
     : { id: message.id, role: "assistant", text: "", streaming: false, tools: [], timeline: [], createdAt };
@@ -155,10 +156,11 @@ function argumentSummary(args: Readonly<Record<string, unknown>>): string {
 
 export function approvalFrom(view: ApprovalView): PendingApproval {
   const title = toolTitle(view.proposal.tool.name);
-  const args = argumentSummary(view.arguments);
+  const shown = maskSecrets(view.arguments);
+  const args = argumentSummary(shown);
   return {
     approvalId: view.approvalId, toolName: remoteToolName(view.proposal.tool.name), toolTitle: title,
-    summary: args ? `${title}: ${args}` : title, arguments: view.arguments, expiresAt: view.expiresAt,
+    summary: args ? `${title}: ${args}` : title, arguments: shown, expiresAt: view.expiresAt,
   };
 }
 

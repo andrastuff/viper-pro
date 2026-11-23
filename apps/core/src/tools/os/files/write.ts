@@ -6,6 +6,7 @@ import { normalizeOsPath } from "../paths.js";
 import type { FileWriteOptions, FileEditOptions } from "../types.js";
 import { boundedRead } from "./read.js";
 import { DetailedToolError } from "../tool-error.js";
+import { editHints } from "./edit-hints.js";
 
 const locks = new Map<string, Promise<void>>();
 async function locked<T>(file: string, work: () => Promise<T>) {
@@ -136,10 +137,13 @@ function applyOperations(text: string, ops: readonly import("../types.js").FileE
         const hits = occurrences(text, target);
         if (hits.length !== 1 && !(hits.length > 1 && op.replaceAll)) throw new DetailedToolError("Edit requires a unique matching target",
           `Edit ${index + 1} of ${ops.length}: target matched ${hits.length} time(s)` + (hits.length ? "; add surrounding context or set replaceAll." : "; read the current lines and copy the exact text.")
-          + " No changes were written (batch is atomic).");
+          + " No changes were written (batch is atomic)." + hintForFailure(hits.length, index, text, target));
         const step = splice(text, target, replacement, op.replaceAll ? hits : hits.slice(0, 1));
         spans = spans.map(([a, b]) => { const s = step.map(a); return [s, Math.max(s, step.map(b))] as Span; }).concat(step.spans.slice(0, 3));
         text = step.out; count += op.replaceAll ? hits.length : 1;
       }
   return {text,spans,count};
+}
+function hintForFailure(hits: number, index: number, text: string, target: string) {
+  return hits ? "" : (index ? " Hints reflect earlier edits staged in memory." : "") + editHints(text, target);
 }

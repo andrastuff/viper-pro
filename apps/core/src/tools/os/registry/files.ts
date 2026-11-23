@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { define, location, digest } from "./definition.js";
 import { readFileChunk, writeFileAtomic, editFilePrecision, listDirectory, grepFiles } from "../filesystem.js";
+import { codeOutline } from "../files/outline.js";
 export const fileTools = [
+  define("os_code_outline", "Inspect TypeScript/JavaScript functions, classes, methods, variables and exports with line numbers and source hash. Query filters symbol names; syntaxErrors/truncated mean the outline may be incomplete. Read exact lines before editing.",
+    { path: location, query: z.string().max(128).optional(), limit: z.number().int().min(1).max(200).optional() }, true, codeOutline),
   define("os_file_read", "Read bounded workspace text; truncated means partial. sha256 identifies a complete source for guarded edits.",
     { path: location, startLine: z.number().int().positive().optional(), endLine: z.number().int().positive().optional(),
       maxBytes: z.number().int().min(128).max(65536).optional() }, true, readFileChunk),

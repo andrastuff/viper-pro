@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { ArrowRight, Info, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import type { AuthLabels } from "@/lib/auth/labels";
@@ -20,6 +21,48 @@ export function loginError(result: Failure, t: AuthLabels): string {
   if (result.code === "INVALID_LOGIN" || result.code === "INVALID_INPUT") return t.loginFailed;
   if (result.code === "TOO_MANY_ATTEMPTS") return t.tooMany(result.retryAfterSeconds ?? 900);
   return result.code === "UNREACHABLE" ? t.serverDown : result.message || t.genericError;
+}
+
+function LoginNotice({ notice }: { readonly notice: string | null }) {
+  if (!notice) return null;
+  return (
+    <div className="flex items-start gap-2.5 rounded-xl border border-blue-500/20 bg-blue-500/10 p-3 text-xs text-blue-900 dark:border-blue-400/20 dark:bg-blue-950/30 dark:text-blue-200">
+      <Info className="size-4 shrink-0 mt-0.5 text-blue-600 dark:text-blue-400" aria-hidden />
+      <span>{notice}</span>
+    </div>
+  );
+}
+
+function LoginButton({
+  busy,
+  disabled,
+  label,
+  workingLabel,
+}: {
+  readonly busy: boolean;
+  readonly disabled: boolean;
+  readonly label: string;
+  readonly workingLabel: string;
+}) {
+  return (
+    <Button
+      type="submit"
+      className="group h-11 w-full rounded-xl bg-[var(--brand-viper)] text-sm font-medium text-white shadow-md shadow-[var(--brand-viper)]/20 transition-all hover:bg-[var(--brand-viper)]/90 hover:shadow-lg hover:shadow-[var(--brand-viper)]/25 active:scale-[0.99] disabled:opacity-60 cursor-pointer"
+      disabled={disabled}
+    >
+      {busy ? (
+        <span className="inline-flex items-center gap-2">
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+          {workingLabel}
+        </span>
+      ) : (
+        <span className="inline-flex items-center gap-1.5">
+          {label}
+          <ArrowRight className="size-4 opacity-70 transition-transform group-hover:translate-x-0.5" aria-hidden />
+        </span>
+      )}
+    </Button>
+  );
 }
 
 /**
@@ -46,20 +89,42 @@ export function LoginForm() {
     event.preventDefault();
     setBusy(true); setError(null);
     const result = await signIn(email.trim().toLowerCase(), password);
-    if (!result.ok) { setBusy(false); if (result.code === "SETUP_REQUIRED") return go("/setup"); return setError(loginError(result, t.auth)); }
+    if (!result.ok) {
+      setBusy(false);
+      if (result.code === "SETUP_REQUIRED") return go("/setup");
+      return setError(loginError(result, t.auth));
+    }
     storeSession(result.token, result.expiresAt);
-    go(result.account?.onboarded === false ? "/setup" : safeNext(new URLSearchParams(window.location.search).get("next")));
+    const next = safeNext(new URLSearchParams(window.location.search).get("next"));
+    go(result.account?.onboarded === false ? "/setup" : next);
   };
 
   return (
-    <AuthShell title={t.auth.loginTitle}>
+    <AuthShell title={t.auth.loginTitle} subtitle="Masuk ke workspace lokal atau tim Anda">
       <form onSubmit={submit} className="space-y-4">
-        {notice ? <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">{notice}</p> : null}
-        <Field label={t.auth.email} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" autoFocus required />
-        <Field label={t.auth.password} type="password" reveal={{ show: t.auth.showPassword, hide: t.auth.hidePassword }} value={password}
-          onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+        <LoginNotice notice={notice} />
+        <Field
+          label={t.auth.email}
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoComplete="email"
+          placeholder="nama@domain.com"
+          autoFocus
+          required
+        />
+        <Field
+          label={t.auth.password}
+          type="password"
+          reveal={{ show: t.auth.showPassword, hide: t.auth.hidePassword }}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
+          placeholder="••••••••"
+          required
+        />
         <FormError message={error} />
-        <Button type="submit" className="w-full" disabled={busy || !email || !password}>{busy ? t.auth.working : t.auth.loginSubmit}</Button>
+        <LoginButton busy={busy} disabled={busy || !email || !password} label={t.auth.loginSubmit} workingLabel={t.auth.working} />
       </form>
     </AuthShell>
   );

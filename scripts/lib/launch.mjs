@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const APPS = ["core", "ui"];
@@ -36,7 +37,7 @@ export function run(command, args, options = {}) {
 
 /** Version of an executable, or null when it is not installed. */
 export function versionOf(command, args = ["--version"]) {
-  const result = spawnSync(command, args, { encoding: "utf8", shell: WINDOWS, windowsHide: true });
+  const result = spawnSync(command, args, { encoding: "utf8", shell: WINDOWS && !path.isAbsolute(command), windowsHide: true });
   return result.status === 0 ? `${result.stdout}${result.stderr}`.trim() : null;
 }
 
@@ -55,13 +56,13 @@ export function markDeps(app) {
 /** Reads KEY=value lines of the root .env (same rules as Node's --env-file: comments, quotes not needed). */
 export function readEnv(file = ENV_FILE) {
   if (!fs.existsSync(file)) return {};
-  const values = {};
-  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
-    const match = /^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*)$/.exec(line);
-    // "KEY=   # note" is empty, like Node's --env-file parser (the spaces before # were already consumed by =\s*).
-    if (match) values[match[1]] = match[2].replace(/(^|\s+)#.*$/, "").trim().replace(/^(['"])(.*)\1$/, "$2");
-  }
-  return values;
+  return parseEnv(fs.readFileSync(file, "utf8"));
+}
+
+/** Same root resolution as core, whose process starts in apps/core. */
+export function workspaceRoot(env) {
+  return env.VIPER_PRO_WORKSPACE_ROOT?.trim()
+    ? path.resolve(ROOT, "apps", "core", env.VIPER_PRO_WORKSPACE_ROOT.trim()) : ROOT;
 }
 
 export function setupDone() {
@@ -81,5 +82,8 @@ export async function waitFor(check, timeoutMs, intervalMs = 1000) {
 
 export function openBrowser(url) {
   const [command, args] = WINDOWS ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
-  spawn(command, args, { stdio: "ignore", detached: true, windowsHide: true }).on("error", () => warn(`Open ${url} in your browser.`)).unref();
+  const child = spawn(command, args, { stdio: "ignore", detached: true, windowsHide: true });
+  child.on("error", () => warn(`Open ${url} in your browser.`));
+  child.on("exit", (code) => { if (code && code !== 0) warn(`Open ${url} in your browser.`); });
+  child.unref();
 }

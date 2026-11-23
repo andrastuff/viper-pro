@@ -6,7 +6,7 @@ import { progressBody } from "./progress.js";
 import { mirrorProgress } from "./progress-view.js";
 import { toolFailure } from "../server/tool-errors.js";
 export const workspaceCall = z.object({ workspaceId: z.string().uuid(), tool: z.string().min(1).max(100), input: z.record(z.string(), z.unknown()) }).strict();
-const READ = new Set(["os_file_read", "os_directory_list", "os_grep", "sandbox_info", "python_environment_info", "job_status", "job_list", "skill_list", "skill_read", "progress_read", "progress_list",
+const READ = new Set(["os_file_read", "os_code_outline", "os_directory_list", "os_grep", "sandbox_info", "python_environment_info", "job_status", "job_list", "skill_list", "skill_read", "progress_read", "progress_list",
   "web_search", "browser_fetch", "browser_extract", "web_read_document"]);
 const WRITE = new Set(["os_file_write", "os_file_edit", "sandbox_exec", "python_environment_prepare", "python_execute", "python_kernel_close", "job_start", "job_cancel", "progress_update"]);
 export function workspaceTarget(name: string) { return READ.has(name) || WRITE.has(name); }

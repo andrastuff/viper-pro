@@ -3,6 +3,7 @@ import { detectOs } from "./detector.js";
 import { executeProgram, executeShell } from "./shell.js";
 import { darwinSockets, diskLines, parseDarwinService, posixSockets, windowsDisks, windowsSockets } from "./diagnostic-parsers.js";
 import type { NetStatResult, ServiceStatusResult, SystemStatsResult } from "./types.js";
+import { listProcesses } from "./processes.js";
 export async function getSystemStats(): Promise<SystemStatsResult> {
   const info = await detectOs(); const total = os.totalmem(), free = os.freemem();
   return { platform: info.platform + " (" + (info.distro || info.release) + ")", cpuCores: os.cpus().length, cpuLoadAvg: os.loadavg(),
@@ -34,13 +35,25 @@ async function fetchLinuxSockets(listening: boolean) {
   if (res.exitCode !== 0) throw new Error("Socket inspection unavailable");
   return { sockets: posixSockets(res.stdout), truncated: Boolean(res.truncated) };
 }
-export async function getNetStat(filter: "listening" | "all" = "listening"): Promise<NetStatResult> {
-  if (filter !== "listening" && filter !== "all") throw new Error("Invalid socket filter");
+export async function getNetStat(filter: "listening" | "all" = "listening", port?: number): Promise<NetStatResult> {
+  validateSocketQuery(filter, port);
   const isListening = filter === "listening";
   const { sockets, truncated } = process.platform === "win32" ? await fetchWindowsSockets(isListening)
     : process.platform === "darwin" ? await fetchDarwinSockets(isListening)
     : await fetchLinuxSockets(isListening);
-  return { sockets: sockets.slice(0, 200), totalCount: sockets.length, truncated: truncated || sockets.length > 200 };
+  const matching = port === undefined ? sockets : sockets.filter(socket => socket.localPort === port);
+  const selected = matching.slice(0, 200);
+  return { sockets: port === undefined ? selected : await namesForSockets(selected), totalCount: matching.length, truncated: truncated || matching.length > 200 };
+}
+async function namesForSockets(sockets: NetStatResult["sockets"]) {
+  const ids = [...new Set(sockets.flatMap(socket => socket.pid ? [socket.pid] : []))].slice(0, 8);
+  const results = await Promise.all(ids.map(async pid => ({ pid, name: await listProcesses({ pid, limit: 1 }).then(value => value.items[0]?.name, () => undefined) })));
+  return sockets.map(socket => { const name = results.find(row => row.pid === socket.pid)?.name;
+    return name ? { ...socket, processName: name } : socket; });
+}
+function validateSocketQuery(filter: string, port?: number) {
+  if (filter !== "listening" && filter !== "all") throw new Error("Invalid socket filter");
+  if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new Error("Invalid port");
 }
 async function windowsService(serviceName: string) {
   const res = await executeShell(`(Get-Service -Name '${serviceName}').Status.ToString()`, { timeoutMs: 10000 });

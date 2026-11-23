@@ -6,7 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import readline from "node:readline";
 import path from "node:path";
-import { LaunchError, ROOT, WINDOWS, ok, openBrowser, paint, probe, readEnv, run, setupDone, step, waitFor } from "./lib/launch.mjs";
+import { LaunchError, ROOT, WINDOWS, ok, openBrowser, paint, readEnv, run, setupDone, step, waitFor, warn, workspaceRoot } from "./lib/launch.mjs";
 
 const children = [];
 let stopping = false;
@@ -27,6 +27,9 @@ function start(app, label, tint) {
     if (stopping) return;
     console.log(`${tint(label)} ${paint.red(`stopped unexpectedly (exit ${code}); stopping Viper Pro. Run the launcher again.`)}`);
     stopAll(1);
+  });
+  child.on("error", (error) => {
+    if (!stopping) { console.error(`${label} could not start: ${error.message}`); stopAll(1); }
   });
   children.push(child);
   return child;
@@ -57,10 +60,20 @@ async function main() {
   const env = { ...readEnv(), ...process.env };
   const coreUrl = `http://127.0.0.1:${env.VIPER_PRO_PORT || 4400}`;
   const uiUrl = "http://localhost:3100";
-  // /health/ready is public: 200 = ready, 503 = starting (401 = an older core that still wants a token: answering).
-  const coreUp = async () => [200, 401].includes(await probe(`${coreUrl}/health/ready`));
-  // The UI listens on 127.0.0.1 by default (VIPER_UI_HOST); the browser still opens localhost (one cookie origin).
-  const uiUp = async () => (await probe("http://127.0.0.1:3100")) > 0;
+  const coreUp = async () => {
+    try {
+      const response = await fetch(`${coreUrl}/health/ready`, { signal: AbortSignal.timeout(3000) });
+      const body = await response.json();
+      return response.ok && body.ready === true && body.code === "ready";
+    } catch { return false; }
+  };
+  // Check the Next.js page and Viper title rather than accepting any process on port 3100.
+  const uiUp = async () => {
+    try {
+      const response = await fetch("http://127.0.0.1:3100/setup", { signal: AbortSignal.timeout(3000) });
+      return response.ok && /<title>Setup[^<]*Viper Pro/.test(await response.text());
+    } catch { return false; }
+  };
 
   console.log(paint.bold("\nViper Pro\n"));
   let core, ui;
@@ -74,12 +87,12 @@ async function main() {
   else { step("Starting UI"); ui = start("ui", "[ui]  ", paint.magenta); }
 
   // Stop waiting as soon as a server we started exits (e.g. port taken or another core holds the singleton lock).
-  const exited = (child) => child !== undefined && child.exitCode !== null;
+  const exited = (child) => child !== undefined && (child.exitCode !== null || child.signalCode !== null);
   await waitFor(async () => exited(core) || await coreUp(), 120_000);
   if (!(await coreUp())) throw new LaunchError(`core did not become ready at ${coreUrl}; see the [core] lines above.`);
   await waitFor(async () => exited(ui) || await uiUp(), 180_000);
   if (!(await uiUp())) throw new LaunchError(`UI did not start at ${uiUrl}; see the [ui] lines above.`);
-  const target = await startPage(coreUrl, uiUrl);
+  const target = await startPage(coreUrl, uiUrl, env);
   console.log(`\n${paint.green("Viper Pro is ready:")} ${paint.bold(target.url)}  ${paint.dim("(Ctrl+C to stop)")}`);
   if (target.code) console.log(`${paint.yellow("First start:")} create the owner account in the browser. Setup code: ${paint.bold(target.code)}`);
   console.log("");
@@ -91,16 +104,27 @@ async function main() {
  * First start (no owner yet, PLAN-AUTH-ONBOARDING): open the setup wizard with the one-time code core wrote to
  * .viper/state/setup-code.json (URL fragment: never sent to a server). Otherwise the chat, which asks for sign-in.
  */
-async function startPage(coreUrl, uiUrl) {
+async function startPage(coreUrl, uiUrl, env) {
   try {
     const response = await fetch(`${coreUrl}/api/pro/setup/status`, { signal: AbortSignal.timeout(3000) });
-    const status = response.ok ? await response.json() : {};
+    if (!response.ok) throw new Error(`setup status returned HTTP ${response.status}`);
+    const status = await response.json();
+    if (typeof status.needsSetup !== "boolean") throw new Error("invalid setup status");
     if (!status.needsSetup) return { url: `${uiUrl}/chat` };
     // Owner exists, onboarding unfinished: sign in, then the wizard continues at the saved step.
     if (status.phase === "continue") return { url: `${uiUrl}/login?reason=continue&next=%2Fsetup` };
-    const { code } = JSON.parse(fs.readFileSync(path.join(ROOT, ".viper", "state", "setup-code.json"), "utf8"));
-    return { url: `${uiUrl}/setup#code=${encodeURIComponent(code)}`, code };
-  } catch { return { url: `${uiUrl}/chat` }; }
+    if (status.phase !== "account") throw new Error("unknown setup phase");
+    try {
+      const { code } = JSON.parse(fs.readFileSync(path.join(workspaceRoot(env), ".viper", "state", "setup-code.json"), "utf8"));
+      if (typeof code !== "string" || !code) throw new Error("missing code");
+      return { url: `${uiUrl}/setup#code=${encodeURIComponent(code)}`, code };
+    } catch {
+      warn("Could not read the setup code. Open the setup page and use the code in the core terminal if requested.");
+      return { url: `${uiUrl}/setup` };
+    }
+  } catch (error) {
+    throw new LaunchError(`Cannot determine onboarding status: ${error.message}. Check the core logs and run the launcher again.`);
+  }
 }
 
 main().catch((error) => {

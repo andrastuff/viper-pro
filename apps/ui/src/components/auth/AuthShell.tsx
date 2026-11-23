@@ -1,62 +1,132 @@
 "use client";
 
 import * as React from "react";
-import { Eye, EyeOff } from "lucide-react";
+import Link from "next/link";
+import { AlertCircle, Eye, EyeOff } from "lucide-react";
 import { ViperIcon } from "@/components/ui/viper-icon";
 import { cn } from "@/lib/utils";
 
-/** Centered card used by /setup and /login: brand mark, title, subtitle, content. */
-export function AuthShell({ title, subtitle, children }: { readonly title: string; readonly subtitle?: string; readonly children: React.ReactNode }) {
+/** Centered card with modern subtle ambient styling used by /setup and /login. */
+export function AuthShell({
+  title,
+  subtitle,
+  children,
+}: {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly children: React.ReactNode;
+}) {
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-background px-4 py-10 text-foreground">
-      <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-sm sm:p-8">
-        <div className="mb-6 flex items-center gap-3">
-          <span aria-hidden className="flex size-9 items-center justify-center rounded-xl bg-[var(--brand-viper)] text-white"><ViperIcon size={18} /></span>
-          <div className="min-w-0">
-            <h1 className="text-lg font-semibold leading-tight">{title}</h1>
-            {subtitle ? <p className="text-sm text-muted-foreground">{subtitle}</p> : null}
+    <main className="relative flex min-h-dvh flex-col justify-between items-center bg-gradient-to-b from-background via-background to-muted/20 px-4 py-8 text-foreground selection:bg-[var(--brand-viper)]/20 selection:text-[var(--brand-viper)]">
+      {/* Subtle background glow effect (pure CSS, lightweight) */}
+      <div
+        className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 size-96 rounded-full bg-[var(--brand-viper)]/10 blur-3xl dark:bg-[var(--brand-viper)]/15"
+        aria-hidden
+      />
+
+      {/* Top micro-bar */}
+      <header className="relative z-10 w-full max-w-md pt-2">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <span className="flex size-5 items-center justify-center rounded-md bg-[var(--brand-viper)] text-white">
+            <ViperIcon size={11} />
+          </span>
+          <span>Viper Pro</span>
+        </Link>
+      </header>
+
+      {/* Main card */}
+      <div className="relative z-10 my-auto w-full max-w-md rounded-2xl border border-border/80 bg-card/90 p-6 shadow-xl shadow-black/5 backdrop-blur-md transition-all sm:p-8 dark:border-border/60 dark:bg-card/85 dark:shadow-2xl dark:shadow-black/50">
+        <div className="mb-6 flex items-center gap-3.5">
+          <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-[var(--brand-viper)] to-[var(--brand-viper)]/80 text-white shadow-md shadow-[var(--brand-viper)]/25 ring-1 ring-white/20">
+            <ViperIcon size={20} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-xl font-bold tracking-tight text-foreground leading-snug">
+              {title}
+            </h1>
+            {subtitle ? (
+              <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">
+                {subtitle}
+              </p>
+            ) : null}
           </div>
         </div>
         {children}
       </div>
+
+      {/* Footer micro-details */}
+      <footer className="relative z-10 w-full max-w-md pb-2 text-center">
+        <p className="text-[11px] text-muted-foreground/80">
+          Viper Pro · Autonomous Engineering Platform
+        </p>
+      </footer>
     </main>
   );
 }
 
 interface FieldProps extends React.InputHTMLAttributes<HTMLInputElement> {
-  readonly label: string; readonly hint?: string | undefined;
+  readonly label: string;
+  readonly hint?: string | undefined;
   /** Password field with an eye button to show/hide what was typed (labels for screen readers). */
   readonly reveal?: { readonly show: string; readonly hide: string };
 }
 
-const inputClass = cn("h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none transition-colors",
-  "placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-60");
+const inputClass = cn(
+  "h-11 w-full rounded-xl border border-input/80 bg-background/60 px-3.5 text-sm outline-none transition-all shadow-2xs",
+  "placeholder:text-muted-foreground/60 hover:border-input hover:bg-background/90 focus:border-[var(--brand-viper)] focus:bg-background focus:ring-4 focus:ring-[var(--brand-viper)]/15 disabled:opacity-60"
+);
 
-/** Labelled input with an optional hint; uses the theme tokens so it follows light and dark mode. */
+/** Labelled input with an optional hint; uses theme tokens so it follows light and dark mode. */
 export function Field({ label, hint, id, className, reveal, type, ...input }: FieldProps) {
   const generated = React.useId();
   const fieldId = id ?? generated;
   const [visible, setVisible] = React.useState(false);
-  // The hint stays outside <label>: the input's accessible name is the label only, the hint is its description.
   return (
     <div className="space-y-1.5">
-      <label htmlFor={fieldId} className="block text-sm font-medium">{label}</label>
+      <label htmlFor={fieldId} className="block text-xs font-medium tracking-wide text-foreground/80">
+        {label}
+      </label>
       <div className="relative">
-        <input id={fieldId} {...input} type={reveal && visible ? "text" : type} aria-describedby={hint ? `${fieldId}-hint` : undefined}
-          className={cn(inputClass, reveal ? "pr-10" : "", className)} />
+        <input
+          id={fieldId}
+          {...input}
+          type={reveal && visible ? "text" : type}
+          aria-describedby={hint ? `${fieldId}-hint` : undefined}
+          className={cn(inputClass, reveal ? "pr-10" : "", className)}
+        />
         {reveal ? (
-          <button type="button" onClick={() => setVisible(!visible)} aria-label={visible ? reveal.hide : reveal.show} aria-pressed={visible}
-            className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-lg text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30">
+          <button
+            type="button"
+            onClick={() => setVisible(!visible)}
+            aria-label={visible ? reveal.hide : reveal.show}
+            aria-pressed={visible}
+            className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-xl text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/30"
+          >
             {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
           </button>
         ) : null}
       </div>
-      {hint ? <span id={`${fieldId}-hint`} className="block text-xs text-muted-foreground">{hint}</span> : null}
+      {hint ? (
+        <span id={`${fieldId}-hint`} className="block text-xs text-muted-foreground">
+          {hint}
+        </span>
+      ) : null}
     </div>
   );
 }
 
 export function FormError({ message }: { readonly message: string | null }) {
   if (!message) return null;
-  return <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{message}</p>;
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive"
+    >
+      <AlertCircle className="size-4 shrink-0 mt-0.5" aria-hidden />
+      <span>{message}</span>
+    </div>
+  );
 }

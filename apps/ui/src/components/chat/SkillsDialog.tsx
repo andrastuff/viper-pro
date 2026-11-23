@@ -82,7 +82,11 @@ function useSkillsManager(open: boolean) {
   return {
     skills,
     loading,
-    reload: () => { setLoading(true); setReloadKey((k) => k + 1); },
+    reload: () => {
+      setLoading(true);
+      void browserSkills().reload().catch(() => {});
+      setReloadKey((k) => k + 1);
+    },
   };
 }
 

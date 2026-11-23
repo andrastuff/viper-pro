@@ -11,7 +11,7 @@ import { PUBLIC_AUTH_ROUTES } from "../auth/routes.js";
 import type { AppConfig } from "../config/env.js";
 import { createProEngineAdapters, createProHttpOptions } from "./engine-options.js";
 import { authentication, type Authenticate } from "./authentication.js";
-import { ensureOsConnectionForActor, ensureOsMcpServer } from "./provisioning.js";
+import { ensureOsConnectionForActor, ensureOsMcpServer, touchConnectionRevision } from "./provisioning.js";
 import { lockProDatabase, openProDatabase } from "./database.js";
 import { startOsMcpHttpServer } from "../server/os-mcp-server.js";
 import { startupFingerprint } from "./fingerprint.js";
@@ -49,12 +49,13 @@ interface RouteDeps {
   readonly accountRuntime: Awaited<ReturnType<typeof prepareAccounts>>;
   readonly modelManager: DynamicModelManager;
   readonly skillsDir: string;
+  readonly onSkillsChanged?: () => Promise<void>;
 }
 
 function registerProRoutes(deps: RouteDeps) {
   registerArtifactRoute(deps.app, { signer: deps.artifacts, authenticate: deps.authenticate, rootFor: deps.rootFor, log: e => console.log(JSON.stringify(e)) });
   deps.accountRuntime.register(deps.app, deps.modelManager);
-  registerSkillsRoutes(deps.app, new SkillLoader(deps.skillsDir));
+  registerSkillsRoutes(deps.app, new SkillLoader(deps.skillsDir), deps.onSkillsChanged);
 }
 
 export interface ProDependencies { readonly createModel?: typeof createProModelBinding; readonly authenticate?: Authenticate }
@@ -66,6 +67,22 @@ function historyOption(config: AppConfig, pool: ConstructorParameters<typeof Con
 
 function legacyLocalAllowed(config: AppConfig) {
   return config.database.driver === "postgres" && !setupExposed(config);
+}
+
+function resolveProModels(dependencies: ProDependencies, modelManager: DynamicModelManager, configModel: AppConfig["model"], pool: Parameters<typeof runEffortFromDatabase>[0]) {
+  return dependencies.createModel
+    ? { model: dependencies.createModel(configModel, { now: () => Date.now() }, runEffortFromDatabase(pool)) }
+    : { model: modelManager.getBinding(), resolveRunModel: modelManager.resolveRunModel.bind(modelManager) };
+}
+
+function createProAuthenticator(auth: ReturnType<typeof authentication>, pool: Parameters<typeof ensureOsMcpServer>[0], appId: string, osMcpUrl: string) {
+  return async (token: string) => {
+    const identity = await auth.authenticate(token);
+    if (!identity) return undefined;
+    if (identity.tenantId) await ensureOsMcpServer(pool, appId, osMcpUrl, identity.tenantId);
+    await ensureOsConnectionForActor(pool, identity.actorId, appId, identity.tenantId);
+    return identity;
+  };
 }
 
 export async function startPro(config: AppConfig, dependencies: ProDependencies = {}) {
@@ -93,23 +110,20 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces, artifacts,
       ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
       ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}),
+      onReloadMcp: async () => ({ reloaded: true, count: await touchConnectionRevision(pool, undefined, config.appId) }),
       ...historyOption(config, pool) });
     const osMcpUrl = os.url;
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);
     const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool));
-    const models = dependencies.createModel
-      ? { model: dependencies.createModel(config.model, { now: () => Date.now() }, runEffortFromDatabase(pool)) }
-      : { model: modelManager.getBinding(), resolveRunModel: modelManager.resolveRunModel.bind(modelManager) };
-    const authenticate = async (token: string) => {
-      const identity = await auth.authenticate(token);
-      if (!identity) return undefined;
-      if (identity.tenantId) await ensureOsMcpServer(pool, config.appId, osMcpUrl, identity.tenantId);
-      await ensureOsConnectionForActor(pool, identity.actorId, config.appId, identity.tenantId);
-      return identity;
-    };
+    const models = resolveProModels(dependencies, modelManager, config.model, pool);
+    const authenticate = createProAuthenticator(auth, pool, config.appId, osMcpUrl);
     const rootFor = async (scope: TrustedScope, workspaceId: string) => (await workspaces.resolve(scope, workspaceId, false)).workspaceRoot;
+    const onSkillsChanged = async () => {
+      await workspaces.refreshAllSkills();
+      await touchConnectionRevision(pool, undefined, config.appId);
+    };
     const routes = (app: Parameters<typeof registerArtifactRoute>[0]) =>
-      registerProRoutes({ app, artifacts, authenticate, rootFor, accountRuntime, modelManager, skillsDir: config.skillsDir });
+      registerProRoutes({ app, artifacts, authenticate, rootFor, accountRuntime, modelManager, skillsDir: config.skillsDir, onSkillsChanged });
     host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes,
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),
       engine: { ...createProEngineAdapters({
@@ -118,7 +132,6 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
         osMcpToken: os.accessToken,
         credentialForScope: os.credentialForScope,
       }), ...models } });
-    // Bots call this core over HTTP, so they start only once it listens; a failing bot never blocks the start.
     channels = accountRuntime.telegram;
     void channels.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));
     void lock.lost.then(() => { process.exitCode = 1; return close(); }).catch(() => undefined);

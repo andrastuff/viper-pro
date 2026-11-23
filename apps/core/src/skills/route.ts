@@ -75,7 +75,7 @@ function handleGetSkillByName(loader: SkillLoader) {
   };
 }
 
-function handleUploadSkill(loader: SkillLoader) {
+function handleUploadSkill(loader: SkillLoader, onChanged?: () => Promise<void>) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
     const parsed = uploadSkillSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -91,6 +91,7 @@ function handleUploadSkill(loader: SkillLoader) {
       const targetDir = path.resolve(loader.skillsDir, name);
       await writeSkillFiles(targetDir, parsed.data.content, parsed.data.scripts);
       await loader.refresh();
+      if (onChanged) await onChanged().catch(() => {});
       const loaded = await loader.get(name);
       return reply.code(201).send({ ok: true, skill: loaded ? { ...loaded.metadata, revision: loaded.revision } : metadata });
     } catch (err) {
@@ -100,7 +101,7 @@ function handleUploadSkill(loader: SkillLoader) {
   };
 }
 
-function handleDeleteSkill(loader: SkillLoader) {
+function handleDeleteSkill(loader: SkillLoader, onChanged?: () => Promise<void>) {
   return async (req: FastifyRequest<{ Params: { name: string } }>, reply: FastifyReply) => {
     try {
       const name = sanitizeSkillName(req.params.name);
@@ -114,6 +115,7 @@ function handleDeleteSkill(loader: SkillLoader) {
       const targetDir = path.resolve(loader.skillsDir, name);
       await fs.rm(targetDir, { recursive: true, force: true });
       await loader.refresh();
+      if (onChanged) await onChanged().catch(() => {});
       return reply.code(200).send({ ok: true, deleted: name });
     } catch {
       return reply.code(400).send({ error: { code: "INVALID_NAME", message: "Invalid skill name format" } });
@@ -121,9 +123,30 @@ function handleDeleteSkill(loader: SkillLoader) {
   };
 }
 
-export function registerSkillsRoutes(app: FastifyInstance, loader: SkillLoader) {
+function handleReloadMcp(loader: SkillLoader, onChanged?: () => Promise<void>) {
+  return async (_req: FastifyRequest, reply: FastifyReply) => {
+    try {
+      await loader.refresh();
+      if (onChanged) await onChanged().catch(() => {});
+      const skillsCount = loader.list().length;
+      return reply.code(200).send({
+        ok: true,
+        reloaded: true,
+        reloadedAt: Date.now(),
+        skillsCount,
+        message: "MCP tools and skills hot-reloaded successfully",
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to reload MCP tools";
+      return reply.code(500).send({ error: { code: "RELOAD_FAILED", message } });
+    }
+  };
+}
+
+export function registerSkillsRoutes(app: FastifyInstance, loader: SkillLoader, onChanged?: () => Promise<void>) {
   app.get("/api/v1/skills", handleGetSkills(loader));
   app.get("/api/v1/skills/:name", handleGetSkillByName(loader));
-  app.post("/api/v1/skills", handleUploadSkill(loader));
-  app.delete("/api/v1/skills/:name", handleDeleteSkill(loader));
+  app.post("/api/v1/skills", handleUploadSkill(loader, onChanged));
+  app.delete("/api/v1/skills/:name", handleDeleteSkill(loader, onChanged));
+  app.post("/api/v1/mcp/reload", handleReloadMcp(loader, onChanged));
 }

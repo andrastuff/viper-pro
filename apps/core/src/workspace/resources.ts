@@ -68,6 +68,17 @@ export class WorkspaceResourcesPool {
     if (results.some(result => result.status === "rejected")) throw new Error("Workspace cleanup unconfirmed");
     this.cache.clear();
   }
+  async refreshAllSkills(): Promise<number> {
+    let count = 0;
+    for (const pending of [...this.cache.values()]) {
+      try {
+        const res = await pending;
+        await res.skills.refresh();
+        count += 1;
+      } catch {}
+    }
+    return count;
+  }
 }
 /**
  * Interim (PLAN-AUTH-ONBOARDING.md, capability "Viper root access"): the owner's private workspace is Viper's own

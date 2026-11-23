@@ -15,7 +15,7 @@ export interface EngineAdaptersOptions {
 }
 export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel }: EngineAdaptersOptions) {
   const readOnly = new Set(OS_TOOLS_DEFINITIONS.filter(tool => tool.annotations?.readOnlyHint).map(tool => tool.name));
-  readOnly.add("skill_list"); readOnly.add("skill_read"); readOnly.add("viper_status");
+  readOnly.add("skill_list"); readOnly.add("skill_read"); readOnly.add("viper_status"); readOnly.add("os_mcp_reload");
   readOnly.add("python_environment_info"); readOnly.add("job_status"); readOnly.add("job_list");
   for (const name of ["procedure_search", "procedure_read", "procedure_proposals", "procedure_outcome", "procedure_runs", "procedure_proposal_read"]) readOnly.add(name);
   for (const name of ["workspace_list", "progress_read", "progress_list", "evolution_list", "evolution_read"]) readOnly.add(name);

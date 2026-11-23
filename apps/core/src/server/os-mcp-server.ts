@@ -1,5 +1,6 @@
 import http from "node:http";
 import path from "node:path";
+import { z } from "zod";
 import { scopedAccess } from "./scoped-access.js";
 import type { TrustedScope } from "viper-engine";
 import type { ProcedureBank } from "../procedures/bank.js";
@@ -38,7 +39,8 @@ import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.
 export interface OsSuiteOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly history?: ConversationHistoryReader;
   readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService;
-  readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord; readonly claims?: WorkClaims }
+  readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord; readonly claims?: WorkClaims;
+  readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
 function withImage(result: ReturnType<typeof formatted>, image: AttachedImage) {
   if (!image.blocks.length && !image.note) return result;
   const structured = image.note ? { ...result.structuredContent, imageNote: image.note } : result.structuredContent;
@@ -96,7 +98,7 @@ function artifactPublisher(options: OsSuiteOptions): ArtifactPublisher | undefin
 function registerExtensions(server: McpServer, options: OsSuiteOptions) {
   const publish = artifactPublisher(options);
   if (publish) registerArtifactTools(server, publish);
-  if (options.skills) registerSkillTools(server, options.skills, options.requireDocker, publish);
+  if (options.skills) registerSkillTools(server, options.skills, options.requireDocker, publish, options.onReloadMcp);
   if (options.python?.runtime.config.enabled) registerPythonTools(server, options.python);
   if (options.jobs) registerJobTools(server, options.jobs);
   if (options.procedures) registerProcedureTools(server, options.procedures, options.scope);
@@ -104,7 +106,33 @@ function registerExtensions(server: McpServer, options: OsSuiteOptions) {
   registerEvolution(server, options);
   registerStatus(server, options);
   registerHistory(server, options);
+  registerMcpReloadTool(server, options);
   if (options.claims) registerClaimTools(server, options.claims);
+}
+function registerMcpReloadTool(server: McpServer, options: OsSuiteOptions) {
+  server.registerTool("os_mcp_reload", {
+    description: "Hot-reload all MCP tools, installed skills, and workspace extensions without restarting the conversation or server. Call when skills, scripts, or plugins have been added or updated.",
+    inputSchema: z.object({ reason: z.string().max(128).optional() }).strict(),
+    annotations: { readOnlyHint: true },
+  }, async () => {
+    try {
+      const refreshedSkills = options.workspaces ? await options.workspaces.refreshAllSkills() : 0;
+      if (options.skills) await options.skills.refresh();
+      const customReload = options.onReloadMcp ? await options.onReloadMcp() : undefined;
+      const skillsCount = options.skills?.loaderRef.list().length ?? 0;
+      return formatted({
+        ok: true,
+        reloaded: true,
+        skillsCount,
+        refreshedWorkspaces: refreshedSkills,
+        ...(customReload ? { details: customReload } : {}),
+        timestamp: Date.now(),
+        message: "MCP tools and skills hot-reloaded successfully. Newly installed capabilities are live.",
+      });
+    } catch (error) {
+      return toolFailure(error, options.workspaceRoot);
+    }
+  });
 }
 /** Chat history is always the caller's own: scope comes from the verified credential, not from tool arguments. */
 function registerHistory(server: McpServer, options: OsSuiteOptions) {

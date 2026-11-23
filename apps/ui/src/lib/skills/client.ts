@@ -10,5 +10,7 @@ export function skillsClient(request: SkillRequester) {
       request<{ ok: boolean; skill: SkillDetail }>("POST", "/api/v1/skills", payload),
     delete: (name: string) =>
       request<{ ok: boolean; deleted: string }>("DELETE", `/api/v1/skills/${encodeURIComponent(name)}`),
+    reload: () =>
+      request<{ ok: boolean; reloaded: boolean; skillsCount: number }>("POST", "/api/v1/mcp/reload"),
   };
 }

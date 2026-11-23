@@ -68,3 +68,39 @@ export async function ensureOsConnectionForActor(
 
   return connId;
 }
+
+function touchSqliteRevision(db: QueryableDb, actorId?: string, appId = "", tenantId = "") {
+  const at = Date.now();
+  if (actorId) {
+    return db.query(
+      `UPDATE viper_engine.mcp_connections SET revision = revision + 1, updated_at_ms = ?
+       WHERE actor_id = ? AND app_id = ? AND tenant_key = ?`,
+      [at, actorId, appId, tenantId],
+    );
+  }
+  return db.query(`UPDATE viper_engine.mcp_connections SET revision = revision + 1, updated_at_ms = ?`, [at]);
+}
+
+function touchPostgresRevision(db: QueryableDb, actorId?: string, appId = "", tenantId = "") {
+  if (actorId) {
+    return db.query(
+      `UPDATE viper_engine.mcp_connections SET revision = revision + 1, updated_at = now()
+       WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3`,
+      [actorId, appId, tenantId],
+    );
+  }
+  return db.query(`UPDATE viper_engine.mcp_connections SET revision = revision + 1, updated_at = now()`, []);
+}
+
+/** Hot-reload signal: increments revision in mcp_connections so the engine reconnects and re-discovers tools. */
+export async function touchConnectionRevision(
+  db: QueryableDb,
+  actorId?: string,
+  appId = "",
+  tenantId = "",
+): Promise<number> {
+  const res = isSqlite(db)
+    ? await touchSqliteRevision(db, actorId, appId, tenantId)
+    : await touchPostgresRevision(db, actorId, appId, tenantId);
+  return res.rowCount ?? 0;
+}

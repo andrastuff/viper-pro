@@ -50,7 +50,7 @@ function registerCoreSkillTools(server: McpServer, engine: SkillEngine, requireD
   });
 }
 
-function registerToolmakerTools(server: McpServer, engine: SkillEngine) {
+function registerToolmakerTools(server: McpServer, engine: SkillEngine, onCommitted?: () => Promise<unknown>) {
   server.registerTool("skill_dryrun", { description: "Autonomous Toolmaker: Test-run a newly authored script in an isolated temporary sandbox before proposing it as a skill. Returns exitCode, stdout, and stderr.",
     inputSchema: z.object({
       runtime: z.enum(["python", "node", "powershell", "bash"]),
@@ -77,12 +77,13 @@ function registerToolmakerTools(server: McpServer, engine: SkillEngine) {
     annotations: { readOnlyHint: false, destructiveHint: true } }, async args => {
     try {
       const res = await commitSkillProposal(engine.skillsDir, args, engine.loaderRef);
+      if (onCommitted) await onCommitted().catch(() => {});
       return json({ kind: "skill_proposal_accepted_v1", ...res });
     } catch (error) { return toolFailure(error); }
   });
 }
 
-export function registerSkillTools(server: McpServer, engine: SkillEngine, requireDocker = false, publish?: ArtifactPublisher) {
+export function registerSkillTools(server: McpServer, engine: SkillEngine, requireDocker = false, publish?: ArtifactPublisher, onCommitted?: () => Promise<unknown>) {
   registerCoreSkillTools(server, engine, requireDocker, publish);
-  registerToolmakerTools(server, engine);
+  registerToolmakerTools(server, engine, onCommitted);
 }

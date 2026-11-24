@@ -14,7 +14,9 @@ export interface ProAgentProfile {
   readonly writes?: boolean;
 }
 
-const READ = ["os_file_read", "os_directory_list", "os_grep", "os_code_outline", "os_info", "os_git_status", "os_git_diff"];
+// No git tools: git may run repository-configured filters and hooks, so every git call asks for approval
+// (sandbox/policy.ts). A read-only sub-agent that needed approval for each look would stall; the parent passes diffs.
+const READ = ["os_file_read", "os_directory_list", "os_grep", "os_code_outline", "os_info"];
 const WEB = ["web_search", "web_read_document", "browser_fetch", "browser_extract"];
 
 export const AGENT_PROFILES: readonly ProAgentProfile[] = Object.freeze([
@@ -26,7 +28,8 @@ export const AGENT_PROFILES: readonly ProAgentProfile[] = Object.freeze([
     instructions: "You run checks and tests. Do not edit source files. Report each failure with the command, the error and the likely cause." },
   { name: "reviewer", tier: "balanced", tools: READ,
     description: "reviews a change or a piece of code for bugs, risks and missing tests",
-    instructions: "You are a code reviewer. Report concrete problems (bugs, security, missing tests) with file:line and why they matter. No style nits." },
+    instructions: "You are a code reviewer. Review the files (or the diff given in the task). Report concrete problems (bugs, security, "
+      + "missing tests) with file:line and why they matter. No style nits." },
   { name: "implementer", tier: "parent", writes: true,
     tools: [...READ, "os_file_write", "os_file_edit", "os_project_check", "os_shell_exec", "os_git_checkpoint"],
     description: "makes one focused code or file change and verifies it; only one runs at a time",

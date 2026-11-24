@@ -63,3 +63,10 @@ test('agent_spawn tier escalates a child above its profile, never below', async 
   const resolve = async (pinned) => pinned ?? { provider: 'anthropic', model: 'claude-opus-5-5' };
   assert.equal((await agentRunModel(db, resolve, () => [anthropic])(undefined, 'run-up')).model, 'claude-sonnet-5-5', 'explorer escalated to balanced');
 });
+
+test('read-only profiles never include tools that always ask for approval (git, shell, checks)', async () => {
+  const { NATIVE_EXECUTION_TOOLS } = await import('../src/sandbox/policy.ts');
+  for (const profile of AGENT_PROFILES.filter(p => !p.writes && p.name !== 'tester')) {
+    assert.deepEqual(profile.tools.filter(tool => NATIVE_EXECUTION_TOOLS.has(tool)), [], profile.name);
+  }
+});

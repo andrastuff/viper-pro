@@ -50,6 +50,20 @@ function launch(app) {
   return child;
 }
 
+/**
+ * Every core launch migrates first, not only the first start: a restart can bring a new engine (repacked, git pull)
+ * whose schema the database does not have yet, and core refuses to start on an older schema. Migrations are
+ * idempotent and serialized by the engine, so an up-to-date database costs one quick check.
+ */
+async function migrate() {
+  await run("npm", ["--prefix", "apps/core", "run", "db:migrate:prod", "--silent"]);
+}
+
+async function relaunch(app) {
+  if (app === "core") await migrate();
+  launch(app);
+}
+
 /** A crash is restarted after a growing pause; too many in a short time stops Viper Pro with a clear message. */
 function onExit(app, reason) {
   const entry = supervised.get(app);
@@ -62,7 +76,10 @@ function onExit(app, reason) {
   }
   const pause = Math.min(30, 2 ** entry.crashes.length);
   console.error(paint.yellow(`${app} exited (${reason}); restarting in ${pause}s`));
-  setTimeout(() => { if (!stopping && !restarting) launch(app); }, pause * 1000);
+  setTimeout(() => {
+    if (stopping || restarting) return;
+    relaunch(app).catch((error) => { console.error(paint.red(`${app} restart failed: ${error.message}`)); onExit(app, "migration failed"); });
+  }, pause * 1000);
 }
 
 /** Stops one app on purpose and waits until it is gone. */
@@ -88,7 +105,7 @@ async function restart({ target, delaySeconds }) {
     await ensureBuild(env(), { apps: target === "all" ? ["core", "ui"] : [target] }); // only what restarts
     for (const app of target === "all" ? ["core", "ui"] : [target]) {
       await stopApp(app);
-      launch(app);
+      await relaunch(app); // core: migrate after the old version stopped, before the new one starts
       if (!(await waitFor(HEALTH[app], app === "core" ? 120_000 : 60_000))) throw new Error(`${app} did not become healthy`);
       ok(`${app} restarted`);
     }
@@ -122,7 +139,12 @@ process.on("SIGINT", () => stopAll(0));
 process.on("SIGTERM", () => stopAll(0));
 
 async function main() {
-  if (!setupDone()) throw new LaunchError("Viper Pro is not set up yet. Run the launcher once (npm run dev), finish onboarding, then use npm start.");
+  if (!setupDone()) {
+    // Also after a git pull or engine repack: the lockfile changed, so installed dependencies no longer match it.
+    throw new LaunchError(fs.existsSync(path.join(ROOT, "apps", "core", "node_modules"))
+      ? "Dependencies are out of date (package-lock changed, e.g. after git pull). Run `npm run setup`, then start again."
+      : "Viper Pro is not set up yet. Run the launcher once (npm run dev), finish onboarding, then use npm start.");
+  }
   const values = env();
   console.log(paint.bold("\nViper Pro (production)\n"));
   if (args.includes("--build-only")) {
@@ -134,7 +156,7 @@ async function main() {
   if (await HEALTH.core() || await HEALTH.ui()) throw new LaunchError(`Viper Pro is already running (core :${corePort()} or UI :${uiPort()}). Stop it first (\`viper stop\`).`);
   await ensureBuild(values, { force: args.includes("--rebuild") });
   step("Migrating the database");
-  await run("npm", ["--prefix", "apps/core", "run", "db:migrate:prod", "--silent"]);
+  await migrate();
 
   step("Starting core");
   launch("core");

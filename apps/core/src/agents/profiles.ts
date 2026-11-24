@@ -10,6 +10,8 @@ export interface ProAgentProfile {
   readonly instructions: string;
   readonly tier: AgentTier | "parent";
   readonly tools?: readonly string[];
+  /** Changes files: the engine runs at most one writer per task at a time. */
+  readonly writes?: boolean;
 }
 
 const READ = ["os_file_read", "os_directory_list", "os_grep", "os_code_outline", "os_info", "os_git_status", "os_git_diff"];
@@ -25,7 +27,12 @@ export const AGENT_PROFILES: readonly ProAgentProfile[] = Object.freeze([
   { name: "reviewer", tier: "balanced", tools: READ,
     description: "reviews a change or a piece of code for bugs, risks and missing tests",
     instructions: "You are a code reviewer. Report concrete problems (bugs, security, missing tests) with file:line and why they matter. No style nits." },
-  { name: "general", tier: "parent",
-    description: "anything else that can be done independently, with the same tools as you",
-    instructions: "Work independently on the task. Keep changes to what the task asks for." },
+  { name: "implementer", tier: "parent", writes: true,
+    tools: [...READ, "os_file_write", "os_file_edit", "os_project_check", "os_shell_exec", "os_git_checkpoint"],
+    description: "makes one focused code or file change and verifies it; only one runs at a time",
+    instructions: "Make only the change the task asks for. In a git repository create a checkpoint (os_git_checkpoint) before editing. "
+      + "Verify with the project's checks. Report every changed file and what you verified; never claim untested results." },
+  { name: "general", tier: "parent", tools: READ,
+    description: "handles independent read-only tasks that do not fit a specialist profile",
+    instructions: "Investigate independently and report your findings. Do not modify files or execute commands." },
 ]);

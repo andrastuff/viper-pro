@@ -45,6 +45,6 @@ export function childTier(profile: AgentTier | "parent", requested?: AgentTier):
 /** Engine option; off unless VIPER_SUB_AGENTS=on until the sub-agent UI ships (PLAN-SUBAGENTS P1). */
 export function subAgentEngineOptions(env: NodeJS.ProcessEnv = process.env) {
   if (env.VIPER_SUB_AGENTS?.trim().toLowerCase() !== "on") return {};
-  return { subAgents: { profiles: AGENT_PROFILES.map(({ name, description, instructions, tools }) =>
-    ({ name, description, instructions, ...(tools ? { tools } : {}) })) } };
+  return { subAgents: { profiles: AGENT_PROFILES.map(({ name, description, instructions, tools, writes }) =>
+    ({ name, description, instructions, ...(tools ? { tools } : {}), ...(writes ? { writes } : {}) })) } };
 }

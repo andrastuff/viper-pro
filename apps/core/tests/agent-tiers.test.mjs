@@ -34,7 +34,8 @@ test('built-in profiles: read-only ones never get write tools; names are engine-
   const writes = /write|edit|rollback|checkpoint|worktree_create|docker_exec/;
   for (const profile of AGENT_PROFILES) {
     assert.match(profile.name, /^[a-z][a-z0-9_-]{0,63}$/);
-    if (profile.name !== 'general') assert.ok(!profile.tools?.some(tool => writes.test(tool)), profile.name);
+    assert.ok(Array.isArray(profile.tools), `${profile.name} must have an explicit allowlist`);
+    assert.ok(!profile.tools.some(tool => writes.test(tool)), profile.name);
   }
 });
 
@@ -50,4 +51,15 @@ test('a child run without a pinned model gets its profile tier from the parent m
   assert.equal((await pick({ provider: 'anthropic', model: 'claude-sonnet-5-5' }, 'run-child')).model, 'claude-sonnet-5-5', 'a pinned model is kept on resume');
   assert.deepEqual(subAgentEngineOptions({}), {}, 'off by default');
   assert.deepEqual(subAgentEngineOptions({ VIPER_SUB_AGENTS: 'on' }).subAgents.profiles.map(p => p.name), ['explorer', 'tester', 'reviewer', 'general']);
+});
+
+test('agent_spawn tier escalates a child above its profile, never below', async () => {
+  const { agentRunModel, childTier } = await import('../src/agents/run-model.ts');
+  assert.equal(childTier('fast', 'deep'), 'deep');
+  assert.equal(childTier('balanced', 'fast'), 'balanced', 'a request never lowers the profile tier');
+  assert.equal(childTier('parent', 'fast'), 'parent');
+  const rows = { 'run-up': { parent_run_id: 'run-root', agent_profile: 'explorer', metadata: '{"tier":"balanced"}' } };
+  const db = { query: async (_sql, [id]) => ({ rows: rows[id] ? [rows[id]] : [] }) };
+  const resolve = async (pinned) => pinned ?? { provider: 'anthropic', model: 'claude-opus-5-5' };
+  assert.equal((await agentRunModel(db, resolve, () => [anthropic])(undefined, 'run-up')).model, 'claude-sonnet-5-5', 'explorer escalated to balanced');
 });

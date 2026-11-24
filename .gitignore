@@ -25,7 +25,8 @@ dist/
 __pycache__/
 
 # core test scratch space (tests mkdtemp under ./artifacts from apps/core)
-/apps/core/artifacts/
+/apps/core/artifacts/*
+!/apps/core/artifacts/.gitkeep
 .tmp-test-os/
 **/playwright-report/
 **/test-results/

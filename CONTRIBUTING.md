@@ -64,6 +64,9 @@ Start with `apps/ui/docs/architecture.md` and `apps/ui/docs/decisions.md`.
 
 Notes:
 - On Windows, run the UI checks from the uppercase drive path (`D:\…`); a lowercase `d:\` breaks a few path tests.
+- On Windows, clone to a short path (e.g. `D:\dev\viper-pro`). Python venvs created by the tests nest deeply, and a
+  long checkout path exceeds Windows' 260-character limit (`ensurepip ... returned non-zero exit status 1`).
+  Alternatively enable long paths (`LongPathsEnabled` in the registry, then restart).
 - Some integration tests need PostgreSQL, Python or a supported browser. Review skipped tests alongside failures.
 - Before a release, try the real thing: `npm run dev` on a fresh clone and walk through setup → chat.
 

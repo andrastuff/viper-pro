@@ -1,0 +1,39 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { modelTier, pickTierModel } from '../src/agents/tiers.ts';
+import { AGENT_PROFILES } from '../src/agents/profiles.ts';
+
+const anthropic = { id: 'anthropic', enabled: true, models: [{ id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5-5' }, { id: 'claude-haiku-5-5' }] };
+const gemini = { id: 'gemini', enabled: true, models: [{ id: 'gemini-4-hydrogen' }, { id: 'gemini-3.8-flash' }] };
+const parent = { provider: 'anthropic', model: 'claude-opus-5-5' };
+
+test('model names map to tiers', () => {
+  assert.deepEqual(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'gemini-3.8-flash', 'gemini-4-hydrogen', 'claude-fable-5-2'].map(modelTier),
+    ['fast', 'balanced', 'deep', 'fast', 'deep', undefined]);
+});
+
+test('a tier resolves within the parent provider first (Opus parent, fast child = Haiku)', () => {
+  assert.deepEqual(pickTierModel({ tier: 'fast', parent, providers: [gemini, anthropic] }),
+    { provider: 'anthropic', model: 'claude-haiku-5-5', tier: 'fast', via: 'tier' });
+});
+
+test('a missing tier goes up, never down; other providers only when allowed; else the parent model', () => {
+  const noFast = { ...anthropic, models: [{ id: 'claude-opus-5-5' }, { id: 'claude-sonnet-5-5' }] };
+  assert.deepEqual(pickTierModel({ tier: 'fast', parent, providers: [noFast, gemini] }),
+    { provider: 'anthropic', model: 'claude-sonnet-5-5', tier: 'balanced', via: 'higher_tier' });
+  const onlyOpus = { ...anthropic, models: [{ id: 'claude-opus-5-5' }] };
+  assert.equal(pickTierModel({ tier: 'balanced', parent, providers: [onlyOpus] }).model, 'claude-opus-5-5');
+  assert.deepEqual(pickTierModel({ tier: 'fast', parent, providers: [{ ...onlyOpus, enabled: true }, gemini], allowOtherProviders: true }),
+    { provider: 'gemini', model: 'gemini-3.8-flash', tier: 'fast', via: 'tier' });
+  const single = { id: 'anthropic', enabled: true, models: [{ id: 'claude-fable-5-2' }] };
+  assert.deepEqual(pickTierModel({ tier: 'fast', parent: { provider: 'anthropic', model: 'claude-fable-5-2' }, providers: [single] }),
+    { provider: 'anthropic', model: 'claude-fable-5-2', tier: 'parent', via: 'parent' });
+  assert.equal(pickTierModel({ tier: 'fast', parent, providers: [{ ...anthropic, enabled: false }] }).via, 'parent', 'a disabled provider is never used');
+});
+
+test('built-in profiles: read-only ones never get write tools; names are engine-valid', () => {
+  const writes = /write|edit|rollback|checkpoint|worktree_create|docker_exec/;
+  for (const profile of AGENT_PROFILES) {
+    assert.match(profile.name, /^[a-z][a-z0-9_-]{0,63}$/);
+    if (profile.name !== 'general') assert.ok(!profile.tools?.some(tool => writes.test(tool)), profile.name);
+  }
+});

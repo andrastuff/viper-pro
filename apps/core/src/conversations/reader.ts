@@ -14,10 +14,10 @@ const READ_BUDGET = 16000;
 
 interface Dialect { msgAt: string; convAt: string; convCreated: string; alive: string; like: string; content: string }
 const SQLITE: Dialect = { msgAt: "m.created_at_ms", convAt: "c.updated_at_ms", convCreated: "c.created_at_ms",
-  alive: "c.deleted_at_ms IS NULL", like: "LIKE", content: "m.content" };
+  alive: "c.deleted_at_ms IS NULL AND c.kind = 'chat'", like: "LIKE", content: "m.content" };
 const POSTGRES: Dialect = { msgAt: "floor(extract(epoch FROM m.created_at) * 1000)::bigint",
   convAt: "floor(extract(epoch FROM c.updated_at) * 1000)::bigint", convCreated: "floor(extract(epoch FROM c.created_at) * 1000)::bigint",
-  alive: "c.deleted_at IS NULL", like: "ILIKE", content: "m.content::text" };
+  alive: "c.deleted_at IS NULL AND c.kind = 'chat'", like: "ILIKE", content: "m.content::text" };
 
 export interface SearchOptions { readonly query: string; readonly limit?: number | undefined; readonly since?: string | undefined;
   readonly until?: string | undefined; readonly role?: "user" | "assistant" | undefined }

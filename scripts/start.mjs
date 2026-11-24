@@ -38,15 +38,22 @@ function launch(app) {
   const spec = productionCommand(app, env());
   fs.mkdirSync(LOGS, { recursive: true });
   const file = fs.createWriteStream(path.join(LOGS, `${app}.log`), { flags: "a" });
+  // A log write error (disk full, file locked) must never take the supervisor down with it.
+  file.on("error", (error) => console.error(paint.yellow(`${app} log: ${error.message}`)));
   const child = spawn(spec.cmd, spec.args, { cwd: spec.cwd, env: spec.env, stdio: ["ignore", "pipe", "pipe"], detached: !WINDOWS, windowsHide: true });
   const label = TINTS[app](`[${app}]`.padEnd(6));
   for (const stream of [child.stdout, child.stderr]) {
-    readline.createInterface({ input: stream }).on("line", (line) => { console.log(`${label} ${line}`); file.write(`${line}\n`); });
+    // Buffered output can still arrive after "exit" ended the log stream: writing then would throw.
+    readline.createInterface({ input: stream }).on("line", (line) => { console.log(`${label} ${line}`); if (!file.writableEnded) file.write(`${line}\n`); });
   }
   const entry = supervised.get(app) ?? { crashes: [] };
   Object.assign(entry, { child, expected: false });
   supervised.set(app, entry);
-  child.on("exit", (code, signal) => { file.end(); onExit(app, code ?? signal); });
+  let ended = false;
+  const end = (reason) => { if (ended) return; ended = true; file.end(); onExit(app, reason); };
+  child.on("exit", (code, signal) => end(code ?? signal));
+  // Spawn failure (binary missing after a pull) emits "error", often without "exit": unhandled, it crashed the supervisor.
+  child.on("error", (error) => { console.error(paint.red(`${app} could not start: ${error.message}`)); end("spawn failed"); });
   return child;
 }
 

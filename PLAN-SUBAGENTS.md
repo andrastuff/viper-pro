@@ -1,6 +1,17 @@
 # PLAN-SUBAGENTS: sub-agent dalam satu run (paralel), fondasi multi-agent
 
-Status: **disetujui, P0 berjalan** (2026-11-24; direview ulang setelah masukan GPT). Pemilik rencana: Claude. Implementasi lintas repo: `viper-engine`
+Status: **P0 dan P1 selesai di kode, menunggu uji coba dengan model sungguhan** (2026-11-24).
+
+## Status implementasi (2026-11-24)
+
+- Engine (`viper-engine`): migrasi 19-22 (lineage, `run_links`, `waiting_for_agents`, settlement di database, penjaga parkir,
+  kunci induk saat settlement), `AgentRunStore`, tool `agent_spawn/wait/status/cancel`, parkir dan pengiriman laporan,
+  profil yang mempersempit tool, `GET /api/v1/runs/{id}/agents`. Tes end-to-end PostgreSQL dan SQLite lulus.
+- Core: profil bawaan, tier model per run anak (`agents/run-model.ts`), saklar `VIPER_SUB_AGENTS=on` (default mati).
+- UI: kartu sub-agent dan persetujuan sub-agent di chat induk.
+- Belum: uji coba dengan model sungguhan. Uji 2026-11-24 terhenti karena kuota penyedia (Anthropic sampai 2026-12-01,
+  Gemini 429/503), bukan karena sub-agent. Ulangi dengan `VIPER_SUB_AGENTS=on` dan skrip uji di catatan handoff.
+- Ditemukan di luar lingkup: katalog menandai Qwen aktif walau `DASHSCOPE_API_KEY` kosong. Pemilik rencana: Claude. Implementasi lintas repo: `viper-engine`
 (inti), `apps/core` (profil, routing model, wiring), `apps/ui` (tampilan).
 
 ## Keputusan implementasi 2026-11-24

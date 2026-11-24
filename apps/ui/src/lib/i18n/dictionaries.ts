@@ -203,6 +203,30 @@ export interface Dictionary {
     };
     readonly blockers: string;
   };
+  readonly agentTeam: {
+    readonly title: string;
+    readonly description: string;
+    readonly enabled: string;
+    readonly disabled: string;
+    readonly builtin: string;
+    readonly custom: string;
+    readonly noCustom: string;
+    readonly add: string;
+    readonly save: string;
+    readonly remove: string;
+    readonly name: string;
+    readonly profileDescription: string;
+    readonly instructions: string;
+    readonly tier: string;
+    readonly tiers: Readonly<Record<string, string>>;
+    readonly tools: string;
+    readonly writes: string;
+    readonly writesHint: string;
+    readonly writer: string;
+    readonly metrics: (runs: number, success: number, tokens: string | null) => string;
+    readonly noRuns: string;
+    readonly saved: string;
+  };
   readonly agents: {
     readonly started: string;
     readonly reports: string;

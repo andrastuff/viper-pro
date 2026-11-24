@@ -1,4 +1,5 @@
-import { agentRunModel } from "../agents/run-model.js";
+import { agentRunModel, subAgentsEnabled } from "../agents/run-model.js";
+import { registerAgentRoutes } from "../agents/routes.js";
 import type { EngineHostOptions } from "viper-engine";
 import { assertSchemaReady, createEngineHttpServer, createEngineWorker } from "viper-engine";
 import type { DynamicModelManager } from "../models/dynamic.js";
@@ -125,6 +126,7 @@ export async function startProEngineHost(pool: Pool, options: ProEngineHostOptio
 
   const readiness = createReadiness(() => assertSchemaReady(pool), () => worker.status(), () => draining);
   registerRoutes(app, options, preferences, readiness);
+  registerAgentRoutes(app, pool, request => options.http.authenticate(bearer(request) ?? ""), () => subAgentsEnabled());
   options.routes?.(app);
 
   const close = createCloser({ app, worker, setDraining: () => { draining = true; }, isWorkerFailed: () => workerFailed });

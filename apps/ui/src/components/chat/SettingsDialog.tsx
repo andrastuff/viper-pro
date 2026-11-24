@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Brain, ChevronRight, Cpu, Database, Info, KeyRound, KeySquare, Palette, Puzzle, RefreshCw, UserRound, X } from "lucide-react";
+import { Bot, Brain, ChevronRight, Cpu, Database, Info, KeyRound, KeySquare, Palette, Puzzle, RefreshCw, UserRound, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { ViperIcon } from "@/components/ui/viper-icon";
@@ -10,6 +10,7 @@ import { DataSection, GeneralSection, HostModelSection, MemorySection } from "@/
 import { PluginsSection } from "@/components/plugins/PluginsSection";
 import { ModelSection } from "@/components/settings/ModelSection";
 import { TokensSection } from "@/components/settings/TokensSection";
+import { AgentTeamSection } from "@/components/settings/AgentTeamSection";
 import { SessionsSection } from "@/components/settings/SessionsSection";
 import { accountApi, type AccountView } from "@/lib/auth/account-api";
 import { standaloneAuth } from "@/lib/auth/session";
@@ -18,7 +19,7 @@ import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./ProfileMenu";
 
-type Tab = "profile" | "security" | "tokens" | "plugins" | "general" | "model" | "data" | "memory" | "about";
+type Tab = "profile" | "security" | "tokens" | "plugins" | "general" | "model" | "agents" | "data" | "memory" | "about";
 interface NavItem { readonly id: Tab; readonly label: string; readonly icon: React.ReactNode }
 interface NavGroup { readonly label: string | null; readonly items: readonly NavItem[] }
 type AccountLoad = { readonly kind: "loading" } | { readonly kind: "failed" } | { readonly kind: "ready"; readonly view: AccountView };
@@ -73,6 +74,7 @@ function useNavGroups(standalone: boolean): readonly NavGroup[] {
   const app: NavItem[] = [
     { id: "general", label: l.generalTitle, icon: <Palette /> },
     ...(standalone || isMultiModelEnabled() ? [{ id: "model" as const, label: l.navModel, icon: <Cpu /> }] : []),
+    ...(standalone ? [{ id: "agents" as const, label: t.agentTeam.title, icon: <Bot /> }] : []),
     { id: "data", label: t.settings.data, icon: <Database /> },
     { id: "memory", label: t.memory.title, icon: <Brain /> },
   ];
@@ -138,6 +140,7 @@ function Panel({ tab, account, setAccount, reload }: {
   switch (tab) {
     case "general": return <GeneralSection />;
     case "plugins": return <PluginsSection />;
+    case "agents": return <AgentTeamSection />;
     case "data": return <DataSection />;
     case "memory": return <MemorySection />;
     case "security": return <div className="grid gap-5"><SecuritySection /><SessionsSection /></div>;

@@ -1,4 +1,4 @@
-import { AGENT_PROFILES } from "./profiles.js";
+import { allProfiles } from "./custom-profiles.js";
 import { pickTierModel, type AgentTier, type TierProvider } from "./tiers.js";
 
 const TIERS: readonly AgentTier[] = ["fast", "balanced", "deep"];
@@ -21,7 +21,7 @@ export function agentRunModel<B>(db: Queryable, resolve: Resolve<B & Pinned>, pr
       { parent_run_id?: string | null; agent_profile?: string | null; metadata?: unknown } | undefined;
     if (!row?.parent_run_id) return resolve(undefined, runId);
     const parent = await resolve(undefined, row.parent_run_id);
-    const tier = childTier(AGENT_PROFILES.find(profile => profile.name === row.agent_profile)?.tier ?? "parent", requestedTier(row.metadata));
+    const tier = childTier(allProfiles().find(profile => profile.name === row.agent_profile)?.tier ?? "parent", requestedTier(row.metadata));
     const choice = pickTierModel({ tier, parent: { provider: parent.provider, model: parent.model }, providers: providers(), allowOtherProviders });
     return choice.via === "parent" ? parent : resolve({ provider: choice.provider, model: choice.model });
   };
@@ -43,8 +43,13 @@ export function childTier(profile: AgentTier | "parent", requested?: AgentTier):
 }
 
 /** Engine option; off unless VIPER_SUB_AGENTS=on until the sub-agent UI ships (PLAN-SUBAGENTS P1). */
+export function subAgentsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.VIPER_SUB_AGENTS?.trim().toLowerCase() === "on";
+}
+
 export function subAgentEngineOptions(env: NodeJS.ProcessEnv = process.env) {
-  if (env.VIPER_SUB_AGENTS?.trim().toLowerCase() !== "on") return {};
-  return { subAgents: { profiles: AGENT_PROFILES.map(({ name, description, instructions, tools, writes }) =>
+  if (!subAgentsEnabled(env)) return {};
+  // A function: the engine reads it per delivery, so profiles edited in settings apply without a restart.
+  return { subAgents: { profiles: () => allProfiles().map(({ name, description, instructions, tools, writes }) =>
     ({ name, description, instructions, ...(tools ? { tools } : {}), ...(writes ? { writes } : {}) })) } };
 }

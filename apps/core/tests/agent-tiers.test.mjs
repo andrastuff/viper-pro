@@ -50,7 +50,7 @@ test('a child run without a pinned model gets its profile tier from the parent m
   assert.equal((await pick(undefined, 'run-root')).model, 'claude-opus-5-5');
   assert.equal((await pick({ provider: 'anthropic', model: 'claude-sonnet-5-5' }, 'run-child')).model, 'claude-sonnet-5-5', 'a pinned model is kept on resume');
   assert.deepEqual(subAgentEngineOptions({}), {}, 'off by default');
-  assert.deepEqual(subAgentEngineOptions({ VIPER_SUB_AGENTS: 'on' }).subAgents.profiles.map(p => p.name), ['explorer', 'tester', 'reviewer', 'implementer', 'general']);
+  assert.deepEqual(subAgentEngineOptions({ VIPER_SUB_AGENTS: 'on' }).subAgents.profiles().map(p => p.name).slice(0, 5), ['explorer', 'tester', 'reviewer', 'implementer', 'general']);
 });
 
 test('agent_spawn tier escalates a child above its profile, never below', async () => {

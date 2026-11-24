@@ -35,3 +35,26 @@ parameters:
 2. Call `scripts/plot.py` with parameter JSON.
 3. Return the generated chart artifact path to the user.
 ```
+
+## Sub-agent profile (`agent.json`, optional)
+
+A skill may ship one sub-agent profile that Viper can start with `agent_spawn` (PLAN-SUBAGENTS P3). Put `agent.json`
+next to `SKILL.md`:
+
+```json
+{
+  "name": "invoice-reader",
+  "description": "reads invoice files and returns a table of totals",
+  "instructions": "Read each invoice, extract number, date and total, and report them as a table. Never change files.",
+  "tier": "fast",
+  "tools": ["os_file_read", "os_directory_list", "os_grep"]
+}
+```
+
+- `name` defaults to the folder name (lowercase, 2-32 characters, `a-z 0-9 - _`).
+- `tier`: `fast`, `balanced`, `deep` or `parent` (same model as the main agent).
+- `tools` must be known tool names (Settings → Agent team lists them). Tools that change things (write, edit, shell,
+  git checkpoint, ...) require `"writes": true`; such a profile runs as the single writer of a task and its risky actions
+  still ask for approval.
+- A skill profile never replaces a built-in or a user profile with the same name; an invalid `agent.json` is ignored.
+- It appears under Settings → Agent team → From skills and is picked up within a few seconds, without a restart.

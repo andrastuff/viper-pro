@@ -211,6 +211,8 @@ export interface Dictionary {
     readonly builtin: string;
     readonly custom: string;
     readonly noCustom: string;
+    readonly fromSkills: string;
+    readonly skillSource: (skill: string) => string;
     readonly add: string;
     readonly save: string;
     readonly remove: string;

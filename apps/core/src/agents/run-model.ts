@@ -1,4 +1,4 @@
-import { allProfiles } from "./custom-profiles.js";
+import { allProfiles } from "./all-profiles.js";
 import { pickTierModel, type AgentTier, type TierProvider } from "./tiers.js";
 
 const TIERS: readonly AgentTier[] = ["fast", "balanced", "deep"];

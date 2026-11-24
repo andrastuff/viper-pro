@@ -4,6 +4,7 @@ import { I18nProvider } from "@/lib/i18n";
 import { AgentTeamSection } from "./AgentTeamSection";
 
 const view = { enabled: false, tools: ["os_file_read", "os_grep"], custom: [],
+  skills: [{ name: "invoice-reader", skill: "invoices", description: "reads invoices", instructions: "x", tier: "fast" as const, tools: ["os_file_read"] }],
   builtin: [{ name: "explorer", description: "reads code", instructions: "x", tier: "fast" as const, tools: ["os_file_read"] }] };
 
 function api(save = vi.fn(async (profiles: unknown[]) => ({ ok: true as const, data: { custom: profiles as never } }))) {
@@ -20,6 +21,8 @@ describe("AgentTeamSection", () => {
     await waitFor(() => expect(container.textContent).toMatch(/explorer/));
     expect(container.textContent).toMatch(/75%/);
     expect(container.textContent).toMatch(/VIPER_SUB_AGENTS=on/);
+    expect(container.textContent).toMatch(/invoice-reader/);
+    expect(container.textContent).toMatch(/skill invoices/);
   });
 
   it("adds a custom profile through the API and shows core's refusal", async () => {

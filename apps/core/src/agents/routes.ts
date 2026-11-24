@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { scopeFromAuthenticatedIdentity, type TrustedScope } from "viper-engine";
 import { AGENT_PROFILES } from "./profiles.js";
 import { checkProfiles, KNOWN_TOOLS, loadCustomProfiles, saveCustomProfiles } from "./custom-profiles.js";
+import { skillProfiles } from "./skill-profiles.js";
 
 interface Queryable { query(sql: string, values?: readonly unknown[]): Promise<{ rows: readonly unknown[] }> }
 type Identify = (request: FastifyRequest) => Promise<Parameters<typeof scopeFromAuthenticatedIdentity>[0] | undefined>;
@@ -15,7 +16,7 @@ export function registerAgentRoutes(app: FastifyInstance, db: Queryable, identif
   };
   app.get("/api/v1/agents/profiles", async (request, reply) => {
     if (!await actor(request, reply)) return reply;
-    return { enabled: enabled(), builtin: AGENT_PROFILES, custom: loadCustomProfiles(), tools: KNOWN_TOOLS };
+    return { enabled: enabled(), builtin: AGENT_PROFILES, custom: loadCustomProfiles(), skills: skillProfiles(), tools: KNOWN_TOOLS };
   });
   app.put("/api/v1/agents/profiles", async (request, reply) => {
     if (!await actor(request, reply)) return reply;

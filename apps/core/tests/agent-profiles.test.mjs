@@ -1,6 +1,8 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs/promises'; import path from 'node:path'; import os from 'node:os';
-import { allProfiles, checkProfiles, loadCustomProfiles, saveCustomProfiles } from '../src/agents/custom-profiles.ts';
+import { checkProfiles, loadCustomProfiles, saveCustomProfiles } from '../src/agents/custom-profiles.ts';
+import { allProfiles } from '../src/agents/all-profiles.ts';
+import { clearSkillProfileCache } from '../src/agents/skill-profiles.ts';
 import { profileMetrics } from '../src/agents/routes.ts';
 
 const good = { name: 'translator', description: 'translates documents into English', instructions: 'Translate faithfully; keep formatting.',
@@ -26,10 +28,10 @@ test('custom profiles: saved atomically, loaded back, merged after the built-ins
     assert.deepEqual(loadCustomProfiles(file), []);
     await saveCustomProfiles([good], file);
     assert.deepEqual(loadCustomProfiles(file).map(p => p.name), ['translator']);
-    assert.deepEqual(allProfiles(file).map(p => p.name).slice(-2), ['general', 'translator']);
+    assert.deepEqual(allProfiles({ customFile: file, skillsDir: path.join(dir, "no-skills") }).map(p => p.name).slice(-2), ['general', 'translator']);
     await fs.writeFile(file, '{ broken');
     assert.deepEqual(loadCustomProfiles(file), []);
-    assert.ok(allProfiles(file).some(p => p.name === 'explorer'), 'built-ins survive a broken file');
+    assert.ok(allProfiles({ customFile: file, skillsDir: path.join(dir, "no-skills") }).some(p => p.name === 'explorer'), 'built-ins survive a broken file');
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 
@@ -42,4 +44,29 @@ test('profile metrics: success rate and average tokens per profile, scoped to th
   assert.deepEqual(values, ['a', 'p', '']);
   assert.deepEqual(metrics[0], { profile: 'explorer', runs: 4, completed: 3, unsuccessful: 1, successRate: 0.75, avgTokens: 41602 });
   assert.equal(metrics[1].avgTokens, null);
+});
+
+test('skills can ship a profile in agent.json; invalid ones are skipped and they never replace built-in or user profiles', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'viper-skill-agents-'));
+  const skills = path.join(dir, 'skills');
+  const write = async (folder, body) => { await fs.mkdir(path.join(skills, folder), { recursive: true });
+    await fs.writeFile(path.join(skills, folder, 'agent.json'), typeof body === 'string' ? body : JSON.stringify(body)); };
+  const profile = { description: 'summarizes invoices into a table', instructions: 'Summarize each invoice.', tier: 'fast', tools: ['os_file_read'] };
+  try {
+    await write('invoice-reader', profile);                                   // name from the folder
+    await write('shell-sneaky', { ...profile, tools: ['os_shell_exec'] });   // writer tool without writes: refused
+    await write('broken', '{ not json');
+    await write('explorer-clone', { ...profile, name: 'explorer' });         // built-in name: refused by validation
+    await write('translator-skill', { ...profile, name: 'translator' });     // user profile wins the clash
+    clearSkillProfileCache();
+    const { skillProfiles } = await import('../src/agents/skill-profiles.ts');
+    assert.deepEqual(skillProfiles(skills).map(p => [p.name, p.skill]), [['invoice-reader', 'invoice-reader'], ['translator', 'translator-skill']]);
+    const customFile = path.join(dir, 'agents.json');
+    await saveCustomProfiles([{ ...good, description: 'the user translator profile' }], customFile);
+    clearSkillProfileCache();
+    const all = allProfiles({ customFile, skillsDir: skills });
+    assert.deepEqual(all.filter(p => p.name === 'translator').map(p => p.description), ['the user translator profile']);
+    assert.ok(all.some(p => p.name === 'invoice-reader'));
+    assert.equal(all.filter(p => p.name === 'explorer').length, 1);
+  } finally { clearSkillProfileCache(); await fs.rm(dir, { recursive: true, force: true }); }
 });

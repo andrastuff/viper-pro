@@ -44,6 +44,10 @@ export function AgentTeamSection({ api = agentsApi }: { readonly api?: Api }) {
       {view.custom.length === 0 ? <p className="text-sm text-muted-foreground">{l.noCustom}</p>
         : <ProfileList profiles={view.custom} metrics={metrics}
           onRemove={(name) => void save(view.custom.filter((profile) => profile.name !== name))} />}
+      {view.skills && view.skills.length > 0 ? <>
+        <h3 className="mt-4 text-sm font-medium">{l.fromSkills}</h3>
+        <ProfileList profiles={view.skills} metrics={metrics} />
+      </> : null}
       {message ? <p role="status" className={message.ok ? "mt-2 text-sm text-emerald-700 dark:text-emerald-400" : "mt-2 text-sm text-destructive"}>{message.text}</p> : null}
       <div className="mt-3"><AgentProfileForm tools={view.tools} busy={busy} onSubmit={(profile) => void save([...view.custom, profile])} /></div>
     </SettingsCard>
@@ -65,6 +69,7 @@ function ProfileList({ profiles, metrics, onRemove }: {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{profile.name}</span>
                 <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{l.tiers[profile.tier] ?? profile.tier}</span>
+                {"skill" in profile ? <span className="rounded bg-sky-500/10 px-1.5 py-0.5 text-[11px] text-sky-700 dark:text-sky-400">{l.skillSource(String(profile.skill))}</span> : null}
                 {profile.writes ? <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-400">{l.writer}</span> : null}
               </div>
               <p className="text-muted-foreground">{profile.description}</p>

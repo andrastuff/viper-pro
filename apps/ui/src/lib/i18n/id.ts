@@ -218,6 +218,8 @@ export const id: Dictionary = {
     builtin: "Profil bawaan",
     custom: "Profil Anda",
     noCustom: "Belum ada profil kustom.",
+    fromSkills: "Dari skill",
+    skillSource: (skill) => `skill ${skill}`,
     add: "Tambah profil",
     save: "Simpan",
     remove: "Hapus",

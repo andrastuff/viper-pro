@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { appPath } from "../config/app-root.js";
 import { OS_TOOLS_DEFINITIONS } from "../tools/os/index.js";
-import { AGENT_PROFILES, type ProAgentProfile } from "./profiles.js";
+import { AGENT_PROFILES } from "./profiles.js";
 
 /**
  * User-defined sub-agent profiles (PLAN-SUBAGENTS P3), stored next to models.json. A profile can only narrow the parent's
@@ -60,9 +60,4 @@ export async function saveCustomProfiles(profiles: readonly CustomProfile[], fil
   const temp = `${file}.${process.pid}.tmp`;
   await fs.promises.writeFile(temp, JSON.stringify({ profiles }, null, 2) + "\n", "utf8");
   await fs.promises.rename(temp, file); // atomic: a crash never leaves a half-written file
-}
-
-/** Built-in plus custom profiles, as the engine and the tier routing see them. */
-export function allProfiles(file?: string): readonly ProAgentProfile[] {
-  return [...AGENT_PROFILES, ...loadCustomProfiles(file).map(({ writes, ...profile }) => ({ ...profile, ...(writes ? { writes } : {}) }))];
 }

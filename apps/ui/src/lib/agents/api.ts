@@ -14,6 +14,8 @@ export interface ProfilesView {
   readonly enabled: boolean;
   readonly builtin: readonly AgentProfile[];
   readonly custom: readonly AgentProfile[];
+  /** Profiles shipped by skills (agent.json); read-only here, edited in the skill. */
+  readonly skills?: readonly (AgentProfile & { readonly skill: string })[];
   readonly tools: readonly string[];
 }
 export interface ProfileMetric {

@@ -218,6 +218,8 @@ export const en: Dictionary = {
     builtin: "Built-in profiles",
     custom: "Your profiles",
     noCustom: "No custom profiles yet.",
+    fromSkills: "From skills",
+    skillSource: (skill) => `skill ${skill}`,
     add: "Add profile",
     save: "Save",
     remove: "Remove",

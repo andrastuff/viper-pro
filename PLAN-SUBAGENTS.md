@@ -1,6 +1,6 @@
 # PLAN-SUBAGENTS: sub-agent dalam satu run (paralel), fondasi multi-agent
 
-Status: **P0 dan P1 selesai di kode, menunggu uji coba dengan model sungguhan** (2026-11-24).
+Status: **P0, P1, P2 selesai dan teruji dengan model sungguhan (Qwen/DeepSeek); P3 berikutnya** (2026-11-24).
 
 ## Status implementasi (2026-11-24)
 
@@ -9,8 +9,11 @@ Status: **P0 dan P1 selesai di kode, menunggu uji coba dengan model sungguhan** 
   profil yang mempersempit tool, `GET /api/v1/runs/{id}/agents`. Tes end-to-end PostgreSQL dan SQLite lulus.
 - Core: profil bawaan, tier model per run anak (`agents/run-model.ts`), saklar `VIPER_SUB_AGENTS=on` (default mati).
 - UI: kartu sub-agent dan persetujuan sub-agent di chat induk.
-- Belum: uji coba dengan model sungguhan. Uji 2026-11-24 terhenti karena kuota penyedia (Anthropic sampai 2026-12-01,
-  Gemini 429/503), bukan karena sub-agent. Ulangi dengan `VIPER_SUB_AGENTS=on` dan skrip uji di catatan handoff.
+- Uji sungguhan 2026-11-24 (Qwen via DashScope): dua sub-agent paralel, parkir dan bangun, laporan dirangkum (P1);
+  eskalasi tier explorer ke deepseek-v4-pro-0813, penulis kedua ditolak, persetujuan penulis muncul dan kedaluwarsa
+  dengan aman saat tidak dijawab (P2). Argumen agent_wait berupa string JSON atau kunci kini diterima.
+- P2: eskalasi tier (parameter tier di agent_spawn, hanya naik), profil implementer (writes, satu penulis per tugas,
+  ditegakkan saat spawn), biaya per sub-agent (model dan token) di laporan dan UI.
 - Ditemukan di luar lingkup: katalog menandai Qwen aktif walau `DASHSCOPE_API_KEY` kosong. Pemilik rencana: Claude. Implementasi lintas repo: `viper-engine`
 (inti), `apps/core` (profil, routing model, wiring), `apps/ui` (tampilan).
 

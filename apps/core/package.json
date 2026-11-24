@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "check": "npm run check:distribution && npm run typecheck && npm run lint",
     "lint": "node scripts/check-source.mjs",
-    "test": "node --env-file-if-exists=../../.env --import tsx --test --test-timeout=150000 \"tests/*.test.mjs\"",
+    "test": "node --env-file-if-exists=../../.env --import tsx --test --test-concurrency=4 --test-timeout=150000 \"tests/*.test.mjs\"",
     "check:distribution": "node scripts/verify-distribution.mjs",
     "pack:engine": "node scripts/pack-engine.mjs",
     "db:migrate": "node --env-file-if-exists=../../.env --import tsx src/migrate.ts",
@@ -31,7 +31,7 @@
     "pg": "8.23.1",
     "playwright-core": "^1.65.1",
     "turndown": "^7.2.5",
-    "viper-engine": "file:vendor/viper-engine-0.1.0-a3e3a4e1abbb363b.tgz",
+    "viper-engine": "file:vendor/viper-engine-0.1.0-67d8eb06c5dece40.tgz",
     "yaml": "2.9.1",
     "zod": "4.6.7",
     "typescript": "5.9.3"

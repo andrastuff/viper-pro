@@ -37,3 +37,17 @@ test('built-in profiles: read-only ones never get write tools; names are engine-
     if (profile.name !== 'general') assert.ok(!profile.tools?.some(tool => writes.test(tool)), profile.name);
   }
 });
+
+test('a child run without a pinned model gets its profile tier from the parent model; roots pass through', async () => {
+  const { agentRunModel, subAgentEngineOptions } = await import('../src/agents/run-model.ts');
+  const rows = { 'run-child': { parent_run_id: 'run-root', agent_profile: 'explorer' }, 'run-root': { parent_run_id: null } };
+  const db = { query: async (_sql, [id]) => ({ rows: rows[id] ? [rows[id]] : [] }) };
+  const calls = [];
+  const resolve = async (pinned, runId) => { calls.push([pinned?.model, runId]); return pinned ?? { provider: 'anthropic', model: 'claude-opus-5-5' }; };
+  const pick = agentRunModel(db, resolve, () => [anthropic]);
+  assert.equal((await pick(undefined, 'run-child')).model, 'claude-haiku-5-5', 'explorer = fast = Haiku under an Opus parent');
+  assert.equal((await pick(undefined, 'run-root')).model, 'claude-opus-5-5');
+  assert.equal((await pick({ provider: 'anthropic', model: 'claude-sonnet-5-5' }, 'run-child')).model, 'claude-sonnet-5-5', 'a pinned model is kept on resume');
+  assert.deepEqual(subAgentEngineOptions({}), {}, 'off by default');
+  assert.deepEqual(subAgentEngineOptions({ VIPER_SUB_AGENTS: 'on' }).subAgents.profiles.map(p => p.name), ['explorer', 'tester', 'reviewer', 'general']);
+});

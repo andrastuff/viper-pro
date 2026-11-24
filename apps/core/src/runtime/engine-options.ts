@@ -1,3 +1,4 @@
+import { subAgentEngineOptions } from "../agents/run-model.js";
 import type { EngineHttpOptions, ViperEngineOptions, TrustedScope } from "viper-engine";
 import { parseId, parseMessage } from "viper-engine";
 import type { AppConfig } from "../config/env.js";
@@ -24,6 +25,7 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
     approvalTtlMs: config.approvalTtlMs,
     limits: config.limits,
     userMemory: config.userMemory, budgetProfiles: config.budgetProfiles, toolDiscovery: config.toolDiscovery,
+    ...subAgentEngineOptions(),
     requestTimeoutMs: config.requestTimeoutMs,
     connections: async scope => [{ id: parseId("mcp_connection", osConnectionId(scope)), namespace: "os" }],
     credentials: {

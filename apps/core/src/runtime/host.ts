@@ -1,3 +1,4 @@
+import { agentRunModel } from "../agents/run-model.js";
 import type { EngineHostOptions } from "viper-engine";
 import { assertSchemaReady, createEngineHttpServer, createEngineWorker } from "viper-engine";
 import type { DynamicModelManager } from "../models/dynamic.js";
@@ -115,7 +116,8 @@ export async function startProEngineHost(pool: Pool, options: ProEngineHostOptio
   await assertSchemaReady(pool);
   const preferences = userModelSelection(new AuthStore(pool), options.modelManager);
   const resolve = options.engine.resolveRunModel;
-  const engine = resolve ? { ...options.engine, resolveRunModel: queuedResolver(pool, resolve) } : options.engine;
+  const engine = resolve ? { ...options.engine, resolveRunModel: agentRunModel(pool, queuedResolver(pool, resolve),
+    () => options.modelManager.getCatalog().providers) } : options.engine;
   const worker = createEngineWorker(pool, engine, { ...options.worker, schemaCheck: false });
   const app = createEngineHttpServer(pool, { ...options.http, queuedModel: preferences.current });
   let draining = false;

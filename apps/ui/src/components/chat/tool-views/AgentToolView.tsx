@@ -9,7 +9,8 @@ import { cn } from "@/lib/utils";
 const AGENT_TOOLS = new Set(["agent_spawn", "agent_wait", "agent_status", "agent_cancel"]);
 export const isAgentTool = (tool: ToolActivity) => AGENT_TOOLS.has(tool.name);
 
-interface AgentEntry { readonly id: string; readonly key: string; readonly profile: string; readonly status: string; readonly report?: string }
+interface AgentEntry { readonly id: string; readonly key: string; readonly profile: string; readonly status: string; readonly report?: string;
+  readonly model?: string; readonly tokens?: number }
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -18,7 +19,8 @@ function entry(value: unknown): AgentEntry | undefined {
   const item = record(value);
   if (!item || typeof item.id !== "string") return undefined;
   return { id: item.id, key: String(item.key ?? ""), profile: String(item.profile ?? ""), status: String(item.status ?? ""),
-    ...(typeof item.report === "string" ? { report: item.report } : {}) };
+    ...(typeof item.report === "string" ? { report: item.report } : {}),
+    ...(typeof item.model === "string" ? { model: item.model } : {}), ...(typeof item.tokens === "number" ? { tokens: item.tokens } : {}) };
 }
 function entries(value: unknown): AgentEntry[] {
   return Array.isArray(value) ? value.flatMap((item) => { const found = entry(item); return found ? [found] : []; }) : [];
@@ -69,6 +71,7 @@ export function AgentToolView({ tool }: { readonly tool: ToolActivity }) {
               <span className="font-medium">{agent.profile}</span>
               {agent.key ? <span className="font-mono text-muted-foreground">{agent.key}</span> : null}
               <StatusBadge status={agent.status} />
+              <Usage agent={agent} />
             </div>
             {task ? <p className="line-clamp-3 text-muted-foreground"><span className="font-medium">{t.agents.task}: </span>{task}</p> : null}
             {tool.name === "agent_wait" ? (
@@ -77,7 +80,28 @@ export function AgentToolView({ tool }: { readonly tool: ToolActivity }) {
           </li>
         ))}
       </ul>
+      <TotalUsage agents={agents} />
       {stillRunning > 0 ? <p className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground">{t.agents.stillRunning(stillRunning)}</p> : null}
     </div>
   );
+}
+
+/** Compact token count in the UI language, e.g. "41,6 rb" / "41.6K". */
+export function formatTokens(tokens: number, locale: string): string {
+  return new Intl.NumberFormat(locale === "id" ? "id-ID" : "en-US", { notation: "compact", maximumFractionDigits: 1 }).format(tokens);
+}
+
+function Usage({ agent }: { readonly agent: AgentEntry }) {
+  const { t, locale } = useI18n();
+  if (agent.model === undefined && agent.tokens === undefined) return null;
+  const parts = [agent.model, agent.tokens === undefined ? undefined : t.agents.tokens(formatTokens(agent.tokens, locale))].filter(Boolean);
+  return <span className="text-[11px] text-muted-foreground">{parts.join(" · ")}</span>;
+}
+
+function TotalUsage({ agents }: { readonly agents: readonly AgentEntry[] }) {
+  const { t, locale } = useI18n();
+  const counted = agents.filter((agent) => agent.tokens !== undefined);
+  if (counted.length < 2) return null;
+  const total = counted.reduce((sum, agent) => sum + (agent.tokens ?? 0), 0);
+  return <p className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground">{t.agents.total(formatTokens(total, locale))}</p>;
 }

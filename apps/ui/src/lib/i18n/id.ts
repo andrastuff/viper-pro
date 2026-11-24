@@ -218,6 +218,8 @@ export const id: Dictionary = {
     task: "Tugas",
     noReport: "Tidak ada teks laporan.",
     from: (profile) => `Sub-agent ${profile}`,
+    tokens: (formatted) => `${formatted} token`,
+    total: (formatted) => `Total sub-agent: ${formatted} token`,
     stillRunning: (count) => `Menunggu ${count} sub-agent lagi; jawaban berlanjut setelah selesai.`,
     status: { queued: "Antre", running: "Bekerja", waiting_for_approval: "Perlu persetujuan", waiting_for_input: "Perlu input",
       waiting_for_agents: "Menunggu", completed: "Selesai", partial: "Sebagian", failed: "Gagal", cancelled: "Dibatalkan" },

@@ -218,6 +218,8 @@ export const en: Dictionary = {
     task: "Task",
     noReport: "No report text.",
     from: (profile) => `Sub-agent ${profile}`,
+    tokens: (formatted) => `${formatted} tokens`,
+    total: (formatted) => `Sub-agents used ${formatted} tokens in total`,
     stillRunning: (count) => `Waiting for ${count} more ${count === 1 ? "sub-agent" : "sub-agents"}; the answer continues when they finish.`,
     status: { queued: "Queued", running: "Working", waiting_for_approval: "Needs approval", waiting_for_input: "Needs input",
       waiting_for_agents: "Waiting", completed: "Done", partial: "Partial", failed: "Failed", cancelled: "Cancelled" },

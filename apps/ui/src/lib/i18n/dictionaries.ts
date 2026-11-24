@@ -211,6 +211,8 @@ export interface Dictionary {
     readonly task: string;
     readonly noReport: string;
     readonly from: (profile: string) => string;
+    readonly tokens: (formatted: string) => string;
+    readonly total: (formatted: string) => string;
     readonly stillRunning: (count: number) => string;
     readonly status: Readonly<Record<string, string>>;
   };

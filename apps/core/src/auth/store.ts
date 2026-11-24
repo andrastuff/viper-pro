@@ -86,6 +86,11 @@ export class AuthStore {
     return result.rows[0] ? account(result.rows[0]) : null;
   }
 
+  async byActorId(actorId: string): Promise<Account | null> {
+    const result = await this.pool.query(`SELECT ${ACCOUNT_COLUMNS} FROM viper_pro.accounts a WHERE a.actor_id = $1 AND a.disabled_at IS NULL`, [actorId]);
+    return result.rows[0] ? account(result.rows[0]) : null;
+  }
+
   async setOnboardingStep(accountId: string, step: OnboardingStep): Promise<void> {
     await this.pool.query("UPDATE viper_pro.accounts SET onboarding_step = $2 WHERE id = $1 AND onboarded_at IS NULL", [accountId, step]);
     this.ownerCache = undefined;

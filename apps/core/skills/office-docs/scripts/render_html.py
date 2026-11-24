@@ -122,8 +122,19 @@ def build_html(doc: dict, theme: dict, root: Path) -> str:
 
 
 def find_browser(explicit=None) -> str:
-    for candidate in [explicit, os.environ.get("VIPER_BROWSER_EXECUTABLE"), *BROWSER_CANDIDATES,
-                      *(shutil.which(name) for name in ("msedge", "chromium", "chromium-browser", "google-chrome", "chrome"))]:
+    for candidate in [explicit, os.environ.get("VIPER_BROWSER_EXECUTABLE")]:
+        if candidate and Path(candidate).is_file():
+            return candidate
+    for cache_dir in [Path.home() / "Library/Caches/ms-playwright", Path.home() / ".cache/ms-playwright"]:
+        if cache_dir.is_dir():
+            for p in sorted(cache_dir.glob("chromium-*/chrome-mac*/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"), reverse=True):
+                if p.is_file():
+                    return str(p)
+            for p in sorted(cache_dir.glob("chromium-*/chrome-linux*/chrome"), reverse=True):
+                if p.is_file():
+                    return str(p)
+    for candidate in [*BROWSER_CANDIDATES, "/Applications/Opera.app/Contents/MacOS/Opera",
+                      *(shutil.which(name) for name in ("msedge", "chromium", "chromium-browser", "google-chrome", "chrome", "opera"))]:
         if candidate and Path(candidate).is_file():
             return candidate
     raise RuntimeError("No Chromium-based browser found for PDF printing. Install Edge/Chrome/Chromium or pass 'browser'.")
@@ -131,12 +142,11 @@ def find_browser(explicit=None) -> str:
 
 def print_pdf(html_path: Path, pdf_path: Path, browser=None, timeout=120) -> None:
     exe = find_browser(browser)
-    with tempfile.TemporaryDirectory(prefix="viper-docs-") as profile:
-        command = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-                   "--disable-extensions", "--no-pdf-header-footer", "--print-to-pdf-no-header",
-                   f"--user-data-dir={profile}", f"--print-to-pdf={pdf_path}", html_path.resolve().as_uri()]
-        if pdf_path.exists():
-            pdf_path.unlink()
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    command = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+               "--disable-extensions", "--no-pdf-header-footer", "--print-to-pdf-no-header",
+               f"--print-to-pdf={pdf_path.resolve()}", html_path.resolve().as_uri()]
+    if pdf_path.exists():
+        pdf_path.unlink()
+    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
     if not pdf_path.is_file() or pdf_path.stat().st_size == 0:
         raise RuntimeError(f"Browser did not produce a PDF (exit {result.returncode}): {(result.stderr or '')[-300:]}")

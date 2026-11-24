@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, ChevronDown, Cpu, Sparkles, Zap, AlertCircle } from "lucide-react";
+import { Check, ChevronDown, Cpu, Sparkles, Zap, AlertCircle, Search, X } from "lucide-react";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import type { ModelInfo, ProviderInfo } from "@/lib/viper/types";
 import { cn } from "@/lib/utils";
@@ -82,15 +82,42 @@ function DropdownPanel({
   readonly disabled: boolean;
   readonly onSelect: (provider: string, model: string) => void;
 }) {
+  const [search, setSearch] = React.useState("");
+  const query = search.trim().toLowerCase();
+  const providers = React.useMemo(() => {
+    if (!query) return catalog.providers;
+    return catalog.providers
+      .map(p => ({
+        ...p,
+        models: p.models.filter(m => m.name.toLowerCase().includes(query) || m.id.toLowerCase().includes(query)),
+      }))
+      .filter(p => p.models.length > 0 || p.name.toLowerCase().includes(query));
+  }, [catalog.providers, query]);
+
   return (
     <div className="absolute bottom-full left-0 mb-2 w-80 max-h-96 overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-2xl backdrop-blur-xl z-50">
       <div className="border-b border-border/60 px-3 py-2">
         <h3 className="text-xs font-semibold text-foreground">Model & Provider</h3>
         {error ? <p role="alert" className="mt-1 text-xs text-destructive">{error}</p> : null}
+        <div className="relative mt-2">
+          <Search className="absolute left-2.5 top-2 size-3 text-muted-foreground" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari model..."
+            className="w-full rounded-lg border border-border bg-background/90 py-1 pl-7 pr-6 text-[11px] text-foreground outline-none placeholder:text-muted-foreground focus:border-ring"
+          />
+          {search ? (
+            <button type="button" onClick={() => setSearch("")} className="absolute right-2 top-1.5 text-muted-foreground hover:text-foreground">
+              <X className="size-3" />
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <div className="divide-y divide-border/40 py-1">
-        {catalog.providers.map((provider) => (
+        {providers.map((provider) => (
           <ProviderSection
             key={provider.id}
             provider={provider}

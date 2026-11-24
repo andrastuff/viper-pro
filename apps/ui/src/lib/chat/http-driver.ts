@@ -1,8 +1,6 @@
 import { isViperApiError, type EventStreamItem, type ViperClient } from "@/lib/viper/client";
 import type { ApprovalView, ConversationSnapshot, DurableEvent, RunSnapshot } from "@/lib/viper/types";
-import {
-  approvalFrom, chatError, endError, isTerminalStatus, messagesFromHistory, resolveStreamDelay, TerminalAnswer,
-} from "./http-mapping";
+import { approvalFrom, chatError, endError, isTerminalStatus, messagesFromHistory, resolveStreamDelay, TerminalAnswer } from "./http-mapping";
 import type { HttpDriverOptions } from "./http-driver-options";
 import { ClientToolRunner, withClientActivity } from "./client-tool-runner";
 import { SessionHistory } from "./session-history";
@@ -12,9 +10,8 @@ import { InputQueue, steerRun } from "./steering";
 import { withReconnect } from "./resilience";
 import { beforeActiveTurn, hasContent } from "./timeline";
 import { watchRun, type RunWatchHooks } from "./run-watcher";
-import {
-  BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type ChatDriver, type ChatError, type ConversationSummary, type RunStatus, type SendOptions,
-} from "./types";
+import { isAlwaysAllowEnabled } from "../prefs";
+import { BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type ChatDriver, type ChatError, type ConversationSummary, type RunStatus, type SendOptions } from "./types";
 export type { HttpDriverOptions } from "./http-driver-options";
 type ActiveRun = NonNullable<ConversationSnapshot["activeRun"]>;
 
@@ -58,9 +55,9 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   async send(text: string, options: SendOptions = {}): Promise<void> {
     this.lastOptions = options;
-    if (BUSY_STATUSES.includes(this.getState().status) || text.trim() === "") return;
+    if (BUSY_STATUSES.includes(this.getState().status) || (text.trim() === "" && !options.image)) return;
     this.set({ error: null, status: "running" });
-    this.appendUser(text);
+    this.appendUser(text, options.image);
     try {
       await this.startRun(text, options);
     } catch (error) {
@@ -159,13 +156,13 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.queue.adopt(conversationId);
     this.history.remember(conversationId, text, Date.now(), existing === null);
     const accepted = await withReconnect(() => this.api.startRun(conversationId, text, key, this.getContext(),
-      { ...(options.effort ? { effort: options.effort } : {}), clientTools: this.clientTools?.names ?? [] }), on);
+      { ...(options.effort ? { effort: options.effort } : {}), clientTools: this.clientTools?.names ?? [], ...(options.image ? { image: options.image } : {}) }), on);
     this.beginAssistant();
     this.follow(accepted.runId, accepted.revision);
   }
 
-  private appendUser(text: string): void {
-    this.appendMessage({ id: `local-${this.newId()}`, role: "user", text, streaming: false, tools: [], createdAt: Date.now() });
+  private appendUser(text: string, image?: { data: string; mimeType: string; name?: string }): void {
+    this.appendMessage({ id: `local-${this.newId()}`, role: "user", text, streaming: false, tools: [], createdAt: Date.now(), ...(image ? { image } : {}) });
   }
 
   /** Steering accepted shows as "sent" until the run reads it (AssistantStream.userTurn); refused = false (queue it). */
@@ -243,6 +240,12 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private awaitApproval(view: ApprovalView): void {
     const current = this.approvals.offer(view); // null: already answered here, or no longer open
     if (current === null) return;
+    if (isAlwaysAllowEnabled()) {
+      // decideApproval only takes an approval while waiting for one; no card is shown.
+      this.set({ status: "waiting_for_approval", approval: null });
+      void this.decideApproval("accept");
+      return;
+    }
     this.updateAssistant((m) => ({ ...m, streaming: false }));
     this.set({ status: "waiting_for_approval", approval: approvalFrom(current) });
   }
@@ -289,12 +292,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     setTimeout(() => void this.send(text, this.lastOptions), 0);
   }
   private detach(): void {
-    this.typewriter.cancel();
-    this.live.reset();
-    this.watcher?.abort();
-    this.watcher = null;
-    this.run = null;
-    this.assistantId = null;
-    this.approvals.clear();
+    this.typewriter.cancel(); this.live.reset(); this.watcher?.abort();
+    this.watcher = null; this.run = null; this.assistantId = null; this.approvals.clear();
   }
 }

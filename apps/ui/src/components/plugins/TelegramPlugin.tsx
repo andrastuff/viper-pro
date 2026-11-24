@@ -9,17 +9,9 @@ import { looksLikeBotToken, telegramApi, type Pairing, type TelegramStatus } fro
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { telegramLabels, type TelegramLabels } from "./telegram-labels";
+import { TelegramLogo } from "./BrandIcons";
 
 type Connected = Extract<TelegramStatus, { connected: true }>;
-
-/** Telegram paper-plane mark (lucide has no brand icons). */
-function TelegramIcon({ className }: { readonly className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className={className} fill="currentColor">
-      <path d="M21.9 4.3 18.6 19.9c-.2 1.1-.9 1.4-1.8.9l-5-3.7-2.4 2.3c-.3.3-.5.5-1 .5l.4-5.1 9.2-8.3c.4-.4-.1-.6-.6-.2L6 13.5 1.1 12c-1.1-.3-1.1-1.1.2-1.6L20.5 3c.9-.3 1.7.2 1.4 1.3Z" />
-    </svg>
-  );
-}
 
 /** Plugins → "Saluran chat" → Telegram: one card; the dialog is the connect wizard or the manage view. */
 export function TelegramPlugin() {
@@ -68,8 +60,8 @@ function TelegramCard({ status, l, onOpen }: { readonly status: TelegramStatus; 
   return (
     <button type="button" onClick={onOpen} disabled={!status.connected && !status.enabled} aria-label={`${l.name}: ${cardLine(status, l)}`}
       className="group flex w-full items-center gap-3 rounded-2xl border border-border/70 p-3 text-left transition-colors hover:border-input hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15 disabled:opacity-60">
-      <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
-        <TelegramIcon className="size-5" />
+      <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-background shadow-xs ring-1 ring-border/60">
+        <TelegramLogo className="size-7" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold">{l.name}</span>
@@ -182,8 +174,8 @@ function PairStep({ status, l, onChange }: { readonly status: Connected; readonl
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-muted/30 p-4">
         <div className="flex items-center gap-2.5">
-          <span className="flex size-8 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
-            <TelegramIcon className="size-4" />
+          <span className="flex size-8 items-center justify-center rounded-xl bg-background shadow-xs ring-1 ring-border/60">
+            <TelegramLogo className="size-5" />
           </span>
           <div>
             <div className="text-sm font-medium text-foreground">@{status.bot.username}</div>
@@ -212,7 +204,7 @@ function PairStep({ status, l, onChange }: { readonly status: Connected; readonl
                 </div>
               ) : (
                 <Button type="button" className="h-10 rounded-full px-5 text-xs font-medium" onClick={() => void link()}>
-                  <TelegramIcon className="size-4" />{pairing ? l.newLink : l.openTelegram}
+                  <TelegramLogo className="size-4 shrink-0 mr-1.5" />{pairing ? l.newLink : l.openTelegram}
                 </Button>
               )}
             </div>
@@ -245,8 +237,8 @@ function ManageView({ status, l, onChange }: { readonly status: Connected; reado
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-muted/30 p-4">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
-            <TelegramIcon className="size-4" />
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-background shadow-xs ring-1 ring-border/60">
+            <TelegramLogo className="size-6 shrink-0" />
           </span>
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-foreground">@{status.bot.username}</div>

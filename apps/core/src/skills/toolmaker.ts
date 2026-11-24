@@ -7,10 +7,23 @@ import { sanitizeSkillName } from "./frontmatter.js";
 import type { SkillLoader } from "./loader.js";
 
 export const BUILTIN_SKILLS = new Set([
+  "architecture-diagram",
+  "arxiv",
+  "claude-code",
+  "codebase-inspection",
+  "codex",
+  "computer-use",
+  "document-to-action-items",
+  "grounded-citations",
+  "kaggle-competitions",
   "narrated-slideshow",
   "office-docs",
   "postgres-doctor",
   "python-data-plotter",
+  "sdlc-review",
+  "simplify-code",
+  "systematic-debugging",
+  "test-driven-development",
 ]);
 
 const ALLOWED_RUNTIMES: Readonly<Record<string, string>> = {
@@ -204,4 +217,57 @@ export async function commitSkillProposal(skillsDir: string, proposal: SkillProp
     scripts: loaded.scripts.map((s) => s.relativePath),
     message: `Skill '${name}' berhasil dipasang ke Katalog Skill Viper Pro.`,
   };
+}
+
+export interface SkillPatchInput {
+  readonly skill: string;
+  readonly pitfall?: string | undefined;
+  readonly rule?: string | undefined;
+  readonly procedure?: string | undefined;
+  readonly file?: { readonly path: string; readonly content: string } | undefined;
+  readonly explanation?: string | undefined;
+}
+
+function applyMarkdownPatch(content: string, input: SkillPatchInput): string {
+  let res = content;
+  if (input.rule) {
+    const heading = /## Rules/i;
+    res = heading.test(res) ? res.replace(heading, `## Rules\n- ${input.rule.trim()}`) : `${res}\n\n## Rules\n- ${input.rule.trim()}`;
+  }
+  if (input.pitfall) {
+    const heading = /## Pitfalls/i;
+    res = heading.test(res) ? res.replace(heading, `## Pitfalls\n- ${input.pitfall.trim()}`) : `${res}\n\n## Pitfalls\n- ${input.pitfall.trim()}`;
+  }
+  if (input.procedure) {
+    const heading = /## Procedure/i;
+    res = heading.test(res) ? res.replace(heading, `## Procedure\n${input.procedure.trim()}`) : `${res}\n\n## Procedure\n${input.procedure.trim()}`;
+  }
+  return res;
+}
+
+export async function patchSkill(skillsDir: string, input: SkillPatchInput, loader: SkillLoader) {
+  const name = sanitizeSkillName(input.skill);
+  const targetDir = path.resolve(skillsDir, name);
+  const skillMdPath = path.join(targetDir, "SKILL.md");
+  await fs.access(skillMdPath);
+
+  if (input.file) {
+    const normalized = path.normalize(input.file.path).replace(/\\/g, "/");
+    if (isPathTraversal(normalized)) throw new Error(`Invalid file path: ${input.file.path}`);
+    const filePath = path.resolve(targetDir, normalized);
+    if (!filePath.startsWith(targetDir + path.sep)) throw new Error("Path resolved outside skill directory");
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.writeFile(filePath, input.file.content, "utf8");
+  }
+
+  if (input.pitfall || input.rule || input.procedure) {
+    const existing = await fs.readFile(skillMdPath, "utf8");
+    const updated = applyMarkdownPatch(existing, input);
+    await fs.writeFile(skillMdPath, updated, "utf8");
+  }
+
+  await loader.refresh();
+  const fileNotice = input.file ? ` · Skill '${name}' written (${input.file.path})` : "";
+  const review = `💾 Self-improvement review: Skill '${name}' patched${fileNotice}`;
+  return { ok: true, patched: true, name, review, message: review, explanation: input.explanation };
 }

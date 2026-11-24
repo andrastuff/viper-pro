@@ -40,6 +40,7 @@ export interface OsSuiteOptions { readonly workspaceRoot?: string; readonly skil
   readonly history?: ConversationHistoryReader;
   readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService;
   readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord; readonly claims?: WorkClaims;
+  readonly telegram?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
 function withImage(result: ReturnType<typeof formatted>, image: AttachedImage) {
   if (!image.blocks.length && !image.note) return result;
@@ -95,19 +96,28 @@ function artifactPublisher(options: OsSuiteOptions): ArtifactPublisher | undefin
   if (!context || !signer) return undefined;
   return relPath => publishArtifact(signer, { workspaceId: context.workspace.id, actorId: context.scope.actorId, root: context.workspaceRoot }, relPath);
 }
-function registerExtensions(server: McpServer, options: OsSuiteOptions) {
-  const publish = artifactPublisher(options);
+function registerDomainTools(server: McpServer, options: OsSuiteOptions, publish?: ArtifactPublisher) {
   if (publish) registerArtifactTools(server, publish);
   if (options.skills) registerSkillTools(server, options.skills, options.requireDocker, publish, options.onReloadMcp);
   if (options.python?.runtime.config.enabled) registerPythonTools(server, options.python);
   if (options.jobs) registerJobTools(server, options.jobs);
-  if (options.procedures) registerProcedureTools(server, options.procedures, options.scope);
+}
+
+function registerWorkspaceAndSystemTools(server: McpServer, options: OsSuiteOptions) {
+  const scope = options.workspaceContext?.scope ?? options.scope;
+  if (options.procedures) registerProcedureTools(server, options.procedures, scope);
   if (options.workspaces && options.workspaceContext) registerWorkspaceTools(server, options.workspaces, options.workspaceContext.scope, options.workspaceContext.workspace.id, options.workspaceContext.workspaceRoot);
+  if (options.telegram) options.telegram.registerMcp(server, scope);
+  if (options.claims) registerClaimTools(server, options.claims);
+}
+
+function registerExtensions(server: McpServer, options: OsSuiteOptions) {
+  registerDomainTools(server, options, artifactPublisher(options));
+  registerWorkspaceAndSystemTools(server, options);
   registerEvolution(server, options);
   registerStatus(server, options);
   registerHistory(server, options);
   registerMcpReloadTool(server, options);
-  if (options.claims) registerClaimTools(server, options.claims);
 }
 function registerMcpReloadTool(server: McpServer, options: OsSuiteOptions) {
   server.registerTool("os_mcp_reload", {

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Brain, Cpu, Database, Monitor, Moon, Palette, Sun } from "lucide-react";
+import { Brain, Cpu, Database, Monitor, Moon, Palette, ShieldCheck, Sun, Zap } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n, type Locale } from "@/lib/i18n";
 import { updatePrefs, usePrefs, type Theme } from "@/lib/prefs";
@@ -57,7 +57,7 @@ function Segmented<T extends string>({ value, options, onChange, label }: {
 /** Theme and interface language (stored per browser). */
 export function GeneralSection() {
   const { t, locale } = useI18n();
-  const { theme, autoContinue } = usePrefs();
+  const { theme, autoContinue, approvalMode } = usePrefs();
   const themes: { value: Theme; label: string; icon: React.ReactNode }[] = [
     { value: "system", label: t.settings.themeSystem, icon: <Monitor className="size-3.5" /> },
     { value: "light", label: t.settings.themeLight, icon: <Sun className="size-3.5" /> },
@@ -76,6 +76,17 @@ export function GeneralSection() {
       </Row>
       <Row label={t.settings.autoContinue}>
         <Segmented label={t.settings.autoContinue} value={continueValue} options={continues} onChange={(value) => updatePrefs({ autoContinue: Number(value) })} />
+      </Row>
+      <Row label={t.approval.title} description={t.approval.modeAskDesc}>
+        <Segmented
+          label={t.approval.title}
+          value={approvalMode}
+          options={[
+            { value: "ask", label: t.approval.modeAsk, icon: <ShieldCheck className="size-3.5 text-amber-500" /> },
+            { value: "always_allow", label: t.approval.modeAlwaysAllow, icon: <Zap className="size-3.5 text-[var(--brand-viper)]" /> },
+          ]}
+          onChange={(value) => updatePrefs({ approvalMode: value })}
+        />
       </Row>
     </SettingsCard>
   );

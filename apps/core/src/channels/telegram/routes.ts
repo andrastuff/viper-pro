@@ -11,7 +11,10 @@ import type { BotSupervisor } from "./supervisor.js";
  * chat. Changes need a browser session; an API token (including the gateway's own) may only read the status.
  */
 export const TELEGRAM_BASE = "/api/pro/integrations/telegram";
-const connectBody = z.object({ botToken: z.string().trim().regex(BOT_TOKEN, "Token bot tidak valid (format 123456:ABC...)") }).strict();
+const connectBody = z.object({
+  botToken: z.string().trim().regex(BOT_TOKEN, "Token bot tidak valid (format 123456:ABC...)"),
+  allowedUsers: z.array(z.number().int().positive()).optional(),
+}).strict();
 
 export interface TelegramRouteDeps {
   readonly store: Pick<AuthStore, "identify">;
@@ -55,7 +58,7 @@ export function registerTelegramRoutes(app: FastifyInstance, deps: TelegramRoute
     const admin = deps.adminFor(body.data.botToken);
     const me = await admin.me();
     await admin.deleteWebhook(); // polling cannot run while a webhook is set
-    await deps.connections.connect(account.id, body.data.botToken, { id: me.id, username: me.username });
+    await deps.connections.connect(account.id, body.data.botToken, { id: me.id, username: me.username }, body.data.allowedUsers);
     await deps.supervisor.start(account.id);
     return view(account);
   }));
@@ -82,5 +85,6 @@ export async function status(deps: Pick<TelegramRouteDeps, "connections" | "supe
   const bot = deps.supervisor.status(accountId);
   return { enabled, connected: true as const, bot: connection.bot, connectedAt: connection.connectedAt,
     chat: connection.chat ? { username: connection.chat.username, pairedAt: connection.chat.pairedAt } : null,
+    allowedUsers: connection.allowedUsers ?? [],
     paused: await deps.supervisor.paused(accountId), state: bot.state, lastError: bot.lastError };
 }

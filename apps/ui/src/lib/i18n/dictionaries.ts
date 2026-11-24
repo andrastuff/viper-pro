@@ -103,6 +103,11 @@ export interface Dictionary {
     readonly title: string;
     readonly accept: string;
     readonly reject: string;
+    readonly alwaysAllow: string;
+    readonly modeAsk: string;
+    readonly modeAlwaysAllow: string;
+    readonly modeAskDesc: string;
+    readonly modeAlwaysAllowDesc: string;
     readonly expired: string;
     readonly showJson: string;
     readonly hideJson: string;

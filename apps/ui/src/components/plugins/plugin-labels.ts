@@ -1,5 +1,5 @@
-import { CalendarDays, Contact, HardDrive, Mail, type LucideIcon } from "lucide-react";
 import type { GoogleService } from "@/lib/plugins/google-api";
+import { GmailIcon, GoogleCalendarIcon, GoogleContactsIcon, GoogleDriveIcon } from "./BrandIcons";
 
 /** Texts of Settings → Plugins (kept here, not in the shared dictionaries, while that area is still moving). */
 const id = {
@@ -62,9 +62,9 @@ const en: PluginLabels = {
 
 export const pluginLabels = (locale: string): PluginLabels => (locale === "en" ? en : id);
 
-export const SERVICE_ICONS: Record<GoogleService, { icon: LucideIcon; tint: string }> = {
-  gmail: { icon: Mail, tint: "bg-red-500/10 text-red-600 dark:text-red-400" },
-  calendar: { icon: CalendarDays, tint: "bg-blue-500/10 text-blue-600 dark:text-blue-400" },
-  contacts: { icon: Contact, tint: "bg-sky-500/10 text-sky-600 dark:text-sky-400" },
-  drive: { icon: HardDrive, tint: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
+export const SERVICE_ICONS: Record<GoogleService, { icon: React.ComponentType<{ readonly className?: string }>; tint: string }> = {
+  gmail: { icon: GmailIcon, tint: "bg-background ring-1 ring-border/60 shadow-xs" },
+  calendar: { icon: GoogleCalendarIcon, tint: "bg-background ring-1 ring-border/60 shadow-xs" },
+  contacts: { icon: GoogleContactsIcon, tint: "bg-background ring-1 ring-border/60 shadow-xs" },
+  drive: { icon: GoogleDriveIcon, tint: "bg-background ring-1 ring-border/60 shadow-xs" },
 };

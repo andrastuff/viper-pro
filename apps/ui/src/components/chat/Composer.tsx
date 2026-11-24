@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Paperclip, Square, X } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { usePrefs } from "@/lib/prefs";
@@ -9,9 +9,13 @@ import { BUSY_STATUSES } from "@/lib/chat/types";
 import { cn } from "@/lib/utils";
 import { EffortPicker } from "./EffortPicker";
 import { ModelPicker } from "./ModelPicker";
+import { ApprovalModePicker } from "./ApprovalModePicker";
 import { isMultiModelEnabled } from "@/lib/edition";
 import { QueuedInputs, WorkingStrip } from "./QueuedInputs";
 import { useDraft } from "./use-draft";
+import { useImageAttachment, type AttachedImage } from "./use-image-attachment";
+import { SlashCommandPopup } from "./SlashCommandPopup";
+import { useSlashCommands } from "./use-slash-commands";
 
 const MAX_HEIGHT = 200;
 const MAX_DRAFT = 2000;
@@ -47,66 +51,144 @@ function submitMessage(
   setText: (v: string) => void,
   status: { answering: boolean; busy: boolean },
   effort: "low" | "medium" | "high",
+  attachment: AttachedImage | null,
+  removeAttachment: () => void,
 ) {
   const value = text.trim();
-  if (value === "") return;
+  if (value === "" && !attachment) return;
   setText("");
+  const imagePayload = attachment ? { data: attachment.base64, mimeType: attachment.mimeType, name: attachment.name } : undefined;
+  removeAttachment();
   if (status.answering) void driver.answerInput(value);
-  else if (status.busy) void driver.steer(value, { effort });
-  else void driver.send(value, { effort });
+  else if (status.busy) void driver.steer(value, { effort, image: imagePayload });
+  else void driver.send(value, { effort, image: imagePayload });
 }
 
-function ComposerPillBar({ disabled, canSend, queueOnly }: { readonly disabled: boolean; readonly canSend: boolean; readonly queueOnly: boolean }) {
+function ComposerPillBar({
+  disabled,
+  canSend,
+  queueOnly,
+  onAttach,
+}: {
+  readonly disabled: boolean;
+  readonly canSend: boolean;
+  readonly queueOnly: boolean;
+  readonly onAttach: () => void;
+}) {
   const showMulti = isMultiModelEnabled();
   return (
     <div className="mt-1.5 flex items-center justify-between gap-2">
       <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onAttach}
+          aria-label="Lampirkan gambar"
+          title="Lampirkan gambar (PNG, JPG, WebP, GIF)"
+          className="flex size-7 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          <Paperclip className="size-3.5" />
+        </button>
         {showMulti ? <ModelPicker disabled={disabled} /> : null}
         <EffortPicker disabled={disabled} />
+        <ApprovalModePicker disabled={disabled} />
       </div>
       <SendOrStop canSend={canSend} queueOnly={queueOnly} />
     </div>
   );
 }
 
+function AttachmentPreview({ attachment, onRemove }: { readonly attachment: AttachedImage; readonly onRemove: () => void }) {
+  return (
+    <div className="mb-2 flex items-center gap-2 rounded-xl border border-border/80 bg-muted/60 p-1.5 pr-2.5 max-w-xs">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={attachment.previewUrl} alt={attachment.name} className="size-10 rounded-lg object-cover ring-1 ring-border/50" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-medium text-foreground">{attachment.name}</p>
+        <p className="text-[10px] text-muted-foreground">{Math.round(attachment.size / 1024)} KB</p>
+      </div>
+      <button type="button" onClick={onRemove} aria-label="Hapus lampiran"
+        className="flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground">
+        <X className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function composerStyle(isDragging: boolean, busy: boolean, compact: boolean): string {
+  const border = isDragging ? "border-dashed border-[var(--brand-viper)] bg-[var(--brand-viper)]/5" : busy ? "border-[var(--brand-viper)]/35" : "border-border";
+  const padding = compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3";
+  return cn("flex w-full flex-col rounded-3xl border bg-background shadow-sm transition-colors focus-within:border-ring/60", border, padding);
+}
+
+function useComposerFlags(status: string, canSteer?: boolean) {
+  const answering = status === "waiting_for_input";
+  const busy = BUSY_STATUSES.includes(status as (typeof BUSY_STATUSES)[number]) && !answering;
+  const queueOnly = canSteer === false || status === "waiting_for_approval";
+  return { answering, busy, queueOnly };
+}
+
 /**
- * Message box: grows with the text (Shift+Enter = new line, Enter = send, IME-safe), mode picker on the
- * left, send/stop on the right. While Viper asks a question, the same box answers it. While Viper works the
- * box stays open: Enter steers the run (or queues the message when the host cannot steer) and Stop cancels.
- * The unsent draft survives a reload.
+ * Message box: grows with text, image attachment/paste support, mode picker on left, send/stop on right.
  */
 export function Composer({ compact = false }: { readonly compact?: boolean }) {
   const { state, driver } = useChat();
   const { t } = useI18n();
-  const { effort } = usePrefs();
+  const { effort, approvalMode } = usePrefs();
   const [text, setText] = React.useState("");
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
+  const {
+    attachment, isDragging, fileInputRef,
+    handlePaste, handleDrop, handleDragOver, handleDragLeave,
+    removeAttachment, openFilePicker, onFileInputChange,
+  } = useImageAttachment();
+
   useDrafts(setText, inputRef);
   useDraft(state.conversationId, text, setText);
   useAutosize(inputRef, text);
 
-  const answering = state.status === "waiting_for_input";
-  const busy = BUSY_STATUSES.includes(state.status) && !answering;
-  const queueOnly = state.canSteer === false || state.status === "waiting_for_approval";
+  const slash = useSlashCommands({ text, setText, effort, approvalMode });
+  const { answering, busy, queueOnly } = useComposerFlags(state.status, state.canSteer);
   const placeholder = placeholderFor(answering, busy, queueOnly, t.composer);
-  const submit = () => submitMessage(driver, text, setText, { answering, busy }, effort);
+  const canSend = text.trim() !== "" || Boolean(attachment);
+  const submit = () => {
+    if (slash.tryExecuteExact(text)) return;
+    submitMessage(driver, text, setText, { answering, busy }, effort, attachment, removeAttachment);
+  };
 
   return (
     <div className="w-full">
       <QueuedInputs compact={compact} />
-      <form onSubmit={(event) => { event.preventDefault(); submit(); }}
-        className={cn("flex w-full flex-col rounded-3xl border bg-background shadow-sm transition-colors focus-within:border-ring/60",
-          busy ? "border-[var(--brand-viper)]/35" : "border-border", compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3")}>
-        <WorkingStrip queueOnly={queueOnly} />
-        <label htmlFor="viper-composer" className="sr-only">{placeholder}</label>
-        <textarea id="viper-composer" ref={inputRef} rows={1} value={text} placeholder={placeholder}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => onKeyDownHandler(event, text, submit, state.messages, setText)}
-          className={cn("w-full resize-none bg-transparent px-1.5 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60",
-            compact ? "text-sm leading-6" : "text-[15px] leading-6")}
-          style={{ maxHeight: MAX_HEIGHT }} />
-        <ComposerPillBar disabled={busy || answering} canSend={text.trim() !== ""} queueOnly={queueOnly} />
-      </form>
+      <div className="relative">
+        {slash.isOpen ? (
+          <SlashCommandPopup
+            commands={slash.matchingCommands}
+            selectedIndex={slash.selectedIndex}
+            onSelect={slash.executeCommand}
+            onHover={slash.setSelectedIndex}
+          />
+        ) : null}
+        <form
+          onSubmit={(e) => { e.preventDefault(); submit(); }}
+          onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
+          className={composerStyle(isDragging, busy, compact)}
+        >
+          <WorkingStrip queueOnly={queueOnly} />
+          <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={onFileInputChange} className="hidden" />
+          {attachment ? <AttachmentPreview attachment={attachment} onRemove={removeAttachment} /> : null}
+          <label htmlFor="viper-composer" className="sr-only">{placeholder}</label>
+          <textarea
+            id="viper-composer" ref={inputRef} rows={1} value={text} placeholder={placeholder}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (!slash.handleSlashKeyDown(e)) onKeyDownHandler(e, text, submit, state.messages, setText); }}
+            onPaste={handlePaste}
+            className={cn("w-full resize-none bg-transparent px-1.5 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60",
+              compact ? "text-sm leading-6" : "text-[15px] leading-6")}
+            style={{ maxHeight: MAX_HEIGHT }}
+          />
+          <ComposerPillBar disabled={busy || answering} canSend={canSend} queueOnly={queueOnly} onAttach={openFilePicker} />
+        </form>
+      </div>
       <p className={cn("mt-1.5 text-center text-xs text-muted-foreground", compact && "sr-only")}>{t.composer.disclaimer}</p>
     </div>
   );
@@ -144,10 +226,6 @@ function SendOrStop({ canSend, queueOnly }: { readonly canSend: boolean; readonl
   );
 }
 
-/**
- * Text that arrives from outside the box: `?prompt=` from landing examples (pre-fill only: a link must never
- * send a message on the user's behalf) and fillComposer() from starter questions.
- */
 function useDrafts(setText: (text: string) => void, inputRef: React.RefObject<HTMLTextAreaElement | null>) {
   React.useEffect(() => {
     const put = (value: string) => requestAnimationFrame(() => {

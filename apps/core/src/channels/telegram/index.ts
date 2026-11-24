@@ -1,4 +1,6 @@
 import type { FastifyInstance } from "fastify";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { TrustedScope } from "viper-engine";
 import { createEngineClient } from "viper-engine";
 import type { SecretBox } from "../../auth/crypto.js";
 import type { AuthStore } from "../../auth/store.js";
@@ -7,6 +9,9 @@ import { TelegramConnections } from "./connections.js";
 import { registerTelegramRoutes } from "./routes.js";
 import { BotSupervisor } from "./supervisor.js";
 import { parseAutoContinue } from "../continue.js";
+import { registerTelegramTools } from "./mcp.js";
+
+export { registerTelegramTools } from "./mcp.js";
 
 /**
  * Wiring for core (PLAN-CHANNELS step 2). Call once at startup after the HTTP server listens:
@@ -31,5 +36,7 @@ export function createTelegramChannel(options: {
     connections, supervisor,
     register: (app: FastifyInstance) => registerTelegramRoutes(app, { store: options.store, connections, supervisor,
       adminFor: token => new TelegramApi(token), ...(options.channelsEnabled ? { channelsEnabled: options.channelsEnabled } : {}) }),
+    registerMcp: (server: McpServer, scope?: TrustedScope) => registerTelegramTools(server,
+      { connections, supervisor, store: options.store, ...(options.channelsEnabled ? { channelsEnabled: options.channelsEnabled } : {}) }, scope),
   };
 }

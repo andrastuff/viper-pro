@@ -79,6 +79,7 @@ export interface ChatMessage {
   /** Ordered steps (assistant only). Absent = show `tools` in order (mock/older data). */
   readonly timeline?: readonly TimelineEntry[];
   readonly activity?: RunActivity;
+  readonly image?: { readonly data: string; readonly mimeType: string; readonly name?: string };
 }
 
 /** A write action waiting for the user: show tool, summary and arguments, then Accept/Reject. */
@@ -109,6 +110,7 @@ export interface ChatError {
 
 export interface SendOptions {
   readonly effort?: "low" | "medium" | "high";
+  readonly image?: { readonly data: string; readonly mimeType: string; readonly name?: string };
 }
 
 export interface ConversationSummary {

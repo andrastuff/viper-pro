@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "viper": {
+      "command": "node",
+      "args": [
+        "scripts/mcp-stdio.mjs"
+      ]
+    }
+  }
+}

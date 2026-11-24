@@ -17,6 +17,13 @@ export function PluginsButton() {
   const { locale } = useI18n();
   const l = pluginLabels(locale);
   const [open, setOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    const handler = () => setOpen(true);
+    window.addEventListener("viper:open-plugins", handler);
+    return () => window.removeEventListener("viper:open-plugins", handler);
+  }, []);
+
   if (!standaloneAuth()) return null;
 
   return (

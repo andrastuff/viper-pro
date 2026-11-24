@@ -12,11 +12,13 @@ export interface EngineAdaptersOptions {
   readonly osMcpToken: string;
   readonly credentialForScope?: (scope: TrustedScope) => string;
   readonly activeModel?: () => { readonly provider: string; readonly model: string };
+  readonly getTelegramStatus?: (scope?: TrustedScope) => Promise<string | undefined>;
 }
-export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel }: EngineAdaptersOptions) {
+export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel, getTelegramStatus }: EngineAdaptersOptions) {
   const readOnly = new Set(OS_TOOLS_DEFINITIONS.filter(tool => tool.annotations?.readOnlyHint).map(tool => tool.name));
   readOnly.add("skill_list"); readOnly.add("skill_read"); readOnly.add("viper_status"); readOnly.add("os_mcp_reload");
   readOnly.add("python_environment_info"); readOnly.add("job_status"); readOnly.add("job_list");
+  readOnly.add("telegram_channel_status");
   for (const name of ["procedure_search", "procedure_read", "procedure_proposals", "procedure_outcome", "procedure_runs", "procedure_proposal_read"]) readOnly.add(name);
   for (const name of ["workspace_list", "progress_read", "progress_list", "evolution_list", "evolution_read"]) readOnly.add(name);
   for (const name of ["conversation_recent", "conversation_search", "conversation_read"]) readOnly.add(name);
@@ -35,8 +37,11 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
       return { kind: "streamable_http", url: osMcpUrl };
     },
     policy: { decide: (tool, call) => decideProTool(config, readOnly, tool.definition.ref.name, call?.arguments['tool'], requestsRendering(call?.arguments)) },
-    instructions: async () => [parseMessage({ id: "viper-pro-instructions", role: "system",
-      content: [{ type: "text", text: createProInstructions(config.autonomyLevel, activeModel?.()) }] })],
+    instructions: async (scope) => {
+      const liveTelegram = getTelegramStatus ? await getTelegramStatus(scope).catch(() => undefined) : undefined;
+      return [parseMessage({ id: "viper-pro-instructions", role: "system",
+        content: [{ type: "text", text: createProInstructions(config.autonomyLevel, activeModel?.(), liveTelegram) }] })];
+    },
     context: {
       windowTokens: 200000,
       maxInputBytes: 8388608,
@@ -45,7 +50,10 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
       recentTurns: 4,
     },
     onEvent: event => {
-      if (event.type === "run_stopped") console.log(JSON.stringify({ event: "pro_run_stopped", status: event.status, reason: event.reason }));
+      if (event.type === "run_stopped") {
+        const failure = "modelFailure" in event ? (event as { modelFailure?: unknown }).modelFailure : undefined;
+        console.log(JSON.stringify({ event: "pro_run_stopped", status: event.status, reason: event.reason, ...(failure ? { failure } : {}) }));
+      }
     },
   };
   return options;

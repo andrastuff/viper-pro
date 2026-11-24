@@ -21,6 +21,7 @@ import { IconButton, Sidebar } from "./Sidebar";
 import { Thread } from "./Thread";
 import { ArtifactPanel } from "./ArtifactPanel";
 import { SkillsDialog } from "./SkillsDialog";
+import { SystemStatusDialog } from "./SystemStatusDialog";
 
 export interface ChatScreenProps {
   /** `page` = full page (/chat), `embed` = narrow panel inside another app (/embed). */
@@ -119,6 +120,60 @@ function useChatKeyboardShortcuts(
   }, [status, driver, setSidebarOpen]);
 }
 
+function useChatEvents(handlers: {
+  newChat: () => void;
+  setStatusOpen: (v: boolean) => void;
+  setSkillsOpen: (v: boolean) => void;
+  setSettingsOpen: (v: boolean) => void;
+}) {
+  React.useEffect(() => {
+    const onNew = () => handlers.newChat();
+    const onStatus = () => handlers.setStatusOpen(true);
+    const onSkills = () => handlers.setSkillsOpen(true);
+    const onSettings = () => handlers.setSettingsOpen(true);
+    window.addEventListener("viper:new-chat", onNew);
+    window.addEventListener("viper:open-status", onStatus);
+    window.addEventListener("viper:open-skills", onSkills);
+    window.addEventListener("viper:open-settings", onSettings);
+    return () => {
+      window.removeEventListener("viper:new-chat", onNew);
+      window.removeEventListener("viper:open-status", onStatus);
+      window.removeEventListener("viper:open-skills", onSkills);
+      window.removeEventListener("viper:open-settings", onSettings);
+    };
+  }, [handlers]);
+}
+
+function PageHeader({
+  sidebarOpen,
+  onOpenSidebar,
+  onNewChat,
+  onToggleArtifacts,
+  t,
+}: {
+  readonly sidebarOpen: boolean;
+  readonly onOpenSidebar: () => void;
+  readonly onNewChat: () => void;
+  readonly onToggleArtifacts: () => void;
+  readonly t: ReturnType<typeof useI18n>["t"];
+}) {
+  return (
+    <header className="flex h-14 shrink-0 items-center justify-between gap-1 px-2">
+      <div className="flex items-center gap-1">
+        {!sidebarOpen ? (
+          <>
+            <IconButton label={t.nav.toggleSidebar} onClick={onOpenSidebar}><PanelLeftOpen /></IconButton>
+            <IconButton label={t.nav.newChat} onClick={onNewChat}><SquarePen /></IconButton>
+          </>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-1">
+        <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts}><Layers /></IconButton>
+      </div>
+    </header>
+  );
+}
+
 function PageLayout() {
   const { state, driver } = useChat();
   const { t } = useI18n();
@@ -126,22 +181,26 @@ function PageLayout() {
   const onSuggestion = useSuggestion();
   const desktop = React.useSyncExternalStore(subscribeDesktop, isDesktop, () => true);
   const [override, setSidebarOpen] = React.useState<boolean | null>(null);
-  const sidebarOpen = override ?? desktop; // open on desktop, closed on phones until the user decides
+  const sidebarOpen = override ?? desktop;
   const [artifactsOpen, setArtifactsOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [skillsOpen, setSkillsOpen] = React.useState(false);
+  const [statusOpen, setStatusOpen] = React.useState(false);
   const isMobile = () => !isDesktop();
 
   useChatKeyboardShortcuts(state.status, driver, setSidebarOpen);
 
-  const newChat = () => {
+  const newChat = React.useCallback(() => {
     try { localStorage.removeItem("viper:last_conversation_id"); } catch {}
     driver.reset();
     router.push("/chat");
     if (isMobile()) setSidebarOpen(false);
-  };
+  }, [driver, router]);
+
+  useChatEvents({ newChat, setStatusOpen, setSkillsOpen, setSettingsOpen });
+
   const select = (id: string) => {
-    router.push(`/chat/${encodeURIComponent(id)}`); // OpenFromUrl opens it (once)
+    router.push(`/chat/${encodeURIComponent(id)}`);
     if (isMobile()) setSidebarOpen(false);
   };
 
@@ -152,21 +211,13 @@ function PageLayout() {
         onOpenSettings={() => { setSettingsOpen(true); if (isMobile()) setSidebarOpen(false); }}
         onOpenSkills={() => { setSkillsOpen(true); if (isMobile()) setSidebarOpen(false); }} />
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-1 px-2">
-          <div className="flex items-center gap-1">
-            {!sidebarOpen ? (
-              <>
-                <IconButton label={t.nav.toggleSidebar} onClick={() => setSidebarOpen(true)}><PanelLeftOpen /></IconButton>
-                <IconButton label={t.nav.newChat} onClick={newChat}><SquarePen /></IconButton>
-              </>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-1">
-            <IconButton label={t.artifacts.toggle} onClick={() => setArtifactsOpen(!artifactsOpen)}>
-              <Layers />
-            </IconButton>
-          </div>
-        </header>
+        <PageHeader
+          sidebarOpen={sidebarOpen}
+          onOpenSidebar={() => setSidebarOpen(true)}
+          onNewChat={newChat}
+          onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)}
+          t={t}
+        />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <div className="flex flex-1 flex-col min-w-0">
             <Thread onSuggestion={onSuggestion} />
@@ -177,6 +228,7 @@ function PageLayout() {
       </main>
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <SkillsDialog open={skillsOpen} onClose={() => setSkillsOpen(false)} onRunSkill={(prompt) => fillComposer(prompt)} />
+      <SystemStatusDialog open={statusOpen} onClose={() => setStatusOpen(false)} onNewChat={newChat} />
       <RiskAcknowledgementGate />
     </div>
   );

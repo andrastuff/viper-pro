@@ -4,6 +4,7 @@ import * as React from "react";
 import { ChevronDown, Gauge, Sparkles, Zap } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { updatePrefs, usePrefs, type Effort } from "@/lib/prefs";
+import { useModelConfig } from "@/lib/chat/use-model-config";
 import { Menu, MenuItem, MenuLabel } from "@/components/ui/menu";
 
 const ICONS: Record<Effort, React.ReactNode> = { low: <Zap />, medium: <Gauge />, high: <Sparkles /> };
@@ -12,7 +13,13 @@ const ICONS: Record<Effort, React.ReactNode> = { low: <Zap />, medium: <Gauge />
 export function EffortPicker({ disabled }: { readonly disabled?: boolean }) {
   const { t } = useI18n();
   const { effort } = usePrefs();
+  const { selectModel } = useModelConfig();
   const levels: Effort[] = ["low", "medium", "high"];
+
+  const handleSelect = (level: Effort) => {
+    updatePrefs({ effort: level });
+    void selectModel({ effort: level }).catch(() => undefined);
+  };
   return (
     <Menu
       side="top"
@@ -36,7 +43,7 @@ export function EffortPicker({ disabled }: { readonly disabled?: boolean }) {
       <MenuLabel>{t.effort.label}</MenuLabel>
       {levels.map((level) => (
         <MenuItem key={level} icon={ICONS[level]} description={t.effort[level].desc} checked={level === effort}
-          onSelect={() => updatePrefs({ effort: level })}>
+          onSelect={() => handleSelect(level)}>
           {t.effort[level].title}
         </MenuItem>
       ))}

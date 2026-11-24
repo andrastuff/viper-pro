@@ -4,7 +4,7 @@ import * as React from "react";
 import { createViperClient } from "@/lib/viper/client";
 import { readBrowserToken } from "@/lib/auth/session";
 import type { ModelCatalogResponse, SetModelRequest } from "@/lib/viper/types";
-import { updatePrefs, usePrefs, type Effort } from "@/lib/prefs";
+import { updatePrefs, type Effort } from "@/lib/prefs";
 
 export const DEFAULT_CATALOG: ModelCatalogResponse = {
   current: { provider: "anthropic", model: "claude-opus-5-5", effort: "medium" },
@@ -50,10 +50,10 @@ export const DEFAULT_CATALOG: ModelCatalogResponse = {
 };
 
 export function useModelConfig() {
-  const { effort: currentEffort } = usePrefs();
   const [catalog, setCatalog] = React.useState<ModelCatalogResponse>(DEFAULT_CATALOG);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const initialSynced = React.useRef(false);
 
   React.useEffect(() => {
     let active = true;
@@ -61,7 +61,8 @@ export function useModelConfig() {
     client.getModels().then((data) => {
       if (!active) return;
       setCatalog(data);
-      if (data.current.effort && data.current.effort !== currentEffort) {
+      if (!initialSynced.current && data.current.effort) {
+        initialSynced.current = true;
         updatePrefs({ effort: data.current.effort });
       }
       setError(null);
@@ -72,11 +73,17 @@ export function useModelConfig() {
       setLoading(false);
     });
 
-    const handler = () => {
-      client.getModels().then((data) => {
-        if (!active) return;
-        setCatalog(data);
-      }).catch(() => undefined);
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<ModelCatalogResponse["current"]>).detail;
+      if (detail) {
+        setCatalog((prev) => ({ ...prev, current: { ...prev.current, ...detail } }));
+        if (detail.effort) updatePrefs({ effort: detail.effort as Effort });
+      } else {
+        client.getModels().then((data) => {
+          if (!active) return;
+          setCatalog(data);
+        }).catch(() => undefined);
+      }
     };
 
     window.addEventListener("viper:model-changed", handler);
@@ -84,7 +91,7 @@ export function useModelConfig() {
       active = false;
       window.removeEventListener("viper:model-changed", handler);
     };
-  }, [currentEffort]);
+  }, []);
 
   const selectModel = React.useCallback(async (payload: SetModelRequest) => {
     try {

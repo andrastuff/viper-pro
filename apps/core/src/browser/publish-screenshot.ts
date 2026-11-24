@@ -12,7 +12,7 @@ import { previewPath } from "../server/image-result.js";
  * swallowed and the chat waited forever on "Preparing screenshot...". Such a file is now copied into the workspace's
  * output/browser first, and a failure is reported in the result (downloadError) instead of hidden.
  */
-export const SCREENSHOT_TOOLS = new Set(["browser_screenshot", "browser_session_screenshot"]);
+export const SCREENSHOT_TOOLS = new Set(["browser_screenshot", "browser_session_screenshot", "computer_use"]);
 type Publisher = (relPath: string) => Promise<unknown>;
 
 export async function withPublishedScreenshot(name: string, result: unknown, publish: Publisher | undefined, workspaceRoot: string | undefined) {

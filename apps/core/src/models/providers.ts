@@ -1,9 +1,9 @@
 export const PROVIDERS = {
   anthropic: { modelEnv: "VIPER_MODEL", keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-opus-5-5", customModel: false },
   gemini: { modelEnv: "VIPER_GEMINI_MODEL", keyEnv: "GEMINI_API_KEY", defaultModel: "gemini-3.5-flash-lite", customModel: false },
-  openai: { modelEnv: "VIPER_OPENAI_MODEL", keyEnv: "OPENAI_API_KEY", defaultModel: "gpt-4o", customModel: true },
-  qwen: { modelEnv: "VIPER_QWEN_MODEL", keyEnv: "DASHSCOPE_API_KEY", defaultModel: "qwen-plus", customModel: true },
-  ollama: { modelEnv: "VIPER_OLLAMA_MODEL", keyEnv: null, defaultModel: "qwen3:8b", customModel: true },
+  openai: { modelEnv: "VIPER_OPENAI_MODEL", keyEnv: "OPENAI_API_KEY", defaultModel: "gpt-4o", customModel: false },
+  qwen: { modelEnv: "VIPER_QWEN_MODEL", keyEnv: "DASHSCOPE_API_KEY", defaultModel: "qwen-plus", customModel: false },
+  ollama: { modelEnv: "VIPER_OLLAMA_MODEL", keyEnv: null, defaultModel: "qwen3:8b", customModel: false },
 } as const;
 
 export type Provider = keyof typeof PROVIDERS;

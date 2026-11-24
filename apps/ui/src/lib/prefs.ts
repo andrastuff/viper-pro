@@ -7,6 +7,7 @@ import { PREFS_KEY } from "./theme-boot";
 export type Theme = "system" | "light" | "dark";
 export type Locale = "id" | "en";
 export type Effort = "low" | "medium" | "high";
+export type ApprovalMode = "ask" | "always_allow";
 
 export interface Prefs {
   readonly theme: Theme;
@@ -17,11 +18,15 @@ export interface Prefs {
   readonly pinned: readonly string[];
   /** Max automatic "lanjut" in a row when a run stops at a limit (0 = always ask). */
   readonly autoContinue: number;
+  /** Tool execution approval mode: "ask" (prompt every time) or "always_allow" (auto-approve). */
+  readonly approvalMode: ApprovalMode;
 }
 
 const KEY = PREFS_KEY;
 const DEFAULT_AUTO_CONTINUE = 3;
-export const DEFAULT_PREFS: Prefs = Object.freeze({ theme: "system", locale: "id", effort: "medium", pinned: [], autoContinue: 3 });
+export const DEFAULT_PREFS: Prefs = Object.freeze({
+  theme: "system", locale: "id", effort: "medium", pinned: [], autoContinue: 3, approvalMode: "ask",
+});
 
 const listeners = new Set<() => void>();
 let current: Prefs | null = null;
@@ -46,7 +51,12 @@ function sanitize(value: Partial<Prefs>): Prefs {
     pinned: Array.isArray(value.pinned) ? value.pinned.filter((id): id is string => typeof id === "string").slice(0, 50) : [],
     autoContinue: typeof value.autoContinue === "number" && Number.isInteger(value.autoContinue)
       ? Math.min(10, Math.max(0, value.autoContinue)) : DEFAULT_AUTO_CONTINUE,
+    approvalMode: value.approvalMode === "always_allow" ? "always_allow" : "ask",
   };
+}
+
+export function isAlwaysAllowEnabled(): boolean {
+  return read().approvalMode === "always_allow";
 }
 
 export function updatePrefs(patch: Partial<Prefs>): void {

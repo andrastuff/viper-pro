@@ -25,11 +25,20 @@ export function MessageItem({ message, compact = false }: { readonly message: Ch
 }
 
 function UserMessage({ message }: { readonly message: ChatMessage }) {
+  const imgSrc = message.image ? (message.image.data.startsWith("data:") ? message.image.data : `data:${message.image.mimeType};base64,${message.image.data}`) : null;
   return (
-    <div className="flex justify-end">
-      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-muted px-4 py-2.5 text-[15px] leading-6 text-foreground">
-        {message.text}
-      </div>
+    <div className="flex flex-col items-end gap-1.5">
+      {imgSrc ? (
+        <div className="overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-xs max-w-xs max-h-72">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={imgSrc} alt={message.image?.name ?? "Lampiran gambar"} className="h-auto w-auto max-h-72 object-contain" />
+        </div>
+      ) : null}
+      {message.text ? (
+        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-muted px-4 py-2.5 text-[15px] leading-6 text-foreground">
+          {message.text}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -6,7 +6,6 @@ import type { AuthLabels } from "@/lib/auth/labels";
 import type { OnboardingState } from "@/lib/auth/pro-auth";
 import { cn } from "@/lib/utils";
 import { Field } from "./AuthShell";
-import { ModelIdField } from "./ModelIdField";
 
 export interface SetupForm {
   code: string; email: string; password: string; confirm: string;
@@ -71,14 +70,12 @@ export function ModelStep({ form, change, t, state, onSkip, busy }: StepProps & 
           {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>
-      {provider?.customModel ? <ModelIdField label={t.model} provider={provider} value={form.model} onChange={(model) => change({ model })} /> : (
       <label className="block space-y-1.5">
         <span className="text-sm font-medium">{t.model}</span>
         <select className={selectClass} value={form.model} onChange={(e) => change({ model: e.target.value })}>
           {models.map((m) => <option key={m.id} value={m.id}>{m.badge ? `${m.name} (${m.badge})` : m.name}</option>)}
         </select>
       </label>
-      )}
       {provider?.requiresApiKey !== false ? <Field label={t.apiKey} type="password" reveal={{ show: t.showPassword, hide: t.hidePassword }} value={form.apiKey}
         onChange={(e) => change({ apiKey: e.target.value.trim() })} autoComplete="off" hint={keyHint(keyState, t)} required={keyState === "missing"} /> : null}
       <div className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">

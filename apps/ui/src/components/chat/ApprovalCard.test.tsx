@@ -92,4 +92,24 @@ describe("ApprovalCard UI", () => {
     fireEvent.click(acceptBtn);
     expect(driver.decideApproval).toHaveBeenCalledWith("accept");
   });
+
+  it("triggers always allow and approves when Selalu Izinkan is clicked", () => {
+    const driver = new MockDriver();
+    driver.patch({
+      approval: {
+        approvalId: "appr-3",
+        toolName: "os_shell_exec",
+        toolTitle: "os_shell_exec",
+        summary: "Jalankan perintah shell",
+        arguments: { command: "ls -la" },
+        expiresAt: null,
+      },
+    });
+
+    mount(driver);
+    const alwaysAllowBtn = screen.getByRole("button", { name: /Selalu Izinkan/ });
+    expect(alwaysAllowBtn).toBeDefined();
+    fireEvent.click(alwaysAllowBtn);
+    expect(driver.decideApproval).toHaveBeenCalledWith("accept");
+  });
 });

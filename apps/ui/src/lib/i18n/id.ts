@@ -217,6 +217,7 @@ export const id: Dictionary = {
     cancelled: "Sub-agent dibatalkan",
     task: "Tugas",
     noReport: "Tidak ada teks laporan.",
+    from: (profile) => `Sub-agent ${profile}`,
     stillRunning: (count) => `Menunggu ${count} sub-agent lagi; jawaban berlanjut setelah selesai.`,
     status: { queued: "Antre", running: "Bekerja", waiting_for_approval: "Perlu persetujuan", waiting_for_input: "Perlu input",
       waiting_for_agents: "Menunggu", completed: "Selesai", partial: "Sebagian", failed: "Gagal", cancelled: "Dibatalkan" },

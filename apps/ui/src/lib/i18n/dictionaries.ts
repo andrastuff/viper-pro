@@ -210,6 +210,7 @@ export interface Dictionary {
     readonly cancelled: string;
     readonly task: string;
     readonly noReport: string;
+    readonly from: (profile: string) => string;
     readonly stillRunning: (count: number) => string;
     readonly status: Readonly<Record<string, string>>;
   };

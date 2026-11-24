@@ -1,5 +1,6 @@
 "use client";
 
+import { SubAgentApprovals } from "./SubAgentApprovals";
 import * as React from "react";
 import { Check, Copy, Play } from "lucide-react";
 import { ViperIcon } from "@/components/ui/viper-icon";
@@ -72,6 +73,7 @@ function AssistantMessage({ message, compact }: { readonly message: ChatMessage;
         <ActivityTimeline message={message} compact={compact} />
         <MemorySuggestions message={message} />
         <BrowserHandoverSection message={message} />
+        <SubAgentApprovals message={message} />
         <BrowserScreenshotsSection message={message} />
         <MessageCharts message={message} />
         <MessageContent message={message} compact={compact} isLimit={isLimit} />

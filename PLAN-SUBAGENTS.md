@@ -14,7 +14,8 @@ Status: **P0, P1, P2 selesai dan teruji dengan model sungguhan (Qwen/DeepSeek); 
   dengan aman saat tidak dijawab (P2). Argumen agent_wait berupa string JSON atau kunci kini diterima.
 - P2: eskalasi tier (parameter tier di agent_spawn, hanya naik), profil implementer (writes, satu penulis per tugas,
   ditegakkan saat spawn), biaya per sub-agent (model dan token) di laporan dan UI.
-- Ditemukan di luar lingkup: katalog menandai Qwen aktif walau `DASHSCOPE_API_KEY` kosong. Pemilik rencana: Claude. Implementasi lintas repo: `viper-engine`
+
+Pemilik rencana: Claude. Implementasi lintas repo: `viper-engine`
 (inti), `apps/core` (profil, routing model, wiring), `apps/ui` (tampilan).
 
 ## Keputusan implementasi 2026-11-24

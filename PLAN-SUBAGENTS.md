@@ -1,6 +1,6 @@
 # PLAN-SUBAGENTS: sub-agent dalam satu run (paralel), fondasi multi-agent
 
-Status: **P0, P1, P2 selesai dan teruji dengan model sungguhan (Qwen/DeepSeek); P3 berikutnya** (2026-11-24).
+Status: **P0-P2 selesai dan teruji; P3 sebagian (profil kustom, metrik)** (2026-11-24).
 
 ## Status implementasi (2026-11-24)
 
@@ -14,6 +14,10 @@ Status: **P0, P1, P2 selesai dan teruji dengan model sungguhan (Qwen/DeepSeek); 
   dengan aman saat tidak dijawab (P2). Argumen agent_wait berupa string JSON atau kunci kini diterima.
 - P2: eskalasi tier (parameter tier di agent_spawn, hanya naik), profil implementer (writes, satu penulis per tugas,
   ditegakkan saat spawn), biaya per sub-agent (model dan token) di laporan dan UI.
+- P3: profil kustom di Pengaturan → Tim agen (`.viper/config/agents.json`, validasi ketat, berlaku tanpa restart),
+  metrik per profil (run, tingkat sukses, token/run). Belum: profil dari skill, eval dengan vs tanpa sub-agent,
+  dan mode otomatis default (menunggu hasil eval).
+- Profil read-only tidak memakai tool git: setiap panggilan git meminta persetujuan (hook/filter repo).
 
 Pemilik rencana: Claude. Implementasi lintas repo: `viper-engine`
 (inti), `apps/core` (profil, routing model, wiring), `apps/ui` (tampilan).

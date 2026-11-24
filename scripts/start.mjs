@@ -10,7 +10,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { LaunchError, ROOT, WINDOWS, ok, openBrowser, paint, readEnv, run, setupDone, step, waitFor, warn } from "./lib/launch.mjs";
 import { ensureBuild, productionCommand } from "./lib/production.mjs";
-import { registerSupervisor, takeRestartRequest } from "./lib/supervisor-control.mjs";
+import { registerSupervisor, runningSupervisor, takeRestartRequest } from "./lib/supervisor-control.mjs";
 
 const LOGS = path.join(ROOT, ".viper", "logs");
 const MAX_CRASHES = 5;            // within CRASH_WINDOW_MS: give up instead of a restart loop
@@ -152,6 +152,12 @@ async function main() {
     // Next rewrites .next: a UI that was running (dev or production) can fail on pages it had not loaded yet.
     if (built && await HEALTH.ui()) warn("A UI was running during the build: run `viper restart` so it serves the new build.");
     return;
+  }
+  // A health check alone misses a supervisor whose core is down (crash pause, restart): a second one would start a
+  // core that fights the first for the singleton lock and leaves both unhealthy.
+  const other = runningSupervisor();
+  if (other && other.pid !== process.pid) {
+    throw new LaunchError(`Viper Pro is already supervised (${other.mode}, pid ${other.pid}). Use \`viper restart\` or stop it first (\`viper stop\`).`);
   }
   if (await HEALTH.core() || await HEALTH.ui()) throw new LaunchError(`Viper Pro is already running (core :${corePort()} or UI :${uiPort()}). Stop it first (\`viper stop\`).`);
   await ensureBuild(values, { force: args.includes("--rebuild") });

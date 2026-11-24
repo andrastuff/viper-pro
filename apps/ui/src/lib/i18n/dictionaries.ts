@@ -203,6 +203,16 @@ export interface Dictionary {
     };
     readonly blockers: string;
   };
+  readonly agents: {
+    readonly started: string;
+    readonly reports: string;
+    readonly overview: string;
+    readonly cancelled: string;
+    readonly task: string;
+    readonly noReport: string;
+    readonly stillRunning: (count: number) => string;
+    readonly status: Readonly<Record<string, string>>;
+  };
   readonly richTools: {
     readonly linesCount: (count: number) => string;
     readonly matchesCount: (count: number) => string;

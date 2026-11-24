@@ -210,6 +210,17 @@ export const en: Dictionary = {
     },
     blockers: "Blockers",
   },
+  agents: {
+    started: "Sub-agent started",
+    reports: "Sub-agent reports",
+    overview: "Sub-agents",
+    cancelled: "Sub-agents cancelled",
+    task: "Task",
+    noReport: "No report text.",
+    stillRunning: (count) => `Waiting for ${count} more ${count === 1 ? "sub-agent" : "sub-agents"}; the answer continues when they finish.`,
+    status: { queued: "Queued", running: "Working", waiting_for_approval: "Needs approval", waiting_for_input: "Needs input",
+      waiting_for_agents: "Waiting", completed: "Done", partial: "Partial", failed: "Failed", cancelled: "Cancelled" },
+  },
   richTools: {
     linesCount: (count) => `${count} ${count === 1 ? "line" : "lines"}`,
     matchesCount: (count) => `${count} ${count === 1 ? "match" : "matches"}`,

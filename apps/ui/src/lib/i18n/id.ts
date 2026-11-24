@@ -210,6 +210,17 @@ export const id: Dictionary = {
     },
     blockers: "Hambatan",
   },
+  agents: {
+    started: "Sub-agent dimulai",
+    reports: "Laporan sub-agent",
+    overview: "Sub-agent",
+    cancelled: "Sub-agent dibatalkan",
+    task: "Tugas",
+    noReport: "Tidak ada teks laporan.",
+    stillRunning: (count) => `Menunggu ${count} sub-agent lagi; jawaban berlanjut setelah selesai.`,
+    status: { queued: "Antre", running: "Bekerja", waiting_for_approval: "Perlu persetujuan", waiting_for_input: "Perlu input",
+      waiting_for_agents: "Menunggu", completed: "Selesai", partial: "Sebagian", failed: "Gagal", cancelled: "Dibatalkan" },
+  },
   richTools: {
     linesCount: (count) => `${count} baris`,
     matchesCount: (count) => `${count} kecocokan`,

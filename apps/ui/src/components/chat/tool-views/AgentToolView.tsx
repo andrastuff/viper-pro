@@ -1,0 +1,83 @@
+"use client";
+
+import { Bot, CircleCheck, CircleX, Clock, Loader2 } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
+import type { ToolActivity } from "@/lib/chat/types";
+import { cn } from "@/lib/utils";
+
+/** Native sub-agent tools of the engine (PLAN-SUBAGENTS §11). */
+const AGENT_TOOLS = new Set(["agent_spawn", "agent_wait", "agent_status", "agent_cancel"]);
+export const isAgentTool = (tool: ToolActivity) => AGENT_TOOLS.has(tool.name);
+
+interface AgentEntry { readonly id: string; readonly key: string; readonly profile: string; readonly status: string; readonly report?: string }
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+function entry(value: unknown): AgentEntry | undefined {
+  const item = record(value);
+  if (!item || typeof item.id !== "string") return undefined;
+  return { id: item.id, key: String(item.key ?? ""), profile: String(item.profile ?? ""), status: String(item.status ?? ""),
+    ...(typeof item.report === "string" ? { report: item.report } : {}) };
+}
+function entries(value: unknown): AgentEntry[] {
+  return Array.isArray(value) ? value.flatMap((item) => { const found = entry(item); return found ? [found] : []; }) : [];
+}
+
+/** Reads the engine's JSON result: spawn -> { agent }, wait -> { reports, stillRunning }, status -> { agents }, cancel -> { cancelled }. */
+export function agentResult(tool: ToolActivity) {
+  const data = record(tool.resultData) ?? {};
+  const spawned = entry(data.agent);
+  return {
+    agents: spawned ? [spawned] : [...entries(data.reports), ...entries(data.agents), ...entries(data.cancelled)],
+    stillRunning: typeof data.stillRunning === "number" ? data.stillRunning : 0,
+    error: typeof data.error === "string" ? data.error : undefined,
+  };
+}
+
+function StatusBadge({ status }: { readonly status: string }) {
+  const { t } = useI18n();
+  const done = status === "completed";
+  const bad = status === "failed" || status === "cancelled";
+  const busy = status === "running" || status === "queued";
+  const Icon = done ? CircleCheck : bad ? CircleX : busy ? Loader2 : Clock;
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px]",
+      done ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : bad ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground")}>
+      <Icon className={cn("size-3", busy && "animate-spin")} />
+      {t.agents.status[status] ?? status}
+    </span>
+  );
+}
+
+export function AgentToolView({ tool }: { readonly tool: ToolActivity }) {
+  const { t } = useI18n();
+  const { agents, stillRunning, error } = agentResult(tool);
+  const title = tool.name === "agent_spawn" ? t.agents.started : tool.name === "agent_wait" ? t.agents.reports
+    : tool.name === "agent_cancel" ? t.agents.cancelled : t.agents.overview;
+  const task = tool.name === "agent_spawn" && typeof tool.arguments?.task === "string" ? tool.arguments.task : undefined;
+  return (
+    <div className="overflow-hidden rounded-lg border border-border bg-card" data-testid="agent-tool-view">
+      <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs font-medium">
+        <Bot className="size-3.5 text-muted-foreground" />{title}
+      </div>
+      {error ? <p className="px-3 py-2 text-xs text-destructive">{error}</p> : null}
+      <ul className="divide-y divide-border">
+        {agents.map((agent) => (
+          <li key={agent.id} className="space-y-1 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{agent.profile}</span>
+              {agent.key ? <span className="font-mono text-muted-foreground">{agent.key}</span> : null}
+              <StatusBadge status={agent.status} />
+            </div>
+            {task ? <p className="line-clamp-3 text-muted-foreground"><span className="font-medium">{t.agents.task}: </span>{task}</p> : null}
+            {tool.name === "agent_wait" ? (
+              <p className="max-h-64 overflow-auto whitespace-pre-wrap text-foreground/90">{agent.report || t.agents.noReport}</p>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {stillRunning > 0 ? <p className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground">{t.agents.stillRunning(stillRunning)}</p> : null}
+    </div>
+  );
+}

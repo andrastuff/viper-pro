@@ -12,6 +12,7 @@ import { FileDiff } from "./tool-views/FileDiff";
 import { extractTerminalData } from "@/lib/chat/terminal";
 import { TerminalView } from "./tool-views/TerminalView";
 import { isRichTool, RichToolView } from "./tool-views/RichToolView";
+import { AgentToolView, isAgentTool } from "./tool-views/AgentToolView";
 
 /** Rail node shared by every step: a small circle on the timeline's vertical line. */
 export function StepNode({ tone, pulse = false, children }: {
@@ -102,6 +103,14 @@ function ToolDetails({ id, tool }: { readonly id: string; readonly tool: ToolAct
   const diff = extractFileDiff(tool.name, tool.arguments);
   const terminal = extractTerminalData(tool);
   const args = tool.arguments && Object.keys(tool.arguments).length > 0 ? JSON.stringify(tool.arguments, null, 2) : null;
+
+  if (isAgentTool(tool)) {
+    return (
+      <div id={id} className="mb-1.5 mt-1.5">
+        <AgentToolView tool={tool} />
+      </div>
+    );
+  }
 
   if (diff) {
     return (

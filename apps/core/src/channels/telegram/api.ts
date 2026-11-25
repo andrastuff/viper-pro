@@ -15,8 +15,11 @@ export interface TelegramUpdate { readonly update_id: number; readonly message?:
 export interface InlineButton { readonly text: string; readonly callback_data: string }
 export interface TelegramBot { readonly id: number; readonly username: string; readonly first_name?: string }
 
+export interface BotCommand { readonly command: string; readonly description: string }
 export interface TelegramPort {
   updates(offset: number, timeoutSec?: number): Promise<readonly TelegramUpdate[]>;
+  /** Registers the `/` autocomplete menu. Optional so test doubles stay small. */
+  setCommands?(commands: readonly BotCommand[]): Promise<unknown>;
   send(chatId: number, text: string, buttons?: readonly (readonly InlineButton[])[]): Promise<{ message_id: number }>;
   edit(chatId: number, messageId: number, text: string): Promise<unknown>;
   answer(callbackId: string, text: string): Promise<unknown>;
@@ -61,6 +64,9 @@ export class TelegramApi implements TelegramPort, TelegramAdminPort {
   }
   answer(callbackId: string, text: string) {
     return this.call<unknown>("answerCallbackQuery", { callback_query_id: callbackId, text: text.slice(0, 190) });
+  }
+  setCommands(commands: readonly BotCommand[]) {
+    return this.call<unknown>("setMyCommands", { commands: commands.map(({ command, description }) => ({ command, description: description.slice(0, 256) })) });
   }
   me() { return this.call<TelegramBot>("getMe", {}); }
   deleteWebhook() { return this.call<unknown>("deleteWebhook", { drop_pending_updates: false }); }

@@ -24,16 +24,32 @@ export function MessageItem({ message, compact = false }: { readonly message: Ch
   return message.role === "user" ? <UserMessage message={message} /> : <AssistantMessage message={message} compact={compact} />;
 }
 
+function UserAttachment({ image }: { readonly image: NonNullable<ChatMessage["image"]> }) {
+  const isVideo = image.mimeType.startsWith("video/") || /\.(mp4|webm|mov|mkv|avi)$/i.test(image.name || "");
+  const src = image.data.startsWith("data:") || image.data.startsWith("blob:") || image.data.startsWith("http")
+    ? image.data
+    : `data:${image.mimeType};base64,${image.data}`;
+
+  if (isVideo) {
+    return (
+      <div className="overflow-hidden rounded-2xl border border-border/70 bg-black shadow-xs max-w-sm max-h-80">
+        <video controls src={src} className="h-auto w-full max-h-80 object-contain" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-xs max-w-xs max-h-72">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={image.name ?? "Lampiran"} className="h-auto w-auto max-h-72 object-contain" />
+    </div>
+  );
+}
+
 function UserMessage({ message }: { readonly message: ChatMessage }) {
-  const imgSrc = message.image ? (message.image.data.startsWith("data:") ? message.image.data : `data:${message.image.mimeType};base64,${message.image.data}`) : null;
   return (
     <div className="flex flex-col items-end gap-1.5">
-      {imgSrc ? (
-        <div className="overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-xs max-w-xs max-h-72">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={imgSrc} alt={message.image?.name ?? "Lampiran gambar"} className="h-auto w-auto max-h-72 object-contain" />
-        </div>
-      ) : null}
+      {message.image ? <UserAttachment image={message.image} /> : null}
       {message.text ? (
         <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-muted px-4 py-2.5 text-[15px] leading-6 text-foreground">
           {message.text}

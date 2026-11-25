@@ -55,6 +55,8 @@ export class BotSupervisor {
     }).init();
     const runner: Runner = { gateway, abort: new AbortController(), chats, status: { state: "running", lastError: null, lastActivityAt: null }, done: Promise.resolve() };
     runner.done = this.loop(accountId, runner);
+    // Register the `/` menu outside the polling loop so a Telegram hiccup cannot delay updates.
+    void runner.gateway.syncCommands();
     this.runners.set(accountId, runner);
   }
 

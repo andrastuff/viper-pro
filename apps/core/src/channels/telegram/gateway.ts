@@ -1,7 +1,7 @@
 import type { ApprovalView, EngineClientPort } from "viper-engine";
 import type { TelegramCallback, TelegramPort, TelegramUpdate } from "./api.js";
 import type { ChatState, GatewayState, StateStore } from "./state.js";
-import { approvalButtons, approvalText, chunks, HELP, parseCallback } from "./format.js";
+import { approvalButtons, approvalText, BOT_COMMANDS, chunks, HELP, parseCallback } from "./format.js";
 import { followRun, type FollowOptions } from "./runs.js";
 import { CONTINUE_TEXT, continueDecision } from "../continue.js";
 
@@ -78,6 +78,12 @@ export class TelegramGateway {
   private isUserForbidden(fromId?: number): boolean {
     const users = this.deps.allowedUsers;
     return Boolean(users && users.size > 0 && (!fromId || !users.has(fromId)));
+  }
+
+  /** Registers the `/` autocomplete menu; failure must never stop polling. */
+  async syncCommands() {
+    try { await this.deps.api.setCommands?.(BOT_COMMANDS); }
+    catch (error) { this.log({ event: "telegram_set_commands_failed", error: message(error) }); }
   }
 
   private async command(chatId: number, name: string) {
@@ -191,11 +197,13 @@ export class TelegramGateway {
     if (fromId && this.deps.allowedUsers?.has(fromId)) {
       if (this.deps.pairUser) await this.deps.pairUser(chatId, fromId, username);
       this.log({ event: "telegram_user_paired", chatId, fromId });
+      void this.syncCommands();
       return this.say(chatId, `✅ Terhubung dengan Viper!\nHalo! User ID ${fromId} terverifikasi.\n\n${HELP}`);
     }
     const code = /^\/start(?:@\w+)?\s+([A-Za-z0-9_-]{6,64})$/.exec(text)?.[1];
     if (code && this.deps.pair && await this.deps.pair(chatId, code, username)) {
       this.log({ event: "telegram_paired", chatId });
+      void this.syncCommands();
       return this.say(chatId, `✅ Terhubung dengan Viper.\n\n${HELP}`);
     }
     return this.refuse(chatId, fromId);

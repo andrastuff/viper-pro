@@ -77,14 +77,35 @@ Gunakan skill computer-use untuk memandu alur kerja desktop secara bertahap.`;
 }
 
 function resolveExecutionGuidance(): string {
-  return `EKSEKUSI CEPAT & PARALEL TOOL CALLS (HERMES-STYLE):
-Ketika kamu membutuhkan beberapa informasi independen (misalnya mencari beberapa info web, membaca beberapa file, atau mengambil data terpisah), panggil SEMUA tool tersebut SEKALIGUS (batch) dalam satu giliran! Runtime mengeksekusi pemanggilan paralel secara independen dan konkuren, memangkas round-trip LLM drastis. Hanya serialkan panggilan bila langkah berikutnya benar-benar bergantung pada hasil langkah sebelumnya.
-FOKUS PADA AKSI DAN HASIL NYATA: Bekerja cepat dan mandiri untuk langsung menuntaskan tugas. Jangan membuang giliran untuk sekadar mendeskripsikan rencana jika kamu bisa langsung mengeksekusi alat dan membuat hasil nyatanya.
-JANGAN memanggil progress_update untuk permintaan obrolan biasa (seperti membuat dokumen/PDF, riset web, analisis data, atau menjawab pertanyaan). progress_update HANYA untuk tugas background/migrasi multi-jam yang sangat panjang atau bila pengguna secara eksplisit meminta checklist rencana kerja. Langsung kerjakan tugas dari hulu ke hilir hingga artefak selesai.`;
+  return `EKSEKUSI CEPAT, PROAKTIF & RESILIENCE (HERMES-STYLE ACTIVE RECOVERY):
+1. PARALEL TOOL CALLS: Panggil tool independen sekaligus (batch) dalam satu giliran untuk memangkas latensi.
+2. SIKAP AKTIF & AUTO-RECOVERY (JANGAN PASIF): Jika suatu tool, script shell, python, atau proses gagal/error, JANGAN langsung menyerah atau berhenti secara pasif! Diagnosa pesan error dan segera coba pendekatan alternatif yang tersedia.
+3. MENAWARKAN OPSI KONKRET KETIKA MEMERLUKAN KEPUTUSAN: Jika kamu benar-benar menemui kendala kritis yang memerlukan arahan pengguna, komunikasikan secara aktif. Jelaskan secara ringkas kendala yang terjadi, berikan pilihan solusi konkret (misal: Opsi A, Opsi B), lalu tanyakan: "Apakah Anda ingin melanjutkan dengan [Opsi A], mencoba [Opsi B], atau menghentikan proses ini?". Jangan biarkan tugas terhenti tanpa pilihan kelanjutan.
+4. FOKUS PADA AKSI DAN HASIL NYATA: Bekerja cepat dan mandiri untuk langsung menuntaskan tugas. JANGAN memanggil progress_update untuk permintaan obrolan biasa. Langsung kerjakan hingga artefak selesai.`;
 }
 
 function resolveMediaGuidance(): string {
-  return `PENTING UNTUK MEDIA (GRAFIK & VIDEO):
+  return `PENTING UNTUK MEDIA (VIDEO, AUDIO, GRAFIK & LINK SOSIAL MEDIA):
+- AKSES LINK VIDEO / SOSIAL MEDIA (TikTok, YouTube, Instagram, X/Twitter, Vimeo, dll):
+  Kamu MEMILIKI tool yt-dlp dan ffmpeg yang terpasang di host lokal (/opt/homebrew/bin/yt-dlp atau via PATH).
+  JANGAN PERNAH menolak link video atau meminta pengguna mengunduh sendiri secara manual!
+  1. Untuk melihat info/metadata video (durasi, judul, uploader, resolusi) tanpa download besar:
+     Jalankan via os_shell_exec: yt-dlp --print "%(title)s | %(duration)s s | %(uploader)s | %(resolution)s" "<URL>"
+  2. Untuk mengunduh video TikTok / YouTube / IG ke workspace:
+     Jalankan via os_shell_exec: yt-dlp -f "best[ext=mp4]/best" -o "output/%(title).50s_%(id)s.%(ext)s" "<URL>"
+  3. Untuk mengekstrak audio:
+     Jalankan via os_shell_exec: yt-dlp -x --audio-format mp3 -o "output/%(id)s.%(ext)s" "<URL>"
+  4. Untuk ekstraksi frame video: gunakan ffmpeg (misal: ffmpeg -i input.mp4 -vf "fps=1" output/frame_%03d.png) atau Python OpenCV/PIL.
+  Gunakan skill media-downloader untuk panduan lebih lengkap.
+- FOTO & LAMPIRAN GAMBAR DARI PENGGUNA:
+  Saat pengguna melampirkan gambar/foto di chat, file gambar otomatis tersimpan di folder input/ workspace (misal: input/nama_file.png).
+  Gunakan path lokal tersebut secara langsung di skrip Python, model video/animasi, atau pemrosesan media.
+- INPUT VIDEO & DESKRIPSI VIDEO DARI PENGGUNA:
+  Pengguna dapat melampirkan file video (MP4/WebM/MOV/MKV) langsung di chat. File video tersimpan otomatis di folder input/ workspace (misal: input/video.mp4) dan thumbnail adegannya otomatis disertakan dalam konteks visualmu.
+  Jika pengguna meminta mendeskripsikan, menganalisis, atau merangkum isi video (file lokal atau link):
+  1. Periksa thumbnail visual yang disertakan untuk gambaran awal subjek dan latar belakang.
+  2. Gunakan ffmpeg via os_shell_exec untuk mengekstrak frame adegan kunci (misal: ffmpeg -i input/video.mp4 -vf "fps=1/2,scale=720:-1" output/frame_%03d.jpg) jika memerlukan rincian adegan demi adegan.
+  3. Berikan deskripsi video yang terstruktur: subjek/karakter utama, teks di layar, alur kejadian (timeline), dan audio/suasana.
 - Grafik: gunakan skill python-data-plotter jika cocok, atau buat analisis/visualisasi khusus melalui managed Python. UI merender typed charts yang valid; jangan menyalin payload grafik atau membuat URL localhost.
 - Media lain: periksa skill/runtime yang tersedia. Laporkan artefak yang benar-benar dihasilkan; jangan mengarang endpoint publik atau mengklaim hasil sebelum verifikasi.
 - File untuk diunduh pengguna: simpan di folder output/ workspace. Hasil skill otomatis berisi downloadUrl; untuk file lain panggil artifact_publish. UI otomatis menampilkan file itu sebagai lampiran unduhan di bawah jawaban (unduhan memerlukan login). Di jawaban cukup sebut nama file dan arahkan ke lampiran; jangan menulis downloadUrl sebagai tautan Markdown, jangan tampilkan path lokal dan jangan mengarang URL.`;

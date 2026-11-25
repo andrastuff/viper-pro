@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, Paperclip, Square, Video, X } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { usePrefs } from "@/lib/prefs";
@@ -13,7 +13,7 @@ import { ApprovalModePicker } from "./ApprovalModePicker";
 import { isMultiModelEnabled } from "@/lib/edition";
 import { QueuedInputs, WorkingStrip } from "./QueuedInputs";
 import { useDraft } from "./use-draft";
-import { useImageAttachment, type AttachedImage } from "./use-image-attachment";
+import { useImageAttachment, prepareAttachment, type AttachedImage } from "./use-image-attachment";
 import { SlashCommandPopup } from "./SlashCommandPopup";
 import { useSlashCommands } from "./use-slash-commands";
 
@@ -45,7 +45,7 @@ function onKeyDownHandler(
   }
 }
 
-function submitMessage(
+async function submitMessage(
   driver: ReturnType<typeof useChat>["driver"],
   text: string,
   setText: (v: string) => void,
@@ -57,11 +57,20 @@ function submitMessage(
   const value = text.trim();
   if (value === "" && !attachment) return;
   setText("");
-  const imagePayload = attachment ? { data: attachment.base64, mimeType: attachment.mimeType, name: attachment.name } : undefined;
+  const currentAttachment = attachment;
   removeAttachment();
-  if (status.answering) void driver.answerInput(value);
-  else if (status.busy) void driver.steer(value, { effort, image: imagePayload });
-  else void driver.send(value, { effort, image: imagePayload });
+
+  let finalPrompt = value;
+  let imagePayload: { data: string; mimeType: string; name?: string } | undefined;
+  if (currentAttachment) {
+    const { payload, note } = await prepareAttachment(currentAttachment);
+    imagePayload = payload;
+    if (note) finalPrompt = finalPrompt ? `${finalPrompt}${note}` : note.trim();
+  }
+
+  if (status.answering) void driver.answerInput(finalPrompt);
+  else if (status.busy) void driver.steer(finalPrompt, { effort, image: imagePayload });
+  else void driver.send(finalPrompt, { effort, image: imagePayload });
 }
 
 function ComposerPillBar({
@@ -83,8 +92,8 @@ function ComposerPillBar({
           type="button"
           disabled={disabled}
           onClick={onAttach}
-          aria-label="Lampirkan gambar"
-          title="Lampirkan gambar (PNG, JPG, WebP, GIF)"
+          aria-label="Lampirkan media"
+          title="Lampirkan gambar atau video (PNG, JPG, MP4, WebM, MOV)"
           className="flex size-7 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         >
           <Paperclip className="size-3.5" />
@@ -99,13 +108,25 @@ function ComposerPillBar({
 }
 
 function AttachmentPreview({ attachment, onRemove }: { readonly attachment: AttachedImage; readonly onRemove: () => void }) {
+  const isVideo = attachment.isVideo || attachment.mimeType.startsWith("video/");
   return (
     <div className="mb-2 flex items-center gap-2 rounded-xl border border-border/80 bg-muted/60 p-1.5 pr-2.5 max-w-xs">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={attachment.previewUrl} alt={attachment.name} className="size-10 rounded-lg object-cover ring-1 ring-border/50" />
+      {isVideo ? (
+        <div className="relative flex size-10 shrink-0 items-center justify-center rounded-lg bg-black text-white ring-1 ring-border/50 overflow-hidden">
+          <video src={attachment.previewUrl} className="size-full object-cover opacity-80" />
+          <span className="absolute inset-0 flex items-center justify-center bg-black/30">
+            <Video className="size-4 text-white" />
+          </span>
+        </div>
+      ) : (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img src={attachment.previewUrl} alt={attachment.name} className="size-10 rounded-lg object-cover ring-1 ring-border/50" />
+      )}
       <div className="min-w-0 flex-1">
         <p className="truncate text-xs font-medium text-foreground">{attachment.name}</p>
-        <p className="text-[10px] text-muted-foreground">{Math.round(attachment.size / 1024)} KB</p>
+        <p className="text-[10px] text-muted-foreground">
+          {isVideo ? "Video • " : ""}{Math.round(attachment.size / 1024)} KB
+        </p>
       </div>
       <button type="button" onClick={onRemove} aria-label="Hapus lampiran"
         className="flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground">
@@ -174,7 +195,7 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
           className={composerStyle(isDragging, busy, compact)}
         >
           <WorkingStrip queueOnly={queueOnly} />
-          <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={onFileInputChange} className="hidden" />
+          <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,video/webm,video/x-matroska" onChange={onFileInputChange} className="hidden" />
           {attachment ? <AttachmentPreview attachment={attachment} onRemove={removeAttachment} /> : null}
           <label htmlFor="viper-composer" className="sr-only">{placeholder}</label>
           <textarea

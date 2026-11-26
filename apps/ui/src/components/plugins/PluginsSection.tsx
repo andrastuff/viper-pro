@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { GoogleDialog } from "./GoogleDialog";
 import { pluginLabels, SERVICE_ICONS } from "./plugin-labels";
 import { TelegramPlugin } from "./TelegramPlugin";
+import { EmailPlugin } from "./EmailPlugin";
 import { ClaudeCodePlugin } from "./ClaudeCodePlugin";
 import { McpHubPlugin } from "./McpHubPlugin";
 import { ConnectorPlugins } from "./ConnectorPlugins";
@@ -85,6 +86,7 @@ export function PluginsSection({ hideCardWrapper = false }: { readonly hideCardW
       <ConfirmModal open={confirming} onClose={() => setConfirming(false)} onConfirm={() => void disconnect()} title={l.disconnect}
         description={l.googleGroupDesc} confirmLabel={l.disconnect} cancelLabel={l.cancel} />
       <TelegramPlugin />
+      <EmailPlugin />
       <ClaudeCodePlugin />
       <McpHubPlugin />
       <ConnectorPlugins />

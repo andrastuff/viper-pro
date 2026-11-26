@@ -44,6 +44,7 @@ export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoo
   /** The model new runs of `scope` use (viper_status). Late-bound: the model manager starts after this server. */
   readonly activeModel?: (scope: TrustedScope) => Promise<ActiveModelInfo | undefined>;
   readonly telegram?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
+  readonly email?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
 function withImage(result: ReturnType<typeof formatted>, image: AttachedImage) {
   if (!image.blocks.length && !image.note) return result;
@@ -115,6 +116,11 @@ function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions)
   if (options.procedures) registerProcedureTools(server, options.procedures, options.scope);
   if (options.workspaces && options.workspaceContext) registerWorkspaceTools(server, options.workspaces, options.workspaceContext.scope,
     options.workspaceContext.workspace.id, options.workspaceContext.workspaceRoot, options);
+  const scope = options.workspaceContext?.scope ?? options.scope;
+  if (options.workspaceContext?.operator !== false) {
+    options.telegram?.registerMcp(server, scope);
+    options.email?.registerMcp(server, scope);
+  }
   registerEvolution(server, options);
   registerStatus(server, options);
   registerHistory(server, options);

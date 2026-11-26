@@ -34,7 +34,7 @@ class FakeDriver extends ChatStore implements ChatDriver {
 const mount = (driver: FakeDriver, ui: React.ReactNode) => render(<ChatProvider driver={driver} onAuthRequired={() => undefined}>{ui}</ChatProvider>);
 
 beforeEach(() => { localStorage.clear(); updatePrefs({ theme: "system", locale: "id", effort: "medium", pinned: [] }); });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("Composer", () => {
   it("Enter sends with the chosen mode; Shift+Enter and IME composition do not", async () => {
@@ -72,6 +72,50 @@ describe("Composer", () => {
     fireEvent.change(box, { target: { value: "Agus Setiawan" } });
     fireEvent.keyDown(box, { key: "Enter" });
     expect(driver.answerInput).toHaveBeenCalledWith("Agus Setiawan");
+  });
+
+  it("attaches, previews, removes, rejects invalid files, and sends images with options", async () => {
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview-1");
+    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : "";
+      if (url.includes("/api/attachment")) {
+        return new Response(JSON.stringify({ relativePath: "input/photo_1.png" }), { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    });
+
+    const driver = new FakeDriver();
+    mount(driver, <Composer />);
+    const fileInput = screen.getByLabelText("Pilih file media") as HTMLInputElement;
+
+    const badFile = new File(["hello"], "notes.txt", { type: "text/plain" });
+    fireEvent.change(fileInput, { target: { files: [badFile] } });
+    expect(await screen.findByRole("alert")).toBeTruthy();
+
+    const imageFile = new File(["pngbytes"], "photo.png", { type: "image/png" });
+    fireEvent.change(fileInput, { target: { files: [imageFile] } });
+    expect(await screen.findByText("photo.png")).toBeTruthy();
+    expect(createUrlSpy).toHaveBeenCalledWith(imageFile);
+
+    fireEvent.click(screen.getByRole("button", { name: "Hapus lampiran" }));
+    expect(screen.queryByText("photo.png")).toBeNull();
+    expect(revokeUrlSpy).toHaveBeenCalledWith("blob:preview-1");
+
+    fireEvent.change(fileInput, { target: { files: [imageFile] } });
+    expect(await screen.findByText("photo.png")).toBeTruthy();
+    const box = screen.getByLabelText("Tanya Viper");
+    fireEvent.change(box, { target: { value: "Tolong cek gambar ini" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+
+    await waitFor(() => expect(driver.sent).toHaveLength(1));
+    expect(driver.sent[0]).toEqual({
+      text: "Tolong cek gambar ini\n\n[File lampiran tersimpan di workspace: input/photo_1.png]",
+      options: {
+        effort: "medium",
+        image: { data: expect.stringMatching(/^data:image\/png;base64,/), mimeType: "image/png", name: "photo.png" },
+      },
+    });
   });
 });
 

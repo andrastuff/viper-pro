@@ -2,6 +2,9 @@
 
 import * as React from "react";
 
+export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+export const ACCEPTED_MEDIA_TYPES = "image/*,video/mp4,video/webm,video/quicktime,.mkv,.avi";
+
 export interface AttachedImage {
   readonly file: File;
   readonly previewUrl: string;
@@ -60,23 +63,40 @@ function extractVideoThumbnail(file: File): Promise<string> {
   });
 }
 
-async function processSelectedFile(file: File, setAttachment: (a: AttachedImage) => void) {
+function validateMediaFile(file: File): { isVideo: boolean } | { error: string } {
   const isImage = file.type.startsWith("image/");
   const isVideo = file.type.startsWith("video/") || /\.(mp4|webm|mov|mkv|avi)$/i.test(file.name);
-  if (!isImage && !isVideo) return;
-
-  const previewUrl = URL.createObjectURL(file);
-  if (isVideo) {
-    const thumb = await extractVideoThumbnail(file);
-    setAttachment({ file, previewUrl, base64: thumb, mimeType: file.type || "video/mp4", name: file.name, size: file.size, isVideo: true });
-    return;
+  if (!isImage && !isVideo) {
+    return { error: "Format file tidak didukung. Pilih gambar atau video." };
   }
+  if (file.size === 0) {
+    return { error: "File lampiran kosong." };
+  }
+  if (file.size > MAX_ATTACHMENT_BYTES) {
+    return { error: "Ukuran file melebihi batas maksimal 50 MB." };
+  }
+  return { isVideo };
+}
 
-  const reader = new FileReader();
-  reader.onload = () => {
-    setAttachment({ file, previewUrl, base64: reader.result as string, mimeType: file.type || "image/png", name: file.name, size: file.size, isVideo: false });
-  };
-  reader.readAsDataURL(file);
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => reject(new Error("Failed to read file"));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function buildAttachment(file: File, isVideo: boolean): Promise<AttachedImage> {
+  const previewUrl = URL.createObjectURL(file);
+  try {
+    const base64 = isVideo ? await extractVideoThumbnail(file) : await readAsDataUrl(file);
+    const fallbackMime = isVideo ? "video/mp4" : "image/png";
+    return { file, previewUrl, base64, mimeType: file.type || fallbackMime, name: file.name, size: file.size, isVideo };
+  } catch (err) {
+    URL.revokeObjectURL(previewUrl);
+    throw err;
+  }
 }
 
 async function persistAttachment(attachment: AttachedImage): Promise<{ relativePath: string; isVideo?: boolean } | undefined> {
@@ -111,46 +131,90 @@ export async function prepareAttachment(attachment: AttachedImage) {
   return { payload, note };
 }
 
-export function useImageAttachment() {
+function useAttachmentState() {
   const [attachment, setAttachment] = React.useState<AttachedImage | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const previewUrlRef = React.useRef<string | null>(null);
+  const selectionSeqRef = React.useRef(0);
+
+  const replaceAttachment = React.useCallback((next: AttachedImage | null) => {
+    const prev = previewUrlRef.current;
+    if (prev && prev !== next?.previewUrl) URL.revokeObjectURL(prev);
+    previewUrlRef.current = next?.previewUrl ?? null;
+    setAttachment(next);
+  }, []);
+
+  React.useEffect(() => () => {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+  }, []);
+
+  const loadFile = React.useCallback((file: File) => {
+    const check = validateMediaFile(file);
+    if ("error" in check) { setError(check.error); return; }
+    setError(null);
+    const seq = ++selectionSeqRef.current;
+    void buildAttachment(file, check.isVideo).then((next) => {
+      if (seq !== selectionSeqRef.current) { URL.revokeObjectURL(next.previewUrl); return; }
+      replaceAttachment(next);
+    }).catch(() => {
+      if (seq === selectionSeqRef.current) setError("Gagal memproses file lampiran.");
+    });
+  }, [replaceAttachment]);
+
+  const clearAttachment = React.useCallback(() => {
+    selectionSeqRef.current += 1;
+    setError(null);
+    replaceAttachment(null);
+  }, [replaceAttachment]);
+
+  return { attachment, error, loadFile, clearAttachment };
+}
+
+export function useImageAttachment(disabled = false) {
+  const { attachment, error, loadFile, clearAttachment } = useAttachmentState();
   const [isDragging, setIsDragging] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
-  const processFile = React.useCallback((file: File) => {
-    void processSelectedFile(file, setAttachment);
-  }, []);
-
   const handlePaste = React.useCallback((event: React.ClipboardEvent) => {
+    if (disabled) return;
     const file = extractPastedMedia(event);
-    if (file) processFile(file);
-  }, [processFile]);
+    if (file) loadFile(file);
+  }, [disabled, loadFile]);
 
   const handleDrop = React.useCallback((event: React.DragEvent) => {
     event.preventDefault();
     setIsDragging(false);
-    const files = event.dataTransfer?.files;
-    if (files && files.length > 0) processFile(files[0]);
-  }, [processFile]);
+    const file = disabled ? undefined : event.dataTransfer?.files?.[0];
+    if (file) loadFile(file);
+  }, [disabled, loadFile]);
+
+  const handleDragOver = React.useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    if (!disabled) setIsDragging(true);
+  }, [disabled]);
+
+  const handleDragLeave = React.useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+  }, []);
 
   const removeAttachment = React.useCallback(() => {
-    if (attachment?.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
-    setAttachment(null);
+    clearAttachment();
     if (fileInputRef.current) fileInputRef.current.value = "";
-  }, [attachment]);
+  }, [clearAttachment]);
+
+  const openFilePicker = React.useCallback(() => {
+    if (!disabled) fileInputRef.current?.click();
+  }, [disabled]);
+
+  const onFileInputChange = React.useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) loadFile(file);
+  }, [loadFile]);
 
   return {
-    attachment,
-    isDragging,
-    fileInputRef,
-    handlePaste,
-    handleDrop,
-    handleDragOver: (e: React.DragEvent) => { e.preventDefault(); setIsDragging(true); },
-    handleDragLeave: (e: React.DragEvent) => { e.preventDefault(); setIsDragging(false); },
-    removeAttachment,
-    openFilePicker: () => fileInputRef.current?.click(),
-    onFileInputChange: (e: React.ChangeEvent<HTMLInputElement>) => {
-      const files = e.target.files;
-      if (files && files.length > 0) processFile(files[0]);
-    },
+    attachment, error, isDragging, fileInputRef,
+    handlePaste, handleDrop, handleDragOver, handleDragLeave,
+    removeAttachment, openFilePicker, onFileInputChange,
   };
 }

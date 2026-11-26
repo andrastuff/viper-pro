@@ -1,13 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Bot, Square } from "lucide-react";
+import { ArrowUp, Bot, Paperclip, Square } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { standaloneAuth } from "@/lib/auth/session";
 import { BUSY_STATUSES, type SendOptions } from "@/lib/chat/types";
 import { useSendOptions } from "@/lib/chat/use-send-options";
 import { cn } from "@/lib/utils";
+import { AttachmentPreview } from "./AttachmentPreview";
 import { EffortPicker } from "./EffortPicker";
 import { DelegationPicker } from "./DelegationPicker";
 import { SendToAgentDialog } from "./SendToAgentDialog";
@@ -15,6 +16,12 @@ import { ModelPicker } from "./ModelPicker";
 import { isMultiModelEnabled } from "@/lib/edition";
 import { QueuedInputs, WorkingStrip } from "./QueuedInputs";
 import { useDraft } from "./use-draft";
+import {
+  ACCEPTED_MEDIA_TYPES,
+  prepareAttachment,
+  useImageAttachment,
+  type AttachedImage,
+} from "./use-image-attachment";
 
 const MAX_HEIGHT = 200;
 const MAX_DRAFT = 2000;
@@ -44,30 +51,65 @@ function onKeyDownHandler(
   }
 }
 
+function dispatchMessage(
+  driver: ReturnType<typeof useChat>["driver"],
+  prompt: string,
+  status: { answering: boolean; busy: boolean },
+  options: SendOptions,
+) {
+  if (status.answering) void driver.answerInput(prompt);
+  else if (status.busy) void driver.steer(prompt, options);
+  else void driver.send(prompt, options);
+}
+
+async function submitWithAttachment(
+  driver: ReturnType<typeof useChat>["driver"],
+  value: string,
+  attachment: AttachedImage,
+  status: { answering: boolean; busy: boolean },
+  options: SendOptions,
+) {
+  const { payload, note } = await prepareAttachment(attachment);
+  const prompt = note ? (value ? `${value}${note}` : note.trim()) : value;
+  if (!prompt && !payload) return;
+  const nextOptions = payload ? { ...options, image: payload } : options;
+  dispatchMessage(driver, prompt, status, nextOptions);
+}
+
 function submitMessage(
   driver: ReturnType<typeof useChat>["driver"],
   text: string,
   setText: (v: string) => void,
   status: { answering: boolean; busy: boolean },
   options: SendOptions,
+  attachment: AttachedImage | null,
+  removeAttachment: () => void,
 ) {
   const value = text.trim();
-  if (value === "") return;
+  if (value === "" && !attachment) return;
   setText("");
-  if (status.answering) void driver.answerInput(value);
-  else if (status.busy) void driver.steer(value, options);
-  else void driver.send(value, options);
+  if (!attachment) {
+    dispatchMessage(driver, value, status, options);
+    return;
+  }
+  removeAttachment();
+  void submitWithAttachment(driver, value, attachment, status, options);
 }
 
-function ComposerPillBar({ disabled, queueOnly, canSend, showAgents, onSendToAgent }: {
+function ComposerPillBar({ disabled, queueOnly, canSend, showAgents, onAttach, onSendToAgent }: {
   readonly disabled: boolean; readonly queueOnly: boolean; readonly canSend: boolean; readonly showAgents: boolean;
-  readonly onSendToAgent: () => void;
+  readonly onAttach: () => void; readonly onSendToAgent: () => void;
 }) {
   const { t } = useI18n();
   const showMulti = isMultiModelEnabled();
   return (
     <div className="mt-1.5 flex items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" disabled={disabled} onClick={onAttach}
+          aria-label="Lampirkan media" title="Lampirkan gambar atau video (PNG, JPG, WebP, GIF, MP4, WebM, MOV)"
+          className="flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+          <Paperclip className="size-4" />
+        </button>
         {showMulti ? <ModelPicker disabled={disabled} /> : null}
         <EffortPicker disabled={disabled} />
         {showAgents && <DelegationPicker disabled={disabled} />}
@@ -95,28 +137,39 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
   const [text, setText] = React.useState("");
   const [agentDraft, setAgentDraft] = React.useState<string | null>(null);
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
+  const { answering, busy, queueOnly } = composerStatus(state);
+  const mediaDisabled = busy || answering;
+  const {
+    attachment, error: mediaError, isDragging, fileInputRef,
+    handlePaste, handleDrop, handleDragOver, handleDragLeave,
+    removeAttachment, openFilePicker, onFileInputChange,
+  } = useImageAttachment(mediaDisabled);
   useDrafts(setText, inputRef);
   useDraft(state.conversationId, text, setText);
   useAutosize(inputRef, text);
 
-  const { answering, busy, queueOnly } = composerStatus(state);
   const placeholder = placeholderFor(answering, busy, queueOnly, t.composer);
-  const submit = () => submitMessage(driver, text, setText, { answering, busy }, options);
+  const submit = () => submitMessage(driver, text, setText, { answering, busy }, options, attachment, removeAttachment);
 
   return (
     <div className="w-full">
       <QueuedInputs compact={compact} />
       <form onSubmit={(event) => { event.preventDefault(); submit(); }}
-        className={formClass(busy, compact)}>
+        onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
+        className={formClass(isDragging, busy, compact)}>
         <WorkingStrip queueOnly={queueOnly} />
+        <input ref={fileInputRef} type="file" accept={ACCEPTED_MEDIA_TYPES}
+          onChange={onFileInputChange} className="hidden" aria-label="Pilih file media" />
+        {attachment && <AttachmentPreview attachment={attachment} onRemove={removeAttachment} />}
+        {mediaError && <p role="alert" className="mb-1.5 px-1.5 text-xs text-destructive">{mediaError}</p>}
         <label htmlFor="viper-composer" className="sr-only">{placeholder}</label>
         <textarea id="viper-composer" ref={inputRef} rows={1} value={text} placeholder={placeholder}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => setText(event.target.value)} onPaste={handlePaste}
           onKeyDown={(event) => onKeyDownHandler(event, text, submit, state.messages, setText)}
-          className={textareaClass(compact)}
-          style={{ maxHeight: MAX_HEIGHT }} />
-        <ComposerPillBar disabled={busy || answering} canSend={text.trim() !== ""} queueOnly={queueOnly}
-          showAgents={standaloneAuth() && !compact} onSendToAgent={() => setAgentDraft(text)} />
+          className={textareaClass(compact)} style={{ maxHeight: MAX_HEIGHT }} />
+        <ComposerPillBar disabled={mediaDisabled} canSend={Boolean(text.trim() || attachment)}
+          queueOnly={queueOnly} showAgents={standaloneAuth() && !compact}
+          onAttach={openFilePicker} onSendToAgent={() => setAgentDraft(text)} />
       </form>
       {agentDraft !== null && <SendToAgentDialog open onClose={() => setAgentDraft(null)} initialPrompt={agentDraft} />}
       <p className={cn("mt-1.5 text-center text-xs text-muted-foreground", compact && "sr-only")}>{t.composer.disclaimer}</p>
@@ -131,9 +184,12 @@ function composerStatus(state: ReturnType<typeof useChat>["state"]) {
     queueOnly: state.canSteer === false || state.status === "waiting_for_approval" };
 }
 
-function formClass(busy: boolean, compact: boolean) {
+function formClass(dragging: boolean, busy: boolean, compact: boolean) {
+  const borderClass = dragging
+    ? "border-dashed border-[var(--brand-viper)] bg-[var(--brand-viper)]/5"
+    : busy ? "border-[var(--brand-viper)]/35" : "border-border";
   return cn("flex w-full flex-col rounded-3xl border bg-background shadow-sm transition-colors focus-within:border-ring/60",
-    busy ? "border-[var(--brand-viper)]/35" : "border-border", compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3");
+    borderClass, compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3");
 }
 
 function textareaClass(compact: boolean) {

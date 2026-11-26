@@ -1,0 +1,250 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
+import { buildProactiveContext, extractPromptQuery, recordRecoveredPitfall } from "../src/runtime/proactive-context.js";
+import { KEEP_RECENT_TOOL_MESSAGES, PRUNE_BATCH, applySmartContext } from "../src/runtime/smart-context.js";
+import { wrapSmartModel } from "../src/runtime/smart-gateway.js";
+import { DirtyFileTracker } from "../src/tools/os/dirty-files.js";
+import { resolveTargetedChecks, targetedProjectCheck } from "../src/tools/os/targeted-check.js";
+
+const scope = { actorId: "a1", appId: "viper-pro" };
+
+const sysMsg = (id, text) => ({ id, role: "system", content: [{ type: "text", text }] });
+const userMsg = (id, text) => ({ id, role: "user", content: [{ type: "text", text }] });
+const callMsg = (id, calls) => ({
+  id, role: "assistant", content: [],
+  toolCalls: calls.map(c => ({ id: c.id, name: c.name, arguments: c.arguments })),
+});
+const toolMsg = (id, toolCallId, text, outcome = "success") => ({
+  id, role: "tool", toolCallId, outcome, content: [{ type: "text", text }],
+});
+
+test("proactive context skips greetings, injects tasks/memories/procedures/ledger gracefully, and guards secret auto-capture", async () => {
+  assert.equal(extractPromptQuery([userMsg("u1", "halo")]), "");
+  assert.match(extractPromptQuery([userMsg("u1", "perbaiki error build typescript di core")]), /perbaiki error build/);
+
+  const saved = [];
+  const block = await buildProactiveContext({
+    progress: { recent: async () => [{ project_id: "core", task_id: "t1", body: { status: "blocked", goal: "Fix Antigravity schema" } }] },
+    memory: {
+      search: async () => ({
+        items: [{ id: "m1", project: "core", kind: "pitfall", title: "PowerShell &&", snippet: "Gunakan ; pada PowerShell 5.1", score: 1, tags: [], updatedAt: "", revision: 1, expiresAt: null, updatedBy: "u" }],
+        hasMore: false,
+      }),
+      save: async () => { throw new Error("not used"); },
+    },
+    procedures: { search: async () => { throw new Error("transient outage"); } },
+    readLedger: async () => [
+      { runId: "r1", tool: "os_shell_exec", status: "failed", at: 1, external: false },
+      { runId: "r1", tool: "os_shell_exec", status: "succeeded", at: 2, external: false },
+      { runId: "r2", tool: "os_shell_exec", status: "failed", at: 3, external: false },
+      { runId: "r3", tool: "os_shell_exec", status: "failed", at: 4, external: false },
+    ],
+  }, scope, [userMsg("u2", "jalankan npm test di powershell")]);
+
+  assert.ok(block);
+  assert.match(block, /KONTEKS PROAKTIF/);
+  assert.match(block, /blocked.*Fix Antigravity schema/);
+  assert.match(block, /\[memori:pitfall\] PowerShell &&/);
+  assert.match(block, /\[ledger\].*os_shell_exec/);
+
+  const memSaver = {
+    save: async (_s, input) => { saved.push(input); return input; },
+  };
+  assert.equal(await recordRecoveredPitfall(memSaver, scope, "os_shell_exec", "token=sk_secret1234567890abcdef", "ok"), false);
+  assert.equal(saved.length, 0);
+  assert.equal(await recordRecoveredPitfall(memSaver, scope, "os_shell_exec", "Unexpected && token", "Replaced && with ;"), true);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].kind, "pitfall");
+});
+
+test("smart working memory supersedes edited/re-read files, prunes old noisy outputs, and preserves system prompt prefix", () => {
+  const staticSys = sysMsg("viper-pro-instructions", "STATIC_PROMPT_PREFIX");
+  const dynamicSys = sysMsg("viper-pro-run-context", "Hari ini: 2026-11-27");
+  const msgs = [
+    staticSys,
+    dynamicSys,
+    userMsg("u1", "refactor foo.ts"),
+    callMsg("a1", [{ id: "c1", name: "os_file_read", arguments: { path: "src/foo.ts" } }]),
+    toolMsg("t1", "c1", "const old = 1;\n" + "x".repeat(300)),
+    // step 2: edit src/foo.ts -> the read above is superseded
+    callMsg("ae", [{ id: "ce", name: "os_file_edit", arguments: { path: "src/foo.ts", target: "1", replacement: "2" } }]),
+    toolMsg("te", "ce", '{"ok":true}'),
+  ];
+  // Steps 3..: noisy grep results. Pruning is batched, so go far enough for the frozen boundary to pass the edit.
+  const greps = KEEP_RECENT_TOOL_MESSAGES + PRUNE_BATCH;
+  for (let i = 0; i < greps; i++) {
+    msgs.push(callMsg(`ag${i}`, [{ id: `cg${i}`, name: "os_grep", arguments: { pattern: `p${i}` } }]));
+    msgs.push(toolMsg(`tg${i}`, `cg${i}`, `match line ${i}\n` + "y".repeat(600)));
+  }
+  const total = 2 + greps; // 16 steps -> boundary = floor((16 - 6) / 8) * 8 = 8
+  assert.equal(total, 16);
+
+  const { messages, analysis } = applySmartContext(msgs);
+  assert.equal(messages[0], staticSys); // system #0 stays untouched (cacheable)
+  assert.equal(messages[1], dynamicSys, "the run-context system message is never rewritten (it sits before the whole history)");
+  const toolT1 = messages.find(m => m.id === "t1");
+  assert.match(toolT1.content[0].text, /Superseded: file src\/foo\.ts telah diubah/);
+
+  assert.match(messages.find(m => m.id === "tg0").content[0].text, /Ringkas langkah lama/);
+  assert.match(messages.find(m => m.id === "tg5").content[0].text, /Ringkas langkah lama/, "last step inside the frozen boundary (step 8)");
+  assert.ok(messages.find(m => m.id === "tg6").content[0].text.length > 550, "first step after the boundary stays intact");
+  assert.ok(messages.find(m => m.id === `tg${greps - 1}`).content[0].text.length > 550);
+
+  assert.deepEqual(analysis.dirtyFiles, ["src/foo.ts"]);
+  const editNote = messages.find(m => m.id === "te").content.map(b => b.text).join("");
+  assert.match(editNote, /\[VERIFIKASI TERTUNDA\].*src\/foo\.ts/, "the reminder is attached to the edit result, not to the system message");
+  const notes = messages.filter(m => m.role === "tool" && m.content.some(b => /VERIFIKASI TERTUNDA/.test(b.text ?? "")));
+  assert.equal(notes.length, 1, "the reminder is attached once, not repeated on every later step");
+});
+
+test("prompt-cache stability: between batch boundaries every earlier message stays byte-identical", () => {
+  const msgs = [
+    sysMsg("s0", "STATIC"), sysMsg("s1", "DYNAMIC"), userMsg("u1", "work"),
+    callMsg("a0", [{ id: "c0", name: "os_file_read", arguments: { path: "src/a.ts" } }]),
+    toolMsg("t0", "c0", "a".repeat(900)),
+  ];
+  const steps = 3 * PRUNE_BATCH;
+  let previous = applySmartContext(msgs).messages;
+  let prefixChanges = 0;
+  for (let i = 1; i <= steps; i++) {
+    // every 5th step edits a code file (changes the dirty set), the rest are noisy reads/greps
+    const call = i % 5 === 0
+      ? { id: `c${i}`, name: "os_file_edit", arguments: { path: `src/f${i}.ts`, target: "1", replacement: "2" } }
+      : { id: `c${i}`, name: i % 2 ? "os_grep" : "os_file_read", arguments: i % 2 ? { pattern: `p${i}` } : { path: `src/r${i}.ts` } };
+    msgs.push(callMsg(`a${i}`, [call]), toolMsg(`t${i}`, `c${i}`, i % 5 === 0 ? '{"ok":true}' : `out ${i}\n` + "z".repeat(700)));
+    const next = applySmartContext(msgs).messages;
+    if (JSON.stringify(next.slice(0, previous.length)) !== JSON.stringify(previous)) prefixChanges++;
+    previous = next;
+  }
+  // The old per-step pruning + system-message steering changed the prefix on (nearly) every step. Now: once per batch boundary.
+  assert.ok(prefixChanges <= Math.ceil(steps / PRUNE_BATCH) + 1, `prefix changed on ${prefixChanges} of ${steps} steps`);
+  assert.ok(prefixChanges >= 1, "pruning still happens at the boundaries");
+});
+
+test("thrashing guard triggers on repeated identical failures or edit-fail loops, and smart gateway forwards transformed messages", async () => {
+  const base = [
+    sysMsg("s0", "STATIC"),
+    sysMsg("s1", "DYNAMIC"),
+    userMsg("u1", "fix test"),
+    callMsg("a1", [{ id: "c1", name: "os_file_edit", arguments: { path: "src/a.ts", target: "1", replacement: "2" } }]),
+    toolMsg("t1", "c1", '{"ok":true}'),
+    callMsg("a2", [{ id: "c2", name: "os_shell_exec", arguments: { command: "npm test" } }]),
+    toolMsg("t2", "c2", '{"exitCode":1,"stderr":"boom"}', "error"),
+    callMsg("a3", [{ id: "c3", name: "os_file_edit", arguments: { path: "src/a.ts", target: "2", replacement: "3" } }]),
+    toolMsg("t3", "c3", '{"ok":true}'),
+    callMsg("a4", [{ id: "c4", name: "os_shell_exec", arguments: { command: "npm test" } }]),
+    toolMsg("t4", "c4", '{"exitCode":1,"stderr":"boom"}', "error"),
+    callMsg("a5", [{ id: "c5", name: "os_file_edit", arguments: { path: "src/a.ts", target: "3", replacement: "4" } }]),
+    toolMsg("t5", "c5", '{"ok":true}'),
+    // Direct tool recovery (without intervening code edit) triggers pitfall callback
+    callMsg("a6", [{ id: "c6", name: "os_grep", arguments: { pattern: "[invalid" } }]),
+    toolMsg("t6", "c6", '{"error":"Invalid regex"}', "error"),
+    callMsg("a7", [{ id: "c7", name: "os_grep", arguments: { pattern: "valid" } }]),
+    toolMsg("t7", "c7", '{"matches":[]}'),
+  ];
+
+  let seenReq;
+  const recovered = [];
+  const wrapped = wrapSmartModel({
+    provider: "test",
+    model: "test-model",
+    gateway: {
+      capabilities: { toolCalling: true, streaming: false, structuredOutput: false, contentTypes: ["text"] },
+      generate: async (req) => { seenReq = req; return { ok: true, decision: { kind: "final", text: "ok" }, usage: {} }; },
+    },
+  }, {
+    listDirtyFiles: () => ["src/extra.ts"], // accepted for compatibility, never injected (it changes between steps)
+    onPitfallRecovered: (_s, p) => { recovered.push(p); },
+  });
+
+  await wrapped.gateway.generate({
+    scope, conversationId: "conv1", runId: "run1", stepId: "step1", modelCallId: "mc1",
+    model: "test-model", messages: base, tools: [], maxOutputTokens: 100,
+  });
+
+  assert.equal(seenReq.messages[1], base[1], "the dynamic system message is forwarded untouched");
+  const text = (id) => seenReq.messages.find(m => m.id === id).content.map(b => b.text ?? "").join("");
+  assert.doesNotMatch(text("t1") + text("t2") + text("t3"), /THRASHING GUARD/, "no alert before the pattern exists");
+  assert.match(text("t4"), /\[THRASHING GUARD\].*npm test|\[THRASHING GUARD\][\s\S]*berulang/, "attached to the step that caused it: the 2nd identical failing check");
+  assert.doesNotMatch(text("t5") + text("t6") + text("t7"), /THRASHING GUARD/, "and not repeated while the same alert stays active");
+  assert.doesNotMatch(JSON.stringify(seenReq.messages), /src\/extra\.ts/, "the tracker's per-step list is not injected");
+  assert.equal(recovered.length, 1);
+  assert.equal(recovered[0].tool, "os_grep");
+});
+
+test("dirty file tracker & targeted check detect cross-file TypeScript breakage in monorepo subpackages", async () => {
+  const tracker = new DirtyFileTracker();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "viper-targeted-"));
+  try {
+    const pkg = path.join(root, "packages", "core");
+    await fs.mkdir(path.join(pkg, "src"), { recursive: true });
+    await fs.mkdir(path.join(pkg, "tests"), { recursive: true });
+    // Symlink node_modules/typescript from apps/core so targeted typecheck runs real tsc
+    const coreTs = path.resolve("node_modules");
+    await fs.symlink(coreTs, path.join(pkg, "node_modules"), "junction");
+
+    await fs.writeFile(path.join(pkg, "tsconfig.json"), JSON.stringify({
+      compilerOptions: { target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", strict: true, noEmit: true },
+      include: ["src/**/*.ts"],
+    }));
+    await fs.writeFile(path.join(pkg, "src", "math.ts"), "export function add(a: number, b: number, c: number): number { return 'bad'; }\n");
+    await fs.writeFile(path.join(pkg, "src", "consumer.ts"), "import { add } from './math.js';\nexport const total = add(1, 2);\n");
+    await fs.writeFile(path.join(pkg, "tests", "math.test.mjs"), "import test from 'node:test'; import assert from 'node:assert/strict'; test('math ok', () => assert.equal(1, 1));\n");
+
+    tracker.recordModified(root, "README.md"); // non-code ignored
+    tracker.recordModified(root, "packages/core/src/math.ts");
+    tracker.recordModified(root, "packages/ui/src/app.ts");
+    assert.deepEqual(tracker.listDirty(pkg), ["src/math.ts"]);
+
+    const plan = await resolveTargetedChecks(root, tracker.listDirty(root));
+    assert.equal(plan.cwd.replace(/\\/g, "/"), pkg.replace(/\\/g, "/"));
+    assert.deepEqual(plan.tests, ["tests/math.test.mjs"]);
+
+    const check = await targetedProjectCheck({ cwd: root }, tracker.listDirty(root));
+    assert.equal(check.ok, false);
+    assert.ok(Array.isArray(check.crossFileDiagnostics) && check.crossFileDiagnostics.length > 0);
+    assert.ok(check.crossFileDiagnostics.every(d => /consumer\.ts/.test(d.file)));
+
+    tracker.clearDirty(pkg);
+    assert.deepEqual(tracker.listDirty(root), ["packages/ui/src/app.ts"]);
+    tracker.clearDirty(root);
+    assert.deepEqual(tracker.listDirty(root), []);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("audit regressions: MCP json blocks prune properly, text exitCode snippets never false-fail, and TDD skips pitfall capture", () => {
+  const jsonTool = (id, toolCallId, data, outcome = "success", extra = []) => ({
+    id, role: "tool", toolCallId, outcome,
+    content: [{ type: "text", text: "OS result attached." }, { type: "json", data }, ...extra],
+  });
+  const msgs = [
+    sysMsg("s0", "STATIC"),
+    sysMsg("s1", "DYNAMIC"),
+    userMsg("u1", "audit"),
+    // Read containing literal '"exitCode": 1' inside file text should NOT count as tool failure!
+    callMsg("a0", [{ id: "c0", name: "os_file_read", arguments: { path: "src/test.ts" } }]),
+    jsonTool("t0", "c0", { path: "src/test.ts", content: 'const sample = {"exitCode": 1}; ' + "a".repeat(600) }),
+    // TDD cycle: test fails -> edit fixes code -> test passes (must NOT create a tool pitfall!)
+    callMsg("a1", [{ id: "c1", name: "os_shell_exec", arguments: { command: "npm test" } }]),
+    jsonTool("t1", "c1", { exitCode: 1, stderr: "AssertionError" }, "error"),
+    callMsg("a2", [{ id: "c2", name: "os_file_edit", arguments: { path: "src/test.ts", target: "1", replacement: "2" } }]),
+    jsonTool("t2", "c2", { ok: true }),
+    callMsg("a3", [{ id: "c3", name: "os_shell_exec", arguments: { command: "npm test" } }]),
+    jsonTool("t3", "c3", { exitCode: 0, stdout: "ok" }),
+  ];
+
+  // Pruning is batched: add cheap filler steps so the frozen boundary passes the edit above (read superseded by edit).
+  for (let i = 0; i < KEEP_RECENT_TOOL_MESSAGES + PRUNE_BATCH; i++) {
+    msgs.push(callMsg(`af${i}`, [{ id: `cf${i}`, name: "os_directory_list", arguments: { path: `d${i}` } }]), toolMsg(`tf${i}`, `cf${i}`, "ok"));
+  }
+  const { messages, analysis } = applySmartContext(msgs);
+  assert.equal(analysis.steps[0].logicalOk, true);
+  assert.equal(analysis.recoveredPitfalls.length, 0);
+  const prunedT0 = messages.find(m => m.id === "t0");
+  assert.match(prunedT0.content[0].text, /Superseded: file src\/test\.ts telah diubah/);
+});

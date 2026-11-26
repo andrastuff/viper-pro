@@ -1,0 +1,125 @@
+import type { TrustedScope } from "viper-engine";
+import { pitfallCandidates, reliability, type LedgerRow } from "../learning/candidates.js";
+import type { ProjectMemoryStore } from "../memory/store.js";
+import type { ProcedureBank } from "../procedures/bank.js";
+import type { ProgressStore } from "../workspace/progress.js";
+
+export interface ProactiveSources {
+  readonly progress?: Pick<ProgressStore, "recent">;
+  readonly memory?: Pick<ProjectMemoryStore, "search" | "save">;
+  readonly procedures?: Pick<ProcedureBank, "search">;
+  readonly readLedger?: (days: number) => Promise<LedgerRow[]>;
+}
+
+interface HistoryTextMessage {
+  readonly role: string;
+  readonly content: readonly { readonly type: string; readonly text?: string }[];
+}
+
+const MAX_CONTEXT_CHARS = 1500;
+const GREETING = /^(hi|hai|halo|hello|hey|ok|oke|sip|test|tes|makasih|thanks|lanjut)$/i;
+
+const clip = (text: string, limit = 140) => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
+};
+
+/** Extracts the latest non-trivial user prompt text for memory/procedure retrieval. */
+export function extractPromptQuery(history: readonly HistoryTextMessage[]): string {
+  const recent = history.filter(msg => msg.role === "user").slice(-2)
+    .map(msg => msg.content.flatMap(b => b.type === "text" && b.text ? [b.text] : []).join(" ").trim())
+    .filter(Boolean);
+  const latest = recent.at(-1) ?? "";
+  if (latest.length < 4 || GREETING.test(latest)) return "";
+  return recent.join(" ").slice(0, 240);
+}
+
+async function taskLines(progress: NonNullable<ProactiveSources["progress"]>): Promise<string[]> {
+  const rows = await progress.recent(8) as readonly (Record<string, unknown> & { body: Record<string, unknown> })[];
+  return rows
+    .filter(row => row.body?.status === "blocked" || row.body?.status === "in_progress")
+    .slice(0, 3)
+    .map(row => `- [task:${String(row.body.status)}] ${String(row.project_id)}/${String(row.task_id)}: ${clip(String(row.body.goal ?? ""), 100)}`);
+}
+
+async function memoryLines(memory: NonNullable<ProactiveSources["memory"]>, query: string): Promise<string[]> {
+  const res = await memory.search(query, { limit: 6 });
+  const prioritized = [...res.items].sort((a, b) => Number(b.kind === "pitfall") - Number(a.kind === "pitfall"));
+  return prioritized.slice(0, 3)
+    .map(item => `- [memori:${item.kind}] ${clip(item.title, 60)}: ${clip(item.snippet, 110)}`);
+}
+
+async function procedureLines(procedures: NonNullable<ProactiveSources["procedures"]>, scope: TrustedScope, query: string): Promise<string[]> {
+  const res = await procedures.search(scope, query);
+  return res.items.slice(0, 2)
+    .map(item => `- [prosedur] ${clip(item.title, 70)} (kapan: ${clip(item.when, 70)})`);
+}
+
+async function ledgerLines(readLedger: NonNullable<ProactiveSources["readLedger"]>): Promise<string[]> {
+  const rows = await readLedger(14);
+  const lines: string[] = [];
+  for (const item of reliability(rows, 4, 4).filter(entry => entry.failureRate >= 0.4).slice(0, 2)) {
+    lines.push(`- [ledger] Tool ${item.tool} sering gagal (${Math.round(item.failureRate * 100)}% dari ${item.calls}x).`);
+  }
+  for (const p of pitfallCandidates(rows, 2)) {
+    lines.push(`- [ledger] Tool ${p.tool} sempat gagal lalu pulih di ${p.recoveredRuns} run terakhir; periksa argumennya sebelum memanggil.`);
+  }
+  return lines.slice(0, 2);
+}
+
+function settled<T>(promise: Promise<T>): Promise<T | []> {
+  return promise.catch(() => [] as unknown as T);
+}
+
+/**
+ * Builds a bounded proactive context block (active tasks, relevant pitfalls/decisions, procedures, ledger warnings)
+ * for injection into the per-run dynamic system message without busting the static system prompt cache.
+ */
+export async function buildProactiveContext(
+  sources: ProactiveSources,
+  scope: TrustedScope,
+  history: readonly HistoryTextMessage[],
+): Promise<string | undefined> {
+  const query = extractPromptQuery(history);
+  if (!query) return undefined;
+  const [tasks, memories, procs, ledger] = await Promise.all([
+    sources.progress ? settled(taskLines(sources.progress)) : Promise.resolve([]),
+    sources.memory ? settled(memoryLines(sources.memory, query)) : Promise.resolve([]),
+    sources.procedures ? settled(procedureLines(sources.procedures, scope, query)) : Promise.resolve([]),
+    sources.readLedger ? settled(ledgerLines(sources.readLedger)) : Promise.resolve([]),
+  ]);
+  const lines = [...tasks, ...memories, ...procs, ...ledger];
+  if (!lines.length) return undefined;
+  const header = "KONTEKS PROAKTIF (catatan workspace — verifikasi ulang sebelum bertindak):";
+  const body = `${header}\n${lines.join("\n")}`;
+  return body.length > MAX_CONTEXT_CHARS ? `${body.slice(0, MAX_CONTEXT_CHARS - 1)}…` : body;
+}
+
+const SECRET_TEXT = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|xox[bp]|vps)_[A-Za-z0-9]{16,}/i;
+
+/** Auto-records a concise recovered tool pitfall into project memory (idempotent upsert, 30-day TTL). */
+export async function recordRecoveredPitfall(
+  memory: Pick<ProjectMemoryStore, "save">,
+  scope: TrustedScope,
+  tool: string,
+  errorSnippet: string,
+  recoverySnippet: string,
+): Promise<boolean> {
+  const cleanErr = clip(errorSnippet, 220);
+  const cleanOk = clip(recoverySnippet, 220);
+  if (!cleanErr || SECRET_TEXT.test(cleanErr) || SECRET_TEXT.test(cleanOk)) return false;
+  const expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+  try {
+    await memory.save(scope, {
+      project: "workspace",
+      kind: "pitfall",
+      title: `Auto-pitfall: ${tool}`,
+      body: `Kegagalan sebelumnya: ${cleanErr}. Pemulihan berhasil: ${cleanOk}.`,
+      tags: ["auto-learned", tool.toLowerCase().slice(0, 36)],
+      expiresAt,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -1,0 +1,44 @@
+import type { EngineModel, TrustedScope } from "viper-engine";
+import { applySmartContext, type RecoveredPitfall } from "./smart-context.js";
+
+type Gateway = EngineModel["gateway"];
+type ModelRequest = Parameters<Gateway["generate"]>[0];
+type ModelCallOptions = Parameters<Gateway["generate"]>[1];
+
+export interface SmartGatewayHooks {
+  /** No longer injected into the prompt: a list that changes between steps breaks prompt caching (file tools report dirtyFilesRemaining themselves). */
+  readonly listDirtyFiles?: () => readonly string[];
+  readonly onPitfallRecovered?: (scope: TrustedScope, pitfall: RecoveredPitfall) => Promise<void> | void;
+}
+
+/**
+ * Wraps any EngineModel gateway so outbound requests get Smart Working Memory pruning (batched),
+ * thrashing/verification notes attached to the tool result that caused them, and pitfall recovery notifications.
+ * Cache-safe: the system messages and all but the newest batch of messages stay identical between steps.
+ */
+export function wrapSmartModel<B extends EngineModel & { readonly provider?: string; readonly model?: string }>(
+  binding: B,
+  hooks: SmartGatewayHooks = {},
+): B {
+  const seenRecoveries = new Set<string>();
+  const inner = binding.gateway;
+
+  const gateway: Gateway = {
+    get capabilities() { return inner.capabilities; },
+    generate: (request: ModelRequest, options?: ModelCallOptions) => {
+      const { messages, analysis } = applySmartContext(request.messages);
+      if (hooks.onPitfallRecovered && analysis.recoveredPitfalls.length > 0) {
+        for (const item of analysis.recoveredPitfalls) {
+          const dedupeKey = `${request.runId}:${item.tool}`;
+          if (seenRecoveries.has(dedupeKey)) continue;
+          seenRecoveries.add(dedupeKey);
+          if (seenRecoveries.size > 200) seenRecoveries.clear();
+          void Promise.resolve(hooks.onPitfallRecovered(request.scope, item)).catch(() => undefined);
+        }
+      }
+      return inner.generate({ ...request, messages }, options);
+    },
+  };
+
+  return { ...binding, gateway };
+}

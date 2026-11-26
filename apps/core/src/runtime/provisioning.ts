@@ -10,8 +10,9 @@ export async function ensureOsMcpServer(
   appId: string,
   serverUrl: string,
   tenantId?: string,
+  id?: string,
 ): Promise<void> {
-  const serverId = osServerId({ appId, ...(tenantId ? { tenantId } : {}) });
+  const serverId = id ?? osServerId({ appId, ...(tenantId ? { tenantId } : {}) });
   if (isSqlite(db)) {
     const at = Date.now();
     await db.query(`INSERT INTO viper_engine.mcp_servers (id, app_id, tenant_key, transport, endpoint_ref, created_at_ms, updated_at_ms)
@@ -40,10 +41,11 @@ export async function ensureOsConnectionForActor(
   actorId: string,
   appId: string,
   tenantId?: string,
+  external?: { serverId: string; connectionId: string },
 ): Promise<string> {
   const scope = { actorId, appId, ...(tenantId ? { tenantId } : {}) };
-  const serverId = osServerId(scope);
-  const connId = osConnectionId(scope);
+  const serverId = external?.serverId ?? osServerId(scope);
+  const connId = external?.connectionId ?? osConnectionId(scope);
 
   if (isSqlite(db)) {
     const at = Date.now();

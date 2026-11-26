@@ -1,13 +1,16 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Bot, Square } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
-import { usePrefs } from "@/lib/prefs";
-import { BUSY_STATUSES } from "@/lib/chat/types";
+import { standaloneAuth } from "@/lib/auth/session";
+import { BUSY_STATUSES, type SendOptions } from "@/lib/chat/types";
+import { useSendOptions } from "@/lib/chat/use-send-options";
 import { cn } from "@/lib/utils";
 import { EffortPicker } from "./EffortPicker";
+import { DelegationPicker } from "./DelegationPicker";
+import { SendToAgentDialog } from "./SendToAgentDialog";
 import { ModelPicker } from "./ModelPicker";
 import { isMultiModelEnabled } from "@/lib/edition";
 import { QueuedInputs, WorkingStrip } from "./QueuedInputs";
@@ -46,23 +49,33 @@ function submitMessage(
   text: string,
   setText: (v: string) => void,
   status: { answering: boolean; busy: boolean },
-  effort: "low" | "medium" | "high",
+  options: SendOptions,
 ) {
   const value = text.trim();
   if (value === "") return;
   setText("");
   if (status.answering) void driver.answerInput(value);
-  else if (status.busy) void driver.steer(value, { effort });
-  else void driver.send(value, { effort });
+  else if (status.busy) void driver.steer(value, options);
+  else void driver.send(value, options);
 }
 
-function ComposerPillBar({ disabled, canSend, queueOnly }: { readonly disabled: boolean; readonly canSend: boolean; readonly queueOnly: boolean }) {
+function ComposerPillBar({ disabled, queueOnly, canSend, showAgents, onSendToAgent }: {
+  readonly disabled: boolean; readonly queueOnly: boolean; readonly canSend: boolean; readonly showAgents: boolean;
+  readonly onSendToAgent: () => void;
+}) {
+  const { t } = useI18n();
   const showMulti = isMultiModelEnabled();
   return (
     <div className="mt-1.5 flex items-center justify-between gap-2">
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         {showMulti ? <ModelPicker disabled={disabled} /> : null}
         <EffortPicker disabled={disabled} />
+        {showAgents && <DelegationPicker disabled={disabled} />}
+        {showAgents && <button type="button" onClick={onSendToAgent} disabled={disabled || !canSend}
+          aria-label={t.message.sendToAgent} title={t.message.sendToAgent}
+          className="flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+          <Bot className="size-4" />
+        </button>}
       </div>
       <SendOrStop canSend={canSend} queueOnly={queueOnly} />
     </div>
@@ -78,38 +91,54 @@ function ComposerPillBar({ disabled, canSend, queueOnly }: { readonly disabled: 
 export function Composer({ compact = false }: { readonly compact?: boolean }) {
   const { state, driver } = useChat();
   const { t } = useI18n();
-  const { effort } = usePrefs();
+  const options = useSendOptions(compact);
   const [text, setText] = React.useState("");
+  const [agentDraft, setAgentDraft] = React.useState<string | null>(null);
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
   useDrafts(setText, inputRef);
   useDraft(state.conversationId, text, setText);
   useAutosize(inputRef, text);
 
-  const answering = state.status === "waiting_for_input";
-  const busy = BUSY_STATUSES.includes(state.status) && !answering;
-  const queueOnly = state.canSteer === false || state.status === "waiting_for_approval";
+  const { answering, busy, queueOnly } = composerStatus(state);
   const placeholder = placeholderFor(answering, busy, queueOnly, t.composer);
-  const submit = () => submitMessage(driver, text, setText, { answering, busy }, effort);
+  const submit = () => submitMessage(driver, text, setText, { answering, busy }, options);
 
   return (
     <div className="w-full">
       <QueuedInputs compact={compact} />
       <form onSubmit={(event) => { event.preventDefault(); submit(); }}
-        className={cn("flex w-full flex-col rounded-3xl border bg-background shadow-sm transition-colors focus-within:border-ring/60",
-          busy ? "border-[var(--brand-viper)]/35" : "border-border", compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3")}>
+        className={formClass(busy, compact)}>
         <WorkingStrip queueOnly={queueOnly} />
         <label htmlFor="viper-composer" className="sr-only">{placeholder}</label>
         <textarea id="viper-composer" ref={inputRef} rows={1} value={text} placeholder={placeholder}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => onKeyDownHandler(event, text, submit, state.messages, setText)}
-          className={cn("w-full resize-none bg-transparent px-1.5 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60",
-            compact ? "text-sm leading-6" : "text-[15px] leading-6")}
+          className={textareaClass(compact)}
           style={{ maxHeight: MAX_HEIGHT }} />
-        <ComposerPillBar disabled={busy || answering} canSend={text.trim() !== ""} queueOnly={queueOnly} />
+        <ComposerPillBar disabled={busy || answering} canSend={text.trim() !== ""} queueOnly={queueOnly}
+          showAgents={standaloneAuth() && !compact} onSendToAgent={() => setAgentDraft(text)} />
       </form>
+      {agentDraft !== null && <SendToAgentDialog open onClose={() => setAgentDraft(null)} initialPrompt={agentDraft} />}
       <p className={cn("mt-1.5 text-center text-xs text-muted-foreground", compact && "sr-only")}>{t.composer.disclaimer}</p>
     </div>
   );
+}
+
+/** Answering a question, working (steer or queue), or idle. */
+function composerStatus(state: ReturnType<typeof useChat>["state"]) {
+  const answering = state.status === "waiting_for_input";
+  return { answering, busy: BUSY_STATUSES.includes(state.status) && !answering,
+    queueOnly: state.canSteer === false || state.status === "waiting_for_approval" };
+}
+
+function formClass(busy: boolean, compact: boolean) {
+  return cn("flex w-full flex-col rounded-3xl border bg-background shadow-sm transition-colors focus-within:border-ring/60",
+    busy ? "border-[var(--brand-viper)]/35" : "border-border", compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3");
+}
+
+function textareaClass(compact: boolean) {
+  return cn("w-full resize-none bg-transparent px-1.5 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60",
+    compact ? "text-sm leading-6" : "text-[15px] leading-6");
 }
 
 function placeholderFor(answering: boolean, busy: boolean, queueOnly: boolean, labels: ReturnType<typeof useI18n>["t"]["composer"]): string {

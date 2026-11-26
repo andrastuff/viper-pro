@@ -87,6 +87,7 @@ export interface ModelInfo {
   readonly name: string;
   readonly badge?: string;
   readonly description: string;
+  readonly isCustom?: boolean;
 }
 
 export type ModelProviderId = "anthropic" | "gemini" | "openai" | "qwen" | "ollama";
@@ -119,6 +120,7 @@ export interface ModelCatalogResponse {
 
 export interface SetModelRequest {
   readonly addModels?: readonly string[];
+  readonly removeModels?: readonly string[];
   readonly provider?: string;
   readonly model?: string;
   readonly effort?: string;
@@ -131,5 +133,22 @@ export interface SetModelResponse {
     readonly model: string;
     readonly effort: "low" | "medium" | "high";
   };
+}
+
+export interface ModelSyncResponse {
+  readonly ok: boolean;
+  readonly message: string;
+  readonly count?: number;
+  readonly catalog: ModelCatalogResponse;
+}
+
+export interface ModelConfigResponse {
+  readonly config: string;
+}
+
+export interface SaveModelConfigResponse {
+  readonly ok: boolean;
+  readonly message: string;
+  readonly catalog: ModelCatalogResponse;
 }
 

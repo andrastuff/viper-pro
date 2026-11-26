@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { searchSkills } from "./search.js";
 import { hostError } from "../server/error-taxonomy.js";
 import { TOOL_TIMEOUT_MAX_MS } from "../config/limits.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -10,6 +9,7 @@ import { assertExecutionPolicy } from "../sandbox/policy.js";
 import { attachDownloads } from "../artifacts/links.js";
 import type { ArtifactPublisher } from "../artifacts/mcp.js";
 import { commitSkillProposal, dryRunSkillScript } from "./toolmaker.js";
+import { searchSkills } from "./search.js";
 
 const json = (data: Record<string, unknown>, isError = false) => ({ isError, structuredContent: data,
   content: [{ type: "text" as const, text: isError ? "Skill failed; inspect the structured result." : "Skill result attached." }] });
@@ -51,16 +51,16 @@ function registerCoreSkillTools(server: McpServer, engine: SkillEngine, requireD
   });
 }
 
-function registerToolmakerTools(server: McpServer, engine: SkillEngine, onCommitted?: () => Promise<unknown>) {
-  server.registerTool("skill_dryrun", { description: "Autonomous Toolmaker: Test-run a newly authored script in an isolated temporary sandbox before proposing it as a skill. Returns exitCode, stdout, and stderr.",
+function registerToolmakerTools(server: McpServer, engine: SkillEngine, requireDocker: boolean, onCommitted?: () => Promise<unknown>) {
+  if (!requireDocker) server.registerTool("skill_dryrun", { description: "With approval, test a newly authored script in a temporary directory on the host. For container-isolated testing, use managed Python.",
     inputSchema: z.object({
       runtime: z.enum(["python", "node", "powershell", "bash"]),
       scriptContent: z.string().max(65536),
-      fileName: z.string().max(64).optional(),
+      fileName: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/).optional(),
       testInput: z.string().max(16000).optional(),
       timeoutMs: z.number().int().min(1000).max(30000).optional(),
     }).strict(),
-    annotations: { readOnlyHint: true } }, async args => {
+    annotations: { readOnlyHint: false, destructiveHint: true } }, async args => {
     try {
       const res = await dryRunSkillScript(args);
       return json({ kind: "skill_dryrun_result_v1", ...res }, !res.ok);
@@ -84,7 +84,7 @@ function registerToolmakerTools(server: McpServer, engine: SkillEngine, onCommit
   });
 }
 
-export function registerSkillTools(server: McpServer, engine: SkillEngine, requireDocker = false, publish?: ArtifactPublisher, onCommitted?: () => Promise<unknown>) {
+export function registerSkillTools(server: McpServer, engine: SkillEngine, requireDocker = false, publish?: ArtifactPublisher, onCommitted?: () => Promise<unknown>, operator = true) {
   registerCoreSkillTools(server, engine, requireDocker, publish);
-  registerToolmakerTools(server, engine, onCommitted);
+  if (operator) registerToolmakerTools(server, engine, requireDocker, onCommitted);
 }

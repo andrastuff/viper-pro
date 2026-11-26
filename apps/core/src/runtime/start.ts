@@ -29,6 +29,10 @@ import { registerArtifactRoute } from "../artifacts/route.js";
 import { SkillLoader } from "../skills/loader.js";
 import { registerSkillsRoutes } from "../skills/route.js";
 import type { TrustedScope } from "viper-engine";
+import { upgradeSchema } from "./schema-upgrade.js";
+import { loadMcpHub } from "../integrations/mcp/config.js";
+import { McpHub } from "../integrations/mcp/hub.js";
+import { registerProjectMemoryRoutes } from "../memory/routes.js";
 
 function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
   let closing: Promise<void> | undefined;
@@ -50,12 +54,15 @@ interface RouteDeps {
   readonly modelManager: DynamicModelManager;
   readonly skillsDir: string;
   readonly onSkillsChanged?: () => Promise<void>;
+  readonly onGoogleChanged: (actorId?: string) => Promise<unknown>;
+  readonly projectMemoryStore?: WorkspaceStore;
 }
 
 function registerProRoutes(deps: RouteDeps) {
   registerArtifactRoute(deps.app, { signer: deps.artifacts, authenticate: deps.authenticate, rootFor: deps.rootFor, log: e => console.log(JSON.stringify(e)) });
-  deps.accountRuntime.register(deps.app, deps.modelManager);
+  deps.accountRuntime.register(deps.app, deps.modelManager, deps.onGoogleChanged);
   registerSkillsRoutes(deps.app, new SkillLoader(deps.skillsDir), deps.onSkillsChanged);
+  if (deps.projectMemoryStore) registerProjectMemoryRoutes(deps.app, { store: deps.projectMemoryStore, authenticate: deps.authenticate });
 }
 
 export interface ProDependencies { readonly createModel?: typeof createProModelBinding; readonly authenticate?: Authenticate }
@@ -100,9 +107,11 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     () => closeSharedBrowserPool(), () => pool.end(), () => lock.release(),
   ]);
   try {
+    await upgradeSchema(pool, config.autoMigrate, config.appId);
     await assertSchemaReady(pool);
     await assertProSchema(pool);
     const accountRuntime = await prepareAccounts(accounts, config); // before the model binding: loads saved keys
+    const hub = new McpHub(await loadMcpHub(config.workspaceRoot), pool, scope => workspaces.operator(scope), accounts, accountRuntime.google);
     const procedures = config.proceduresEnabled ? new ProcedureBank(createEngineRecall(pool), createEngineLearning(pool), new ProcedureEvidenceReader(pool)) : undefined;
     const evolution = config.evolution.enabled ? new EvolutionService(config.workspaceRoot, workspaces, new EvolutionStore(pool, workspaces.store), evaluator(config), !config.requireDocker, config.evolution.digest ?? "unconfigured") : undefined;
     const artifacts = artifactSigner(config.cursorSecret, config.fileLinkTtlMs);
@@ -110,6 +119,8 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces, artifacts,
       ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
       ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}),
+      hub, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,
+      loginHealth: async scope => scope.tenantId ? undefined : accounts.expiringSessions(scope.actorId),
       onReloadMcp: async () => ({ reloaded: true, count: await touchConnectionRevision(pool, undefined, config.appId) }),
       ...historyOption(config, pool) });
     const osMcpUrl = os.url;
@@ -123,15 +134,13 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
       await touchConnectionRevision(pool, undefined, config.appId);
     };
     const routes = (app: Parameters<typeof registerArtifactRoute>[0]) =>
-      registerProRoutes({ app, artifacts, authenticate, rootFor, accountRuntime, modelManager, skillsDir: config.skillsDir, onSkillsChanged });
+      registerProRoutes({ app, artifacts, authenticate, rootFor, accountRuntime, modelManager, skillsDir: config.skillsDir, onSkillsChanged,
+        onGoogleChanged: actorId => touchConnectionRevision(pool, actorId, config.appId),
+        ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}) });
     host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes,
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),
-      engine: { ...createProEngineAdapters({
-        config,
-        osMcpUrl,
-        osMcpToken: os.accessToken,
-        credentialForScope: os.credentialForScope,
-      }), ...models } });
+      engine: { ...createProEngineAdapters({ config, osMcpUrl, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope,
+        activeModel: () => { const c = modelManager.getCatalog().current; return { provider: c.provider, model: c.model }; }, hub }), ...models } });
     channels = accountRuntime.telegram;
     void channels.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));
     void lock.lost.then(() => { process.exitCode = 1; return close(); }).catch(() => undefined);

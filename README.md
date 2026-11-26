@@ -76,17 +76,31 @@ Viper runs with your permissions on this computer. Review the details of an appr
 
 ### 5. Start it again
 
-Run the same launcher whenever you want to use Viper. The default address is [http://localhost:3100](http://localhost:3100).
-Sign in with the account you created during setup.
+Setelah setup pertama selesai, Anda tidak perlu menjalankan wizard launcher lagi. Jalankan Viper Pro di latar belakang (*background service*):
 
-Use this command to start Viper and open the browser yourself.
-
-```sh
-npm run dev -- --no-open
+**Windows (PowerShell)**:
+```powershell
+.\viper start        # Jalankan core + UI di background
+.\viper status       # Periksa status & port
+.\viper stop         # Hentikan semua proses
+.\viper restart      # Muat ulang layanan
 ```
 
-On a first run with no database configured, open the **Open database setup** link printed in the terminal. Once
-the database is ready, the terminal prints the next link for owner setup or chat.
+**macOS / Linux**:
+```bash
+./viper start
+./viper status
+./viper stop
+./viper restart
+```
+
+Atau jalankan langsung di terminal aktif (foreground):
+```sh
+npm start            # Production mode (otomatis recovery saat crash)
+npm run dev          # Development mode
+```
+
+Alamat default adalah [http://localhost:3100](http://localhost:3100). Masuk dengan akun yang Anda buat saat setup.
 
 ## Everyday use
 
@@ -115,12 +129,13 @@ powershell -ExecutionPolicy Bypass -File deploy\install-windows-task.ps1      # 
 ```
 
 Linux: see `deploy/viper-pro.service.example` (systemd). Control a running Viper Pro from the project folder with
-`./viper` (macOS/Linux) or `.\viper.cmd` (Windows, e.g. `.\viper.cmd status`):
+`.\viper` (Windows PowerShell / CMD) or `./viper` (macOS / Linux):
 
 ```bash
+./viper start       # start in background
 ./viper status      # health and processes
 ./viper restart     # safe to ask from inside Viper too; keeps production/dev mode
-./viper stop
+./viper stop        # stop background services
 ```
 
 ## Troubleshooting

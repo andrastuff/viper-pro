@@ -11,6 +11,7 @@ import { PluginsSection } from "@/components/plugins/PluginsSection";
 import { ModelSection } from "@/components/settings/ModelSection";
 import { TokensSection } from "@/components/settings/TokensSection";
 import { AgentTeamSection } from "@/components/settings/AgentTeamSection";
+import { PersistentAgents } from "@/components/settings/PersistentAgents";
 import { SessionsSection } from "@/components/settings/SessionsSection";
 import { accountApi, type AccountView } from "@/lib/auth/account-api";
 import { standaloneAuth } from "@/lib/auth/session";
@@ -28,11 +29,13 @@ type AccountLoad = { readonly kind: "loading" } | { readonly kind: "failed" } | 
  * The one settings window: account (profile, security, API tokens) and app (appearance, AI model, data, memory).
  * Account groups only exist with Viper Pro's own accounts (STANDALONE_AUTH); other editions keep the app settings.
  */
-export function SettingsDialog({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }) {
+export function SettingsDialog({ open, onClose, initialTab, agentId }: {
+  readonly open: boolean; readonly onClose: () => void; readonly initialTab?: Tab; readonly agentId?: string;
+}) {
   const { t } = useI18n();
   const standalone = standaloneAuth();
   const groups = useNavGroups(standalone);
-  const [tab, setTab] = React.useState<Tab>(groups[0]!.items[0]!.id);
+  const [tab, setTab] = React.useState<Tab>(initialTab ?? groups[0]!.items[0]!.id);
   const [account, setAccount, reload] = useAccount(open && standalone);
   const group = groups.find((item) => item.items.some((entry) => entry.id === tab));
   const current = group?.items.find((item) => item.id === tab);
@@ -60,7 +63,7 @@ export function SettingsDialog({ open, onClose }: { readonly open: boolean; read
         </div>
         <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto bg-gradient-to-b from-background to-muted/20 p-4 sm:p-6">
           <div className="mx-auto max-w-2xl">
-            <Panel tab={tab} account={account} setAccount={setAccount} reload={reload} />
+            <Panel tab={tab} account={account} setAccount={setAccount} reload={reload} agentId={agentId} />
           </div>
         </div>
       </div>
@@ -134,13 +137,14 @@ function AccountCard({ view }: { readonly view: AccountView }) {
   );
 }
 
-function Panel({ tab, account, setAccount, reload }: {
+function Panel({ tab, account, setAccount, reload, agentId }: {
   readonly tab: Tab; readonly account: AccountLoad; readonly setAccount: (view: AccountView) => void; readonly reload: () => void;
+  readonly agentId?: string;
 }) {
   switch (tab) {
     case "general": return <GeneralSection />;
     case "plugins": return <PluginsSection />;
-    case "agents": return <AgentTeamSection />;
+    case "agents": return <div className="grid gap-5"><PersistentAgents initialAgentId={agentId} /><AgentTeamSection /></div>;
     case "data": return <DataSection />;
     case "memory": return <MemorySection />;
     case "security": return <div className="grid gap-5"><SecuritySection /><SessionsSection /></div>;
@@ -166,6 +170,6 @@ function AccountPanel({ tab, account, setAccount, reload }: {
   }
   const { view } = account;
   if (tab === "profile") return <ProfileSection view={view} onRenamed={(displayName) => setAccount({ ...view, account: { ...view.account, displayName } })} />;
-  if (tab === "model") return <ModelSection key={`${view.model.current.provider}:${view.model.current.model}`} model={view.model} onSaved={reload} canManageKeys={view.account.role === "owner"} />;
+  if (tab === "model") return <ModelSection model={view.model} onSaved={reload} canManageKeys={view.account.role === "owner"} />;
   return <AboutSection view={view} />;
 }

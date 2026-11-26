@@ -4,6 +4,7 @@ import * as React from "react";
 import { PauseCircle, Play, X } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { usePrefs } from "@/lib/prefs";
+import { useSendOptions } from "@/lib/chat/use-send-options";
 import type { ChatMessage } from "@/lib/chat/types";
 import { AUTO_CONTINUE_DELAY_MS, CONTINUE_TEXT, autoContinueAllowed, claimAutoContinue, isFreshLimit } from "@/lib/chat/auto-continue";
 
@@ -52,16 +53,17 @@ function useAutoCountdown(active: boolean, onFire: () => void): [number | null, 
  * Checkpoint indicator when a run limit is reached. Continues automatically (bounded by the "auto-continue" setting)
  * with a visible countdown and a cancel button; otherwise waits for the user. Morphs into a divider once continued.
  */
-export function QuotaLimitAlert({ message }: { readonly message: ChatMessage }) {
+export function QuotaLimitAlert({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
   const { state, driver } = useChat();
-  const { effort, autoContinue } = usePrefs();
+  const { autoContinue } = usePrefs();
+  const options = useSendOptions(compact);
   const [clicked, setClicked] = React.useState(false);
   const continued = clicked || isAlreadyContinued(message.id, state.messages);
   const busy = state.status === "running" || state.status === "queued";
   const handleContinue = React.useCallback(() => {
     setClicked(true);
-    void driver.send(CONTINUE_TEXT, { effort });
-  }, [driver, effort]);
+    void driver.send(CONTINUE_TEXT, options);
+  }, [driver, options]);
   const [fresh] = React.useState(() => isFreshLimit(message.createdAt));
   const auto = fresh && !continued && !busy && autoContinueAllowed(message.id, state.messages, autoContinue);
   const autoFire = React.useCallback(() => { if (claimAutoContinue(message.id)) handleContinue(); }, [message.id, handleContinue]);

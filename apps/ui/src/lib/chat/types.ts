@@ -109,6 +109,7 @@ export interface ChatError {
 
 export interface SendOptions {
   readonly effort?: "low" | "medium" | "high";
+  readonly delegation?: "off" | "auto";
 }
 
 export interface ConversationSummary {

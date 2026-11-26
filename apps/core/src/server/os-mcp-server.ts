@@ -35,8 +35,9 @@ import { claimsFor, type WorkClaims } from "../coordination/claims.js";
 import { registerClaimTools } from "../coordination/mcp.js";
 import { publishArtifact, type ArtifactSigner } from "../artifacts/links.js";
 import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.js";
+import type { AwarenessOptions } from "../memory/mcp.js";
 
-export interface OsSuiteOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
+export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly history?: ConversationHistoryReader;
   readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService;
   readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord; readonly claims?: WorkClaims;
@@ -97,12 +98,20 @@ function artifactPublisher(options: OsSuiteOptions): ArtifactPublisher | undefin
 }
 function registerExtensions(server: McpServer, options: OsSuiteOptions) {
   const publish = artifactPublisher(options);
+  registerCoreExtensions(server, options, publish);
+  registerWorkspaceExtensions(server, options);
+}
+function registerCoreExtensions(server: McpServer, options: OsSuiteOptions, publish: ArtifactPublisher | undefined) {
   if (publish) registerArtifactTools(server, publish);
-  if (options.skills) registerSkillTools(server, options.skills, options.requireDocker, publish, options.onReloadMcp);
+  if (options.skills) registerSkillTools(server, options.skills, options.requireDocker, publish, options.onReloadMcp,
+    options.workspaceContext?.operator !== false && options.workspaceContext?.workspace.kind !== "shared");
   if (options.python?.runtime.config.enabled) registerPythonTools(server, options.python);
   if (options.jobs) registerJobTools(server, options.jobs);
+}
+function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions) {
   if (options.procedures) registerProcedureTools(server, options.procedures, options.scope);
-  if (options.workspaces && options.workspaceContext) registerWorkspaceTools(server, options.workspaces, options.workspaceContext.scope, options.workspaceContext.workspace.id, options.workspaceContext.workspaceRoot);
+  if (options.workspaces && options.workspaceContext) registerWorkspaceTools(server, options.workspaces, options.workspaceContext.scope,
+    options.workspaceContext.workspace.id, options.workspaceContext.workspaceRoot, options);
   registerEvolution(server, options);
   registerStatus(server, options);
   registerHistory(server, options);

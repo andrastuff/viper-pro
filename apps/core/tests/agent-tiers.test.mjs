@@ -70,3 +70,16 @@ test('read-only profiles never include tools that always ask for approval (git, 
     assert.deepEqual(profile.tools.filter(tool => NATIVE_EXECUTION_TOOLS.has(tool)), [], profile.name);
   }
 });
+
+test('VIPER_SUB_AGENT_MODEL=parent: sub-agents and sub-sub-agents keep the parent model, even with a tier request', async () => {
+  const { agentRunModel, followParentByEnv } = await import('../src/agents/run-model.ts');
+  const rows = { 'run-grandchild': { parent_run_id: 'run-child', agent_profile: 'tester', metadata: '{"tier":"deep"}' },
+    'run-child': { parent_run_id: 'run-root', agent_profile: 'explorer' }, 'run-root': { parent_run_id: null } };
+  const db = { query: async (_sql, [id]) => ({ rows: rows[id] ? [rows[id]] : [] }) };
+  const resolve = async (pinned) => pinned ?? { provider: 'anthropic', model: 'claude-opus-5-5' };
+  const pick = agentRunModel(db, resolve, () => [anthropic], false, true);
+  assert.equal((await pick(undefined, 'run-child')).model, 'claude-opus-5-5');
+  assert.equal((await pick(undefined, 'run-grandchild')).model, 'claude-opus-5-5');
+  assert.equal(followParentByEnv({ VIPER_SUB_AGENT_MODEL: 'parent' }), true);
+  assert.equal(followParentByEnv({}), false, 'tier routing is the default');
+});

@@ -7,12 +7,15 @@ import { PREFS_KEY } from "./theme-boot";
 export type Theme = "system" | "light" | "dark";
 export type Locale = "id" | "en";
 export type Effort = "low" | "medium" | "high";
+export type DelegationMode = "auto" | "off";
 
 export interface Prefs {
   readonly theme: Theme;
   readonly locale: Locale;
   /** Composer mode for new messages (engine StartRun.options.effort). */
   readonly effort: Effort;
+  /** Sub-agent delegation mode: auto (allow sub-agents) or off (single-agent direct answer). */
+  readonly delegation: DelegationMode;
   /** Conversation ids pinned to the top of the history. */
   readonly pinned: readonly string[];
   /** Max automatic "lanjut" in a row when a run stops at a limit (0 = always ask). */
@@ -21,7 +24,7 @@ export interface Prefs {
 
 const KEY = PREFS_KEY;
 const DEFAULT_AUTO_CONTINUE = 3;
-export const DEFAULT_PREFS: Prefs = Object.freeze({ theme: "system", locale: "id", effort: "medium", pinned: [], autoContinue: 3 });
+export const DEFAULT_PREFS: Prefs = Object.freeze({ theme: "system", locale: "id", effort: "medium", delegation: "auto", pinned: [], autoContinue: 3 });
 
 const listeners = new Set<() => void>();
 let current: Prefs | null = null;
@@ -43,6 +46,7 @@ function sanitize(value: Partial<Prefs>): Prefs {
     theme: value.theme === "light" || value.theme === "dark" ? value.theme : "system",
     locale: value.locale === "en" ? "en" : "id",
     effort: value.effort === "low" || value.effort === "high" ? value.effort : "medium",
+    delegation: value.delegation === "off" ? "off" : "auto",
     pinned: Array.isArray(value.pinned) ? value.pinned.filter((id): id is string => typeof id === "string").slice(0, 50) : [],
     autoContinue: typeof value.autoContinue === "number" && Number.isInteger(value.autoContinue)
       ? Math.min(10, Math.max(0, value.autoContinue)) : DEFAULT_AUTO_CONTINUE,

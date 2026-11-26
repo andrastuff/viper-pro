@@ -1,8 +1,8 @@
 import type { AppConfig } from "../config/env.js";
 import { NATIVE_EXECUTION_TOOLS } from "../sandbox/policy.js";
 import { workspaceReadOnly } from "../workspace/mcp.js";
-const REVIEW = new Set(["workspace_member_set", "procedure_feedback", "procedure_review", "skill_propose"]);
-const EXECUTION = new Set(["python_execute", "job_start", "sandbox_exec", "skill_execute"]);
+const REVIEW = new Set(["workspace_member_set", "procedure_feedback", "procedure_review", "skill_propose", "project_memory_save", "project_memory_forget"]);
+const EXECUTION = new Set(["python_execute", "job_start", "sandbox_exec", "skill_execute", "skill_dryrun"]);
 export function decideProTool(config: AppConfig, readOnly: ReadonlySet<string>, name: string, inner?: unknown, rendered = false) {
   const privileged = privilegedPolicy(config, readOnly, name, rendered); if (privileged) return privileged;
   if (name === "workspace_tool") return wrappedPolicy(config, inner);
@@ -11,6 +11,7 @@ export function decideProTool(config: AppConfig, readOnly: ReadonlySet<string>, 
   return ordinaryPolicy(config.safeMode, readOnly.has(name));
 }
 function privilegedPolicy(config: AppConfig, readOnly: ReadonlySet<string>, name: string, rendered: boolean) {
+  if (name === "skill_dryrun" && config.requireDocker) return "reject";
   if (rendered) return config.requireDocker ? "reject" : "requires_approval";
   if (NATIVE_EXECUTION_TOOLS.has(name)) return config.requireDocker ? "reject" : "requires_approval";
   if (alwaysReview(name)) return "requires_approval";
@@ -27,5 +28,5 @@ function ordinaryPolicy(safe: boolean, read: boolean) { return !safe || read ? "
 function autoPrepare(config: AppConfig, name: string) { return name === "python_environment_prepare" && config.workspacePython.installPolicy === "auto"; }
 function wrappedPolicy(config: AppConfig, inner: unknown) {
   if (inner === "progress_update") return "execute";
-  return EXECUTION.has(String(inner)) ? "requires_approval" : ordinaryPolicy(config.safeMode, workspaceReadOnly(String(inner)));
+  return alwaysReview(String(inner)) ? "requires_approval" : ordinaryPolicy(config.safeMode, workspaceReadOnly(String(inner)));
 }

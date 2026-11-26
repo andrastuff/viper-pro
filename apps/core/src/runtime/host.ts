@@ -11,6 +11,10 @@ import { modelIdentity, userModelSelection } from "../models/user-selection.js";
 import { bearer } from "../auth/http.js";
 import { registerModelGuard } from "../auth/model-guard.js";
 import { registerModelManagementRoutes } from "../models/routes.js";
+import { PersistentAgentStore } from "../multi-agent/store.js";
+import { agentScheduler } from "../multi-agent/scheduler.js";
+import { registerPersistentAgentRoutes } from "../multi-agent/routes.js";
+import type { ProPool } from "./database.js";
 
 type Pool = Parameters<typeof assertSchemaReady>[0];
 
@@ -88,13 +92,14 @@ function createCloser(opts: {
   readonly worker: ReturnType<typeof createEngineWorker>;
   readonly setDraining: () => void;
   readonly isWorkerFailed: () => boolean;
+  readonly stopScheduler: () => Promise<void>;
 }) {
   let closing: Promise<void> | undefined;
   return () => {
     if (closing !== undefined) return closing;
     opts.setDraining();
     closing = (async () => {
-      const results = await Promise.allSettled([opts.app.close(), opts.worker.stop()]);
+      const results = await Promise.allSettled([opts.app.close(), opts.worker.stop(), opts.stopScheduler()]);
       if (opts.isWorkerFailed() || results.some((r) => r.status === "rejected")) {
         throw new Error("Engine host shutdown failed");
       }
@@ -117,12 +122,17 @@ function createReadiness(schemaCheck: () => Promise<unknown>, workerStatus: () =
   };
 }
 
-export async function startProEngineHost(pool: Pool, options: ProEngineHostOptions) {
+export async function startProEngineHost(pool: ProPool, options: ProEngineHostOptions) {
   await assertSchemaReady(pool);
   const preferences = userModelSelection(new AuthStore(pool), options.modelManager);
   const resolve = options.engine.resolveRunModel;
-  const engine = resolve ? { ...options.engine, resolveRunModel: agentRunModel(pool, queuedResolver(pool, resolve),
-    () => options.modelManager.getCatalog().providers) } : options.engine;
+  const inbox = new PersistentAgentStore(pool);
+  const scheduler = agentScheduler(inbox, () => console.error(JSON.stringify({ event: "persistent_agent_scheduler_failed" })));
+  const isolate: NonNullable<ProEngineHostOptions["engine"]["isolatedTask"]> = async (scope, checkpoint) =>
+    await inbox.instructions(scope, checkpoint.run.conversationId, checkpoint.run.id) ?? await options.engine.isolatedTask?.(scope, checkpoint);
+  const configured = { ...options.engine, isolatedTask: isolate };
+  const engine = resolve ? { ...configured, resolveRunModel: agentRunModel(pool, queuedResolver(pool, resolve),
+    () => options.modelManager.getCatalog().providers) } : configured;
   const worker = createEngineWorker(pool, engine, { ...options.worker, schemaCheck: false });
   const app = createEngineHttpServer(pool, { ...options.http, queuedModel: preferences.current });
   let draining = false;
@@ -131,13 +141,21 @@ export async function startProEngineHost(pool: Pool, options: ProEngineHostOptio
   const readiness = createReadiness(() => assertSchemaReady(pool), () => worker.status(), () => draining);
   registerRoutes(app, options, preferences, readiness);
   registerAgentRoutes(app, pool, request => options.http.authenticate(bearer(request) ?? ""), () => subAgentsEnabled());
+  registerPersistentAgentRoutes(app, { store: inbox, identify: request => options.http.authenticate(bearer(request) ?? ""),
+    model: async scope => {
+      if (!resolve) return { provider: engine.model.provider, model: engine.model.model };
+      const selection = await preferences.current(scope);
+      return options.modelManager.isConfigured(selection.provider, selection.model) ? selection : undefined;
+    }, queued: scheduler.tick });
   options.routes?.(app);
 
-  const close = createCloser({ app, worker, setDraining: () => { draining = true; }, isWorkerFailed: () => workerFailed });
+  const close = createCloser({ app, worker, setDraining: () => { draining = true; }, isWorkerFailed: () => workerFailed,
+    stopScheduler: scheduler.stop });
 
   try {
     const address = await app.listen({ ...options.listen });
     worker.start();
+    scheduler.start();
     void worker.done.then(close, () => { workerFailed = true; return close(); });
     return Object.freeze({ address, close, done: worker.done, readiness, workerStatus: () => worker.status() });
   } catch (error) {

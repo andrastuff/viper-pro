@@ -443,6 +443,9 @@ Research basis (fetched 2026-11-22, vendor pages, not independently verified):
 - [ ] 14.2 MCP client hub: connect external MCP servers from `config/mcp-servers.json` (Google Workspace: Gmail, Calendar,
   Drive; GitHub; Notion ...). Per-server enablement by role, tool allow/deny lists, OAuth tokens stored in the secret vault
   (Phase 11 5.1), tool results wrapped as untrusted content, write tools default `requires_approval`.
+  - [x] Streamable HTTP hub with per-actor connections, role and tool filters, optional discovery, untrusted results and approvals.
+  - [x] Google OAuth vault wiring and operator example. See [MCP hub](docs/mcp-hub.md).
+  - [ ] Live acceptance with an operator-configured Google Workspace server and generic vendor OAuth where required.
 - [ ] 14.3 Email: read via Gmail MCP or IMAP; send via SMTP from env (`VIPER_SMTP_HOST`, `VIPER_SMTP_PORT`, `VIPER_SMTP_USER`,
   `VIPER_SMTP_PASSWORD`, `VIPER_SMTP_FROM`, `VIPER_SMTP_SECURE`). Draft first, every send requires approval showing
   recipients/subject/body/attachments; attachments only from the workspace; optional recipient allowlist; per-day send cap;
@@ -502,10 +505,17 @@ Research basis (fetched 2026-11-22, vendor pages, not independently verified):
 - [ ] 14.7 Self-built tools (learning loop): when Viper writes a Python helper that succeeds on a repeated task (3+ runs),
   it proposes it as a skill/procedure via the existing review flow (tests + manifest + revision); never auto-enabled.
   Libraries it needs are installed only into managed project envs per installPolicy.
+  - [x] Read-only candidates from three distinct completed runs of the same agent-written script hash and managed environment revision.
+  - [x] Review path via skill or procedure tools. Native skill testing requires approval and stays unavailable in Docker-required workspaces.
+  - [ ] Enforce test/manifest linkage on each learned proposal and measure reuse against a no-learning baseline.
 - [ ] 14.8 Awareness & memory: bounded user profile (preferences, style, language) + project memory (facts, decisions,
   people, accounts in use), reviewable and editable by the user, with provenance and expiry; session start briefing
   ("what changed since last time, open tasks, failed jobs, expiring logins"); auto-generated capability registry
   (enabled tools, skills, envs, integrations, limits) injected at start so the agent knows exactly what it can do.
+  - [x] Workspace-scoped notes with approval, provenance, expiry and revision-checked editing in Settings → Memory.
+  - [x] On-demand briefing for resumed/non-trivial work with recent tasks, jobs, enabled capabilities, Python environments,
+    configured per-mode budgets and expiring sessions.
+  - [ ] Report changes since the account's previous session and evaluate briefing usefulness against a no-briefing baseline.
 - [ ] 14.9 Voice: speech-to-text for Telegram voice notes and web mic (local Whisper or provider), optional TTS replies.
 - [ ] 14.10 Social media via official APIs only: X API, Meta Graph (Facebook Pages/Instagram Business), LinkedIn,
   TikTok Content Posting, YouTube Data. Draft -> preview -> approval -> publish or schedule; analytics read-only.
@@ -524,7 +534,7 @@ Research basis (fetched 2026-11-22, vendor pages, not independently verified):
 - PROPOSED priority vs Hermes (Viper, 2026-11-23, awaiting owner decision; see 16.7): 13.5 context compaction +
   engine-side auto-continue -> 14.1 Telegram (then WhatsApp) with a minimal 14.13 (approval inbox, kill switch) ->
   14.5 scheduler -> 14.2 MCP hub -> 14.8/14.7 memory + learning loop behind the 12.11 eval -> 14.11 local models ->
-  Phase 15. Audit 2026-11-23: none of 13.5, 14.1, 14.2, 14.5, 14.7, 14.8, 14.11 exists in apps/core/src yet.
+  Phase 15. See each item above for implementation, verification and remaining acceptance criteria.
 - Open questions: Which Telegram/WhatsApp accounts are business-owned? Google Workspace or personal Gmail (OAuth app
   verification)? Which social platforms/accounts first? Local TTS/STT acceptable quality vs provider cost?
   License caution: Odysseus is AGPL-3.0, so adopt ideas only, do not copy code into viper-pro.

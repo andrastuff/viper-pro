@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { History, Layers, PanelLeftOpen, SquarePen, X } from "lucide-react";
 import { ChatProvider, useChat } from "@/lib/chat/use-chat";
 import { I18nProvider, useI18n } from "@/lib/i18n";
-import { usePrefs } from "@/lib/prefs";
+import { useSendOptions } from "@/lib/chat/use-send-options";
 import { requestClose } from "@/lib/embed/bridge";
 import { ViperIcon } from "@/components/ui/viper-icon";
 import { cn } from "@/lib/utils";
@@ -16,6 +16,7 @@ import { ClarificationBox } from "./ClarificationBox";
 import { Composer, fillComposer } from "./Composer";
 import { HistoryList } from "./HistoryList";
 import { SettingsDialog } from "./SettingsDialog";
+import { OPEN_SETTINGS_EVENT, type SettingsTab } from "@/lib/settings/navigation";
 import { RiskAcknowledgementGate } from "./RiskAcknowledgement";
 import { IconButton, Sidebar } from "./Sidebar";
 import { Thread } from "./Thread";
@@ -46,10 +47,10 @@ function subscribeDesktop(listener: () => void) {
 }
 
 /** Starter questions that end with a space need a name: they go into the composer instead of being sent. */
-function useSuggestion() {
+function useSuggestion(compact = false) {
   const { driver } = useChat();
-  const { effort } = usePrefs();
-  return (prompt: string) => (prompt.endsWith(" ") ? fillComposer(prompt) : void driver.send(prompt, { effort }));
+  const options = useSendOptions(compact);
+  return (prompt: string) => (prompt.endsWith(" ") ? fillComposer(prompt) : void driver.send(prompt, options));
 }
 
 function Dock({ compact }: { readonly compact: boolean }) {
@@ -119,6 +120,21 @@ function useChatKeyboardShortcuts(
   }, [status, driver, setSidebarOpen]);
 }
 
+function useSettingsState() {
+  const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [target, setTarget] = React.useState<{ tab?: SettingsTab; agentId?: string; version: number }>({ version: 0 });
+  React.useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ tab?: SettingsTab; agentId?: string }>).detail;
+      setTarget(previous => ({ ...detail, version: previous.version + 1 }));
+      setSettingsOpen(true);
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, handler);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, handler);
+  }, []);
+  return { settingsOpen, setSettingsOpen, target };
+}
+
 function PageLayout() {
   const { state, driver } = useChat();
   const { t } = useI18n();
@@ -126,9 +142,9 @@ function PageLayout() {
   const onSuggestion = useSuggestion();
   const desktop = React.useSyncExternalStore(subscribeDesktop, isDesktop, () => true);
   const [override, setSidebarOpen] = React.useState<boolean | null>(null);
-  const sidebarOpen = override ?? desktop; // open on desktop, closed on phones until the user decides
+  const sidebarOpen = override ?? desktop;
   const [artifactsOpen, setArtifactsOpen] = React.useState(false);
-  const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const { settingsOpen, setSettingsOpen, target } = useSettingsState();
   const [skillsOpen, setSkillsOpen] = React.useState(false);
   const isMobile = () => !isDesktop();
 
@@ -175,7 +191,8 @@ function PageLayout() {
           <ArtifactPanel open={artifactsOpen} onClose={() => setArtifactsOpen(false)} />
         </div>
       </main>
-      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsDialog key={target.version} open={settingsOpen} onClose={() => setSettingsOpen(false)}
+        initialTab={target.tab} agentId={target.agentId} />
       <SkillsDialog open={skillsOpen} onClose={() => setSkillsOpen(false)} onRunSkill={(prompt) => fillComposer(prompt)} />
       <RiskAcknowledgementGate />
     </div>
@@ -186,7 +203,7 @@ function PageLayout() {
 function EmbedLayout() {
   const { driver } = useChat();
   const { t } = useI18n();
-  const onSuggestion = useSuggestion();
+  const onSuggestion = useSuggestion(true);
   const [historyOpen, setHistoryOpen] = React.useState(false);
 
   useEffect(() => {

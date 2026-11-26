@@ -81,7 +81,7 @@ test('onboarding is resumable: account first, sign in again later, chat API only
     assert.equal(state.step, 'model'); assert.equal(state.suggestedName, 'ardia'); assert.equal(state.keys.anthropic, 'environment');
     assert.equal(state.termsVersion, '2026-11-23'); assert.equal(state.modelConfigured, true);
     assert.equal((await call('POST', '/api/pro/onboarding/complete', { displayName: 'Ardi', acceptedTerms: '2026-11-23' }, login.token)).json().error.code, 'STEP_ORDER');
-    assert.equal((await call('POST', '/api/pro/onboarding/model', { provider: 'anthropic', model: 'retired' }, login.token)).json().error.code, 'INVALID_MODEL');
+    assert.equal((await call('POST', '/api/pro/onboarding/model', { provider: 'anthropic', model: 'invalid model?' }, login.token)).json().error.code, 'INVALID_MODEL');
     assert.equal((await call('POST', '/api/pro/onboarding/model', { provider: 'anthropic', model: 'claude-opus-5-5' }, login.token)).json().step, 'profile');
     assert.deepEqual(selected[0], ['anthropic', 'claude-opus-5-5', undefined]);
     assert.equal((await call('GET', '/api/pro/onboarding', undefined, login.token)).json().step, 'profile', 'progress is stored');
@@ -154,7 +154,7 @@ test('settings: profile, password (other sessions out), API tokens only from a b
 
     assert.equal((await call('POST', '/api/pro/account/terms', { version: 'old' }, s1)).statusCode, 400);
     assert.equal((await call('POST', '/api/pro/account/terms', { version: '2026-11-23' }, s1)).json().terms.accepted, true);
-    assert.equal((await call('POST', '/api/pro/account/model', { provider: 'anthropic', model: 'retired' }, s1)).json().error.code, 'INVALID_MODEL');
+    assert.equal((await call('POST', '/api/pro/account/model', { provider: 'anthropic', model: 'invalid model?' }, s1)).json().error.code, 'INVALID_MODEL');
     assert.equal((await call('POST', '/api/pro/account/model', { provider: 'anthropic', model: 'claude-opus-5-5' }, s1)).statusCode, 200);
     assert.equal((await store.owner()).displayName, 'Ardi M');
   });

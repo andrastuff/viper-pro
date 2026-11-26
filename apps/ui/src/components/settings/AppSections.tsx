@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmModal } from "@/components/ui/modal";
 import { refreshHistory } from "@/components/chat/use-conversations";
 import { MemoryPanel } from "@/components/chat/MemoryPanel";
+import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
 import { ModelSettings } from "@/components/chat/ModelSettings";
 import { cn } from "@/lib/utils";
 import { SettingsCard } from "./settings-ui";
@@ -118,6 +119,7 @@ export function MemorySection() {
   return (
     <SettingsCard id="memory" icon={<Brain />} title={t.memory.title} description={t.account.memoryDesc}>
       <MemoryPanel />
+      <ProjectMemoryPanel />
     </SettingsCard>
   );
 }

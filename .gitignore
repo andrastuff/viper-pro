@@ -19,6 +19,7 @@ dist/
 /output/
 /projects/
 /memory/
+/config/mcp-servers.json
 .venv/
 .viper/
 .viper-cache/

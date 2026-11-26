@@ -76,15 +76,15 @@ export class GoogleCredentials {
    * A valid access token for Google APIs (used by Viper's Google tools), refreshed a minute before expiry; also
    * checks that the services needed were granted.
    */
-  async accessToken(accountId: string, needs: readonly GoogleService[] = []): Promise<string> {
+  async accessToken(accountId: string, needs: readonly GoogleService[] = [], rejected?: string): Promise<string> {
     const connection = await this.connection(accountId);
     if (!connection) throw new GoogleOAuthError("GOOGLE_NOT_CONNECTED", "Google is not connected. Connect it in Settings → Plugins.");
     const missing = needs.filter((service) => !servicesIn(connection.scopes).includes(service));
     if (missing.length) throw new GoogleOAuthError("GOOGLE_SCOPE_MISSING", `Google access for ${missing.join(", ")} was not granted. Enable it in Settings → Plugins.`);
-    const cached = this.access.get(accountId);
-    if (cached && cached.expiresAt - 60_000 > this.now()) return cached.token;
     const client = await this.client();
     if (!client) throw new GoogleOAuthError("GOOGLE_CLIENT_MISSING", "The Google OAuth client is missing.");
+    const cached = this.access.get(accountId);
+    if (cached && cached.token !== rejected && cached.expiresAt - 60_000 > this.now()) return cached.token;
     const fresh = await refreshAccess(client, connection.refreshToken, this.fetcher, this.now);
     if (fresh.rotatedRefreshToken && fresh.rotatedRefreshToken !== connection.refreshToken) {
       await this.store.saveSetting(connectionKey(accountId), this.box.seal(JSON.stringify({ ...connection, refreshToken: fresh.rotatedRefreshToken })));

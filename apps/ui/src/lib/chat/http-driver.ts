@@ -57,8 +57,8 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   }
 
   async send(text: string, options: SendOptions = {}): Promise<void> {
-    this.lastOptions = options;
     if (BUSY_STATUSES.includes(this.getState().status) || text.trim() === "") return;
+    this.lastOptions = options;
     this.set({ error: null, status: "running" });
     this.appendUser(text);
     try {
@@ -159,7 +159,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.queue.adopt(conversationId);
     this.history.remember(conversationId, text, Date.now(), existing === null);
     const accepted = await withReconnect(() => this.api.startRun(conversationId, text, key, this.getContext(),
-      { ...(options.effort ? { effort: options.effort } : {}), clientTools: this.clientTools?.names ?? [] }), on);
+      { ...(options.effort ? { effort: options.effort } : {}), ...(options.delegation ? { delegation: options.delegation } : {}), clientTools: this.clientTools?.names ?? [] }), on);
     this.beginAssistant();
     this.follow(accepted.runId, accepted.revision);
   }

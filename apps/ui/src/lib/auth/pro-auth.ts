@@ -8,7 +8,7 @@ import { TOKEN_COOKIES } from "./session";
 import type { ModelProviderId } from "@/lib/viper/types";
 
 export type KeyState = "environment" | "saved" | "missing" | "not_required";
-export interface ModelChoice { readonly id: string; readonly name: string; readonly badge?: string }
+export interface ModelChoice { readonly id: string; readonly name: string; readonly badge?: string; readonly isCustom?: boolean }
 export interface ProviderChoice {
   readonly id: ModelProviderId; readonly name: string; readonly models: readonly ModelChoice[];
   readonly customModel?: boolean; readonly requiresApiKey?: boolean; readonly disabledReason?: string;

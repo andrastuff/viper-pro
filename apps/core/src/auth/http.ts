@@ -10,6 +10,8 @@ import type { SetupCodes } from "./setup-code.js";
 import type { Account, AuthStore } from "./store.js";
 
 export interface AuthRouteDeps {
+  readonly google?: import("../integrations/google/credentials.js").GoogleCredentials;
+  readonly onGoogleChanged?: (actorId?: string) => Promise<unknown>;
   readonly store: AuthStore; readonly box: SecretBox; readonly codes: SetupCodes; readonly limiter: LoginLimiter;
   readonly models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured"> & Partial<Pick<DynamicModelManager, "refreshCatalog">>;
   readonly setupCode: () => Promise<void>; readonly python: boolean; readonly database: string;

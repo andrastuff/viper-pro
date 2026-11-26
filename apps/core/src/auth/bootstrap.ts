@@ -9,6 +9,7 @@ import { registerAuthRoutes } from "./routes.js";
 import { SetupCodes } from "./setup-code.js";
 import type { AuthStore } from "./store.js";
 import { createTelegramChannel } from "../channels/telegram/index.js";
+import { GoogleCredentials } from "../integrations/google/credentials.js";
 
 /**
  * Account start-up (PLAN-AUTH-ONBOARDING): load model keys saved by the wizard before the model binding is created,
@@ -24,11 +25,13 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   const codeRequired = config.database.driver === "sqlite" || setupExposed(config);
   // PLAN-CHANNELS: per-user Telegram bots talk to this core over loopback HTTP with each account's own API token.
   const telegram = createTelegramChannel({ store: accounts, box, coreUrl: `http://127.0.0.1:${config.listen.port}` });
+  const google = new GoogleCredentials(accounts, box);
   return {
-    telegram,
-    register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured" | "refreshCatalog">) {
+    telegram, google,
+    register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured" | "refreshCatalog">,
+      onGoogleChanged: (actorId?: string) => Promise<unknown>) {
       registerAuthRoutes(app, { store: accounts, box, codes, limiter, models, setupCode,
-        python: config.workspacePython.enabled, database: config.database.driver, codeRequired, suggestedName: osUserName() });
+        python: config.workspacePython.enabled, database: config.database.driver, codeRequired, suggestedName: osUserName(), google, onGoogleChanged });
       telegram.register(app);
     },
   };

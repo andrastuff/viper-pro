@@ -10,7 +10,7 @@ Use Node.js 22.16+ and PostgreSQL. Copy the monorepo root `.env.example` to the 
 # dari root monorepo
 npm run install:all
 npm run db:up          # PostgreSQL via apps/core/compose.yaml + root .env (opsional bila sudah punya DB)
-npm run db:migrate
+npm run db:migrate     # opsional: core juga memigrasi sendiri saat start (VIPER_AUTO_MIGRATE=true)
 npm run setup:python   # .venv di root repo
 npm run dev:core
 ```
@@ -87,7 +87,7 @@ Use `os_git_worktree_create` to create a unique `viper/...` branch and experimen
 
 Before hosting accounts, set `VIPER_PRO_ACCESS_MODE=multiuser` and configure `VIPER_PRO_IDENTITIES_JSON` with high-entropy bearer token SHA256 hashes and server-owned actor/tenant/role bindings, or inject a verified `authenticate` provider into `startPro`. Multi-user mode refuses startup without one. `local` retains developer identity compatibility and grants no operator capability without verified authentication; it is not production login. The UI login/account-administration surface is separate from this backend identity boundary.
 
-Run `npm run db:migrate` after updating: it now applies both packaged engine migrations and the Pro workspace/progress/evolution schema. Startup checks both schemas. No automatic migration or reassignment of old global project files occurs because their ownership is unknown.
+After updating (`git pull`) just start core again: every start applies pending engine and Pro migrations itself (`VIPER_AUTO_MIGRATE=true`, default; safe with several starters thanks to PostgreSQL advisory locks and the SQLite singleton lock), then checks both schemas. With `VIPER_AUTO_MIGRATE=false` (e.g. a runtime DB user without DDL rights) core refuses to start until `npm run db:migrate` was run. No automatic migration or reassignment of old global project files occurs because their ownership is unknown.
 
 Ordinary tool calls select a private workspace from authenticated actor/app/tenant on the server. Files, project notes, Python environments/kernels, jobs and artifact paths use that workspace root; arbitrary path/actor arguments cannot select a sibling. Data defaults to `.viper/data/workspaces/<uuid>`; `VIPER_PRO_DATA_ROOT` may select a persistent external volume. Keep that data out of source control. The infrastructure MCP token has no managed workspace access; actor-scoped internal tokens remain private to the backend.
 

@@ -86,6 +86,21 @@ export class AuthStore {
     return result.rows[0] ? account(result.rows[0]) : null;
   }
 
+  async byActor(actorId: string): Promise<Account | null> {
+    const result = await this.pool.query(`SELECT ${ACCOUNT_COLUMNS} FROM viper_pro.accounts a WHERE a.actor_id = $1 AND a.disabled_at IS NULL`, [actorId]);
+    return result.rows[0] ? account(result.rows[0]) : null;
+  }
+
+  async expiringSessions(actorId: string) {
+    const now = this.now();
+    const found = await this.pool.query(`SELECT count(*) AS count, min(c.expires_at) AS "nextExpiry"
+      FROM viper_pro.credentials c JOIN viper_pro.accounts a ON a.id=c.account_id
+      WHERE a.actor_id=$1 AND a.disabled_at IS NULL AND c.kind='session' AND c.revoked_at IS NULL
+      AND c.expires_at > $2 AND c.expires_at <= $3`, [actorId, iso(now), iso(now + 3 * 86400000)]);
+    const row = dbRow(found.rows[0]);
+    return { count: Number(row.count), nextExpiry: row.nextExpiry ? timestamp(row.nextExpiry).toISOString() : null };
+  }
+
   async setOnboardingStep(accountId: string, step: OnboardingStep): Promise<void> {
     await this.pool.query("UPDATE viper_pro.accounts SET onboarding_step = $2 WHERE id = $1 AND onboarded_at IS NULL", [accountId, step]);
     this.ownerCache = undefined;
@@ -197,6 +212,11 @@ export class AuthStore {
   async saveSetting(key: string, value: string): Promise<void> {
     await this.pool.query(`INSERT INTO viper_pro.settings(key, value, updated_at) VALUES ($1, $2, $3)
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`, [key, value, iso(this.now())]);
+  }
+
+  async deleteSetting(key: string): Promise<boolean> {
+    const result = await this.pool.query("DELETE FROM viper_pro.settings WHERE key = $1", [key]);
+    return (result.rowCount ?? 0) > 0;
   }
 
   /** Owner actor for an existing installation: keep the interim local owner's history (admin-dev) when it exists. */

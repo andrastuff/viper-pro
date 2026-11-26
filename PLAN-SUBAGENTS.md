@@ -378,6 +378,9 @@ penjadwal (cron/event), agent pengawas, protokol antar-instance (mis. A2A) bila 
 
 ### P4: multi-agent (PLAN terpisah, membangun di atas §14)
 
+Lihat [Multi-agent Viper Pro](docs/multi-agent.md) untuk cara penggunaan, cakupan implementasi,
+dan pekerjaan lanjutan.
+
 ## 16. Keputusan terbuka (dengan rekomendasi)
 
 | # | Pertanyaan | Rekomendasi |

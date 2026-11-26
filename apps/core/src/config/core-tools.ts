@@ -7,6 +7,7 @@ export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   "os_file_read", "os_file_write", "os_file_edit", "os_directory_list", "os_grep",
   "python_environment_info", "python_environment_prepare", "python_execute",
   "job_start", "job_status", "job_list", "job_cancel", "skill_list", "progress_read", "progress_update",
+  "project_memory_search", "workspace_briefing",
 ]);
 
 /** Pro default when the env does not choose its own pinned list. */

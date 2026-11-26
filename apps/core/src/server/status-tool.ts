@@ -7,6 +7,7 @@ import type { WorkspaceIsolation } from "../sandbox/isolation.js";
 import type { FingerprintRecord } from "../runtime/fingerprint.js";
 import type { WorkClaims } from "../coordination/claims.js";
 import { repoAwareness } from "./repo-awareness.js";
+import { buildAwareness } from "./build-awareness.js";
 
 const OPERATOR_FIX = "Super-user access is granted by an admin (local single-user mode grants it to the machine's user). Ask the user to request it; never change policy yourself.";
 
@@ -33,11 +34,12 @@ export interface StatusContext { readonly workspaceRoot?: string | undefined; re
 
 export function registerStatusTool(server: McpServer, isolation: WorkspaceIsolation, operator: boolean, fingerprint?: FingerprintRecord, context: StatusContext = {}) {
   server.registerTool("viper_status", {
-    description: "Explain this session's role, sandbox mode/engine (Docker running or not) and which host tools are enabled or disabled, with the reason and how an admin enables them. Call it when a tool seems missing or execution is refused, instead of guessing, and at the start of a resumed task. `fingerprint`/`changedSince` say which startup config changed since the previous start. `repository` shows recent commits (possibly by other agents), uncommitted changes, top-level layout and active work claims, so you notice moved files before acting on stale assumptions. Read-only; policy changes are admin config, never agent actions.",
+    description: "Explain this session's role, sandbox mode/engine (Docker running or not) and which host tools are enabled or disabled, with the reason and how an admin enables them. Call it when a tool seems missing or execution is refused, instead of guessing, and at the start of a resumed task. `fingerprint`/`changedSince` say which startup config changed since the previous start. `repository` shows recent commits (possibly by other agents), uncommitted changes, top-level layout and active work claims, so you notice moved files before acting on stale assumptions. `build` says whether the running core matches src (stale or orphan dist = changes not active / unknown code running). Read-only; policy changes are admin config, never agent actions.",
     inputSchema: z.object({}).strict(), annotations: { readOnlyHint: true },
   }, async () => {
     const repository = context.workspaceRoot ? await repoAwareness(context.workspaceRoot, context.claims) : null;
-    return { structuredContent: { ...capabilityReport(isolation, operator), ...fingerprintReport(fingerprint), repository },
+    const build = operator ? await buildAwareness() : undefined; // host layout is owner-only information
+    return { structuredContent: { ...capabilityReport(isolation, operator), ...fingerprintReport(fingerprint), repository, ...(build ? { build } : {}) },
       content: [{ type: "text" as const, text: "Viper status attached." }] };
   });
 }

@@ -71,7 +71,7 @@ export function ModelStep({ form, change, t, state, onSkip, busy }: StepProps & 
           {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>
-      {provider?.customModel ? <ModelIdField label={t.model} provider={provider} value={form.model} onChange={(model) => change({ model })} /> : (
+      {provider?.id === "ollama" ? <ModelIdField label={t.model} provider={provider} value={form.model} onChange={(model) => change({ model })} /> : (
       <label className="block space-y-1.5">
         <span className="text-sm font-medium">{t.model}</span>
         <select className={selectClass} value={form.model} onChange={(e) => change({ model: e.target.value })}>

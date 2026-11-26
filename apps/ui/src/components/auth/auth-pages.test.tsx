@@ -14,7 +14,7 @@ const onboarding: OnboardingState = {
   keys: { anthropic: "environment", gemini: "missing", openai: "missing" },
   current: { provider: "anthropic", model: "claude-opus-5-5", effort: "medium" },
   providers: [{ id: "anthropic", name: "Anthropic Claude", models: [{ id: "claude-opus-5-5", name: "Claude Opus 5.5" }] },
-    { id: "gemini", name: "Google Gemini", models: [{ id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite" }] }],
+    { id: "gemini", name: "Google Gemini", models: [{ id: "gemini-3.8-flash", name: "Gemini 3.8 Flash" }] }],
   health: { database: "postgres", python: true }, modelConfigured: true, termsVersion: "2026-11-23",
 };
 const form: SetupForm = { code: "", email: "ardi@duluin.com", password: "long-enough", confirm: "long-enough",
@@ -43,7 +43,7 @@ describe("setup wizard logic", () => {
   });
   it("needs an API key only when the server has none; maps server steps to wizard steps", () => {
     expect(modelError(form, onboarding, authId)).toBeNull();
-    expect(modelError({ ...form, provider: "gemini", model: "gemini-3.5-flash-lite" }, onboarding, authId)).toBe(authId.keyRequired);
+    expect(modelError({ ...form, provider: "gemini", model: "gemini-3.8-flash" }, onboarding, authId)).toBe(authId.keyRequired);
     expect(stepIndex("model")).toBe(1); expect(stepIndex("profile")).toBe(2);
   });
 });

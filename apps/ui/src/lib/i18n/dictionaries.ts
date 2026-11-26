@@ -58,6 +58,11 @@ export interface Dictionary {
     readonly medium: { readonly title: string; readonly desc: string };
     readonly high: { readonly title: string; readonly desc: string };
   };
+  readonly delegation: {
+    readonly label: string;
+    readonly auto: { readonly title: string; readonly desc: string };
+    readonly off: { readonly title: string; readonly desc: string };
+  };
   readonly history: {
     readonly title: string;
     readonly empty: string;
@@ -144,6 +149,28 @@ export interface Dictionary {
   readonly message: {
     readonly copy: string;
     readonly copied: string;
+    readonly sendToAgent: string;
+  };
+  readonly sendToAgent: {
+    readonly title: string;
+    readonly desc: string;
+    readonly select: string;
+    readonly noAgents: string;
+    readonly createAgent: string;
+    readonly role: string;
+    readonly clearSchedule: string;
+    readonly invalidSchedule: string;
+    readonly error: string;
+    readonly tooLong: (limit: number) => string;
+    readonly openSettings: string;
+    readonly prompt: string;
+    readonly schedule: string;
+    readonly scheduleHint: string;
+    readonly send: string;
+    readonly sending: string;
+    readonly success: (name: string) => string;
+    readonly viewInbox: string;
+    readonly cancel: string;
   };
   readonly signin: {
     readonly title: string;

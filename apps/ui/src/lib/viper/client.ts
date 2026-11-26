@@ -3,7 +3,8 @@ import { memoryClient } from "@/lib/memory/client";
 import { skillsClient } from "@/lib/skills/client";
 import type {
   ApiErrorBody, ApprovalBinding, ConversationPage, ConversationSnapshot, DurableEvent,
-  ModelCatalogResponse, RunAccepted, RunSnapshot, SetModelRequest, SetModelResponse, SteerAccepted,
+  ModelCatalogResponse, ModelConfigResponse, ModelSyncResponse, RunAccepted, RunSnapshot,
+  SaveModelConfigResponse, SetModelRequest, SetModelResponse, SteerAccepted,
 } from "./types";
 
 /** HTTP failure from viper-host; `status` 0 = network error (no response). Message is safe to log, never the token. */
@@ -62,6 +63,8 @@ export type ClientToolErrorCode = (typeof CLIENT_TOOL_ERROR_CODES)[number];
 export interface StartRunOptions {
   /** Composer mode (low/medium/high), stored on the run; absent = host default. */
   readonly effort?: "low" | "medium" | "high";
+  /** Sub-agent delegation mode: auto (allow sub-agents) or off (single-agent direct answer). */
+  readonly delegation?: "off" | "auto";
   /** Client tools this panel can run (e.g. ["read_page"] in the embed panel). */
   readonly clientTools?: readonly string[];
 }
@@ -72,7 +75,7 @@ export interface MessageDelta {
   readonly delta: string;
 }
 
-type Requester = <T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown, headers?: Record<string, string>) => Promise<T>;
+type Requester = <T>(method: "GET" | "POST" | "DELETE" | "PUT", path: string, body?: unknown, headers?: Record<string, string>) => Promise<T>;
 
 function conversationOps(request: Requester) {
   return {
@@ -101,6 +104,9 @@ function runOps(request: Requester) {
     cancel: (runId: string) => request<RunSnapshot>("POST", `/api/v1/runs/${encodeURIComponent(runId)}/cancel`, {}),
     getModels: () => request<ModelCatalogResponse>("GET", "/api/v1/models"),
     setModel: (payload: SetModelRequest) => request<SetModelResponse>("POST", "/api/v1/models", payload),
+    syncModels: (provider?: string) => request<ModelSyncResponse>("POST", "/api/v1/models/sync", { provider }),
+    getModelConfig: () => request<ModelConfigResponse>("GET", "/api/v1/models/config"),
+    saveModelConfig: (config: string) => request<SaveModelConfigResponse>("PUT", "/api/v1/models/config", { config }),
   };
 }
 
@@ -108,7 +114,7 @@ export function createViperClient(options: ViperClientOptions) {
   const fetchImpl = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const base = options.baseUrl.replace(/\/$/, "");
 
-  async function request<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  async function request<T>(method: "GET" | "POST" | "DELETE" | "PUT", path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     const token = options.getToken();
     let response: Response;
     try {
@@ -204,6 +210,7 @@ function streamItem(frame: { readonly id?: string; readonly event?: string; read
 
 function runOptions(options: StartRunOptions): { options?: Record<string, unknown> } {
   const value = { ...(options.effort ? { effort: options.effort } : {}),
+    ...(options.delegation ? { delegation: options.delegation } : {}),
     ...(options.clientTools && options.clientTools.length > 0 ? { clientTools: [...options.clientTools] } : {}) };
   return Object.keys(value).length > 0 ? { options: value } : {};
 }

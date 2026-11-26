@@ -2,10 +2,12 @@
 
 import { SubAgentApprovals } from "./SubAgentApprovals";
 import * as React from "react";
-import { Check, Copy, Play } from "lucide-react";
+import { Bot, Check, Copy, Play } from "lucide-react";
+import { SendToAgentDialog } from "./SendToAgentDialog";
 import { ViperIcon } from "@/components/ui/viper-icon";
 import { useChat } from "@/lib/chat/use-chat";
-import { usePrefs } from "@/lib/prefs";
+import { standaloneAuth } from "@/lib/auth/session";
+import { useSendOptions } from "@/lib/chat/use-send-options";
 import type { ChatMessage } from "@/lib/chat/types";
 import { ActivityTimeline } from "./ActivityTimeline";
 import { useI18n } from "@/lib/i18n";
@@ -36,7 +38,7 @@ function UserMessage({ message }: { readonly message: ChatMessage }) {
 }
 
 function MessageContent({ message, compact, isLimit }: { readonly message: ChatMessage; readonly compact: boolean; readonly isLimit: boolean }) {
-  if (isLimit) return <QuotaLimitAlert message={message} />;
+  if (isLimit) return <QuotaLimitAlert message={message} compact={compact} />;
   if (!message.text) return null;
   return (
     <div className={cn("break-words text-foreground", compact ? "text-sm leading-6" : "text-[15px] leading-7")}>
@@ -46,15 +48,26 @@ function MessageContent({ message, compact, isLimit }: { readonly message: ChatM
   );
 }
 
-function MessageActions({ message, isLimit }: { readonly message: ChatMessage; readonly isLimit: boolean }) {
+function MessageActions({ message, isLimit, compact }: { readonly message: ChatMessage; readonly isLimit: boolean; readonly compact: boolean }) {
   const { t } = useI18n();
+  const [sendDialogOpen, setSendDialogOpen] = React.useState(false);
   if (isLimit) return null;
   return (
     <>
-      <ContinueChip message={message} />
+      <ContinueChip message={message} compact={compact} />
       {!message.streaming && message.text ? (
         <div className="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
           <CopyButton text={message.text} label={t.message.copy} copiedLabel={t.message.copied} />
+          {standaloneAuth() && !compact && <button
+            type="button"
+            onClick={() => setSendDialogOpen(true)}
+            aria-label={t.message.sendToAgent}
+            title={t.message.sendToAgent}
+            className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Bot className="size-4" />
+          </button>}
+          {sendDialogOpen && <SendToAgentDialog open onClose={() => setSendDialogOpen(false)} initialPrompt={message.text} />}
         </div>
       ) : null}
     </>
@@ -79,7 +92,7 @@ function AssistantMessage({ message, compact }: { readonly message: ChatMessage;
         <MessageContent message={message} compact={compact} isLimit={isLimit} />
         <FileChangesSummary message={message} />
         <DownloadsSummary message={message} />
-        <MessageActions message={message} isLimit={isLimit} />
+        <MessageActions message={message} isLimit={isLimit} compact={compact} />
       </div>
     </div>
   );
@@ -110,9 +123,9 @@ function MemorySuggestions({ message }: { readonly message: ChatMessage }) {
   return message.memorySuggestions?.map(suggestion => <MemorySuggestionCard key={suggestion.id} suggestion={suggestion} />);
 }
 
-function ContinueChip({ message }: { readonly message: ChatMessage }) {
+function ContinueChip({ message, compact }: { readonly message: ChatMessage; readonly compact: boolean }) {
   const { state, driver } = useChat();
-  const { effort } = usePrefs();
+  const options = useSendOptions(compact);
   const isLatest = state.messages.findLast((m) => m.role === "assistant")?.id === message.id;
   const isEligible = isLatest && !message.streaming && state.status !== "running" && state.status !== "queued" && /ketik\s+(\*\*)?lanjut(\*\*)?/i.test(message.text);
   if (!isEligible) return null;
@@ -121,7 +134,7 @@ function ContinueChip({ message }: { readonly message: ChatMessage }) {
     <div className="pt-1">
       <button
         type="button"
-        onClick={() => void driver.send("lanjut", { effort })}
+        onClick={() => void driver.send("lanjut", options)}
         className="flex items-center gap-1.5 rounded-full border border-[var(--brand-viper)]/40 bg-[var(--brand-viper)]/10 px-3 py-1 text-xs font-semibold text-[var(--brand-viper)] transition hover:bg-[var(--brand-viper)]/20 focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Play className="size-3 fill-current" />

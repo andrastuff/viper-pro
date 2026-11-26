@@ -49,16 +49,23 @@ export function redirectFor(client: GoogleClient, origin: string): { redirectUri
 }
 
 export function registerGoogleRoutes(app: FastifyInstance, deps: AuthRouteDeps): GoogleCredentials {
-  const google = new GoogleCredentials(deps.store, deps.box);
+  const google = deps.google ?? new GoogleCredentials(deps.store, deps.box);
   const base = "/api/pro/integrations/google";
   app.get(base, withOwner(deps, async (account) => status(google, account), false));
   app.put(`${base}/client`, withOwner(deps, async (account, request, reply) => {
+    if (account.role !== "owner") return fail(reply, 403, "OWNER_REQUIRED", "Only the owner can change the server's OAuth client.");
     const body = clientBody.safeParse(request.body);
     if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));
     await google.saveClient(parseClient(body.data));
+    await deps.onGoogleChanged?.();
     return status(google, account);
   }));
-  app.delete(`${base}/client`, withOwner(deps, async (account) => { await google.removeClient(account.id); return status(google, account); }));
+  app.delete(`${base}/client`, withOwner(deps, async (account, _request, reply) => {
+    if (account.role !== "owner") return fail(reply, 403, "OWNER_REQUIRED", "Only the owner can remove the server's OAuth client.");
+    await google.removeClient(account.id);
+    await deps.onGoogleChanged?.();
+    return status(google, account);
+  }));
   app.post(`${base}/authorize`, withOwner(deps, async (account, request, reply) => {
     const body = authorizeBody.safeParse(request.body);
     if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));
@@ -73,9 +80,14 @@ export function registerGoogleRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     const answer = "redirected" in body.data ? codeFromRedirect(body.data.redirected) : body.data;
     if ("error" in answer) return fail(reply, 400, "GOOGLE_REDIRECT_INVALID", answer.error);
     await google.complete(account.id, answer.code, answer.state);
+    await deps.onGoogleChanged?.(account.actorId);
     return status(google, account);
   }));
-  app.delete(`${base}/connection`, withOwner(deps, async (account) => { await google.disconnect(account.id); return status(google, account); }));
+  app.delete(`${base}/connection`, withOwner(deps, async (account) => {
+    await google.disconnect(account.id);
+    await deps.onGoogleChanged?.(account.actorId);
+    return status(google, account);
+  }));
   return google;
 }
 

@@ -52,6 +52,10 @@ const TOOL_TITLES: Readonly<Record<string, string>> = {
   read_page: "Membaca halaman ini",
   viper_memory_search: "Memori pengguna",
   viper_memory_suggest: "Saran memori",
+  memory_save: "Simpan memori proyek",
+  memory_search: "Cari memori proyek",
+  memory_list: "Daftar memori proyek",
+  memory_delete: "Hapus memori proyek",
   // HRIS tools
   hris_employees_get_profile: "Profil karyawan",
   hris_employees_search: "Cari karyawan",

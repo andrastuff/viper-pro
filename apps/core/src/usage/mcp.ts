@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { TrustedScope } from "viper-engine";
-import { usageByRun, usageSummary } from "./summary.js";
+import { usageByCall, usageByRun, usageSummary } from "./summary.js";
 
 interface Queryable { query(sql: string, values?: readonly unknown[]): Promise<{ rows: readonly unknown[] }>; readonly dialect?: string }
 
@@ -14,12 +14,14 @@ export const USAGE_TOOL_NAMES = ["viper_usage"] as const;
 export function registerUsageTool(server: McpServer, db: Queryable, scope?: TrustedScope) {
   server.registerTool("viper_usage", {
     description: "Token usage of this user's own runs from the engine ledger: totals per model (calls, input/output/cache tokens, cache hit ratio) and the most expensive runs "
-      + "(avg/max input per call = context size; many calls with small input = looping). Use it to decide token optimisations from numbers, and to check them after a change. Read-only.",
-    inputSchema: z.object({ days: z.number().int().min(1).max(90).default(3), topRuns: z.number().int().min(0).max(20).default(8) }).strict(),
+      + "(avg/max input per call = context size; many calls with small input = looping). Use it to decide token optimisations from numbers, and to check them after a change. Pass runId (one of `runs`) to get that run's calls in order with the gap since the previous call and the cache-write share: a full rewrite after a long gap = cache TTL expired, a rewrite on every step = unstable prompt prefix. Read-only.",
+    inputSchema: z.object({ days: z.number().int().min(1).max(90).default(3), topRuns: z.number().int().min(0).max(20).default(8),
+      runId: z.string().min(1).max(128).optional() }).strict(),
     annotations: { readOnlyHint: true },
   }, async (args) => {
     try {
       if (!scope) throw new Error("Usage requires an engine-issued scoped credential");
+      if (args.runId) return { structuredContent: { kind: "viper_usage_v1", ...(await usageByCall(db, scope, { runId: args.runId })) }, content: [{ type: "text" as const, text: "Usage attached." }] };
       const [byModel, byRun] = await Promise.all([usageSummary(db, scope, { days: args.days }),
         args.topRuns > 0 ? usageByRun(db, scope, { days: args.days, limit: args.topRuns }) : Promise.resolve({ runs: [] })]);
       return { structuredContent: { kind: "viper_usage_v1", days: byModel.days, since: byModel.since, models: byModel.models, total: byModel.total, runs: byRun.runs },

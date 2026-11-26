@@ -1,7 +1,7 @@
 // Token usage per model, from the engine's own ledger (viper_engine.model_calls): numbers instead of guesses.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { usageByRun, usageSummary } from "../src/usage/summary.ts";
+import { usageByCall, usageByRun, usageSummary } from "../src/usage/summary.ts";
 
 const scope = { actorId: "actor-1", appId: "viper-pro", tenantId: undefined };
 
@@ -66,6 +66,34 @@ test("usageByRun clamps limit and period; limit is never interpolated unsanitise
   await usageByRun(db, scope, { limit: Number.NaN }); assert.match(db.queries[1].sql, /LIMIT 10$/);
   await usageByRun(db, scope, { limit: -3 }); assert.match(db.queries[2].sql, /LIMIT 1$/);
   assert.equal((await usageByRun(db, scope, { days: 999 })).days, 90);
+});
+
+test("usageByCall orders one run's calls and reports the gap and cache-write share per call", async () => {
+  const db = fakeDb([
+    { outcome: "succeeded", started_ms: "1000", ended_ms: "3000", input_tokens: "100000", cache_read_tokens: "0", cache_write_tokens: "100000" },
+    { outcome: "succeeded", started_ms: "5000", ended_ms: "6000", input_tokens: "102000", cache_read_tokens: "100000", cache_write_tokens: "2000" },
+    { outcome: "failed", started_ms: "400000", ended_ms: null, input_tokens: null, cache_read_tokens: null, cache_write_tokens: null },
+  ]);
+  const { runId, calls } = await usageByCall(db, scope, { runId: "run-x" });
+  assert.equal(runId, "run-x");
+  assert.deepEqual(calls[0], { n: 1, outcome: "succeeded", gapMs: null, durationMs: 2000, inputTokens: 100000, cacheReadTokens: 0, cacheWriteTokens: 100000, writeShare: 1 });
+  assert.equal(calls[1].gapMs, 4000);
+  assert.equal(calls[1].writeShare, 0.02, "a healthy step writes only the new tail");
+  assert.equal(calls[2].gapMs, 395000, "a gap above the cache TTL explains a full rewrite");
+  assert.equal(calls[2].durationMs, null);
+  assert.equal(calls[2].writeShare, null, "no tokens: unknown, not NaN");
+  const { sql, values } = db.queries[0];
+  assert.match(sql, /actor_id = \$1 AND app_id = \$2 AND tenant_key = \$3 AND run_id = \$4/, "only the caller's own run");
+  assert.match(sql, /ORDER BY started_at_ms ASC LIMIT 60$/);
+  assert.deepEqual(values, ["actor-1", "viper-pro", "", "run-x"]);
+});
+
+test("usageByCall uses timestamptz arithmetic on PostgreSQL and clamps the limit", async () => {
+  const db = fakeDb([], null);
+  await usageByCall(db, scope, { runId: "r", limit: 99999 });
+  assert.match(db.queries[0].sql, /extract\(epoch from started_at\) \* 1000/);
+  assert.doesNotMatch(db.queries[0].sql, /started_at_ms/);
+  assert.match(db.queries[0].sql, /LIMIT 200$/);
 });
 
 test("the period is clamped to 1..90 days", async () => {

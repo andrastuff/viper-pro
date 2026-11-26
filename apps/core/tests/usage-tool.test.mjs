@@ -36,6 +36,16 @@ test("topRuns=0 skips the per-run query; arguments cannot carry a scope", async 
   assert.throws(() => tool.config.inputSchema.parse({ days: 1, topRuns: 1, actorId: "someone-else" }), "strict schema rejects extra scope fields");
 });
 
+test("runId returns that run's calls only, scoped to the caller", async () => {
+  const server = fakeServer(), database = db([{ outcome: "succeeded", started_ms: "1000", ended_ms: "2000", input_tokens: "10", cache_read_tokens: "0", cache_write_tokens: "10" }]);
+  registerUsageTool(server, database, scope);
+  const result = await server.tools.get("viper_usage").handler({ days: 3, topRuns: 8, runId: "run-a" });
+  assert.equal(result.structuredContent.runId, "run-a");
+  assert.equal(result.structuredContent.calls.length, 1);
+  assert.equal(database.queries.length, 1, "only the per-call query runs");
+  assert.deepEqual(database.queries[0].values.slice(0, 3), ["actor-1", "viper-pro", ""]);
+});
+
 test("without an engine-issued scope the tool fails closed", async () => {
   const server = fakeServer(), database = db([]);
   registerUsageTool(server, database, undefined);

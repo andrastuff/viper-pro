@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { newTaskRequestId, permanentAgentsApi as api, type AgentTask, type PersistentAgent } from "@/lib/agents/api";
 import { SettingsCard } from "./settings-ui";
+import { AgentSchedulesPanel } from "./AgentSchedulesPanel";
 
 const input = "w-full rounded-md border bg-background px-2 py-1 text-sm";
 const terminal = new Set(["completed", "failed", "partial", "cancelled"]);
@@ -69,6 +70,7 @@ export function PersistentAgents({ initialAgentId }: { readonly initialAgentId?:
           </div>
         )}
         {current && <Inbox key={current.id} agent={current} l={l} locale={locale} source={source} setSource={setSource} />}
+        {current && <AgentSchedulesPanel agentId={current.id} locale={locale} />}
       </div>
     </SettingsCard>
   );

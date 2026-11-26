@@ -37,6 +37,7 @@ import { loadMcpHub } from "../integrations/mcp/config.js";
 import { McpHub } from "../integrations/mcp/hub.js";
 import { registerMcpRoutes } from "../integrations/mcp/routes.js";
 import { registerProjectMemoryRoutes } from "../memory/routes.js";
+import { createScheduleNotifier } from "../channels/notify.js";
 
 function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
   let closing: Promise<void> | undefined;
@@ -135,7 +136,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces,
       artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs),
       activeModel: createActiveModelReader(accounts, config.workspaceRoot, () => modelManagerRef),
-      telegram: accountRuntime.telegram, ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
+      telegram: accountRuntime.telegram, email: accountRuntime.email, ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
       ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}),
       hub, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,
       loginHealth: async scope => scope.tenantId ? undefined : accounts.expiringSessions(scope.actorId),
@@ -157,6 +158,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
         mcpHub: { store: accounts, hub, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
         ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}) });
     host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes,
+      notifySchedule: createScheduleNotifier({ accounts, telegram: accountRuntime.telegram, email: accountRuntime.email }),
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),
       engine: { ...createProEngineAdapters({ config, osMcpUrl, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope,
         activeModel: () => { const c = modelManager.getCatalog().current; return { provider: c.provider, model: c.model }; }, hub,

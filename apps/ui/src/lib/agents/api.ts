@@ -35,6 +35,19 @@ export interface AgentTask {
   readonly id: string; readonly agentId: string; readonly status: string; readonly dueAt: string; readonly title: string;
   readonly sourceId: string | null; readonly runId: string | null;
 }
+export type NotifyChannel = "none" | "telegram" | "email" | "both";
+export interface AgentSchedule {
+  readonly id: string;
+  readonly agentId: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly intervalMinutes: number;
+  readonly nextRunAt: string;
+  readonly lastRunAt: string | null;
+  readonly notifyChannel: NotifyChannel;
+  readonly notifyTarget: string | null;
+  readonly enabled: boolean;
+}
 
 const base = () => (process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api").replace(/\/$/, "");
 
@@ -79,4 +92,11 @@ export const permanentAgentsApi = {
     call<AgentTask>("POST", `${permanent}/${id}/tasks`, input),
   result: (task: string) => call<AgentTask & { answer: string | null }>("GET", `${permanent}/tasks/${task}`),
   cancel: (task: string) => call<void>("POST", `${permanent}/tasks/${task}/cancel`),
+  listSchedules: (id: string) => call<{ schedules: AgentSchedule[] }>("GET", `${permanent}/${id}/schedules`),
+  createSchedule: (id: string, input: {
+    name: string; prompt: string; intervalMinutes: number; notifyChannel?: NotifyChannel; notifyTarget?: string;
+  }) => call<AgentSchedule>("POST", `${permanent}/${id}/schedules`, input),
+  toggleSchedule: (scheduleId: string, enabled: boolean) =>
+    call<AgentSchedule>("PATCH", `${permanent}/schedules/${scheduleId}`, { enabled }),
+  deleteSchedule: (scheduleId: string) => call<void>("DELETE", `${permanent}/schedules/${scheduleId}`),
 };

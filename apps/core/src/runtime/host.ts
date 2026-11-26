@@ -14,6 +14,8 @@ import { registerModelManagementRoutes } from "../models/routes.js";
 import { PersistentAgentStore } from "../multi-agent/store.js";
 import { agentScheduler } from "../multi-agent/scheduler.js";
 import { registerPersistentAgentRoutes } from "../multi-agent/routes.js";
+import { ScheduleStore, type DeliveryPayload } from "../multi-agent/schedules.js";
+import { registerPersistentScheduleRoutes } from "../multi-agent/schedule-routes.js";
 import type { ProPool } from "./database.js";
 
 type Pool = Parameters<typeof assertSchemaReady>[0];
@@ -22,6 +24,8 @@ export interface ProEngineHostOptions extends EngineHostOptions {
   readonly modelManager: DynamicModelManager;
   /** Extra Pro HTTP routes (e.g. authenticated artifact downloads). */
   readonly routes?: (app: FastifyInstance) => void;
+  /** Optional proactive notification router for recurring persistent agent schedules. */
+  readonly notifySchedule?: (payload: DeliveryPayload) => Promise<void>;
 }
 
 /** Served without a bearer token (engine publicRoutes): liveness and readiness carry no user data. */
@@ -127,7 +131,17 @@ export async function startProEngineHost(pool: ProPool, options: ProEngineHostOp
   const preferences = userModelSelection(new AuthStore(pool), options.modelManager);
   const resolve = options.engine.resolveRunModel;
   const inbox = new PersistentAgentStore(pool);
-  const scheduler = agentScheduler(inbox, () => console.error(JSON.stringify({ event: "persistent_agent_scheduler_failed" })));
+  const schedules = new ScheduleStore(pool);
+  const resolveScheduleModel = async (scope: Parameters<typeof inbox.submit>[0]) => {
+    if (!resolve) return { provider: engine.model.provider, model: engine.model.model };
+    const selection = await preferences.current(scope);
+    return options.modelManager.isConfigured(selection.provider, selection.model) ? selection : undefined;
+  };
+  const periodic = {
+    enqueueDue: () => schedules.enqueueDue(inbox, resolveScheduleModel),
+    deliverCompleted: () => options.notifySchedule ? schedules.deliverCompleted(options.notifySchedule) : Promise.resolve(0),
+  };
+  const scheduler = agentScheduler(inbox, () => console.error(JSON.stringify({ event: "persistent_agent_scheduler_failed" })), periodic);
   const isolate: NonNullable<ProEngineHostOptions["engine"]["isolatedTask"]> = async (scope, checkpoint) =>
     await inbox.instructions(scope, checkpoint.run.conversationId, checkpoint.run.id) ?? await options.engine.isolatedTask?.(scope, checkpoint);
   const configured = { ...options.engine, isolatedTask: isolate };
@@ -142,11 +156,8 @@ export async function startProEngineHost(pool: ProPool, options: ProEngineHostOp
   registerRoutes(app, options, preferences, readiness);
   registerAgentRoutes(app, pool, request => options.http.authenticate(bearer(request) ?? ""), () => subAgentsEnabled());
   registerPersistentAgentRoutes(app, { store: inbox, identify: request => options.http.authenticate(bearer(request) ?? ""),
-    model: async scope => {
-      if (!resolve) return { provider: engine.model.provider, model: engine.model.model };
-      const selection = await preferences.current(scope);
-      return options.modelManager.isConfigured(selection.provider, selection.model) ? selection : undefined;
-    }, queued: scheduler.tick });
+    model: resolveScheduleModel, queued: scheduler.tick });
+  registerPersistentScheduleRoutes(app, { schedules, identify: request => options.http.authenticate(bearer(request) ?? "") });
   options.routes?.(app);
 
   const close = createCloser({ app, worker, setDraining: () => { draining = true; }, isWorkerFailed: () => workerFailed,

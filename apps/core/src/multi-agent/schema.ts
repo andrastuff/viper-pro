@@ -1,4 +1,4 @@
-export const MULTI_AGENT_TABLES = ["persistent_agents", "agent_inbox"] as const;
+export const MULTI_AGENT_TABLES = ["persistent_agents", "agent_inbox", "agent_schedules", "agent_deliveries"] as const;
 
 // Shared by SQLite and PostgreSQL. Timestamps use UTC ISO 8601 strings.
 export const MULTI_AGENT_DDL = `
@@ -50,4 +50,67 @@ INSERT INTO viper_pro.agent_pending(task_id,due_at)
   SELECT id,due_at FROM viper_pro.agent_inbox WHERE cancelled_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM viper_pro.schema_version WHERE version=6) ON CONFLICT DO NOTHING;
 INSERT INTO viper_pro.schema_version(version) VALUES(6) ON CONFLICT DO NOTHING;
+`;
+
+export const SQLITE_AGENT_SCHEDULES_DDL = `
+CREATE TABLE viper_pro.agent_schedules (
+  id TEXT PRIMARY KEY NOT NULL,
+  agent_id TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  app_id TEXT NOT NULL,
+  tenant_key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  interval_minutes INTEGER NOT NULL CHECK (interval_minutes >= 5),
+  next_run_at TEXT NOT NULL,
+  last_run_at TEXT,
+  last_task_id TEXT,
+  notify_channel TEXT NOT NULL DEFAULT 'none' CHECK (notify_channel IN ('none','telegram','email','both')),
+  notify_target TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (agent_id, actor_id, app_id, tenant_key) REFERENCES persistent_agents(id, actor_id, app_id, tenant_key)
+);
+CREATE INDEX viper_pro.agent_schedules_owner ON agent_schedules(actor_id, app_id, tenant_key, agent_id);
+CREATE INDEX viper_pro.agent_schedules_due ON agent_schedules(enabled, next_run_at);
+CREATE TABLE viper_pro.agent_deliveries (
+  task_id TEXT PRIMARY KEY NOT NULL REFERENCES agent_inbox(id),
+  schedule_name TEXT NOT NULL,
+  notify_channel TEXT NOT NULL,
+  notify_target TEXT,
+  delivered_at TEXT,
+  error TEXT
+);
+`;
+
+export const POSTGRES_AGENT_SCHEDULES_DDL = `
+CREATE TABLE IF NOT EXISTS viper_pro.agent_schedules (
+  id TEXT PRIMARY KEY NOT NULL,
+  agent_id TEXT NOT NULL,
+  actor_id TEXT NOT NULL,
+  app_id TEXT NOT NULL,
+  tenant_key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  interval_minutes INTEGER NOT NULL CHECK (interval_minutes >= 5),
+  next_run_at TEXT NOT NULL,
+  last_run_at TEXT,
+  last_task_id TEXT,
+  notify_channel TEXT NOT NULL DEFAULT 'none' CHECK (notify_channel IN ('none','telegram','email','both')),
+  notify_target TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (agent_id, actor_id, app_id, tenant_key) REFERENCES viper_pro.persistent_agents(id, actor_id, app_id, tenant_key)
+);
+CREATE INDEX IF NOT EXISTS agent_schedules_owner ON viper_pro.agent_schedules(actor_id, app_id, tenant_key, agent_id);
+CREATE INDEX IF NOT EXISTS agent_schedules_due ON viper_pro.agent_schedules(enabled, next_run_at);
+CREATE TABLE IF NOT EXISTS viper_pro.agent_deliveries (
+  task_id TEXT PRIMARY KEY NOT NULL REFERENCES viper_pro.agent_inbox(id),
+  schedule_name TEXT NOT NULL,
+  notify_channel TEXT NOT NULL,
+  notify_target TEXT,
+  delivered_at TEXT,
+  error TEXT
+);
+INSERT INTO viper_pro.schema_version(version) VALUES(7) ON CONFLICT DO NOTHING;
 `;

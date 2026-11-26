@@ -37,7 +37,7 @@ export async function usageSummary(db: Queryable, scope: TrustedScope, input: { 
       sum(cache_read_tokens) AS cache_read_tokens, sum(cache_write_tokens) AS cache_write_tokens
     FROM viper_engine.model_calls
     WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND ${cutoff}
-    GROUP BY provider, model ORDER BY sum(input_tokens) DESC`, [scope.actorId, scope.appId, scope.tenantId ?? "", since]);
+    GROUP BY provider, model ORDER BY coalesce(sum(input_tokens), 0) DESC`, [scope.actorId, scope.appId, scope.tenantId ?? "", since]);
   const models: ModelUsageRow[] = result.rows.map((value) => {
     const row = value as Record<string, unknown>;
     const inputTokens = num(row.input_tokens);
@@ -77,7 +77,7 @@ export async function usageByRun(db: Queryable, scope: TrustedScope, input: { da
       max(input_tokens) AS max_input, sum(cache_read_tokens) AS cache_read_tokens
     FROM viper_engine.model_calls
     WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND ${cutoff}
-    GROUP BY run_id ORDER BY sum(input_tokens) DESC LIMIT ${limit}`, [scope.actorId, scope.appId, scope.tenantId ?? "", since]);
+    GROUP BY run_id ORDER BY coalesce(sum(input_tokens), 0) DESC LIMIT ${limit}`, [scope.actorId, scope.appId, scope.tenantId ?? "", since]);
   const runs: RunUsageRow[] = result.rows.map((value) => {
     const row = value as Record<string, unknown>;
     const calls = num(row.calls), inputTokens = num(row.input_tokens), cacheRead = num(row.cache_read_tokens);

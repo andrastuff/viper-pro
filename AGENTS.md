@@ -36,5 +36,9 @@ and `apps/ui/AGENTS.md`; this file covers the whole repo.
   ≤ 10) and its tests: `npm --prefix apps/core test` (per-test timeout; PostgreSQL tests need `VIPER_DB_*` in `.env`).
 - UI: `npm run check:ui` (typecheck, lint, Vitest). On Windows run it from the uppercase path (`D:\...`).
 - CI (`.github/workflows/ci.yml`) runs the same on every pull request. A change is done when both pass.
+- **Done means verified.** Before reporting work as done, committing it, or releasing a claim, run `npm run verify`
+  (all checks, core tests, launcher tests) and quote its result lines (violations, `# pass`/`# fail`, Vitest totals).
+  A report that says "tested" without that output is not done. Also test the behaviour you changed with real inputs
+  (an edge case, not only the happy path) and say what you ran.
 - Config: one root `.env` (CORE + UI sections), template `.env.example`. Do not add `.env` files inside `apps/`.
 - Engine changes are made in `viper-engine`, then `npm --prefix apps/core run pack:engine` and `npm --prefix apps/core ci`.

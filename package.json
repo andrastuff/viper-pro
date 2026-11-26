@@ -17,6 +17,7 @@
     "check:core": "npm --prefix apps/core run check",
     "check:ui": "npm --prefix apps/ui run check",
     "check": "npm run check:core && npm run check:ui",
+    "verify": "npm run check && npm --prefix apps/core test && node --test scripts/service.test.mjs",
     "check:static": "npm run check:core && npm --prefix apps/ui run typecheck && npm --prefix apps/ui run lint",
     "build:core": "npm --prefix apps/core run build",
     "build:ui": "npm --prefix apps/ui run build",

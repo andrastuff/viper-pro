@@ -1,29 +1,35 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { executeProgram } from "./shell.js";
 import { DetailedToolError } from "./tool-error.js";
 import { TOOL_TIMEOUT_MAX_MS } from "../../config/limits.js";
 import { workspacePath } from "./workspace.js";
+import { parseEslint, parsePytest, parseVitest } from "./project-check-parsers.js";
 
 /**
  * Structured verify step for the self-healing loop (edit -> check -> fix/rollback).
- * Returns parsed `file:line:col code message` diagnostics and failing tests instead of raw shell noise.
+ * Supports TypeScript, node:test, pytest, vitest, eslint lint, and npm scripts.
  */
 export interface Diagnostic { readonly file: string; readonly line: number; readonly column: number; readonly code: string; readonly message: string }
 export interface TestFailure { readonly name: string; readonly detail: string }
+export type CheckKind = "typecheck" | "test" | "script" | "pytest" | "vitest" | "lint";
 export interface ProjectCheckOptions {
-  readonly cwd: string; readonly checks?: readonly ("typecheck" | "test" | "script")[] | undefined;
+  readonly cwd: string; readonly checks?: readonly CheckKind[] | undefined;
   readonly tests?: readonly string[] | undefined; readonly scripts?: readonly string[] | undefined;
   readonly tsconfig?: string | undefined; readonly timeoutMs?: number | undefined; readonly signal?: AbortSignal | undefined;
 }
 
+const VALID_CHECKS: readonly CheckKind[] = ["typecheck", "test", "script", "pytest", "vitest", "lint"];
 const TSC_LINE = /^(.+?)\((\d+),(\d+)\): (?:error|warning) (TS\d+): (.*)$/;
+
 export function parseTsc(output: string, limit = 60): Diagnostic[] {
   const found: Diagnostic[] = [];
   for (const line of output.split(/\r?\n/)) {
     const match = TSC_LINE.exec(line.trim());
     if (match) { found.push({ file: match[1]!.replace(/\\/g, "/"), line: Number(match[2]), column: Number(match[3]), code: match[4]!, message: match[5]!.slice(0, 400) }); continue; }
-    const last = found.at(-1); // tsc continues long messages on indented lines
+    const last = found.at(-1);
     if (last && /^\s{2,}\S/.test(line) && last.message.length < 600) found[found.length - 1] = { ...last, message: (last.message + " " + line.trim()).slice(0, 600) };
   }
   return found.slice(0, limit);
@@ -38,7 +44,6 @@ export function parseTap(output: string, limit = 25) {
     if (!failed || failures.length >= limit) continue;
     failures.push({ name: failed[2]!.slice(0, 200), detail: tapDetail(lines, i, failed[1]!.length) });
   }
-  // Parent suites are reported as failed too; keep the most specific (deepest) entries first.
   return { summary, failures };
 }
 
@@ -50,79 +55,146 @@ function tapDetail(lines: string[], i: number, indent: number) {
   }
   return detail.join("\n").slice(0, 1500);
 }
+
 async function inside(root: string, relative: string) {
   const resolved = path.resolve(root, relative); const rel = path.relative(root, resolved);
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) throw new DetailedToolError("Invalid project_check path", `Path must stay inside cwd: ${relative}`);
   return workspacePath(root, resolved);
 }
+
 const tail = (text: string, size = 2000) => text.length > size ? "...(clipped)\n" + text.slice(-size) : text;
+type Runner = (exe: string, args: string[]) => ReturnType<typeof executeProgram>;
 
 export async function projectCheck(options: ProjectCheckOptions) {
   const cwd = options.cwd; const timeoutMs = Math.min(options.timeoutMs ?? 300000, TOOL_TIMEOUT_MAX_MS);
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new Error("Invalid project check timeout");
   const checks = selectedChecks(options);
   const deadline = Date.now() + timeoutMs;
-  const run = (args: string[]) => {
+  const run: Runner = (exe, args) => {
     options.signal?.throwIfAborted(); const remaining = deadline - Date.now();
     if (remaining <= 0) throw new Error("Project check timeout exceeded");
-    return executeProgram(process.execPath, args, { cwd, timeoutMs: remaining, maxBufferBytes: 65536, ...(options.signal ? { signal: options.signal } : {}) });
+    return executeProgram(exe, args, { cwd, timeoutMs: remaining, maxBufferBytes: 65536, ...(options.signal ? { signal: options.signal } : {}) });
   };
   const results: Record<string, unknown>[] = [];
-  for (const check of checks) {
-    results.push(...await runCheck(check, options, run));
-  }
+  for (const check of checks) results.push(...await runCheck(check, options, run));
   return { ok: results.length > 0 && results.every(result => result.ok === true), cwd, checks: results };
 }
-type Runner = (args: string[]) => ReturnType<typeof executeProgram>;
-type Check = "typecheck" | "test" | "script";
-function selectedChecks(options: ProjectCheckOptions): readonly Check[] {
+
+function selectedChecks(options: ProjectCheckOptions): readonly CheckKind[] {
   const checks = options.checks ?? (options.tests?.length ? ["typecheck", "test"] : ["typecheck"]);
-  if (!checks.length || checks.some(check => !["typecheck", "test", "script"].includes(check))) throw new Error("Invalid project checks");
-  return checks as readonly Check[];
+  if (!checks.length || checks.some(check => !VALID_CHECKS.includes(check))) throw new Error("Invalid project checks");
+  return checks;
 }
+
 function npmPath() {
   return process.env.npm_execpath && /\.(c|m)?js$/.test(process.env.npm_execpath) ? process.env.npm_execpath
     : path.join(path.dirname(process.execPath), "node_modules/npm/bin/npm-cli.js");
 }
+
 function outcome(r: Awaited<ReturnType<Runner>>) {
   return { ok: r.exitCode === 0 && !r.timedOut && !r.cancelled && !r.truncated, exitCode: r.exitCode,
     durationMs: r.durationMs, timedOut: r.timedOut, cancelled: r.cancelled ?? false, truncated: r.truncated ?? false };
 }
-async function runCheck(check: Check, options: ProjectCheckOptions, run: Runner): Promise<Record<string, unknown>[]> {
+
+async function runCheck(check: CheckKind, options: ProjectCheckOptions, run: Runner): Promise<Record<string, unknown>[]> {
   if (check === "typecheck") return [await checkTypes(options, run)];
   if (check === "test") return [await checkTests(options, run)];
+  if (check === "pytest") return [await checkPytest(options, run)];
+  if (check === "vitest") return [await checkVitest(options, run)];
+  if (check === "lint") return [await checkLint(options, run)];
   return checkScripts(options, run);
 }
+
 async function checkTypes(options: ProjectCheckOptions, run: Runner) {
-      const cwd = options.cwd;
-      const tsc = path.join(cwd, "node_modules/typescript/bin/tsc");
-      if (!await fs.stat(tsc).then(s => s.isFile(), () => false)) return { name: "typecheck", ok: false, skipped: "typescript is not installed in cwd/node_modules" };
-      const project = await inside(cwd, options.tsconfig ?? "tsconfig.json");
-      const r = await run([tsc, "--noEmit", "--pretty", "false", "-p", project]); const output = r.stdout + "\n" + r.stderr;
-      const diagnostics = parseTsc(output);
-      return { name: "typecheck", ...outcome(r),
-        errorCount: (output.match(/\): error TS\d+/g) ?? []).length, diagnostics, ...(r.exitCode !== 0 && !diagnostics.length ? { tail: tail(output) } : {}) };
+  const cwd = options.cwd; const tsc = path.join(cwd, "node_modules/typescript/bin/tsc");
+  if (!await fs.stat(tsc).then(s => s.isFile(), () => false)) return { name: "typecheck", ok: false, skipped: "typescript is not installed in cwd/node_modules" };
+  const project = await inside(cwd, options.tsconfig ?? "tsconfig.json");
+  const r = await run(process.execPath, [tsc, "--noEmit", "--pretty", "false", "-p", project]);
+  const output = r.stdout + "\n" + r.stderr; const diagnostics = parseTsc(output);
+  return { name: "typecheck", ...outcome(r), errorCount: (output.match(/\): error TS\d+/g) ?? []).length, diagnostics,
+    ...(r.exitCode !== 0 && !diagnostics.length ? { tail: tail(output) } : {}) };
 }
+
+async function resolvePaths(cwd: string, items?: readonly string[]) {
+  if (!items?.length) return [];
+  const files = await Promise.all(items.map(file => inside(cwd, file)));
+  for (const file of files) if (!await fs.stat(file).then(() => true, () => false)) throw new DetailedToolError("Invalid project_check path", `Path not found: ${path.relative(cwd, file)}`);
+  return files;
+}
+
 async function checkTests(options: ProjectCheckOptions, run: Runner) {
-      const cwd = options.cwd;
-      if (!options.tests?.length) return { name: "test", ok: false, skipped: "provide tests: [relative test file paths]" };
-      const files = await Promise.all(options.tests.map(file => inside(cwd, file)));
-      for (const file of files) if (!await fs.stat(file).then(s => s.isFile(), () => false)) throw new DetailedToolError("Invalid project_check path", `Test file not found: ${path.relative(cwd, file)}`);
-      const tsx = await fs.stat(path.join(cwd, "node_modules/tsx")).then(() => true, () => false);
-      const r = await run([...(tsx ? ["--import", "tsx"] : []), "--test", "--test-reporter=tap", ...files]); const parsed = parseTap(r.stdout);
-      return { name: "test", ...outcome(r),
-        summary: parsed.summary, failures: parsed.failures, ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(r.stdout + "\n" + r.stderr) } : {}) };
+  if (!options.tests?.length) return { name: "test", ok: false, skipped: "provide tests: [relative test file paths]" };
+  const files = await resolvePaths(options.cwd, options.tests);
+  const tsx = await fs.stat(path.join(options.cwd, "node_modules/tsx")).then(() => true, () => false);
+  const r = await run(process.execPath, [...(tsx ? ["--import", "tsx"] : []), "--test", "--test-reporter=tap", ...files]);
+  const parsed = parseTap(r.stdout);
+  return { name: "test", ...outcome(r), summary: parsed.summary, failures: parsed.failures, ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(r.stdout + "\n" + r.stderr) } : {}) };
 }
+
+async function findPython(cwd: string) {
+  const sub = process.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python");
+  // The project's own venv, else the system Python; never Viper's internal .venv for user work.
+  for (const candidate of [path.join(cwd, ".venv", sub)]) {
+    if (await fs.stat(candidate).then(s => s.isFile(), () => false)) return candidate;
+  }
+  return process.platform === "win32" ? "python" : "python3";
+}
+
+async function checkPytest(options: ProjectCheckOptions, run: Runner) {
+  const python = await findPython(options.cwd);
+  const files = await resolvePaths(options.cwd, options.tests);
+  const r = await run(python, ["-m", "pytest", "-q", "--tb=short", ...files]);
+  const output = r.stdout + "\n" + r.stderr;
+  if (/No module named pytest/i.test(output)) return { name: "pytest", ok: false, skipped: "pytest is not installed in python environment" };
+  const parsed = parsePytest(output);
+  return { name: "pytest", ...outcome(r), summary: parsed.summary, failures: parsed.failures,
+    ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(output) } : {}) };
+}
+
+async function checkVitest(options: ProjectCheckOptions, run: Runner) {
+  const vitest = path.join(options.cwd, "node_modules/vitest/vitest.mjs");
+  if (!await fs.stat(vitest).then(s => s.isFile(), () => false)) return { name: "vitest", ok: false, skipped: "vitest is not installed in cwd/node_modules" };
+  const files = await resolvePaths(options.cwd, options.tests);
+  const { r, report } = await withReportFile("vitest", out => run(process.execPath, [vitest, "run", "--reporter=json", `--outputFile=${out}`, ...files]));
+  const parsed = parseVitest(report ?? r.stdout + "\n" + r.stderr);
+  return { name: "vitest", ...outcome(r), summary: parsed.summary, failures: parsed.failures,
+    ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(r.stdout + "\n" + r.stderr) } : {}) };
+}
+
+async function checkLint(options: ProjectCheckOptions, run: Runner) {
+  const eslint = path.join(options.cwd, "node_modules/eslint/bin/eslint.js");
+  if (!await fs.stat(eslint).then(s => s.isFile(), () => false)) return { name: "lint", ok: false, skipped: "eslint is not installed in cwd/node_modules" };
+  const targets = options.tests?.length ? await resolvePaths(options.cwd, options.tests) : ["."];
+  const { r, report } = await withReportFile("eslint", out => run(process.execPath, [eslint, "--format=json", "--output-file", out, ...targets]));
+  const output = r.stdout + "\n" + r.stderr;
+  const diagnostics = parseEslint(report ?? output);
+  return { name: "lint", ...outcome(r), errorCount: diagnostics.length, diagnostics,
+    ...(r.exitCode !== 0 && !diagnostics.length ? { tail: tail(output) } : {}) };
+}
+
+/**
+ * JSON reports go to a temp file, not stdout: stdout is capped at 64 KB and a report listing every test or file
+ * outgrows it on a mid-sized project, which turned a failing run into "0 failures".
+ */
+async function withReportFile(tool: string, execute: (file: string) => ReturnType<Runner>) {
+  const file = path.join(os.tmpdir(), `viper-${tool}-${randomUUID()}.json`);
+  try {
+    const r = await execute(file);
+    const report = await fs.readFile(file, "utf8").catch(() => undefined);
+    return { r, report };
+  } finally { await fs.rm(file, { force: true }); }
+}
+
 async function checkScripts(options: ProjectCheckOptions, run: Runner): Promise<Record<string, unknown>[]> {
-      const results: Record<string, unknown>[] = [];
-      if (!options.scripts?.length) return [{ name: "script", ok: false, skipped: "provide scripts: [package script names]" }];
-      const npm = npmPath();
-      if (!await fs.stat(npm).then(() => true, () => false)) return [{ name: "script", ok: false, skipped: "npm CLI not resolvable from this process" }];
-      for (const script of options.scripts ?? []) {
-        if (!/^[a-zA-Z0-9:_.-]{1,64}$/.test(script)) throw new DetailedToolError("Invalid project_check script", `Invalid script name: ${script}`);
-        const r = await run([npm, "run", "--silent", script]); const output = r.stdout + "\n" + r.stderr; const diagnostics = parseTsc(output);
-        results.push({ name: "script:" + script, ...outcome(r),
-          ...(diagnostics.length ? { diagnostics } : {}), ...(r.exitCode !== 0 ? { tail: tail(output) } : {}) });
-      }
-      return results;
+  const results: Record<string, unknown>[] = [];
+  if (!options.scripts?.length) return [{ name: "script", ok: false, skipped: "provide scripts: [package script names]" }];
+  const npm = npmPath();
+  if (!await fs.stat(npm).then(() => true, () => false)) return [{ name: "script", ok: false, skipped: "npm CLI not resolvable from this process" }];
+  for (const script of options.scripts ?? []) {
+    if (!/^[a-zA-Z0-9:_.-]{1,64}$/.test(script)) throw new DetailedToolError("Invalid project_check script", `Invalid script name: ${script}`);
+    const r = await run(process.execPath, [npm, "run", "--silent", script]);
+    const output = r.stdout + "\n" + r.stderr; const diagnostics = parseTsc(output);
+    results.push({ name: "script:" + script, ...outcome(r), ...(diagnostics.length ? { diagnostics } : {}), ...(r.exitCode !== 0 ? { tail: tail(output) } : {}) });
+  }
+  return results;
 }

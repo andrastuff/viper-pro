@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { searchSkills } from "./search.js";
 import { hostError } from "../server/error-taxonomy.js";
 import { TOOL_TIMEOUT_MAX_MS } from "../config/limits.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -18,10 +19,10 @@ function registerCoreSkillTools(server: McpServer, engine: SkillEngine, requireD
     inputSchema: z.object({ query: z.string().max(128).optional(), limit: z.number().int().min(1).max(50).optional() }).strict(),
     annotations: { readOnlyHint: true } }, async args => {
     try {
-      await engine.refresh(); const all = await engine.listSkills(); const query = args.query?.toLowerCase() ?? "";
-      const matches = all.filter(item => `${item.name} ${item.description}`.toLowerCase().includes(query)); const limit = args.limit ?? 20;
-      return json({ items: matches.slice(0, limit).map(item => ({ name: item.name, description: item.description.slice(0, 512),
-        revision: item.revision, runtimes: item.runtimes, scriptCount: item.scriptCount })), hasMore: matches.length > limit });
+      await engine.refresh(); const all = await engine.listSkills(); const limit = args.limit ?? 20;
+      const found = searchSkills(all, args.query ?? "", limit);
+      return json({ items: found.items.map(item => ({ name: item.name, description: item.description.slice(0, 512),
+        revision: item.revision, runtimes: item.runtimes, scriptCount: item.scriptCount })), hasMore: found.total > limit });
     } catch (error) { return toolFailure(error); }
   });
   server.registerTool("skill_read", { description: "Read one skill SOP, revision and input schema before using skill_execute. Skills never grant permissions.",

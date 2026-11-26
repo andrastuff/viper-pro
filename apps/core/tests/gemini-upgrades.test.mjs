@@ -46,3 +46,30 @@ test('query-focused extraction: a page that fits is returned whole; a long page 
   assert.match(focused.text, /^\[\.\.\. skipped/); assert.match(focused.text, /skipped unrelated sections \.\.\.\]$/);
   assert.equal(focused.truncated, true);
 });
+
+test('project check parsers: pytest -q summary line (no ====) is read; JSON reports parse', async () => {
+  const { parsePytest, parseVitest, parseEslint } = await import('../src/tools/os/project-check-parsers.ts');
+  const py = parsePytest('..F.\nFAILED tests/test_a.py::test_x - AssertionError: 1 != 2\n1 failed, 3 passed, 1 skipped in 0.12s\n');
+  assert.deepEqual(py.summary, { failed: 1, passed: 3, skipped: 1 });
+  assert.equal(py.failures[0].name, 'tests/test_a.py::test_x');
+  const vi = parseVitest(JSON.stringify({ numTotalTests: 2, numPassedTests: 1, numFailedTests: 1,
+    testResults: [{ name: 'a.test.ts', assertionResults: [{ fullName: 'adds', status: 'failed', failureMessages: ['expected 3'] }, { status: 'passed' }] }] }));
+  assert.deepEqual([vi.summary, vi.failures.map(f => f.name)], [{ tests: 2, pass: 1, fail: 1 }, ['adds']]);
+  const es = parseEslint(JSON.stringify([{ filePath: String.raw`C:\p\a.ts`, messages: [{ line: 3, column: 1, severity: 2, ruleId: 'complexity', message: 'too complex' }] }, { filePath: 'b.ts', messages: [] }]));
+  assert.deepEqual(es, [{ file: 'C:/p/a.ts', line: 3, column: 1, code: 'complexity', message: 'too complex' }]);
+});
+
+test('skill search: exact and Indonesian queries find the right skill; runtimes and weak tails do not add noise', async () => {
+  const { searchSkills } = await import('../src/skills/search.ts');
+  const skill = (name, description, tags = []) => ({ name, description, tags, runtimes: ['python'], revision: 'r', scriptCount: 1, parameters: {} });
+  const skills = [skill('python-data-plotter', 'Generate Plotly or Matplotlib charts from CSV/JSON data.', ['chart']),
+    skill('pdf-report', 'Create PDF reports from markdown.'), skill('db-backup', 'Backup PostgreSQL database with pg_dump.'),
+    skill('video-slideshow', 'Make a slideshow video from images.')];
+  const names = (query) => searchSkills(skills, query, 5).items.map(item => item.name);
+  assert.deepEqual(names('python-data-plotter'), ['python-data-plotter']);
+  assert.deepEqual(names('buat grafik dari csv'), ['python-data-plotter']);
+  assert.equal(names('cadangan basis data')[0], 'db-backup');
+  assert.deepEqual(names('laporan pdf'), ['pdf-report']);
+  assert.deepEqual(names('xyz-unknown'), []);
+  assert.equal(searchSkills(skills, '', 2).total, 4, 'an empty query lists everything');
+});

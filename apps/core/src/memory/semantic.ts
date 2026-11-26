@@ -13,7 +13,10 @@ const CONCEPT_GROUPS: readonly [string, readonly string[]][] = [
   ["__c_mem", ["memory", "memori", "recall", "ingat", "context", "konteks", "compaction", "window", "token", "prompt", "cache", "hemat"]],
   ["__c_net", ["http", "https", "url", "fetch", "proxy", "port", "socket", "dns", "ssrf", "network", "jaringan", "web", "browser"]],
   ["__c_chart", ["chart", "grafik", "plot", "graph", "diagram", "visual", "visualisasi", "matplotlib", "plotly", "heatmap", "scatter"]],
-  ["__c_media", ["image", "gambar", "foto", "photo", "video", "mp4", "audio", "pdf", "docx", "slide", "presentasi", "dokumen", "document"]],
+  // Visual media and documents are separate concepts: "laporan pdf" must not pull in a video skill.
+  ["__c_media", ["image", "gambar", "foto", "photo", "video", "mp4", "audio", "animasi", "animation"]],
+  ["__c_doc", ["pdf", "docx", "slide", "presentasi", "dokumen", "document", "laporan", "lapor", "report", "markdown"]],
+  ["__c_backup", ["backup", "cadangan", "cadang", "restore", "pulihkan", "snapshot", "dump", "arsip", "archive"]],
   ["__c_agent", ["agent", "agen", "subagent", "delegate", "delegasi", "worker", "swarm", "parallel", "paralel"]],
   ["__c_deploy", ["build", "compile", "restart", "service", "layanan", "docker", "container", "kontainer", "daemon", "supervisor", "env", "config", "konfigurasi"]],
 ];

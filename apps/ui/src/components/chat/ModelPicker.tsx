@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, ChevronDown, Cpu, Sparkles, Zap, AlertCircle } from "lucide-react";
+import { Check, ChevronDown, Cpu, Sparkles, Zap, AlertCircle, Trash2 } from "lucide-react";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import type { ModelInfo, ProviderInfo } from "@/lib/viper/types";
 import { cn } from "@/lib/utils";
@@ -12,21 +12,22 @@ function ProviderIcon({ provider }: { readonly provider: string }) {
   return <Cpu className="size-3.5 text-blue-500" />;
 }
 
+function useOutsideClick(ref: React.RefObject<HTMLDivElement | null>, open: boolean, onClose: () => void) {
+  React.useEffect(() => {
+    const onOutside = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    if (open) document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [open, onClose, ref]);
+}
+
 export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
   const { catalog, selectModel, error } = useModelConfig();
   const [open, setOpen] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
-
-  React.useEffect(() => {
-    const onOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    if (open) document.addEventListener("mousedown", onOutside);
-    return () => document.removeEventListener("mousedown", onOutside);
-  }, [open]);
+  useOutsideClick(containerRef, open, () => setOpen(false));
 
   const activeProvider = catalog.providers.find((p) => p.id === catalog.current.provider);
   const activeModel = activeProvider?.models.find((m) => m.id === catalog.current.model);
@@ -34,6 +35,12 @@ export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
   const choose = async (provider: string, model: string) => {
     setSaving(true);
     try { if ((await selectModel({ provider, model })).ok) setOpen(false); }
+    catch { /* The hook exposes the failure to the panel. */ }
+    finally { setSaving(false); }
+  };
+  const removeCustom = async (provider: string, modelId: string) => {
+    setSaving(true);
+    try { await selectModel({ provider, removeModels: [modelId] }); }
     catch { /* The hook exposes the failure to the panel. */ }
     finally { setSaving(false); }
   };
@@ -65,6 +72,7 @@ export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
           error={error}
           disabled={saving || Boolean(disabled)}
           onSelect={(prov, mod) => void choose(prov, mod)}
+          onRemove={(prov, mod) => void removeCustom(prov, mod)}
         />
       ) : null}
     </div>
@@ -76,11 +84,13 @@ function DropdownPanel({
   error,
   disabled,
   onSelect,
+  onRemove,
 }: {
   readonly catalog: ReturnType<typeof useModelConfig>["catalog"];
   readonly error: string | null;
   readonly disabled: boolean;
   readonly onSelect: (provider: string, model: string) => void;
+  readonly onRemove: (provider: string, model: string) => void;
 }) {
   return (
     <div className="absolute bottom-full left-0 mb-2 w-80 max-h-96 overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-2xl backdrop-blur-xl z-50">
@@ -98,6 +108,7 @@ function DropdownPanel({
             activeModel={catalog.current.model}
             disabled={disabled}
             onSelect={onSelect}
+            onRemove={onRemove}
           />
         ))}
       </div>
@@ -111,12 +122,14 @@ function ProviderSection({
   activeModel,
   disabled,
   onSelect,
+  onRemove,
 }: {
   readonly provider: ProviderInfo;
   readonly activeProvider: string;
   readonly activeModel: string;
   readonly disabled: boolean;
   readonly onSelect: (provider: string, model: string) => void;
+  readonly onRemove: (provider: string, model: string) => void;
 }) {
   return (
     <div className={cn("py-2", !provider.enabled && "opacity-60")}>
@@ -141,6 +154,7 @@ function ProviderSection({
             selected={provider.id === activeProvider && model.id === activeModel}
             disabled={disabled || !provider.enabled}
             onSelect={() => onSelect(provider.id, model.id)}
+            onRemove={() => onRemove(provider.id, model.id)}
           />
         ))}
       </ul>
@@ -153,14 +167,16 @@ function ModelItem({
   selected,
   disabled,
   onSelect,
+  onRemove,
 }: {
   readonly model: ModelInfo;
   readonly selected: boolean;
   readonly disabled: boolean;
   readonly onSelect: () => void;
+  readonly onRemove?: () => void;
 }) {
   return (
-    <li>
+    <li className="group relative flex items-center">
       <button
         type="button"
         disabled={disabled}
@@ -170,11 +186,14 @@ function ModelItem({
           selected && "bg-accent/90 text-foreground font-medium",
         )}
       >
-        <div className="min-w-0 flex-1 space-y-0.5 pr-2">
+        <div className="min-w-0 flex-1 space-y-0.5 pr-6">
           <div className="flex items-center gap-1.5">
-            <span className="text-xs">{model.name}</span>
+            <span className="text-xs truncate">{model.name}</span>
             {model.badge ? (
-              <span className="rounded-full bg-[var(--brand-viper)]/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--brand-viper)]">
+              <span className={cn(
+                "rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold shrink-0",
+                model.isCustom ? "bg-amber-500/10 text-amber-600 dark:text-amber-400" : "bg-[var(--brand-viper)]/10 text-[var(--brand-viper)]",
+              )}>
                 {model.badge}
               </span>
             ) : null}
@@ -183,6 +202,20 @@ function ModelItem({
         </div>
         {selected ? <Check className="size-3.5 shrink-0 text-[var(--brand-viper)] mt-1" /> : null}
       </button>
+      {model.isCustom && onRemove ? (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          title={`Hapus model ${model.name}`}
+          aria-label={`Hapus model ${model.name}`}
+          className="absolute right-2 opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-opacity"
+        >
+          <Trash2 className="size-3.5" />
+        </button>
+      ) : null}
     </li>
   );
 }

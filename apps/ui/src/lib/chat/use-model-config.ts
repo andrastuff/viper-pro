@@ -8,40 +8,7 @@ import { updatePrefs, usePrefs, type Effort } from "@/lib/prefs";
 
 export const DEFAULT_CATALOG: ModelCatalogResponse = {
   current: { provider: "anthropic", model: "claude-opus-5-5", effort: "medium" },
-  providers: [
-    {
-      id: "anthropic",
-      name: "Anthropic Claude",
-      enabled: true,
-      models: [
-        // Keep in sync with apps/core/src/models/catalog.ts: this list is only shown while core's catalog is unreachable,
-        // and core rejects ids that are not in its own catalog.
-        { id: "claude-opus-5-5", name: "Claude Opus 5.5", badge: "Recommended", description: "Penalaran mendalam untuk masalah kompleks & arsitektur" },
-        { id: "claude-haiku-4-5", name: "Claude Haiku 4.5", badge: "Fast", description: "Kecepatan tinggi, hemat token, dan efisien untuk tugas terarah" },
-      ],
-    },
-    {
-      id: "gemini",
-      name: "Google Gemini",
-      enabled: true,
-      models: [
-        { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash", badge: "Next-Gen", description: "Performa tinggi, sangat responsif, dan multimodal mutakhir" },
-        { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", badge: "Recommended", description: "Sangat stabil, cepat, dan hemat kuota" },
-        { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", badge: "Fast", description: "Latensi rendah dan keandalan tinggi" },
-      ],
-    },
-    {
-      id: "openai",
-      name: "OpenAI",
-      enabled: false,
-      disabledReason: "API key belum dikonfigurasi di .env",
-      models: [
-        { id: "gpt-4o", name: "GPT-4o", badge: "Flagship", description: "Model serbaguna teks & penalaran" },
-        { id: "gpt-4o-mini", name: "GPT-4o Mini", badge: "Lightweight", description: "Cepat dan hemat biaya" },
-        { id: "o1", name: "o1", badge: "Reasoning", description: "Penalaran logika mendalam" },
-      ],
-    },
-  ],
+  providers: [],
   efforts: [
     { id: "low", name: "Low", description: "Eksekusi cepat, CoT minimal" },
     { id: "medium", name: "Medium", description: "Keseimbangan kecepatan & perencanaan" },
@@ -49,15 +16,19 @@ export const DEFAULT_CATALOG: ModelCatalogResponse = {
   ],
 };
 
-export function useModelConfig() {
-  const { effort: currentEffort } = usePrefs();
-  const [catalog, setCatalog] = React.useState<ModelCatalogResponse>(DEFAULT_CATALOG);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
+function getClient() {
+  return createViperClient({ baseUrl: process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api", getToken: readBrowserToken });
+}
 
+function useCatalogLoader(
+  currentEffort: string | undefined,
+  setCatalog: React.Dispatch<React.SetStateAction<ModelCatalogResponse>>,
+  setLoading: React.Dispatch<React.SetStateAction<boolean>>,
+  setError: React.Dispatch<React.SetStateAction<string | null>>,
+) {
   React.useEffect(() => {
     let active = true;
-    const client = createViperClient({ baseUrl: process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api", getToken: readBrowserToken });
+    const client = getClient();
     client.getModels().then((data) => {
       if (!active) return;
       setCatalog(data);
@@ -84,15 +55,22 @@ export function useModelConfig() {
       active = false;
       window.removeEventListener("viper:model-changed", handler);
     };
-  }, [currentEffort]);
+  }, [currentEffort, setCatalog, setLoading, setError]);
+}
 
-  const selectModel = React.useCallback(async (payload: SetModelRequest) => {
+function useSelectModel(
+  setCatalog: React.Dispatch<React.SetStateAction<ModelCatalogResponse>>,
+  setError: React.Dispatch<React.SetStateAction<string | null>>,
+) {
+  return React.useCallback(async (payload: SetModelRequest) => {
     try {
       setError(null);
-      const client = createViperClient({ baseUrl: process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api", getToken: readBrowserToken });
+      const client = getClient();
       const res = await client.setModel(payload);
       if (res.ok) {
-        setCatalog((prev) => ({ ...prev, current: res.current }));
+        const fresh = await client.getModels().catch(() => null);
+        if (fresh) setCatalog(fresh);
+        else setCatalog((prev) => ({ ...prev, current: res.current }));
         if (res.current.effort) updatePrefs({ effort: res.current.effort as Effort });
         window.dispatchEvent(new CustomEvent("viper:model-changed", { detail: res.current }));
       }
@@ -102,7 +80,57 @@ export function useModelConfig() {
       setError(msg);
       throw err;
     }
-  }, []);
+  }, [setCatalog, setError]);
+}
 
-  return { catalog, loading, error, selectModel };
+function useSyncAndConfig(
+  setCatalog: React.Dispatch<React.SetStateAction<ModelCatalogResponse>>,
+  setError: React.Dispatch<React.SetStateAction<string | null>>,
+) {
+  const syncModels = React.useCallback(async (provider?: string) => {
+    try {
+      setError(null);
+      const res = await getClient().syncModels(provider);
+      if (res.ok && res.catalog) {
+        setCatalog(res.catalog);
+        window.dispatchEvent(new CustomEvent("viper:model-changed", { detail: res.catalog.current }));
+      }
+      return res;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Gagal menyinkronkan model dari API";
+      setError(msg);
+      throw err;
+    }
+  }, [setCatalog, setError]);
+
+  const saveModelConfig = React.useCallback(async (config: string) => {
+    try {
+      setError(null);
+      const res = await getClient().saveModelConfig(config);
+      if (res.ok && res.catalog) {
+        setCatalog(res.catalog);
+        window.dispatchEvent(new CustomEvent("viper:model-changed", { detail: res.catalog.current }));
+      }
+      return res;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Gagal menyimpan konfigurasi model";
+      setError(msg);
+      throw err;
+    }
+  }, [setCatalog, setError]);
+
+  return { syncModels, saveModelConfig, getModelConfig: React.useCallback(() => getClient().getModelConfig(), []) };
+}
+
+export function useModelConfig() {
+  const { effort: currentEffort } = usePrefs();
+  const [catalog, setCatalog] = React.useState<ModelCatalogResponse>(DEFAULT_CATALOG);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+
+  useCatalogLoader(currentEffort, setCatalog, setLoading, setError);
+  const selectModel = useSelectModel(setCatalog, setError);
+  const { syncModels, getModelConfig, saveModelConfig } = useSyncAndConfig(setCatalog, setError);
+
+  return { catalog, loading, error, selectModel, syncModels, getModelConfig, saveModelConfig };
 }

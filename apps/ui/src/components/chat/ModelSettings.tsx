@@ -83,7 +83,10 @@ function ModelsGrid({
             ) : null}
           </div>
           {model.badge ? (
-            <span className="rounded bg-[var(--brand-viper)]/10 px-1 py-0.5 text-[9px] font-semibold text-[var(--brand-viper)]">
+            <span className={cn(
+              "rounded px-1 py-0.5 text-[9px] font-semibold",
+              model.isCustom ? "bg-amber-500/10 text-amber-600 dark:text-amber-400" : "bg-[var(--brand-viper)]/10 text-[var(--brand-viper)]",
+            )}>
               {model.badge}
             </span>
           ) : null}

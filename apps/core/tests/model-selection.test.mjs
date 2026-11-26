@@ -8,14 +8,14 @@ test('only catalog models can be selected for anthropic/gemini; a valid choice i
   try {
     Object.assign(process.env, { VIPER_PRO_WORKSPACE_ROOT: root, VIPER_MODEL_PROVIDER: 'anthropic', VIPER_MODEL: 'claude-opus-5-5',
       ANTHROPIC_API_KEY: 'test-key', GEMINI_API_KEY: 'test-key' });
-    await fs.writeFile(path.join(root, '.env'), 'VIPER_MODEL_PROVIDER=anthropic\nVIPER_MODEL=claude-opus-5-5\nVIPER_GEMINI_MODEL=gemini-3.5-flash-lite\n');
+    await fs.writeFile(path.join(root, '.env'), 'VIPER_MODEL_PROVIDER=anthropic\nVIPER_MODEL=claude-opus-5-5\nVIPER_GEMINI_MODEL=gemini-3.8-flash\n');
     const manager = new DynamicModelManager({ now: () => Date.now() });
 
     const stale = manager.selectModel('anthropic', 'claude-3-5-sonnet');
     assert.equal(stale.ok, false); assert.equal(stale.code, 'INVALID_MODEL'); assert.match(stale.message, /claude-opus-5-5/);
     assert.equal(manager.getCatalog().current.model, 'claude-opus-5-5', 'a rejected choice changes nothing');
 
-    const valid = manager.selectModel('gemini', 'gemini-3.5-flash-lite');
+    const valid = manager.selectModel('gemini', 'gemini-3.8-flash');
     assert.equal(valid.ok, true);
     await new Promise(resolve => setTimeout(resolve, 100)); // persistence is fire-and-forget
     assert.match(await fs.readFile(path.join(root, '.env'), 'utf8'), /VIPER_MODEL_PROVIDER=gemini/);
@@ -34,4 +34,61 @@ test('a model choice is persisted even when the lean .env has no line for it yet
   assert.equal(setEnvLine('A=1', 'K', 'v'), 'A=1\nK=v\n', 'adds a newline first when the file does not end with one');
   assert.equal(setEnvLine('A=1\r\n', 'K', 'v'), 'A=1\r\nK=v\r\n', 'keeps CRLF files CRLF');
   assert.equal(setEnvLine('K=old\r\nB=2\r\n', 'K', 'new'), 'K=new\r\nB=2\r\n', 'replacing a CRLF line keeps its \\r');
+});
+
+test('sonnet 5.5 is included in default anthropic catalog and custom models can be removed', async () => {
+  const { userModelSelection } = await import('../src/models/user-selection.ts');
+  const { getProviderCatalog } = await import('../src/models/catalog.ts');
+  const catalog = getProviderCatalog('anthropic', 'claude-opus-5-5', 'medium');
+  const anthropic = catalog.providers.find(p => p.id === 'anthropic');
+  assert.ok(anthropic, 'anthropic provider exists');
+  const sonnet = anthropic.models.find(m => m.id === 'claude-sonnet-5-5');
+  assert.ok(sonnet, 'claude-sonnet-5-5 is present by default');
+  assert.equal(sonnet.name, 'Claude Sonnet 5.5');
+  assert.equal(sonnet.isCustom, undefined);
+
+  const settings = new Map();
+  const mockStore = {
+    async setting(key) { return settings.get(key) || null; },
+    async settingsWithPrefix(prefix) {
+      return [...settings.entries()].filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
+    },
+    async saveSetting(key, value) { settings.set(key, value); },
+    async deleteSetting(key) { return settings.delete(key); },
+  };
+  const mockManager = {
+    getCatalog() { return getProviderCatalog('anthropic', 'claude-opus-5-5', 'medium'); },
+    selectModel(prov, mod, eff) { return { ok: true, current: { provider: prov, model: mod || 'claude-opus-5-5', effort: eff || 'medium' } }; },
+    async refreshCatalog() {},
+  };
+
+  const scope = { appId: 'app', actorId: 'user-1' };
+  const selection = userModelSelection(mockStore, mockManager);
+
+  const addRes = await selection.select(scope, {
+    provider: 'anthropic',
+    model: 'claude-sonet-5.5',
+    addModels: ['claude-sonet-5.5'],
+  });
+  assert.equal(addRes.ok, true);
+  assert.equal(addRes.current.model, 'claude-sonet-5.5');
+
+  const catWithCustom = await selection.catalog(scope);
+  const customAnthropic = catWithCustom.providers.find(p => p.id === 'anthropic');
+  const typoModel = customAnthropic.models.find(m => m.id === 'claude-sonet-5.5');
+  assert.ok(typoModel, 'custom typo model appears in catalog');
+  assert.equal(typoModel.isCustom, true);
+  assert.equal(typoModel.badge, 'Kustom');
+
+  const removeRes = await selection.select(scope, {
+    provider: 'anthropic',
+    removeModels: ['claude-sonet-5.5'],
+  });
+  assert.equal(removeRes.ok, true);
+  assert.equal(removeRes.current.model, 'claude-opus-5-5', 'active model resets to default when deleted');
+
+  const catAfterRemove = await selection.catalog(scope);
+  const anthropicAfter = catAfterRemove.providers.find(p => p.id === 'anthropic');
+  const deletedModel = anthropicAfter.models.find(m => m.id === 'claude-sonet-5.5');
+  assert.equal(deletedModel, undefined, 'deleted custom model is no longer in catalog');
 });

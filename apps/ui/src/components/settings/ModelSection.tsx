@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, Cpu, Plus, X } from "lucide-react";
+import { AlertTriangle, Code2, Cpu, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { Field } from "@/components/auth/AuthShell";
 import { ModelIdField } from "@/components/auth/ModelIdField";
 import { Button } from "@/components/ui/button";
@@ -10,61 +10,118 @@ import type { AccountLabels } from "@/lib/auth/account-labels";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useModelConfig } from "@/lib/chat/use-model-config";
-import { BusyLabel, Pill, SettingsCard, StatusText, failureText, selectClass, useStatus } from "./settings-ui";
+import { BusyLabel, Pill, SettingsCard, StatusText, type Status, failureText, selectClass, useStatus } from "./settings-ui";
+import { ModelConfigDialog } from "./ModelConfigDialog";
 
 type Model = AccountView["model"];
 type ModelSectionProps = { readonly model: Model; readonly onSaved: () => void; readonly canManageKeys: boolean };
 
 export function ModelSection(props: ModelSectionProps) {
-  const { catalog, loading, error, selectModel } = useModelConfig();
-  const configured = catalog.providers.some(provider => provider.id === catalog.current.provider && provider.enabled);
-  const model = loading || error ? props.model : { ...props.model, configured, current: catalog.current, providers: catalog.providers };
-  return <ModelForm key={`${model.current.provider}:${model.current.model}`} {...props} model={model} selectModel={selectModel} />;
+  const { catalog, selectModel, syncModels, getModelConfig, saveModelConfig } = useModelConfig();
+  const configured = catalog.providers.some((provider) => provider.id === catalog.current.provider && provider.enabled);
+  const model = {
+    ...props.model,
+    configured: catalog.providers.length > 0 ? configured : props.model.configured,
+    current: catalog.current ?? props.model.current,
+    providers: catalog.providers.length > 0 ? catalog.providers : props.model.providers,
+  };
+  return (
+    <ModelForm
+      {...props}
+      model={model}
+      selectModel={selectModel}
+      syncModels={syncModels}
+      getModelConfig={getModelConfig}
+      saveModelConfig={saveModelConfig}
+    />
+  );
 }
 
-function ModelForm({ model, onSaved, canManageKeys, selectModel }: ModelSectionProps & {
+function ModelActionButtons({ onSync, syncing, onOpenConfig }: {
+  readonly onSync: () => void; readonly syncing: boolean; readonly onOpenConfig: () => void;
+}) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <Button type="button" variant="outline" size="sm" onClick={onSync} disabled={syncing}>
+        <RefreshCw className={cn("size-3.5 mr-1.5", syncing && "animate-spin")} />
+        {syncing ? "Menyinkronkan..." : "Sinkronkan Model dari API"}
+      </Button>
+      <Button type="button" variant="outline" size="sm" onClick={onOpenConfig}>
+        <Code2 className="size-3.5 mr-1.5" />
+        Editor Konfigurasi (JSON)
+      </Button>
+    </div>
+  );
+}
+
+function pickProviderChoice(id: string, model: Model, setChoice: React.Dispatch<React.SetStateAction<Choice>>, setManual: React.Dispatch<React.SetStateAction<string[]>>) {
+  setManual([]);
+  const target = model.providers.find((p) => p.id === id);
+  const defaultModel = target?.models[0]?.id ?? "";
+  setChoice((prev) => ({ ...prev, provider: id, model: id === model.current.provider ? model.current.model : defaultModel, apiKey: "" }));
+}
+
+function ModelSelectionFields({ l, provider, choice, setChoice, efforts }: {
+  readonly l: AccountLabels; readonly provider: Model["providers"][number] | undefined;
+  readonly choice: Choice; readonly setChoice: React.Dispatch<React.SetStateAction<Choice>>;
+  readonly efforts: readonly { readonly id: string; readonly name: string }[];
+}) {
+  return (
+    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <ModelChoiceField label={l.model} provider={provider} value={choice.model} onChange={(val) => setChoice((c) => ({ ...c, model: val }))} />
+      <Select label={l.effort} value={choice.effort} onChange={(val) => setChoice((c) => ({ ...c, effort: val }))} options={efforts.map((i) => ({ value: i.id, label: i.name }))} />
+    </div>
+  );
+}
+
+function ModelForm({ model, onSaved, canManageKeys, selectModel, syncModels, getModelConfig, saveModelConfig }: ModelSectionProps & {
   readonly selectModel: ReturnType<typeof useModelConfig>["selectModel"];
+  readonly syncModels: ReturnType<typeof useModelConfig>["syncModels"];
+  readonly getModelConfig: ReturnType<typeof useModelConfig>["getModelConfig"];
+  readonly saveModelConfig: ReturnType<typeof useModelConfig>["saveModelConfig"];
 }) {
   const { t } = useI18n();
   const [manual, setManual] = React.useState<string[]>([]);
+  const [configOpen, setConfigOpen] = React.useState(false);
+  const [syncing, setSyncing] = React.useState(false);
   const l = t.account;
   const [choice, setChoice] = React.useState({ provider: model.current.provider, model: model.current.model, effort: model.current.effort, apiKey: "" });
   const [status, setStatus] = useStatus();
   const { provider, keyState, needsKey, dirty } = derive(model, choice);
-  const pickProvider = (id: string) => {
-    const next = model.providers.find((item) => item.id === id);
-    setManual([]);
-    setChoice({ ...choice, provider: id, model: id === model.current.provider ? model.current.model : next?.models[0]?.id ?? "", apiKey: "" });
-  };
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault();
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (needsKey) return setStatus({ kind: "error", text: l.apiKeyRequired });
     setStatus({ kind: "busy" });
-    try {
-      await saveSelection(choice, manual, selectModel, l);
-    } catch (error) {
-      return setStatus({ kind: "error", text: error instanceof Error ? error.message : l.notConfigured });
-    }
-    setManual([]);
-    setChoice((current) => ({ ...current, apiKey: "" }));
-    setStatus({ kind: "ok", text: l.modelSaved });
-    onSaved();
+    try { await saveSelection(choice, manual, selectModel, l); }
+    catch (err) { return setStatus({ kind: "error", text: err instanceof Error ? err.message : l.notConfigured }); }
+    setManual([]); setChoice((c) => ({ ...c, apiKey: "" })); setStatus({ kind: "ok", text: l.modelSaved }); onSaved();
   };
+
+  const handleSync = async () => {
+    setSyncing(true); setStatus({ kind: "busy" });
+    try {
+      const res = await syncModels(choice.provider);
+      setStatus({ kind: "ok", text: res.message || "Model berhasil disinkronkan dari API." }); onSaved();
+    } catch (err) { setStatus({ kind: "error", text: err instanceof Error ? err.message : "Gagal menyinkronkan model." }); }
+    finally { setSyncing(false); }
+  };
+
+  const removeCustom = (id: string) => executeRemove(choice.provider, id, selectModel, (m) => { if (m && choice.model === id) setChoice((c) => ({ ...c, model: m })); onSaved(); }, setStatus);
+
   return (
     <form onSubmit={save}>
       <SettingsCard id="model" icon={<Cpu />} title={l.modelTitle} description={l.modelDesc}
-        footer={<><StatusText status={status} />
-          <Button type="submit" size="sm" disabled={(!dirty && !manual.some(id => id.trim())) || status.kind === "busy"}><BusyLabel busy={status.kind === "busy"} idle={l.save} working={l.checkingKey} /></Button></>}>
+        footer={<><StatusText status={status} /><Button type="submit" size="sm" disabled={(!dirty && !manual.some((id) => id.trim())) || status.kind === "busy"}><BusyLabel busy={status.kind === "busy"} idle={l.save} working={l.checkingKey} /></Button></>}>
         {!model.configured ? <Warning text={l.notConfigured} /> : null}
-        <ProviderPicker model={model} selected={choice.provider} onPick={pickProvider} l={l} />
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <ModelChoiceField label={l.model} provider={provider} value={choice.model} onChange={(value) => setChoice({ ...choice, model: value })} />
-          <Select label={l.effort} value={choice.effort} onChange={(value) => setChoice({ ...choice, effort: value })}
-            options={model.efforts.map((item) => ({ value: item.id, label: item.name }))} />
-        </div>
+        <ProviderPicker model={model} selected={choice.provider} onPick={(id) => pickProviderChoice(id, model, setChoice, setManual)} l={l} />
+        <ModelSelectionFields l={l} provider={provider} choice={choice} setChoice={setChoice} efforts={model.efforts} />
+        <ModelActionButtons onSync={handleSync} syncing={syncing} onOpenConfig={() => setConfigOpen(true)} />
+        <SavedCustomModels models={(provider?.models ?? []).filter((m) => m.isCustom)} onRemove={removeCustom} />
         <ManualModels values={manual} onChange={setManual} label={t.account.addModel} removeLabel={t.account.removeModel} />
         {canManageKeys ? <ApiKeyInput provider={provider} keyState={keyState} apiKey={choice.apiKey} onChange={(apiKey) => setChoice({ ...choice, apiKey })} l={l} tAuth={t.auth} /> : null}
       </SettingsCard>
+      <ModelConfigDialog isOpen={configOpen} onClose={() => setConfigOpen(false)} onSaved={onSaved} getModelConfig={getModelConfig} saveModelConfig={saveModelConfig} />
     </form>
   );
 }
@@ -80,6 +137,43 @@ async function saveSelection(choice: Choice, manual: readonly string[], select: 
   }
   const result = await select({ provider, model, effort, addModels });
   if (!result.ok) throw new Error(l.notConfigured);
+}
+
+async function executeRemove(
+  provider: string, modelId: string, select: ReturnType<typeof useModelConfig>["selectModel"],
+  onDone: (newModel?: string) => void, setStatus: (status: Status) => void,
+) {
+  setStatus({ kind: "busy" });
+  try {
+    const res = await select({ provider, removeModels: [modelId] });
+    if (res.ok) { onDone(res.current.model); setStatus({ kind: "ok", text: `Model ${modelId} berhasil dihapus.` }); }
+    else { setStatus({ kind: "error", text: "Gagal menghapus model." }); }
+  } catch (err) { setStatus({ kind: "error", text: err instanceof Error ? err.message : "Gagal menghapus model." }); }
+}
+
+function SavedCustomModels({ models, onRemove }: {
+  readonly models: readonly Model["providers"][number]["models"][number][];
+  readonly onRemove: (id: string) => void;
+}) {
+  if (models.length === 0) return null;
+  return (
+    <div className="mt-4 space-y-2">
+      <span className="block text-xs font-medium tracking-wide text-foreground/80">Model kustom tersimpan</span>
+      <div className="flex flex-wrap gap-2">
+        {models.map((custom) => (
+          <div key={custom.id} className="inline-flex items-center gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-1.5 text-xs text-foreground">
+            <span className="font-mono text-xs">{custom.id}</span>
+            <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-600 dark:text-amber-400">Kustom</span>
+            <button type="button" title={`Hapus ${custom.id}`} aria-label={`Hapus ${custom.id}`}
+              onClick={() => onRemove(custom.id)}
+              className="ml-1 text-muted-foreground hover:text-destructive transition-colors outline-none focus-visible:ring-2 focus-visible:ring-destructive rounded">
+              <Trash2 className="size-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function ManualModels({ values, onChange, label, removeLabel }: {
@@ -124,7 +218,7 @@ function ModelChoiceField({ label, provider, value, onChange }: {
   readonly label: string; readonly provider: Model["providers"][number] | undefined;
   readonly value: string; readonly onChange: (value: string) => void;
 }) {
-  if (provider?.customModel) return <ModelIdField label={label} provider={provider} value={value} onChange={onChange} />;
+  if (provider?.id === "ollama") return <ModelIdField label={label} provider={provider} value={value} onChange={onChange} />;
   return <Select label={label} value={value} onChange={onChange}
     options={(provider?.models ?? []).map((item) => ({ value: item.id, label: item.badge ? `${item.name} · ${item.badge}` : item.name }))} />;
 }

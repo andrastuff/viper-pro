@@ -3,7 +3,7 @@ import { scopeFromAuthenticatedIdentity, type TrustedScope } from "viper-engine"
 import { AGENT_PROFILES } from "./profiles.js";
 import { checkProfiles, KNOWN_TOOLS, loadCustomProfiles, saveCustomProfiles } from "./custom-profiles.js";
 import { skillProfiles } from "./skill-profiles.js";
-import { usageSummary } from "../usage/summary.js";
+import { usageByRun, usageSummary } from "../usage/summary.js";
 
 interface Queryable { query(sql: string, values?: readonly unknown[]): Promise<{ rows: readonly unknown[] }> }
 type Identify = (request: FastifyRequest) => Promise<Parameters<typeof scopeFromAuthenticatedIdentity>[0] | undefined>;
@@ -37,6 +37,13 @@ export function registerAgentRoutes(app: FastifyInstance, db: Queryable, identif
     if (!scope) return reply;
     const days = Number((request.query as { days?: unknown } | undefined)?.days);
     return usageSummary(db, scope, { days });
+  });
+  // Most expensive runs (?days=1..90, ?limit=1..50): per-call input size shows context bloat vs. simply many calls.
+  app.get("/api/v1/usage/runs", async (request, reply) => {
+    const scope = await actor(request, reply);
+    if (!scope) return reply;
+    const query = (request.query as { days?: unknown; limit?: unknown } | undefined) ?? {};
+    return usageByRun(db, scope, { days: Number(query.days), limit: Number(query.limit) });
   });
 }
 

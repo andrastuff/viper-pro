@@ -1,7 +1,7 @@
 // Token usage per model, from the engine's own ledger (viper_engine.model_calls): numbers instead of guesses.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { usageSummary } from "../src/usage/summary.ts";
+import { usageByRun, usageSummary } from "../src/usage/summary.ts";
 
 const scope = { actorId: "actor-1", appId: "viper-pro", tenantId: undefined };
 
@@ -42,6 +42,30 @@ test("summarises calls, tokens and cache use per model for the caller only", asy
   assert.match(sql, /actor_id = \$1 AND app_id = \$2 AND tenant_key = \$3/, "only the caller's own runs");
   assert.deepEqual(values.slice(0, 3), ["actor-1", "viper-pro", ""]);
   assert.equal(values[3], Date.UTC(2026, 10, 26) - 7 * 86_400_000);
+});
+
+test("usageByRun ranks runs by input and exposes per-call context size", async () => {
+  const db = fakeDb([
+    { run_id: "run-a", calls: "20", input_tokens: "2000000", output_tokens: "9000", max_input: "180000", cache_read_tokens: "1500000" },
+    { run_id: "run-b", calls: 0, input_tokens: null, output_tokens: null, max_input: null, cache_read_tokens: null },
+  ]);
+  const { runs } = await usageByRun(db, scope, { days: 3, limit: 5, now: Date.UTC(2026, 10, 26) });
+  assert.deepEqual(runs[0], { runId: "run-a", calls: 20, inputTokens: 2000000, outputTokens: 9000,
+    avgInputPerCall: 100000, maxInputPerCall: 180000, cacheHitRatio: 0.75 });
+  assert.equal(runs[1].avgInputPerCall, 0, "no calls: zero, not NaN");
+  assert.equal(runs[1].cacheHitRatio, null);
+  const { sql, values } = db.queries[0];
+  assert.match(sql, /actor_id = \$1 AND app_id = \$2 AND tenant_key = \$3/, "only the caller's own runs");
+  assert.match(sql, /LIMIT 5$/);
+  assert.equal(values[3], Date.UTC(2026, 10, 26) - 3 * 86_400_000);
+});
+
+test("usageByRun clamps limit and period; limit is never interpolated unsanitised", async () => {
+  const db = fakeDb([]);
+  await usageByRun(db, scope, { limit: 9999 }); assert.match(db.queries[0].sql, /LIMIT 50$/);
+  await usageByRun(db, scope, { limit: Number.NaN }); assert.match(db.queries[1].sql, /LIMIT 10$/);
+  await usageByRun(db, scope, { limit: -3 }); assert.match(db.queries[2].sql, /LIMIT 1$/);
+  assert.equal((await usageByRun(db, scope, { days: 999 })).days, 90);
 });
 
 test("the period is clamped to 1..90 days", async () => {

@@ -1,6 +1,7 @@
 import type { EngineModel, TrustedScope } from "viper-engine";
 import { applySmartContext, type RecoveredPitfall } from "./smart-context.js";
 import { sharedPrefixProbe } from "./prefix-probe.js";
+import { placeRunContextAtRunStart, runContextPlacementEnabled } from "./run-context-placement.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -27,7 +28,9 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
   const gateway: Gateway = {
     get capabilities() { return inner.capabilities; },
     generate: (request: ModelRequest, options?: ModelCallOptions) => {
-      const { messages, analysis } = applySmartContext(request.messages);
+      const smart = applySmartContext(request.messages);
+      const analysis = smart.analysis;
+      const messages = runContextPlacementEnabled() ? placeRunContextAtRunStart(smart.messages) : smart.messages;
       try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools); } catch { /* diagnostics must never break a model call */ }
       if (hooks.onPitfallRecovered && analysis.recoveredPitfalls.length > 0) {
         for (const item of analysis.recoveredPitfalls) {

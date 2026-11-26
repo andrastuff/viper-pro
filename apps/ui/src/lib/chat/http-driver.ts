@@ -10,6 +10,7 @@ import { InputQueue, steerRun } from "./steering";
 import { waitForBackendReady, withReconnect } from "./resilience";
 import { beforeActiveTurn, hasContent } from "./timeline";
 import { watchRun, type RunWatchHooks } from "./run-watcher";
+import { watchIdle } from "./idle-watch";
 import { isAlwaysAllowEnabled } from "../prefs";
 import { BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type ChatDriver, type ChatError, type ConversationSummary, type RunStatus, type SendOptions } from "./types";
 export type { HttpDriverOptions } from "./http-driver-options";
@@ -22,6 +23,10 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private recoveryWatcher: AbortController | null = null;
   private autoResumedKey: string | null = null;
   private readonly readyPollMs: number;
+  private readonly idlePollMs: number;
+  private idleWatcher: AbortController | null = null;
+  /** Persisted messages of the open conversation at the last idle check; undefined = take the next check as baseline. */
+  private seenMessages: number | undefined;
   private readonly approvals = new ApprovalQueue();
   private readonly answer = new TerminalAnswer();
   private readonly history: SessionHistory;
@@ -35,6 +40,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     super(options.newId ?? (() => crypto.randomUUID()), resolveStreamDelay(options.streamDelayMs));
     this.delays = options.reconnectDelaysMs ?? [500, 1000, 2000, 4000, 8000];
     this.readyPollMs = options.readyPollMs ?? 2_000;
+    this.idlePollMs = options.idlePollMs ?? 0; // opt-in: the app turns it on (use-chat.tsx); tests and embeds stay timer-free
     this.getContext = options.getContext ?? (() => ({}));
     this.history = new SessionHistory(api);
     this.queue = new InputQueue(this.newId);
@@ -138,10 +144,40 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
       const messages = messagesFromHistory(snapshot.messages);
       // The active run's own steps are replayed from its events (with timings), so they are not shown twice.
       this.set({ messages: snapshot.activeRun ? beforeActiveTurn(messages, snapshot.activeRun.firstMessageId) : messages });
+      this.seenMessages = snapshot.activeRun ? undefined : snapshot.messages.length;
       if (snapshot.activeRun) this.attach(snapshot.activeRun);
     } catch (error) {
       this.set({ error: chatError(error) });
     }
+    this.ensureIdleWatch();
+  }
+
+  /** Notices runs this browser did not start (scheduled follow-ups, another tab) while the open conversation is idle. */
+  private ensureIdleWatch(): void {
+    if (this.idlePollMs <= 0 || this.idleWatcher || this.getState().conversationId === null) return;
+    const controller = new AbortController();
+    this.idleWatcher = controller;
+    watchIdle(controller.signal, this.idlePollMs, () => this.checkForeignRun(controller.signal));
+  }
+
+  private async checkForeignRun(signal: AbortSignal): Promise<void> {
+    const id = this.getState().conversationId;
+    const idle = () => !BUSY_STATUSES.includes(this.getState().status) && this.recoveryWatcher === null;
+    if (id === null || !idle()) return;
+    const snapshot = await this.api.conversation(id);
+    if (signal.aborted || this.getState().conversationId !== id || !idle()) return; // the user acted meanwhile: their run wins
+    const active = snapshot.activeRun;
+    if (active && active.id !== this.run?.id) {
+      this.seenMessages = undefined;
+      this.set({ messages: beforeActiveTurn(messagesFromHistory(snapshot.messages), active.firstMessageId), error: null });
+      this.attach(active); // replays the run's events from its start, then follows it live
+      return;
+    }
+    // A short run that started and ended between two checks: show what it added.
+    if (!active && this.seenMessages !== undefined && snapshot.messages.length !== this.seenMessages) {
+      this.set({ messages: messagesFromHistory(snapshot.messages) });
+    }
+    if (!active) this.seenMessages = snapshot.messages.length;
   }
 
   reset(): void { this.detach(); this.replace({ ...EMPTY_CHAT, queued: this.queue.load(null) }); }
@@ -291,6 +327,11 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.requeueUnread();
     this.sendQueuedAfter(status);
     if (status === "failed" && error?.kind === "network") this.scheduleAutoResumeOnReady();
+    // Baseline right away, before a follow-up scheduled by this run can start (the server waits for the run to end, then up to 5 s).
+    this.seenMessages = undefined;
+    this.ensureIdleWatch();
+    const watcher = this.idleWatcher;
+    if (watcher) void this.checkForeignRun(watcher.signal).catch(() => undefined);
   }
 
   private cancelRecovery(): void {
@@ -341,6 +382,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   }
   private detach(): void {
     this.cancelRecovery();
+    this.idleWatcher?.abort(); this.idleWatcher = null; this.seenMessages = undefined;
     this.typewriter.cancel(); this.live.reset(); this.watcher?.abort();
     this.watcher = null; this.run = null; this.assistantId = null; this.approvals.clear();
   }

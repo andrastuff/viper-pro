@@ -8,4 +8,11 @@ export interface HttpDriverOptions {
   readonly streamDelayMs?: number;
   /** Tools this client runs when the model asks (embed panel: read_page); none on /chat. */
   readonly clientTools?: import("./client-tool-runner").ClientToolHandlers;
+  /** Interval between backend readiness polls during auto-resume after Core loss (ms). */
+  readonly readyPollMs?: number;
+  /**
+   * While a conversation is open and idle, how often (ms) to check for a run this browser did not start, e.g. a scheduled follow-up,
+   * and show it live. Default 0 (off); the app's driver sets 5000.
+   */
+  readonly idlePollMs?: number;
 }

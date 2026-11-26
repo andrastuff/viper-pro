@@ -22,7 +22,8 @@ export function createDefaultDriver(): ChatDriver {
     // Page data is never attached to messages. Inside the embed panel the model may ask for it (read_page),
     // and only then is the open page read (by embed.js, if the host app opted in).
     const embedded = typeof window !== "undefined" && window.self !== window.top;
-    return new HttpChatDriver(api, embedded ? { clientTools: readPageHandlers() } : {});
+    // idlePollMs: runs this browser did not start (scheduled follow-ups, another tab) appear live within ~5 s.
+    return new HttpChatDriver(api, { idlePollMs: 5_000, ...(embedded ? { clientTools: readPageHandlers() } : {}) });
   }
   throw new Error(`Unknown NEXT_PUBLIC_VIPER_DRIVER=${kind} (use mock or http)`);
 }

@@ -29,7 +29,8 @@ function tagList(value: unknown): string[] {
 }
 function toCandidate(row: Record<string, unknown>): MemoryCandidate {
   return { id: String(row.id), project: String(row.project_id), kind: String(row.kind), title: String(row.title),
-    body: String(row.body), tags: tagList(row.tags), updatedAt: iso(row.updated_at) };
+    body: String(row.body), tags: tagList(row.tags), updatedAt: iso(row.updated_at), revision: Number(row.revision),
+    expiresAt: row.expires_at == null ? null : iso(row.expires_at), updatedBy: String(row.updated_by) };
 }
 function toRecord(row: Record<string, unknown>) {
   return { ...toCandidate(row), createdBy: String(row.created_by), updatedBy: String(row.updated_by),

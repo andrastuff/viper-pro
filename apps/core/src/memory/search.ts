@@ -7,6 +7,7 @@ import { buildSemanticVector, denseCosine, sparseCosine, type SparseVector } fro
 export interface MemoryCandidate {
   readonly id: string; readonly project: string; readonly kind: string; readonly title: string;
   readonly body: string; readonly tags: readonly string[]; readonly updatedAt: string;
+  readonly revision?: number; readonly expiresAt?: string | null; readonly updatedBy?: string;
   readonly embedding?: readonly number[] | undefined;
 }
 export interface MemoryHit extends Omit<MemoryCandidate, "body" | "embedding"> { readonly score: number; readonly snippet: string }
@@ -136,7 +137,7 @@ export function rank(candidates: readonly MemoryCandidate[], query: string, limi
   if (!words.length) {
     return [...candidates].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit)
       .map(item => ({ id: item.id, project: item.project, kind: item.kind, title: item.title,
-        tags: item.tags, updatedAt: item.updatedAt, score: 0, snippet: snippet(item.body, words) }));
+        tags: item.tags, updatedAt: item.updatedAt, ...provenance(item), score: 0, snippet: snippet(item.body, words) }));
   }
   const docs = buildDocs(candidates);
   const qVec = buildSemanticVector(rawQuery, rawQuery.map(stem));
@@ -152,6 +153,12 @@ export function rank(candidates: readonly MemoryCandidate[], query: string, limi
   scored.sort((a, b) => b.score - a.score || b.item.updatedAt.localeCompare(a.item.updatedAt));
   return scored.slice(0, limit).map(({ item, score }) => ({
     id: item.id, project: item.project, kind: item.kind, title: item.title,
-    tags: item.tags, updatedAt: item.updatedAt, score, snippet: snippet(item.body, words),
+    tags: item.tags, updatedAt: item.updatedAt, ...provenance(item), score, snippet: snippet(item.body, words),
   }));
+}
+
+function provenance(item: MemoryCandidate) {
+  return { ...(item.revision === undefined ? {} : { revision: item.revision }),
+    ...(item.expiresAt === undefined ? {} : { expiresAt: item.expiresAt }),
+    ...(item.updatedBy === undefined ? {} : { updatedBy: item.updatedBy }) };
 }

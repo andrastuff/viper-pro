@@ -12,6 +12,12 @@ const HIGH_RISK_TOOLS = new Set([
   "job_start",
   "skill_execute",
   "skill_dryrun",
+  "workspace_member_set",
+  "procedure_feedback",
+  "procedure_review",
+  "project_memory_save",
+  "project_memory_forget",
+  "email_send",
 ]);
 
 const DESTRUCTIVE_ARG_PATTERN =
@@ -29,6 +35,10 @@ function collectArgText(value: unknown): string {
   return "";
 }
 
+function needsManualToolApproval(name: string): boolean {
+  return HIGH_RISK_TOOLS.has(name) || name.startsWith("evolution_");
+}
+
 /**
  * Safety guard for "always_allow" mode: permanent script installation, external MCP writes,
  * encoded/inline script payloads, and destructive commands still require explicit user confirmation.
@@ -39,7 +49,11 @@ export function requiresExplicitApproval(view: ApprovalView): boolean {
   if (/^ext[a-z0-9]+__/i.test(rawName)) return true;
 
   const toolName = remoteToolName(rawName);
-  if (HIGH_RISK_TOOLS.has(toolName)) return true;
+  if (needsManualToolApproval(toolName)) return true;
+  if (toolName === "workspace_tool") {
+    const inner = view.arguments["tool"];
+    if (typeof inner !== "string" || needsManualToolApproval(inner)) return true;
+  }
 
   const argText = collectArgText(view.arguments);
   return DESTRUCTIVE_ARG_PATTERN.test(argText) || ENCODED_OR_SCRIPT_PATTERN.test(argText);

@@ -16,8 +16,10 @@ test('scope-aware policy keeps execution, sharing and evolution review behind ap
  assert.throws(()=>assertWorkspaceExecution({operator:false,workspace:{kind:'private'},requireDocker:false}),/requires containers/);
  assert.throws(()=>assertWorkspaceExecution({operator:true,workspace:{kind:'shared'},requireDocker:false}),/requires containers/);
  const config=parseAppConfig({...env,VIPER_SAFE_MODE:'false'}),read=new Set(['workspace_list','progress_read','evolution_list']);
- for(const name of ['evolution_propose','evolution_prepare','evolution_evaluate','evolution_review','workspace_member_set','python_execute','sandbox_exec','job_start'])assert.equal(decideProTool(config,read,name),'requires_approval');
+ for(const name of ['evolution_propose','evolution_prepare','evolution_evaluate','evolution_review','workspace_member_set','python_execute','sandbox_exec','job_start','email_send'])assert.equal(decideProTool(config,read,name),'requires_approval');
  assert.equal(decideProTool(config,read,'workspace_tool','os_file_read'),'execute');assert.equal(decideProTool(config,read,'workspace_tool','python_execute'),'requires_approval');
+ assert.equal(decideProTool(config,read,'workspace_tool','unknown_tool'),'reject');assert.equal(decideProTool(config,read,'workspace_tool',undefined),'reject');
+ assert.equal(decideProTool({...config,requireDocker:true},read,'workspace_tool','skill_execute'),'reject');
  assert.equal(decideProTool(config,read,'evolution_list'),'execute');assert.equal(decideProTool(config,read,'python_environment_prepare'),'execute');
 });
 test('evolution evaluation fails closed without an external pinned harness',async()=>{

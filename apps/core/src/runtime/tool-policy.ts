@@ -1,7 +1,7 @@
 import type { AppConfig } from "../config/env.js";
 import { NATIVE_EXECUTION_TOOLS } from "../sandbox/policy.js";
-import { workspaceReadOnly } from "../workspace/mcp.js";
-const REVIEW = new Set(["workspace_member_set", "procedure_feedback", "procedure_review", "skill_propose", "project_memory_save", "project_memory_forget"]);
+import { workspaceReadOnly, workspaceTarget } from "../workspace/mcp.js";
+const REVIEW = new Set(["workspace_member_set", "procedure_feedback", "procedure_review", "skill_propose", "project_memory_save", "project_memory_forget", "email_send"]);
 const EXECUTION = new Set(["python_execute", "job_start", "sandbox_exec", "skill_execute", "skill_dryrun"]);
 export function decideProTool(config: AppConfig, readOnly: ReadonlySet<string>, name: string, inner?: unknown, rendered = false) {
   const privileged = privilegedPolicy(config, readOnly, name, rendered); if (privileged) return privileged;
@@ -27,8 +27,10 @@ function alwaysReview(name: string) { return REVIEW.has(name) || EXECUTION.has(n
 function ordinaryPolicy(safe: boolean, read: boolean) { return !safe || read ? "execute" : "requires_approval"; }
 function autoPrepare(config: AppConfig, name: string) { return name === "python_environment_prepare" && config.workspacePython.installPolicy === "auto"; }
 function wrappedPolicy(config: AppConfig, inner: unknown) {
+  if (typeof inner !== "string" || !workspaceTarget(inner)) return "reject";
+  if (NATIVE_EXECUTION_TOOLS.has(inner)) return config.requireDocker ? "reject" : "requires_approval";
   if (inner === "progress_update") return "execute";
-  return alwaysReview(String(inner)) ? "requires_approval" : ordinaryPolicy(config.safeMode, workspaceReadOnly(String(inner)));
+  return alwaysReview(inner) ? "requires_approval" : ordinaryPolicy(config.safeMode, workspaceReadOnly(inner));
 }
 
 const AUTO_CHECKS = new Set(["typecheck", "test", "pytest", "vitest", "lint"]);

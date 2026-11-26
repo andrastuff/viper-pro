@@ -67,6 +67,9 @@ test("project memory persists per workspace on SQLite: upsert, search, read, for
     const found = await mine.search("powershell file", { project: "viper-pro" });
     assert.equal(found.total, 2);
     assert.equal(found.items[0].id, first.id);
+    assert.equal(found.items[0].revision, 2);
+    assert.equal(found.items[0].updatedBy, owner.actorId);
+    assert.equal(found.items[0].expiresAt, null);
     const note = await mine.read(first.id);
     assert.equal(note.kind, "lesson"); assert.deepEqual(note.tags, ["shell"]); assert.match(note.body, /-File/);
     assert.equal(note.createdBy, owner.actorId);

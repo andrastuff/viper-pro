@@ -21,6 +21,10 @@ function makeApproval(name: string, args: Record<string, unknown> = {}): Approva
 describe("requiresExplicitApproval safety guard", () => {
   it("keeps blocking permanent/high-risk and destructive commands even in always_allow mode", () => {
     expect(requiresExplicitApproval(makeApproval("skill_propose", { name: "x" }))).toBe(true);
+    expect(requiresExplicitApproval(makeApproval("project_memory_save", { body: "x" }))).toBe(true);
+    expect(requiresExplicitApproval(makeApproval("email_send", { to: "user@example.test" }))).toBe(true);
+    expect(requiresExplicitApproval(makeApproval("workspace_tool", { tool: "project_memory_forget", input: {} }))).toBe(true);
+    expect(requiresExplicitApproval(makeApproval("evolution_review", {}))).toBe(true);
     expect(requiresExplicitApproval(makeApproval("os_git_rollback", { ref: "HEAD~1" }))).toBe(true);
     expect(requiresExplicitApproval(makeApproval("os_process_kill", { pid: 123 }))).toBe(true);
     expect(requiresExplicitApproval(makeApproval("extslack__post_message", { text: "hi" }))).toBe(true);

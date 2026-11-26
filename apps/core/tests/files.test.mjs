@@ -54,5 +54,12 @@ test('readFileChunk formats line numbers by default and grepFiles skips heavy di
 
     const regexMulti=await grepFiles({path:root,pattern:'NEEDLE_[A-Z]+',isRegex:true});
     assert.equal(regexMulti.totalMatches,2);
+
+    await fs.writeFile(path.join(root,'tsconfig.tsbuildinfo'),'NEEDLE_TOKEN');
+    await fs.writeFile(path.join(root,'app.min.js'),'NEEDLE_TOKEN');
+    const generated=await grepFiles({path:root,pattern:'NEEDLE_[A-Z]+',isRegex:true});
+    assert.equal(generated.totalMatches,2,'generated files are skipped in directory scans');
+    const direct=await grepFiles({path:path.join(root,'tsconfig.tsbuildinfo'),pattern:'NEEDLE_TOKEN'});
+    assert.equal(direct.totalMatches,1,'a generated file given by path is still searched');
   }finally{await fs.rm(root,{recursive:true,force:true});}
 });

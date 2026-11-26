@@ -8,6 +8,8 @@ import type { GrepOptions, GrepMatch } from "../types.js";
 const IGNORED_DIRS = new Set([
   "node_modules", ".git", ".next", ".venv", "venv", "__pycache__", "dist", "build", ".turbo", ".cache", "coverage",
 ]);
+/** Generated/minified files: huge single lines, never useful as search hits. A file passed by path is still searched. */
+const GENERATED_FILE = /(?:\.tsbuildinfo|\.min\.(?:js|css)|\.map|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/i;
 const MAX_SCAN_DEPTH = 12;
 const MAX_SCAN_FILES = 5000;
 
@@ -85,7 +87,7 @@ async function scanDir(state: ScanState, recursive: boolean, matchFile: (name: s
     if (state.files.length >= MAX_SCAN_FILES) { state.truncated = true; return; }
     if (entry.isSymbolicLink()) continue;
     const full = path.join(current.dir, entry.name);
-    if (entry.isFile() && matchFile(entry.name)) state.files.push(full);
+    if (entry.isFile() && matchFile(entry.name) && !GENERATED_FILE.test(entry.name)) state.files.push(full);
     else if (entry.isDirectory() && recursive && !IGNORED_DIRS.has(entry.name)) {
       if (current.depth < MAX_SCAN_DEPTH) state.queue.push({ dir: full, depth: current.depth + 1 });
       else state.truncated = true;

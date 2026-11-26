@@ -1,12 +1,12 @@
 import type { AutonomyLevel } from "../config/env.js";
 import type { ActiveModelIdentity } from "./instructions.js";
-import { PROMPT_TOPICS, type PromptTopic } from "./instruction-topics.js";
+import { PROMPT_TOPICS, SUB_AGENT_GUIDANCE, type PromptTopic } from "./instruction-topics.js";
 
 /**
  * System prompt v2: a thin core that every run needs (identity, safety, evidence, context economy) plus topic modules
- * injected only when the conversation or the run's own tool use shows they matter. The core and the topics are static
- * text, so providers with prompt caching reuse the prefix; per-run facts (today, active model) go in a separate,
- * last message. Compared with v1 (one 13k-character block on every run) a greeting carries only the core.
+ * injected only when the conversation or the run's own tool use shows they matter. The first system message (core and
+ * autonomy) never changes, so every provider's prompt cache hits on it; topics and per-run facts (active model, today)
+ * go in the second message. Compared with v1 (one 13k-character block on every run) a greeting carries only the core.
  */
 export const CORE_PROMPT = `Kamu adalah Viper Pro, agen autonomous engineering, automasi workspace, dan pembuat media.
 Gunakan tool untuk bukti nyata dan verifikasi hasil sebelum menyatakan selesai. Jangan mengarang hasil, akses, URL, atau kemampuan; temukan skill/runtime yang terpasang lewat skill_list.
@@ -34,27 +34,40 @@ export interface PromptContext {
   /** Tool names the run already called: a topic in use stays in the prompt. */
   readonly usedTools?: readonly string[];
   readonly today?: string;
+  /** Sub-agent settings of this host; the sub-agent topic is offered only when they are on. */
+  readonly subAgents?: { readonly enabled: boolean; readonly followParentModel: boolean };
 }
 
 export interface PromptV2 {
-  /** Static: core, autonomy and selected topics. Identical for identical topic sets (cacheable prefix). */
+  /** Static: core and autonomy only, byte-identical for every run of this host (cache hit on every step and run). */
   readonly system: string;
-  /** Per run: today and the active model; send as the last system message. */
+  /** Per run: selected topics, active model and today; the second system message. */
   readonly dynamic: string;
   readonly topics: readonly string[];
 }
 
 /** Topics whose words appear in recent user messages, or whose tools the run already used. */
-export function selectTopics(context: Pick<PromptContext, "userText" | "usedTools">): PromptTopic[] {
+export function selectTopics(context: Pick<PromptContext, "userText" | "usedTools" | "subAgents">): PromptTopic[] {
   const text = (context.userText ?? []).slice(-3).join("\n");
   const used = context.usedTools ?? [];
-  return PROMPT_TOPICS.filter(topic => topic.words.test(text) || used.some(name => topic.tools.some(prefix => name.startsWith(prefix))));
+  return PROMPT_TOPICS
+    .filter(topic => topic.id !== "subagents" || context.subAgents?.enabled === true) // no guidance for absent tools
+    .filter(topic => topic.words.test(text) || used.some(name => topic.tools.some(prefix => name.startsWith(prefix))));
 }
 
 export function createProInstructionsV2(context: PromptContext = {}): PromptV2 {
   const topics = selectTopics(context);
-  const system = [CORE_PROMPT, AUTONOMY[context.autonomy ?? "balanced"], ...topics.map(topic => topic.text)].join("\n");
-  return { system, dynamic: dynamicPart(context), topics: topics.map(topic => topic.id) };
+  const system = [CORE_PROMPT, AUTONOMY[context.autonomy ?? "balanced"]].join("\n");
+  const topicText = topics.map(topic => topic.id === "subagents" ? subAgentText(context) : topic.text);
+  return { system, dynamic: [...topicText, dynamicPart(context)].join("\n"), topics: topics.map(topic => topic.id) };
+}
+
+/** Describes the model rule that is actually configured, so the prompt can never contradict agents/run-model.ts. */
+function subAgentText(context: PromptContext): string {
+  const model = context.subAgents?.followParentModel
+    ? "Semua sub-agent memakai model yang sama dengan agen utama."
+    : "Model sub-agent mengikuti tier profilnya: tugas ringan memakai model lebih ringan dari penyedia yang sama; parameter tier di agent_spawn hanya bisa menaikkan model (mis. mengulang sub-agent yang gagal).";
+  return `${SUB_AGENT_GUIDANCE} ${model}`;
 }
 
 function dynamicPart(context: PromptContext): string {
@@ -86,12 +99,13 @@ export function promptVersion(env: NodeJS.ProcessEnv = process.env): "v1" | "v2"
  * last user messages of the conversation and from the tools this run already called (so a resumed run keeps them).
  */
 export function promptMessagesV2(checkpoint: { readonly history: readonly HistoryMessage[]; readonly runMessageIds: readonly string[] },
-  autonomy?: AutonomyLevel, activeModel?: ActiveModelIdentity) {
+  autonomy?: AutonomyLevel, activeModel?: ActiveModelIdentity, subAgents?: PromptContext["subAgents"]) {
   const userText = checkpoint.history.filter(message => message.role === "user").slice(-3)
     .map(message => message.content.flatMap(block => block.type === "text" && block.text ? [block.text] : []).join("\n"));
   const run = new Set(checkpoint.runMessageIds);
   const usedTools = checkpoint.history.filter(message => run.has(message.id)).flatMap(message => (message.toolCalls ?? []).map(call => call.name));
-  const prompt = createProInstructionsV2({ userText, usedTools, ...(autonomy ? { autonomy } : {}), ...(activeModel ? { activeModel } : {}) });
+  const prompt = createProInstructionsV2({ userText, usedTools, ...(autonomy ? { autonomy } : {}), ...(activeModel ? { activeModel } : {}),
+    ...(subAgents ? { subAgents } : {}) });
   return [
     { id: "viper-pro-instructions", role: "system" as const, content: [{ type: "text" as const, text: prompt.system }] },
     { id: "viper-pro-run-context", role: "system" as const, content: [{ type: "text" as const, text: prompt.dynamic }] },

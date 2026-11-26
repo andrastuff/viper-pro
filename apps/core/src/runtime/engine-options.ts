@@ -6,6 +6,7 @@ import { osConnectionId } from "./connection-scope.js";
 import { OS_TOOLS_DEFINITIONS } from "../tools/os/index.js";
 import { createProInstructions } from "./instructions.js";
 import { promptMessagesV2, promptVersion } from "./instructions-v2.js";
+import { followParentByEnv, subAgentsEnabled } from "../agents/run-model.js";
 import { decideProTool, requestsRendering } from "./tool-policy.js";
 export { createProInstructions } from "./instructions.js";
 export interface EngineAdaptersOptions {
@@ -39,7 +40,8 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
     },
     policy: { decide: (tool, call) => decideProTool(config, readOnly, tool.definition.ref.name, call?.arguments['tool'], requestsRendering(call?.arguments)) },
     instructions: async (_scope, checkpoint) => promptVersion() === "v2"
-      ? promptMessagesV2(checkpoint, config.autonomyLevel, activeModel?.()).map(message => parseMessage(message))
+      ? promptMessagesV2(checkpoint, config.autonomyLevel, activeModel?.(),
+        { enabled: subAgentsEnabled(), followParentModel: followParentByEnv() }).map(message => parseMessage(message))
       : [parseMessage({ id: "viper-pro-instructions", role: "system",
         content: [{ type: "text", text: createProInstructions(config.autonomyLevel, activeModel?.()) }] })],
     context: {

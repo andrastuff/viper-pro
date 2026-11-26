@@ -1,7 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { createProInstructions } from '../src/runtime/instructions.ts';
 import { CORE_PROMPT, createProInstructionsV2, selectTopics } from '../src/runtime/instructions-v2.ts';
-import { PROMPT_TOPICS } from '../src/runtime/instruction-topics.ts';
+import { PROMPT_TOPICS, SUB_AGENT_GUIDANCE } from '../src/runtime/instruction-topics.ts';
 
 const model = { provider: 'qwen', model: 'qwen3.8-flash' };
 const SCENARIOS = [
@@ -18,7 +18,7 @@ const size = (text) => ({ chars: text.length, tokens: Math.round(text.length / 3
 
 test('v2 keeps every tool and rule name v1 mentions (core + all topics)', () => {
   const v1 = createProInstructions('balanced', model);
-  const all = [CORE_PROMPT, ...PROMPT_TOPICS.map((topic) => topic.text)].join('\n');
+  const all = [CORE_PROMPT, SUB_AGENT_GUIDANCE, ...PROMPT_TOPICS.map((topic) => topic.text)].join('\n');
   const names = [...new Set(v1.match(/\b[a-z]+(?:_[a-z0-9]+)+\b/g))].filter((name) => !['sub_agent'].includes(name));
   const missing = names.filter((name) => !all.includes(name));
   assert.deepEqual(missing, [], `v1 names missing in v2: ${missing.join(', ')}`);
@@ -44,9 +44,9 @@ test('safety rules are present in every v2 prompt', () => {
   }
 });
 
-test('the static part is identical across days and models (cacheable prefix); today and model sit in the dynamic part', () => {
+test('the first message is identical across topics, days and models (cache hit on every step); the rest is dynamic', () => {
   const a = createProInstructionsV2({ userText: ['perbaiki bug'], activeModel: model, today: '2026-11-26' });
-  const b = createProInstructionsV2({ userText: ['perbaiki bug'], activeModel: { provider: 'anthropic', model: 'claude-opus-5-5' }, today: '2026-12-01' });
+  const b = createProInstructionsV2({ userText: ['halo'], usedTools: ['python_execute'], activeModel: { provider: 'anthropic', model: 'claude-opus-5-5' }, today: '2026-12-01' });
   assert.equal(a.system, b.system);
   assert.notEqual(a.dynamic, b.dynamic);
   assert.match(a.dynamic, /2026-11-26/); assert.match(a.dynamic, /qwen3\.8-flash/);
@@ -76,7 +76,19 @@ test('promptMessagesV2: static message first, run context last; topics from user
     { id: 'a1', role: 'assistant', content: [], toolCalls: [{ name: 'python_execute' }] }] };
   const [stat, dyn] = promptMessagesV2(checkpoint, 'balanced', model);
   assert.equal(stat.id, 'viper-pro-instructions'); assert.equal(dyn.id, 'viper-pro-run-context');
-  assert.match(stat.content[0].text, /PYTHON:/); assert.doesNotMatch(stat.content[0].text, /JOB LATAR/);
+  assert.match(dyn.content[0].text, /PYTHON:/); assert.doesNotMatch(dyn.content[0].text, /JOB LATAR/);
+  assert.doesNotMatch(stat.content[0].text, /PYTHON:/, 'topics never enter the cached first message');
   assert.match(dyn.content[0].text, /qwen3\.8-flash/);
   assert.equal(promptVersion({}), 'v2'); assert.equal(promptVersion({ VIPER_PROMPT: 'v1' }), 'v1');
+});
+
+test('sub-agent topic: only when sub-agents are on, also for large-scope work, with the configured model rule', () => {
+  const big = ['audit semua file di apps/core lalu perbaiki bug-nya'];
+  assert.ok(!createProInstructionsV2({ userText: big }).topics.includes('subagents'), 'off: no guidance for absent tools');
+  const tiers = createProInstructionsV2({ userText: big, subAgents: { enabled: true, followParentModel: false } });
+  assert.ok(tiers.topics.includes('subagents'));
+  assert.match(tiers.dynamic, /tier profilnya/); assert.doesNotMatch(tiers.dynamic, /sama dengan agen utama/);
+  const parent = createProInstructionsV2({ userText: big, subAgents: { enabled: true, followParentModel: true } });
+  assert.match(parent.dynamic, /sama dengan agen utama/); assert.doesNotMatch(parent.dynamic, /tier profilnya/);
+  assert.ok(!createProInstructionsV2({ userText: ['halo'], subAgents: { enabled: true, followParentModel: false } }).topics.includes('subagents'));
 });

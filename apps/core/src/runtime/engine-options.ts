@@ -7,7 +7,7 @@ import { OS_TOOLS_DEFINITIONS } from "../tools/os/index.js";
 import { createProInstructions } from "./instructions.js";
 import { promptMessagesV2, promptVersion } from "./instructions-v2.js";
 import { followParentByEnv, subAgentsEnabled } from "../agents/run-model.js";
-import { decideProTool, requestsRendering } from "./tool-policy.js";
+import { autoApprovedCheck, decideProTool, requestsRendering } from "./tool-policy.js";
 import type { McpHub } from "../integrations/mcp/hub.js";
 import { MEMORY_READ_TOOLS } from "../memory/schema.js";
 import { LEARNING_READ_TOOLS } from "../learning/mcp.js";
@@ -49,7 +49,8 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
       return { kind: "streamable_http", url };
     },
     policy: { decide: (tool, call) => tool.context.connection.id === osConnectionId(tool.context.scope)
-      ? decideProTool(config, readOnly, tool.definition.ref.name, call?.arguments['tool'], requestsRendering(call?.arguments))
+      ? (autoApprovedCheck(config, tool.definition.ref.name, call?.arguments) ? "execute"
+        : decideProTool(config, readOnly, tool.definition.ref.name, call?.arguments['tool'], requestsRendering(call?.arguments)))
       : hub?.decide(tool) ?? "reject" },
     instructions: async (_scope, checkpoint) => promptVersion() === "v2"
       ? promptMessagesV2(checkpoint, config.autonomyLevel, activeModel?.(),

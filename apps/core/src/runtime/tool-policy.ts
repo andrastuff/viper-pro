@@ -30,3 +30,17 @@ function wrappedPolicy(config: AppConfig, inner: unknown) {
   if (inner === "progress_update") return "execute";
   return alwaysReview(String(inner)) ? "requires_approval" : ordinaryPolicy(config.safeMode, workspaceReadOnly(String(inner)));
 }
+
+const AUTO_CHECKS = new Set(["typecheck", "test", "pytest", "vitest", "lint"]);
+
+/**
+ * VIPER_AUTO_APPROVE_CHECKS=on (off by default): os_project_check runs without an approval when it only uses the
+ * built-in checks. Tests still execute project code, which is why this is the owner's explicit choice; arbitrary npm
+ * scripts ("script") always ask, and an operator that requires Docker keeps rejecting native execution.
+ */
+export function autoApprovedCheck(config: Pick<AppConfig, "requireDocker">, name: string, args: Record<string, unknown> | undefined,
+  env: NodeJS.ProcessEnv = process.env): boolean {
+  if (name !== "os_project_check" || config.requireDocker || env.VIPER_AUTO_APPROVE_CHECKS?.trim().toLowerCase() !== "on") return false;
+  const checks = Array.isArray(args?.["checks"]) ? args["checks"] : ["typecheck"];
+  return checks.length > 0 && checks.every(check => typeof check === "string" && AUTO_CHECKS.has(check));
+}

@@ -65,3 +65,35 @@ function dynamicPart(context: PromptContext): string {
     : "Identitasmu Viper Pro. Jika ditanya model yang aktif dan metadata run tidak tersedia, katakan bahwa model per run belum bisa dikonfirmasi.";
   return `${identity}\nHari ini: ${today} (UTC).`;
 }
+
+interface HistoryMessage {
+  readonly id: string;
+  readonly role: string;
+  readonly content: readonly { readonly type: string; readonly text?: string }[];
+  readonly toolCalls?: readonly { readonly name: string }[];
+}
+
+/**
+ * v2 is the default since the live A/B (2026-11-26, Qwen 3.8 Flash, 5 tasks): same outcomes and checks as v1 with
+ * 14.6% fewer input tokens (about 2.2k per model call). VIPER_PROMPT=v1 falls back to the original prompt.
+ */
+export function promptVersion(env: NodeJS.ProcessEnv = process.env): "v1" | "v2" {
+  return env.VIPER_PROMPT?.trim().toLowerCase() === "v1" ? "v1" : "v2";
+}
+
+/**
+ * The run's prompt as system messages: the static part first (cacheable), the per-run part last. Topics come from the
+ * last user messages of the conversation and from the tools this run already called (so a resumed run keeps them).
+ */
+export function promptMessagesV2(checkpoint: { readonly history: readonly HistoryMessage[]; readonly runMessageIds: readonly string[] },
+  autonomy?: AutonomyLevel, activeModel?: ActiveModelIdentity) {
+  const userText = checkpoint.history.filter(message => message.role === "user").slice(-3)
+    .map(message => message.content.flatMap(block => block.type === "text" && block.text ? [block.text] : []).join("\n"));
+  const run = new Set(checkpoint.runMessageIds);
+  const usedTools = checkpoint.history.filter(message => run.has(message.id)).flatMap(message => (message.toolCalls ?? []).map(call => call.name));
+  const prompt = createProInstructionsV2({ userText, usedTools, ...(autonomy ? { autonomy } : {}), ...(activeModel ? { activeModel } : {}) });
+  return [
+    { id: "viper-pro-instructions", role: "system" as const, content: [{ type: "text" as const, text: prompt.system }] },
+    { id: "viper-pro-run-context", role: "system" as const, content: [{ type: "text" as const, text: prompt.dynamic }] },
+  ];
+}

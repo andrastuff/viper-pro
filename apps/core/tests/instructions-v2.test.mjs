@@ -67,3 +67,16 @@ test('v2 is smaller than v1 in every scenario (report)', () => {
     hemat: `${Math.round((1 - (everything.system + everything.dynamic).length / v1.chars) * 100)}%` });
   console.table(rows);
 });
+
+test('promptMessagesV2: static message first, run context last; topics from user text and this run\'s tool calls', async () => {
+  const { promptMessagesV2, promptVersion } = await import('../src/runtime/instructions-v2.ts');
+  const checkpoint = { runMessageIds: ['a1'], history: [
+    { id: 'u0', role: 'user', content: [{ type: 'text', text: 'halo' }] },
+    { id: 'a0', role: 'assistant', content: [], toolCalls: [{ name: 'job_start' }] },          // earlier run: ignored
+    { id: 'a1', role: 'assistant', content: [], toolCalls: [{ name: 'python_execute' }] }] };
+  const [stat, dyn] = promptMessagesV2(checkpoint, 'balanced', model);
+  assert.equal(stat.id, 'viper-pro-instructions'); assert.equal(dyn.id, 'viper-pro-run-context');
+  assert.match(stat.content[0].text, /PYTHON:/); assert.doesNotMatch(stat.content[0].text, /JOB LATAR/);
+  assert.match(dyn.content[0].text, /qwen3\.8-flash/);
+  assert.equal(promptVersion({}), 'v2'); assert.equal(promptVersion({ VIPER_PROMPT: 'v1' }), 'v1');
+});

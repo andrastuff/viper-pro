@@ -2,6 +2,7 @@ import type { EngineModel, TrustedScope } from "viper-engine";
 import { applySmartContext, type RecoveredPitfall } from "./smart-context.js";
 import { sharedPrefixProbe } from "./prefix-probe.js";
 import { placeRunContextAtRunStart, runContextPlacementEnabled } from "./run-context-placement.js";
+import { compactionStabilizerEnabled, sharedCompactionStabilizer } from "./compaction-stabilizer.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -28,7 +29,9 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
   const gateway: Gateway = {
     get capabilities() { return inner.capabilities; },
     generate: (request: ModelRequest, options?: ModelCallOptions) => {
-      const smart = applySmartContext(request.messages);
+      // First freeze the engine's compaction cut (it moves almost every step), then prune and place the run context on that stable list.
+      const stable = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), request.messages) : request.messages;
+      const smart = applySmartContext(stable);
       const analysis = smart.analysis;
       const messages = runContextPlacementEnabled() ? placeRunContextAtRunStart(smart.messages) : smart.messages;
       try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools); } catch { /* diagnostics must never break a model call */ }

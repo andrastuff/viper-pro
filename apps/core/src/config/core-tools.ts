@@ -5,6 +5,12 @@
  * Measured 2026-11-26 (scripts/eval-prompt.mjs, qwen3.8-flash, 5 tasks): pinning only 9 core tools saved 35% on a
  * greeting but cost 18% more input tokens overall, because tasks then searched for tools first (2 -> 4-5 model calls,
  * each resending the history). Keep the list unless a new A/B says otherwise.
+ *
+ * Measured 2026-11-26 on Claude runs (viper_usage topTools, 215 runs / 3 days): the first call of a tool that is NOT pinned loads it,
+ * the model's tool list changes, and the provider's prompt cache for the whole conversation is thrown away (run e6b84cdf: toolsChanged
+ * with cacheRead 0, ~311k tokens rewritten, twice in a row). At a 300k context that costs far more than the schemas of a few extra
+ * pinned tools, which sit in the cached prefix. So the second group below is every tool that was NOT pinned yet and was used by >= 2%
+ * of runs. Re-derive it with viper_usage topTools rather than adding tools by feel: each pinned schema is paid on every run.
  */
 export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   "viper_status", "os_info", "os_system_stats", "sandbox_info", "sandbox_exec",
@@ -12,6 +18,12 @@ export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   "python_environment_info", "python_environment_prepare", "python_execute",
   "job_start", "job_status", "job_list", "job_cancel", "skill_list", "progress_read", "progress_update",
   "project_memory_search", "workspace_briefing",
+  // Used by >= 2% of runs (share of runs in parentheses) but previously discovered on demand:
+  "os_shell_exec", // 6.0%
+  "os_git_diff", "os_git_status", // 3.7% each
+  "viper_usage", "os_code_outline", // 3.3% each
+  "os_project_check", // 2.8%
+  "work_claims", "os_git_checkpoint", // 2.3% each
 ]);
 
 /** Pro default when the env does not choose its own pinned list. */

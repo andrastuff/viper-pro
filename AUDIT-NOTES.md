@@ -61,3 +61,15 @@ Please review and harden these known boundaries if needed:
 
 6. **Composer Draft Interaction with Slash Commands (Fixed during self-audit)**
    - `matchExactCommand()` now requires a single token without whitespace (`!/\s/.test(trimmed)`) so multi-word prompts starting with `/` (e.g. `/status error 500 di server`) are sent normally instead of accidentally triggering `/status` or `/new`.
+
+## 3. External audit — 26 November 2026
+
+**Status: not fully passed.** Targeted checks passed, but the full core suite has unresolved failures and cancellations. No live provider credentials were used.
+
+- Hardened the Claude bridge: owner-only management, workspace switching guard, bounded request bodies, reliable stop during startup, and forwarding the requested model without silently replacing it.
+- MCP hub management is owner-only and configuration writes are serialized within the host process. Editing preserves enabled state and deny rules. The UI now includes save/remove; section 2.4 describes an older snapshot.
+- Sensitive shell, Python, sandbox, skill, background-job and external MCP calls require explicit approval even when automatic approval is enabled. The browser resets automatic approval when signing in or out to avoid inheriting it across accounts.
+- Model gateway timeouts and cancellation settle even when a provider ignores abort, and late streaming events are discarded. A provider that ignores abort may continue processing in the background.
+- The context badge identifies an estimate of UI history, not the actual model context. Exact provider usage and image token accounting remain outstanding.
+- Validation: core distribution, typecheck and lint passed; 35 targeted Claude/MCP/gateway tests passed; UI checks and all 283 UI tests passed after the final auth change. Full verification reported 288 passed, 2 failed and 2 cancelled core tests: browser audit timeouts, persistent Python environment preparation (`PYTHON_COMMAND_FAILED`), and OS process inspection unavailable/exceeding bounds. These results do not establish that the underlying features work in production.
+- Remaining security boundary: the automatic-approval guard is frontend logic, not an authoritative per-request server policy. The local Claude bridge also does not authenticate local processes; loopback binding and browser-origin checks alone do not isolate mutually untrusted OS users/processes. Address these before treating multi-user approval and bridge isolation as production-ready.

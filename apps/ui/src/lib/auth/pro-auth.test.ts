@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearSession, completeOnboarding, fetchOnboarding, fetchSetupStatus, safeNext, saveModel, signIn, storeSession, submitSetup,
   takeCodeFromHash, toAuthResult } from "./pro-auth";
 import { resetSetupCheck, setupNeeded } from "./setup-check";
+import { isAlwaysAllowEnabled, updatePrefs } from "@/lib/prefs";
 
 const reply = (status: number, body: unknown) => vi.fn<typeof fetch>(async () => Response.json(body, { status }));
 const down = (async () => { throw new TypeError("down"); }) as typeof fetch;
@@ -40,6 +41,12 @@ describe("viper-pro auth client (PLAN-AUTH-ONBOARDING P2)", () => {
     expect(takeCodeFromHash()).toBe("ABCD-EFGH"); expect(window.location.hash).toBe("");
     expect(safeNext("/chat/c1")).toBe("/chat/c1");
     for (const bad of [null, "https://evil.example", "//evil.example", "javascript:alert(1)"]) expect(safeNext(bad)).toBe("/chat");
+  });
+
+  it("resets automatic approval when a new account signs in", async () => {
+    updatePrefs({ approvalMode: "always_allow" });
+    expect(await signIn("member@example.test", "x", reply(200, { token: "session", expiresAt: null }))).toMatchObject({ ok: true });
+    expect(isAlwaysAllowEnabled()).toBe(false);
   });
 
   it("server-side setup check: caches 'done' for good, re-asks while setup is needed, unknown when core is down", async () => {

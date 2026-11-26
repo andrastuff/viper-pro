@@ -5,6 +5,7 @@
  * scripts only ever see the placeholder "session", which proxy.ts swaps for the real token (see session-cookie.ts).
  */
 import { TOKEN_COOKIES } from "./session";
+import { updatePrefs } from "@/lib/prefs";
 import type { ModelProviderId } from "@/lib/viper/types";
 
 export type KeyState = "environment" | "saved" | "missing" | "not_required";
@@ -72,7 +73,10 @@ export async function fetchSetupStatus(fetcher: typeof fetch = fetch): Promise<S
 /** /api/auth/login|setup on the Next server: it sets the HttpOnly cookie and returns token "session". */
 async function credential(action: "login" | "setup", body: unknown, fetcher: typeof fetch): Promise<AuthResult> {
   const result = await request<{ token?: string; expiresAt?: string | null; account?: PublicAccount }>("POST", "", null, body, fetcher, `/api/auth/${action}`);
-  return result.ok ? toAuthResult(200, result.data) : result;
+  if (!result.ok) return result;
+  const auth = toAuthResult(200, result.data);
+  if (auth.ok && typeof window !== "undefined") updatePrefs({ approvalMode: "ask" });
+  return auth;
 }
 
 export const submitSetup = (input: { code?: string; email: string; password: string }, fetcher: typeof fetch = fetch) => credential("setup", input, fetcher);
@@ -86,6 +90,7 @@ export const completeOnboarding = (token: string, displayName: string, acceptedT
 /** Revokes the session in core and removes the cookies (the Next server does both; the token never reaches JS). */
 export async function signOut(_token?: string | null, fetcher: typeof fetch = fetch): Promise<void> {
   await fetcher("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => undefined);
+  if (typeof window !== "undefined") updatePrefs({ approvalMode: "ask" });
   clearSession();
 }
 

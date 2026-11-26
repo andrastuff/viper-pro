@@ -96,6 +96,8 @@ export async function usageByCall(db: Queryable, scope: TrustedScope, input: { r
 
 export interface RunUsageRow {
   readonly runId: string;
+  /** When the run's latest model call started (ISO), so a run can be found by recency, e.g. right after a restart. */
+  readonly lastCallAt: string | null;
   readonly calls: number;
   readonly inputTokens: number;
   readonly outputTokens: number;
@@ -109,21 +111,24 @@ export interface RunUsageRow {
  * The most expensive runs of the caller (by input tokens) over the last `days` days. usageSummary says which model burns the
  * quota; this says which runs, and whether their per-call input is large (context bloat) or the run just made many calls.
  */
-export async function usageByRun(db: Queryable, scope: TrustedScope, input: { days?: number; limit?: number; now?: number } = {}) {
+export async function usageByRun(db: Queryable, scope: TrustedScope, input: { days?: number; limit?: number; now?: number; order?: "cost" | "recent" } = {}) {
   const requested = Number.isFinite(input.days) ? Math.round(input.days as number) : 7;
   const days = Math.min(90, Math.max(1, requested));
   const limit = Math.min(50, Math.max(1, Number.isFinite(input.limit) ? Math.round(input.limit as number) : 10));
   const since = (input.now ?? Date.now()) - days * DAY_MS;
   const cutoff = isSqlite(db as Parameters<typeof isSqlite>[0]) ? "started_at_ms >= $4" : "started_at >= to_timestamp($4 / 1000.0)";
+  const startedMs = isSqlite(db as Parameters<typeof isSqlite>[0]) ? "started_at_ms" : "(extract(epoch from started_at) * 1000)";
+  const orderBy = input.order === "recent" ? `max(${startedMs}) DESC` : "coalesce(sum(input_tokens), 0) DESC";
   const result = await db.query(`SELECT run_id, count(*) AS calls, sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
-      max(input_tokens) AS max_input, sum(cache_read_tokens) AS cache_read_tokens
+      max(input_tokens) AS max_input, sum(cache_read_tokens) AS cache_read_tokens, max(${startedMs}) AS last_ms
     FROM viper_engine.model_calls
     WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND ${cutoff}
-    GROUP BY run_id ORDER BY coalesce(sum(input_tokens), 0) DESC LIMIT ${limit}`, [scope.actorId, scope.appId, scope.tenantId ?? "", since]);
+    GROUP BY run_id ORDER BY ${orderBy} LIMIT ${limit}`, [scope.actorId, scope.appId, scope.tenantId ?? "", since]);
   const runs: RunUsageRow[] = result.rows.map((value) => {
     const row = value as Record<string, unknown>;
     const calls = num(row.calls), inputTokens = num(row.input_tokens), cacheRead = num(row.cache_read_tokens);
-    return { runId: String(row.run_id), calls, inputTokens, outputTokens: num(row.output_tokens),
+    const last = row.last_ms === null || row.last_ms === undefined ? NaN : num(row.last_ms);
+    return { runId: String(row.run_id), lastCallAt: Number.isFinite(last) && last > 0 ? new Date(last).toISOString() : null, calls, inputTokens, outputTokens: num(row.output_tokens),
       avgInputPerCall: calls > 0 ? Math.round(inputTokens / calls) : 0, maxInputPerCall: num(row.max_input),
       cacheHitRatio: inputTokens > 0 ? Math.round((cacheRead / inputTokens) * 1000) / 1000 : null };
   });

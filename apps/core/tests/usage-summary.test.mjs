@@ -50,7 +50,7 @@ test("usageByRun ranks runs by input and exposes per-call context size", async (
     { run_id: "run-b", calls: 0, input_tokens: null, output_tokens: null, max_input: null, cache_read_tokens: null },
   ]);
   const { runs } = await usageByRun(db, scope, { days: 3, limit: 5, now: Date.UTC(2026, 10, 26) });
-  assert.deepEqual(runs[0], { runId: "run-a", calls: 20, inputTokens: 2000000, outputTokens: 9000,
+  assert.deepEqual(runs[0], { runId: "run-a", lastCallAt: null, calls: 20, inputTokens: 2000000, outputTokens: 9000,
     avgInputPerCall: 100000, maxInputPerCall: 180000, cacheHitRatio: 0.75 });
   assert.equal(runs[1].avgInputPerCall, 0, "no calls: zero, not NaN");
   assert.equal(runs[1].cacheHitRatio, null);
@@ -58,6 +58,19 @@ test("usageByRun ranks runs by input and exposes per-call context size", async (
   assert.match(sql, /actor_id = \$1 AND app_id = \$2 AND tenant_key = \$3/, "only the caller's own runs");
   assert.match(sql, /LIMIT 5$/);
   assert.equal(values[3], Date.UTC(2026, 10, 26) - 3 * 86_400_000);
+});
+
+test("usageByRun order=recent sorts by the latest call and reports lastCallAt; the default stays cost order", async () => {
+  const sqlite = fakeDb([{ run_id: "r-new", calls: "2", input_tokens: "10", output_tokens: "1", max_input: "5", cache_read_tokens: "0", last_ms: String(Date.UTC(2026, 10, 26, 19, 0, 0)) }]);
+  const { runs } = await usageByRun(sqlite, scope, { order: "recent" });
+  assert.equal(runs[0].lastCallAt, "2026-11-26T19:00:00.000Z");
+  assert.match(sqlite.queries[0].sql, /ORDER BY max\(started_at_ms\) DESC LIMIT 10$/);
+  const postgres = fakeDb([], null);
+  await usageByRun(postgres, scope, { order: "recent" });
+  assert.match(postgres.queries[0].sql, /ORDER BY max\(\(extract\(epoch from started_at\) \* 1000\)\) DESC/);
+  await usageByRun(sqlite, scope, {});
+  assert.match(sqlite.queries[1].sql, /ORDER BY coalesce\(sum\(input_tokens\), 0\) DESC/);
+  assert.equal((await usageByRun(fakeDb([{ run_id: "x", last_ms: null }]), scope)).runs[0].lastCallAt, null);
 });
 
 test("usageByRun clamps limit and period; limit is never interpolated unsanitised", async () => {

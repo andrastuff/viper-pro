@@ -20,9 +20,16 @@ export interface SecretMetadata {
 const ALGORITHM = "aes-256-gcm";
 const secretsMap = new Map<string, StoredSecret>();
 
+/**
+ * One random key per process. The vault only lives in memory (secretsMap), so nothing encrypted with it outlives the
+ * process and no derivation from configuration is needed. Before, the key was hex-decoded from VIPER_SECRET_KEY /
+ * VIPER_CURSOR_SECRET or, when both were missing, from a constant written in this file: a text VIPER_SECRET_KEY gave
+ * a short key and every stored login crashed ("Invalid key length"), a missing one made the key public, and a changed
+ * environment variable broke the secrets already stored.
+ */
+const processKey = randomBytes(32);
 function getEncryptionKey(): Buffer {
-  const raw = process.env.VIPER_SECRET_KEY || process.env.VIPER_CURSOR_SECRET || "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-  return Buffer.from(raw.slice(0, 64), "hex");
+  return processKey;
 }
 
 function encrypt(text: string): { encrypted: string; iv: string; tag: string } {

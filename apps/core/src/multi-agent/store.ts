@@ -90,7 +90,9 @@ export class PersistentAgentStore {
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
       [randomUUID(), agent.id, ...owner(scope), input.requestId, fingerprint, input.prompt, stamp(due),
         model.model, model.provider, agent.instructions, input.sourceId ?? null, stamp(now), id("run")]);
-      return view(result.rows[0] as TaskRow);
+      const task = result.rows[0] as TaskRow;
+      await tx.query("INSERT INTO viper_pro.agent_pending(task_id,due_at) VALUES($1,$2)", [task.id, task.due_at]);
+      return view(task);
     });
   }
 
@@ -115,20 +117,27 @@ export class PersistentAgentStore {
       if (task.engine_status) {
         const runId = parseId("run", task.run_id);
         required(await engineTransactionStores(tx, this.dialect).runs.requestCancellation(scope, runId, at, []));
-      } else await tx.query("UPDATE viper_pro.agent_inbox SET cancelled_at=$2 WHERE id=$1", [taskId, stamp(at)]);
+      } else await cancelPending(tx, taskId, at);
     });
+  }
+
+  async reconcilePending() {
+    await this.pool.query(`DELETE FROM viper_pro.agent_pending WHERE EXISTS (
+      SELECT 1 FROM viper_pro.agent_inbox i JOIN viper_engine.runs r ON r.id=i.run_id
+      WHERE i.id=viper_pro.agent_pending.task_id)`);
   }
 
   async enqueueNext() {
     return proTransaction(this.pool, async tx => {
       const at = this.now();
-      const due = await tx.query(`SELECT i.* FROM viper_pro.agent_inbox i JOIN viper_pro.persistent_agents a ON a.id=i.agent_id
+      const due = await tx.query(`SELECT i.* FROM viper_pro.agent_pending p JOIN viper_pro.agent_inbox i ON i.id=p.task_id
+        JOIN viper_pro.persistent_agents a ON a.id=i.agent_id
         LEFT JOIN viper_engine.runs delivery ON delivery.id=i.run_id
         LEFT JOIN viper_pro.agent_inbox s ON s.id=i.source_id LEFT JOIN viper_engine.runs upstream ON upstream.id=s.run_id
-        WHERE delivery.id IS NULL AND i.cancelled_at IS NULL AND i.due_at <= $1
+        WHERE delivery.id IS NULL AND i.cancelled_at IS NULL AND p.due_at <= $1
         AND (i.source_id IS NULL OR s.cancelled_at IS NOT NULL OR upstream.status IN ('completed','failed','partial','cancelled'))
         AND NOT EXISTS (SELECT 1 FROM viper_engine.runs r WHERE r.conversation_id=a.conversation_id AND r.status IN (${active}))
-        ORDER BY i.due_at,i.id LIMIT 1`, [stamp(at)]);
+        ORDER BY p.due_at,p.task_id LIMIT 1`, [stamp(at)]);
       const task = due.rows[0] as TaskRow | undefined;
       if (!task) return false;
       const scope = scopeFromAuthenticatedIdentity({ actorId: parseId("actor", task.actor_id), appId: parseId("app", task.app_id),
@@ -183,7 +192,8 @@ export class PersistentAgentStore {
   }
 
   private async assertPendingLimit(db: ProQuery, scope: TrustedScope) {
-    const result = await db.query(`SELECT count(*) AS n FROM viper_pro.agent_inbox i LEFT JOIN viper_engine.runs r ON r.id=i.run_id
+    const result = await db.query(`SELECT count(*) AS n FROM viper_pro.agent_pending p JOIN viper_pro.agent_inbox i ON i.id=p.task_id
+      LEFT JOIN viper_engine.runs r ON r.id=i.run_id
       WHERE i.actor_id=$1 AND i.app_id=$2 AND i.tenant_key=$3 AND r.id IS NULL AND i.cancelled_at IS NULL`, owner(scope));
     if (Number((result.rows[0] as { n: number }).n) >= 30) throw new AgentInboxError(409, "Too many scheduled tasks.");
   }
@@ -200,6 +210,7 @@ async function lockOrCreateConversation(db: ProQuery, engine: ReturnType<typeof 
 
 async function cancelPending(db: ProQuery, taskId: string, at: number) {
   await db.query("UPDATE viper_pro.agent_inbox SET cancelled_at=$2 WHERE id=$1", [taskId, stamp(at)]);
+  await db.query("DELETE FROM viper_pro.agent_pending WHERE task_id=$1", [taskId]);
   return true;
 }
 

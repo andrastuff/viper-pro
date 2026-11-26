@@ -16,6 +16,7 @@ test('Pro injects current engine settings with bounded per-mode wall time and me
   const config = parseAppConfig(env); assert.equal(config.budgetProfiles.low.maxDurationMs,86400000); // development default: effectively unlimited (24 h)
   const configured = createProEngineAdapters({ config,osMcpUrl:'http://127.0.0.1:1/mcp',osMcpToken:'a'.repeat(64) });
   assert.equal(configured.userMemory,true); assert.equal(configured.approvalTtlMs,300000);
+  assert.equal(configured.maxHistoryUserTurns, 25, 'the configured history limit reaches the Engine worker');
   for (const autonomyLevel of ['conservative','balanced','aggressive']) {
     const adapter=createProEngineAdapters({config:{...config,autonomyLevel},osMcpUrl:'http://127.0.0.1:1/mcp',osMcpToken:'a'.repeat(64)});
     assert.equal(adapter.policy.decide(osTool('os_shell_exec')), 'requires_approval');

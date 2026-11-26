@@ -3,6 +3,7 @@ import { scopeFromAuthenticatedIdentity, type TrustedScope } from "viper-engine"
 import { AGENT_PROFILES } from "./profiles.js";
 import { checkProfiles, KNOWN_TOOLS, loadCustomProfiles, saveCustomProfiles } from "./custom-profiles.js";
 import { skillProfiles } from "./skill-profiles.js";
+import { usageSummary } from "../usage/summary.js";
 
 interface Queryable { query(sql: string, values?: readonly unknown[]): Promise<{ rows: readonly unknown[] }> }
 type Identify = (request: FastifyRequest) => Promise<Parameters<typeof scopeFromAuthenticatedIdentity>[0] | undefined>;
@@ -29,6 +30,13 @@ export function registerAgentRoutes(app: FastifyInstance, db: Queryable, identif
     const scope = await actor(request, reply);
     if (!scope) return reply;
     return { profiles: await profileMetrics(db, scope) };
+  });
+  // Tokens per model of the caller's own runs (?days=1..90, default 7): is the quota spent on Opus, on cache misses...?
+  app.get("/api/v1/usage", async (request, reply) => {
+    const scope = await actor(request, reply);
+    if (!scope) return reply;
+    const days = Number((request.query as { days?: unknown } | undefined)?.days);
+    return usageSummary(db, scope, { days });
   });
 }
 

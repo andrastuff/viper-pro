@@ -45,6 +45,28 @@ test("SQLite install from the previous release is upgraded at start; opt-out kee
   } finally { await db.end(); await rm(root, { recursive: true, force: true }); }
 });
 
+test("SQLite upgrade restores the pending index from existing inbox tasks", async () => {
+  const root = await scratch("upgrade-pending-");
+  const db = await openProDatabase({ driver: "sqlite", directory: path.join(root, "db") });
+  try {
+    await migrateDatabase(db);
+    await db.migrateSeries(PRO_SQLITE.slice(0, 4), "viper_pro");
+    await db.query(`INSERT INTO viper_pro.persistent_agents
+      (id,actor_id,app_id,tenant_key,conversation_id,name,instructions,created_at) VALUES
+      ('agent','actor','app','','conversation','Reviewer','Review carefully','2026-01-01T00:00:00.000Z')`);
+    await db.query(`INSERT INTO viper_pro.agent_inbox
+      (id,agent_id,actor_id,app_id,tenant_key,request_id,fingerprint,prompt,due_at,model,provider,instructions,created_at,run_id)
+      VALUES ('task','agent','actor','app','','request','hash','Review','2026-01-01T00:00:00.000Z',
+      'model','provider','instructions','2026-01-01T00:00:00.000Z','run')`);
+    await migrateProDatabase(db);
+    const indexed = await db.query("SELECT task_id FROM viper_pro.agent_pending");
+    assert.deepEqual(indexed.rows.map(row => row.task_id), ["task"]);
+    const plan = await db.query(`EXPLAIN QUERY PLAN SELECT task_id FROM viper_pro.agent_pending
+      WHERE due_at <= $1 ORDER BY due_at,task_id LIMIT 1`, ["2026-01-02T00:00:00.000Z"]);
+    assert.match(JSON.stringify(plan.rows), /agent_pending_due/, "the due queue uses the pending index");
+  } finally { await db.end(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("PostgreSQL upgrade supports scoped memory and persistent agent enqueue", { timeout: 60000, skip: !process.env.VIPER_DB_HOST && "needs VIPER_DB_* in .env" }, async () => {
   const name = `viper_upgrade_test_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const settings = { host: process.env.VIPER_DB_HOST, port: Number(process.env.VIPER_DB_PORT || 5432), user: process.env.VIPER_DB_USER, password: process.env.VIPER_DB_PASSWORD };
@@ -60,7 +82,7 @@ test("PostgreSQL upgrade supports scoped memory and persistent agent enqueue", {
     assert.equal(result.auto, true);
     await assertProSchema(pool);
     const versions = await pool.query("SELECT version FROM viper_pro.schema_version ORDER BY version");
-    assert.deepEqual(versions.rows.map(row => row.version), [1, 2, 3, 4, 5]);
+    assert.deepEqual(versions.rows.map(row => row.version), [1, 2, 3, 4, 5, 6]);
     const scope = scopeFromAuthenticatedIdentity({ actorId: parseId("actor", "fixture"), appId: parseId("app", "viper-pro") });
     const workspace = await new WorkspaceStore(pool).personal(scope);
     const memory = new ProjectMemoryStore(pool, workspace.id);
@@ -75,6 +97,8 @@ test("PostgreSQL upgrade supports scoped memory and persistent agent enqueue", {
     const queued = await agents.result(scope, task.id);
     assert.equal(queued.status, "queued");
     assert.ok(queued.runId);
+    await agents.reconcilePending();
+    assert.equal((await pool.query("SELECT count(*) AS n FROM viper_pro.agent_pending")).rows[0].n, "0");
   } finally {
     await pool.end();
     await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`); await admin.end();

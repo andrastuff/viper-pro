@@ -28,3 +28,26 @@ export const POSTGRES_MULTI_AGENT_DDL = MULTI_AGENT_DDL.replaceAll("REFERENCES "
   .replaceAll(" ON persistent_agents(", " ON viper_pro.persistent_agents(")
   .replaceAll(" ON agent_inbox(", " ON viper_pro.agent_inbox(")
   + "INSERT INTO viper_pro.schema_version(version) VALUES(5) ON CONFLICT DO NOTHING;";
+
+// This table is a recoverable index. The inbox remains the source of task identity and cancellation.
+export const SQLITE_AGENT_PENDING_DDL = `
+CREATE TABLE viper_pro.agent_pending (
+  task_id TEXT PRIMARY KEY NOT NULL REFERENCES agent_inbox(id),
+  due_at TEXT NOT NULL
+);
+CREATE INDEX viper_pro.agent_pending_due ON agent_pending(due_at, task_id);
+INSERT INTO viper_pro.agent_pending(task_id,due_at)
+  SELECT id,due_at FROM viper_pro.agent_inbox WHERE cancelled_at IS NULL;
+`;
+
+export const POSTGRES_AGENT_PENDING_DDL = `
+CREATE TABLE IF NOT EXISTS viper_pro.agent_pending (
+  task_id TEXT PRIMARY KEY NOT NULL REFERENCES viper_pro.agent_inbox(id),
+  due_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agent_pending_due ON viper_pro.agent_pending(due_at, task_id);
+INSERT INTO viper_pro.agent_pending(task_id,due_at)
+  SELECT id,due_at FROM viper_pro.agent_inbox WHERE cancelled_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM viper_pro.schema_version WHERE version=6) ON CONFLICT DO NOTHING;
+INSERT INTO viper_pro.schema_version(version) VALUES(6) ON CONFLICT DO NOTHING;
+`;

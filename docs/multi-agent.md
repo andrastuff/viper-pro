@@ -11,6 +11,9 @@ Untuk membagi pekerjaan, gunakan **Teruskan hasil** pada tugas pertama, pilih ag
 - Inbox memesan ID run saat tugas diterima. Scheduler memakai ID tersebut untuk menyimpan run dan pesan dalam satu transaksi Engine. SQLite menyimpan metadata dan jurnal Engine di dua file, sehingga pengantrean hanya menulis file Engine. ID permintaan memungkinkan pengiriman ulang dengan payload yang sama tanpa membuat run tambahan.
 - Tugas terjadwal berjalan dalam mode teks dengan batas hingga 4 panggilan model, 24.000 token total, 4.096 token output, dan 60 detik per run. Riwayat agen tetap tersedia. Laporan yang diteruskan menjadi data rujukan dengan panjang maksimal 4.000 karakter.
 - Migrasi tersedia untuk SQLite dan PostgreSQL. Startup standar menjalankannya otomatis. Untuk instalasi yang mematikan migrasi otomatis, gunakan migrasi Core yang sama seperti rilis lain.
+- Scheduler memakai indeks tugas tertunda yang dibangun dari inbox saat migrasi. Setelah restart scheduler merekonsiliasi indeks dengan run Engine, termasuk run yang sudah dibuat sebelum indeks dibersihkan.
+
+Worker memakai `VIPER_MAX_CHAT_BUBBLES` dari konfigurasi Pro untuk membatasi jumlah giliran pengguna yang dimuat ke konteks. Nilai default adalah 25 dan rentang yang diterima 5–500. Pesan run yang sedang berjalan tetap dimuat agar pemulihan dan tool call konsisten. Riwayat lengkap tetap tersedia di database.
 
 ## Checklist P4
 

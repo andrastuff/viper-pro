@@ -5,6 +5,7 @@ import { GeminiModelGateway } from "./gemini/gateway.js";
 import { parseGeminiModelConfig } from "./gemini/config.js";
 import type { GeminiModelConfig } from "./gemini/types.js";
 import { compatibleBaseUrl, providerFrom, providerModel } from "./providers.js";
+import { ResilientModelGateway } from "./resilient-gateway.js";
 
 type CompatibleModel = Extract<ConfiguredModel, { provider: "openai" }> & { compatibility: "qwen" | "ollama" };
 export type ProModelConfig = ConfiguredModel | GeminiModelConfig | CompatibleModel;
@@ -28,8 +29,10 @@ export function parseProModelConfig(env: Readonly<Record<string, string | undefi
 }
 
 export function createProModelBinding(config: ProModelConfig, clock: Clock, runEffort?: RunEffortLookup) {
+  // OpenAI-compatible endpoints (Gemini, Qwen, Ollama, OpenAI) get an idle timeout and retries (resilient-gateway.ts).
+  // Anthropic keeps the engine's own gateway, which already has model fallbacks and retries.
   if (config.provider === "gemini") {
-    const gateway = new GeminiModelGateway(config, clock);
+    const gateway = new ResilientModelGateway(new GeminiModelGateway(config, clock), clock);
     return Object.freeze({
       provider: "gemini",
       model: config.model,
@@ -37,5 +40,6 @@ export function createProModelBinding(config: ProModelConfig, clock: Clock, runE
     });
   }
   const binding = createConfiguredModelBinding(config, clock, runEffort);
-  return "compatibility" in config && config.compatibility ? Object.freeze({ ...binding, provider: config.compatibility }) : binding;
+  const guarded = config.provider === "anthropic" ? binding : Object.freeze({ ...binding, gateway: new ResilientModelGateway(binding.gateway, clock) });
+  return "compatibility" in config && config.compatibility ? Object.freeze({ ...guarded, provider: config.compatibility }) : guarded;
 }

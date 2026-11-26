@@ -1,5 +1,6 @@
 export const PROVIDERS = {
-  anthropic: { modelEnv: "VIPER_MODEL", keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-opus-5-5", customModel: false },
+  // Sonnet, not Opus: Opus drains a Claude Pro quota (and API budget) several times faster; Opus stays one click away.
+  anthropic: { modelEnv: "VIPER_MODEL", keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-5-5", customModel: false },
   gemini: { modelEnv: "VIPER_GEMINI_MODEL", keyEnv: "GEMINI_API_KEY", defaultModel: "gemini-3.8-flash", customModel: false },
   // OpenAI-compatible endpoints and DashScope serve many model names beyond the curated list: keep them open.
   openai: { modelEnv: "VIPER_OPENAI_MODEL", keyEnv: "OPENAI_API_KEY", defaultModel: "gpt-4o", customModel: true },

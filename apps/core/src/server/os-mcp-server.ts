@@ -27,7 +27,7 @@ import { routeWorkspace } from "./workspace-routing.js";
 import type { EvolutionService } from "../evolution/service.js";
 import { registerEvolutionTools } from "../evolution/mcp.js";
 import { assertWorkspaceExecution } from "../workspace/security.js";
-import { registerStatusTool } from "./status-tool.js";
+import { registerStatusTool, type ActiveModelInfo } from "./status-tool.js";
 import { hostError } from "./error-taxonomy.js";
 import { screenshotImage, type AttachedImage } from "./image-result.js";
 import type { FingerprintRecord } from "../runtime/fingerprint.js";
@@ -41,6 +41,8 @@ export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoo
   readonly history?: ConversationHistoryReader;
   readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService;
   readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord; readonly claims?: WorkClaims;
+  /** The model new runs of `scope` use (viper_status). Late-bound: the model manager starts after this server. */
+  readonly activeModel?: (scope: TrustedScope) => Promise<ActiveModelInfo | undefined>;
   readonly telegram?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
 function withImage(result: ReturnType<typeof formatted>, image: AttachedImage) {
@@ -149,7 +151,10 @@ function registerHistory(server: McpServer, options: OsSuiteOptions) {
 }
 function registerStatus(server: McpServer, options: OsSuiteOptions) {
   const context = options.workspaceContext;
-  if (context) registerStatusTool(server, context.isolation, context.operator, options.fingerprint, { workspaceRoot: context.workspaceRoot, claims: options.claims });
+  if (!context) return;
+  const activeModel = options.activeModel;
+  registerStatusTool(server, context.isolation, context.operator, options.fingerprint, { workspaceRoot: context.workspaceRoot, claims: options.claims,
+    model: activeModel ? () => activeModel(context.scope) : undefined });
 }
 function registerEvolution(server: McpServer, options: OsSuiteOptions) {
   if (options.evolution && options.workspaceContext?.operator) registerEvolutionTools(server, options.evolution, options.workspaceContext.scope);

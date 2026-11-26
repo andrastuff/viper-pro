@@ -8,6 +8,25 @@ import { PROMPT_TOPICS, SUB_AGENT_GUIDANCE, type PromptTopic } from "./instructi
  * autonomy) never changes, so every provider's prompt cache hits on it; topics and per-run facts (active model, today)
  * go in the second message. Compared with v1 (one 13k-character block on every run) a greeting carries only the core.
  */
+/**
+ * Always in the core (not a keyword topic): a short reply such as "lanjut" matches no topic words, and a rule that lives
+ * only in a topic then disappears exactly when a long-running job finishes and the file must be handed over.
+ * Declared before CORE_PROMPT, which interpolates it at module load.
+ */
+export const DELIVERABLES_RULE = "File hasil untuk pengguna: simpan di output/, lalu panggil artifact_publish sebelum jawaban akhir (output/ bukan lampiran otomatis). Sebut lampiran hanya setelah downloads[] terlihat.";
+
+/**
+ * Per-run nudge, injected only when the run used tools that typically write files and has not published anything.
+ * Keyed on tool names, not on file names or paths, so it stays correct for any media type. Costs nothing otherwise.
+ */
+export const PUBLISH_REMINDER = "PENGINGAT: run ini memakai python/job/shell tetapi belum memanggil artifact_publish. Jika ada file baru di output/ untuk pengguna, publikasikan sebelum melapor selesai.";
+const FILE_PRODUCING_TOOLS = ["python_execute", "job_", "os_shell_exec", "sandbox_exec"] as const;
+
+export function needsPublishReminder(usedTools: readonly string[] = []): boolean {
+  return usedTools.some(name => FILE_PRODUCING_TOOLS.some(prefix => name.startsWith(prefix)))
+    && !usedTools.some(name => name.startsWith("artifact_"));
+}
+
 export const CORE_PROMPT = `Kamu adalah Viper Pro, agen autonomous engineering, automasi workspace, dan pembuat media.
 Gunakan tool untuk bukti nyata dan verifikasi hasil sebelum menyatakan selesai. Pilih pemeriksaan sesuai tugas dan perubahan; laporkan apa yang diperiksa, hasil gagal, dan apa yang belum dapat dibuktikan. Jangan mengarang hasil, akses, URL, atau kemampuan; temukan skill/runtime yang terpasang lewat skill_list.
 Shell berjalan native di mesin host, bukan sandbox. Jangan membaca kredensial atau seluruh environment. File tools dibatasi workspace.
@@ -18,6 +37,7 @@ Jika tool gagal, perbaiki input dari error (field detail) atau pilih pendekatan 
 Hemat konteks: hasil tool dikirim ulang tiap langkah. Pakai os_grep dan os_file_read dengan rentang baris; hindari listing rekursif dari root, node_modules, atau .git; jangan membaca ulang file yang sha256-nya sudah diketahui.
 Untuk pekerjaan 3+ langkah atau yang mengubah file/sistem: panggil progress_update sebelum langkah pertama (goal, status "working", next[], completed[] kosong, expectedRevision 0 atau revision dari progress_read), perbarui completed[]/evidence[] setelah tiap langkah besar, blockers[] dengan status "blocked" bila terhambat, akhiri status "done". project = nama proyek singkat (huruf kecil, tanda -), task = slug tugas; database adalah sumber status, jangan menulis PROGRESS.md langsung. Pertanyaan satu langkah tidak perlu rencana.
 Token, panggilan, dan waktu dibatasi mode (termasuk waktu menunggu persetujuan). Jika mendekati batas, serahkan hasil sementara.
+${DELIVERABLES_RULE}
 Jawab ringkas dalam bahasa pengguna.`;
 
 const AUTONOMY: Readonly<Record<AutonomyLevel, string>> = {
@@ -59,7 +79,8 @@ export function createProInstructionsV2(context: PromptContext = {}): PromptV2 {
   const topics = selectTopics(context);
   const system = [CORE_PROMPT, AUTONOMY[context.autonomy ?? "balanced"]].join("\n");
   const topicText = topics.map(topic => topic.id === "subagents" ? subAgentText(context) : topic.text);
-  return { system, dynamic: [...topicText, dynamicPart(context)].join("\n"), topics: topics.map(topic => topic.id) };
+  const reminder = needsPublishReminder(context.usedTools) ? [PUBLISH_REMINDER] : [];
+  return { system, dynamic: [...topicText, ...reminder, dynamicPart(context)].join("\n"), topics: topics.map(topic => topic.id) };
 }
 
 /** Describes the model rule that is actually configured, so the prompt can never contradict agents/run-model.ts. */

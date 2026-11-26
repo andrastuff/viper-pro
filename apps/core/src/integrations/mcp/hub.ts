@@ -1,0 +1,90 @@
+import { createHash } from "node:crypto";
+import { parseId, type TrustedScope, type ViperEngineOptions } from "viper-engine";
+import type { AuthStore } from "../../auth/store.js";
+import { ensureOsConnectionForActor, ensureOsMcpServer, type QueryableDb } from "../../runtime/provisioning.js";
+import type { GoogleCredentials } from "../google/credentials.js";
+import { servicesIn } from "../google/oauth.js";
+import { allowsMcpTool, type ExternalMcpServer } from "./config.js";
+
+type CredentialPort = ViperEngineOptions["credentials"];
+type CredentialArgs = Parameters<CredentialPort["resolve"]>;
+type Policy = ViperEngineOptions["policy"];
+type Connection = CredentialArgs[1];
+
+function digest(parts: readonly string[]) {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 40);
+}
+function endpointRef(server: ExternalMcpServer) {
+  return `hub:${server.id}:${digest([server.url, JSON.stringify(server.auth)])}`;
+}
+function bindingIds(scope: TrustedScope, server: ExternalMcpServer) {
+  const parts = [scope.appId, scope.tenantId ?? "", endpointRef(server)];
+  return { serverId: `hub-${server.id}-${digest(parts)}`, connectionId: `hub-${server.id}-${digest([...parts, scope.actorId])}` };
+}
+
+export class McpHub {
+  private readonly servers: readonly ExternalMcpServer[];
+  constructor(servers: readonly ExternalMcpServer[], private readonly db: QueryableDb,
+    private readonly operator: (scope: TrustedScope) => boolean, private readonly accounts: Pick<AuthStore, "byActor">,
+    private readonly google: Pick<GoogleCredentials, "connection" | "accessToken">) {
+    this.servers = servers.filter(server => server.enabled);
+  }
+  private visible(scope: TrustedScope, server: ExternalMcpServer) {
+    return server.roles.includes(this.operator(scope) ? "owner" : "user");
+  }
+  private forConnection(scope: TrustedScope, connection: Connection) {
+    return this.servers.find(server => {
+      const ids = bindingIds(scope, server);
+      return this.visible(scope, server) && ids.serverId === connection.serverId && ids.connectionId === connection.id;
+    });
+  }
+  private async account(scope: TrustedScope) {
+    if (scope.tenantId) return null;
+    const account = await this.accounts.byActor(scope.actorId);
+    return account?.onboarded ? account.id : null;
+  }
+  private async readiness(scope: TrustedScope, server: ExternalMcpServer) {
+    if (server.auth.kind === "none") return true;
+    const id = await this.account(scope);
+    const connection = id ? await this.google.connection(id) : null;
+    return connection !== null && server.auth.services.every(service => servicesIn(connection.scopes).includes(service));
+  }
+  async status(scope: TrustedScope) {
+    return Promise.all(this.servers.filter(server => this.visible(scope, server)).map(async server => ({
+      id: server.id, authorizationReady: await this.readiness(scope, server),
+    })));
+  }
+  async connections(scope: TrustedScope) {
+    const active = await this.status(scope);
+    return Promise.all(active.filter(server => server.authorizationReady).map(async item => {
+      const server = this.servers.find(entry => entry.id === item.id)!;
+      const ids = bindingIds(scope, server);
+      await ensureOsMcpServer(this.db, scope.appId, endpointRef(server), scope.tenantId, ids.serverId);
+      await ensureOsConnectionForActor(this.db, scope.actorId, scope.appId, scope.tenantId, ids);
+      return { id: parseId("mcp_connection", ids.connectionId), namespace: `ext${server.id}`,
+        allowTool: (name: string) => allowsMcpTool(server, name), optionalTimeoutMs: 2000, untrustedOutput: true };
+    }));
+  }
+  endpoint(reference: string) {
+    return this.servers.find(server => endpointRef(server) === reference)?.url;
+  }
+  async credential(scope: TrustedScope, connection: Connection, rejected?: string): ReturnType<CredentialPort["resolve"]> {
+    const server = this.forConnection(scope, connection);
+    if (!server) return { ok: false, code: "revoked" };
+    if (server.auth.kind === "none") return { ok: true, credential: { kind: "none" } };
+    const id = await this.account(scope);
+    if (!id) return { ok: false, code: "authentication_required" };
+    try {
+      const token = await this.google.accessToken(id, server.auth.services, rejected);
+      return { ok: true, credential: { kind: "bearer", token } };
+    } catch { return { ok: false, code: "authentication_required" }; }
+  }
+  decide(tool: Parameters<Policy["decide"]>[0]): ReturnType<Policy["decide"]> {
+    const server = this.forConnection(tool.context.scope, tool.context.connection);
+    const name = tool.definition.ref.name;
+    if (!server || !allowsMcpTool(server, name)) return "reject";
+    const hints = tool.definition.annotations;
+    return server.readOnly.includes(name) && hints?.readOnlyHint === true && hints.destructiveHint !== true
+      ? "execute" : "requires_approval";
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "servers": [
+    {
+      "id": "notes",
+      "enabled": false,
+      "url": "https://notes.example.invalid/mcp",
+      "roles": ["owner"],
+      "allow": ["note_list", "note_create"],
+      "deny": [],
+      "readOnly": ["note_list"],
+      "auth": { "kind": "none" }
+    },
+    {
+      "id": "google",
+      "enabled": false,
+      "url": "https://google-mcp.example.invalid/mcp",
+      "roles": ["owner"],
+      "allow": ["calendar_list_events", "calendar_create_event"],
+      "deny": [],
+      "readOnly": ["calendar_list_events"],
+      "auth": { "kind": "google", "services": ["calendar"] }
+    }
+  ]
+}

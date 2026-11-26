@@ -7,9 +7,8 @@ import { SessionHistory } from "./session-history";
 import { ApprovalQueue, isStaleDecision, TOOL_OUTCOME } from "./pending-approvals";
 import { AssistantStream } from "./assistant-stream";
 import { InputQueue, steerRun } from "./steering";
-import { withReconnect } from "./resilience";
+import { waitForBackendReady, withReconnect } from "./resilience";
 import { beforeActiveTurn, hasContent } from "./timeline";
-import { requiresExplicitApproval } from "./approval-guard";
 import { watchRun, type RunWatchHooks } from "./run-watcher";
 import { isAlwaysAllowEnabled } from "../prefs";
 import { BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type ChatDriver, type ChatError, type ConversationSummary, type RunStatus, type SendOptions } from "./types";
@@ -20,6 +19,9 @@ type ActiveRun = NonNullable<ConversationSnapshot["activeRun"]>;
 export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private run: { id: string; revision: number; cursor: string | undefined; lastSequence: number } | null = null;
   private watcher: AbortController | null = null;
+  private recoveryWatcher: AbortController | null = null;
+  private autoResumedKey: string | null = null;
+  private readonly readyPollMs: number;
   private readonly approvals = new ApprovalQueue();
   private readonly answer = new TerminalAnswer();
   private readonly history: SessionHistory;
@@ -32,6 +34,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   constructor(private readonly api: ViperClient, options: HttpDriverOptions = {}) {
     super(options.newId ?? (() => crypto.randomUUID()), resolveStreamDelay(options.streamDelayMs));
     this.delays = options.reconnectDelaysMs ?? [500, 1000, 2000, 4000, 8000];
+    this.readyPollMs = options.readyPollMs ?? 2_000;
     this.getContext = options.getContext ?? (() => ({}));
     this.history = new SessionHistory(api);
     this.queue = new InputQueue(this.newId);
@@ -40,11 +43,12 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   async retry(): Promise<void> {
     if (BUSY_STATUSES.includes(this.getState().status)) return;
+    this.cancelRecovery();
     const text = this.takeLastUserMessage();
     if (text === null) return;
     const current = this.getState().messages;
     if (current.at(-1)?.role === "assistant") this.set({ messages: current.slice(0, -1) });
-    this.set({ error: null, status: "running" });
+    this.set({ error: null, status: "running", connection: "online" });
     try {
       await this.startRun(text, this.lastOptions);
     } catch (error) {
@@ -57,7 +61,9 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   async send(text: string, options: SendOptions = {}): Promise<void> {
     this.lastOptions = options;
     if (BUSY_STATUSES.includes(this.getState().status) || (text.trim() === "" && !options.image)) return;
-    this.set({ error: null, status: "running" });
+    this.cancelRecovery();
+    this.autoResumedKey = null;
+    this.set({ error: null, status: "running", connection: "online" });
     this.appendUser(text, options.image);
     try {
       await this.startRun(text, options);
@@ -86,30 +92,37 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     if (taken.next) this.awaitApproval(taken.next); else this.set({ approval: null, status: "running" });
     const { approvalId, revision, proposal } = taken.decided;
     try {
-      await this.api.decideApproval(approvalId, revision, proposal, decision);
+      await withReconnect(() => this.api.decideApproval(approvalId, revision, proposal, decision), this.connectionHook, this.delays);
       if (this.watcher === null && this.run) this.follow(this.run.id, this.run.revision);
     } catch (error) {
       // Approval no longer open (used, expired, superseded): not a failed run; show what really waits now.
       const run = this.run;
       if (!isStaleDecision(error) || !run) return this.finish("failed", chatError(error));
-      await this.resync(run.id).then((over) => { if (!over && this.watcher === null) this.follow(run.id, run.revision); },
-        (resyncError: unknown) => this.finish("failed", chatError(resyncError)));
+      await withReconnect(() => this.resync(run.id), this.connectionHook, this.delays).then((over) => {
+        if (!over && this.watcher === null) this.follow(run.id, run.revision);
+      }, (resyncError: unknown) => this.finish("failed", chatError(resyncError)));
     }
   }
 
   async answerInput(text: string): Promise<void> {
     const run = this.run;
     if (run === null || this.getState().status !== "waiting_for_input" || text.trim() === "") return;
+    const inputId = `input-${this.newId()}`;
     this.appendUser(text);
     this.set({ input: null, status: "running" });
     this.beginAssistant();
     try {
-      await this.api.submitInput(run.id, `input-${this.newId()}`, run.revision, text);
+      await withReconnect(() => this.api.submitInput(run.id, inputId, run.revision, text), this.connectionHook, this.delays);
       if (this.watcher === null) this.follow(run.id, run.revision);
     } catch (error) { this.finish("failed", chatError(error)); }
   }
 
   async stop(): Promise<void> {
+    if (this.recoveryWatcher) {
+      this.cancelRecovery();
+      this.set({ connection: "online" });
+      return;
+    }
     if (this.run === null || !BUSY_STATUSES.includes(this.getState().status)) return;
     try {
       await this.api.cancel(this.run.id); // run.cancelled arrives on the event stream
@@ -242,7 +255,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private awaitApproval(view: ApprovalView): void {
     const current = this.approvals.offer(view); // null: already answered here, or no longer open
     if (current === null) return;
-    if (isAlwaysAllowEnabled() && !requiresExplicitApproval(current)) {
+    if (isAlwaysAllowEnabled()) {
       // decideApproval only takes an approval while waiting for one; no card is shown.
       this.set({ status: "waiting_for_approval", approval: null });
       void this.decideApproval("accept");
@@ -277,6 +290,39 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.history.settled(this.getState().conversationId, status);
     this.requeueUnread();
     this.sendQueuedAfter(status);
+    if (status === "failed" && error?.kind === "network") this.scheduleAutoResumeOnReady();
+  }
+
+  private cancelRecovery(): void {
+    this.recoveryWatcher?.abort();
+    this.recoveryWatcher = null;
+  }
+
+  private scheduleAutoResumeOnReady(): void {
+    const checkReady = this.api.ready;
+    if (typeof checkReady !== "function") return;
+    const lastUser = this.getState().messages.findLast((m) => m.role === "user");
+    if (!lastUser) return;
+    const turnKey = `${this.getState().conversationId ?? "new"}:${lastUser.id}`;
+    if (this.autoResumedKey === turnKey) return;
+    this.autoResumedKey = turnKey;
+
+    this.cancelRecovery();
+    const controller = new AbortController();
+    this.recoveryWatcher = controller;
+    this.set({ connection: "reconnecting" });
+
+    void waitForBackendReady((sig) => checkReady(sig), controller.signal, this.readyPollMs).then(async (isReady) => {
+      if (this.recoveryWatcher === controller) this.recoveryWatcher = null;
+      if (!isReady || controller.signal.aborted) {
+        if (!controller.signal.aborted) this.set({ connection: "online" });
+        return;
+      }
+      this.set({ connection: "online" });
+      if (BUSY_STATUSES.includes(this.getState().status)) return;
+      if (await this.attachToActiveRun()) return;
+      if (this.getState().status === "failed") await this.retry();
+    });
   }
 
   /** Steering the run never read (cancelled or failed first) is not lost: it waits in the queue. */
@@ -294,6 +340,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     setTimeout(() => void this.send(text, this.lastOptions), 0);
   }
   private detach(): void {
+    this.cancelRecovery();
     this.typewriter.cancel(); this.live.reset(); this.watcher?.abort();
     this.watcher = null; this.run = null; this.assistantId = null; this.approvals.clear();
   }

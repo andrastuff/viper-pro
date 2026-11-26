@@ -1,4 +1,5 @@
 import { loadModelsConfig, saveModelsConfig, type CustomModelItem } from "./config-store.js";
+import STANDARD_MODELS from "./standard-models.json" with { type: "json" };
 import { listOllamaModels } from "./ollama.js";
 import { type Provider, PROVIDERS } from "./providers.js";
 
@@ -81,13 +82,12 @@ async function fetchOpenAiModels(apiKey: string): Promise<CustomModelItem[]> {
   return pickTopOpenAi(data.data ?? []);
 }
 
+const STANDARD_QWEN: readonly CustomModelItem[] = STANDARD_MODELS.qwen;
+
 async function fetchQwenModels(apiKey?: string): Promise<CustomModelItem[]> {
-  const fallback: CustomModelItem[] = [
-    { id: "qwen-max", name: "Qwen Max", description: "Model flagship Qwen untuk tugas kompleks & penalaran mendalam" },
-    { id: "qwen-plus", name: "Qwen Plus", description: "Model Qwen serbaguna dengan dukungan tool calling cerdas" },
-    { id: "qwen3.8-flash", name: "Qwen 3.8 Flash", description: "Model Qwen generasi 3.8 berkecepatan tinggi dan hemat biaya" },
-    { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", description: "Model DeepSeek via DashScope untuk penalaran dan coding cepat" },
-  ];
+  // The curated list (same as standard-models.json): used when the live model list cannot be read.
+  const fallback: CustomModelItem[] = STANDARD_QWEN.map(({ id, name, description, contextWindow }) =>
+    ({ id, name, description, ...(contextWindow === undefined ? {} : { contextWindow }) }));
   if (!apiKey) return fallback;
   try {
     const url = "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/models";

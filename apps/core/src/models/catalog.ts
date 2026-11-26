@@ -7,6 +7,7 @@ export interface ModelInfo {
   readonly name: string;
   readonly badge?: string;
   readonly description: string;
+  readonly contextWindow?: number;
   readonly isCustom?: boolean;
 }
 

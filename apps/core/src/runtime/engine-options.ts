@@ -6,6 +6,7 @@ import { osConnectionId } from "./connection-scope.js";
 import { OS_TOOLS_DEFINITIONS } from "../tools/os/index.js";
 import { createProInstructions } from "./instructions.js";
 import { promptMessagesV2, promptVersion } from "./instructions-v2.js";
+import { resolveModelContextBudget } from "../models/context-window.js";
 import { followParentByEnv, subAgentsEnabled } from "../agents/run-model.js";
 import { decideProTool, requestsRendering } from "./tool-policy.js";
 export { createProInstructions } from "./instructions.js";
@@ -44,13 +45,9 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
         { enabled: subAgentsEnabled(), followParentModel: followParentByEnv() }).map(message => parseMessage(message))
       : [parseMessage({ id: "viper-pro-instructions", role: "system",
         content: [{ type: "text", text: createProInstructions(config.autonomyLevel, activeModel?.()) }] })],
-    context: {
-      windowTokens: 200000,
-      maxInputBytes: 8388608,
-      framingReserveTokens: 2048,
-      maxSummaryBytes: 4096,
-      recentTurns: 4,
-    },
+    // Default for anything a model does not set; each run gets the window of the model it is pinned to (contextForModel).
+    context: resolveModelContextBudget("", ""),
+    contextForModel: ({ provider, model }) => resolveModelContextBudget(provider ?? "", model),
     onEvent: event => {
       if (event.type === "run_stopped") console.log(JSON.stringify({ event: "pro_run_stopped", status: event.status, reason: event.reason }));
     },

@@ -10,6 +10,7 @@ export const modelItemSchema = z.object({
   name: z.string().trim().min(1).max(128),
   badge: z.string().trim().max(40).optional(),
   description: z.string().trim().max(256).default(""),
+  contextWindow: z.number().int().min(4096).max(10_000_000).optional(),
 });
 
 export const modelsConfigFileSchema = z.object({
@@ -67,19 +68,20 @@ export async function saveRawModelsConfig(raw: string): Promise<ModelsConfigFile
 
 export function mergeProviderModels(baseModels: readonly ModelInfo[], customModels?: readonly CustomModelItem[]): ModelInfo[] {
   if (!customModels || customModels.length === 0) return [...baseModels];
+  const baseMap = new Map(baseModels.map(item => [item.id, item]));
   const mergedMap = new Map<string, ModelInfo>();
   for (const item of customModels) {
+    const contextWindow = item.contextWindow ?? baseMap.get(item.id)?.contextWindow;
     mergedMap.set(item.id, {
       id: item.id,
       name: item.name,
       ...(item.badge === undefined ? {} : { badge: item.badge }),
+      ...(contextWindow === undefined ? {} : { contextWindow }),
       description: item.description,
     });
   }
   for (const base of baseModels) {
-    if (!mergedMap.has(base.id)) {
-      mergedMap.set(base.id, base);
-    }
+    if (!mergedMap.has(base.id)) mergedMap.set(base.id, base);
   }
   return [...mergedMap.values()];
 }

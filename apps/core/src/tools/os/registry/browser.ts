@@ -22,12 +22,13 @@ export const browserTools = [
 
   define(
     "browser_fetch",
-    "Fetch and extract clean readable content from a URL with JSDOM Readability, token chunking, and SSRF protection.",
+    "Fetch and extract clean readable content from a URL with JSDOM Readability, token chunking, optional query-focused section extraction, and SSRF protection.",
     {
       url: z.string().min(1).max(2048),
       format: z.enum(["markdown", "text", "html-outline"]).optional(),
       offset: z.number().int().min(0).optional(),
       maxChars: z.number().int().min(500).max(32000).optional(),
+      query: z.string().min(1).max(300).optional(),
       renderJs: z.boolean().optional(),
       timeoutMs: z.number().int().min(1000).max(120000).optional(),
     },

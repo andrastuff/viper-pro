@@ -12,6 +12,7 @@ export interface BrowserFetchOptions {
   selector?: string | undefined;
   offset?: number | undefined;
   maxChars?: number | undefined;
+  query?: string | undefined;
   renderJs?: boolean | undefined;
   timeoutMs?: number | undefined;
   allowPrivateForTesting?: boolean | undefined;
@@ -56,7 +57,9 @@ async function renderedBrowserFetch(url: string, timeoutMs: number, allowPrivate
 
 export async function browserFetch(options: BrowserFetchOptions): Promise<BrowserFetchResult> {
   const fetchResult = await fetchPage(options), warnings: string[] = [];
-  const content = extractPageContent(fetchResult.html, fetchResult.finalUrl, { offset: options.offset, maxChars: options.maxChars, format: options.format });
+  const content = extractPageContent(fetchResult.html, fetchResult.finalUrl, {
+    offset: options.offset, maxChars: options.maxChars, format: options.format, query: options.query,
+  });
   return { url: options.url, finalUrl: fetchResult.finalUrl, status: fetchResult.status, title: content.title,
     fetchedAt: Date.now(), contentType: fetchResult.contentType, content, ...(fetchResult.links ? { links: fetchResult.links } : {}), warnings };
 }

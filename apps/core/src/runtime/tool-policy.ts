@@ -7,6 +7,8 @@ export function decideProTool(config: AppConfig, readOnly: ReadonlySet<string>, 
   const privileged = privilegedPolicy(config, readOnly, name, rendered); if (privileged) return privileged;
   if (name === "workspace_tool") return wrappedPolicy(config, inner);
   if (name === "procedure_propose" || name === "progress_update" || name === "work_claim") return "execute"; // notice boards, not actions
+  // A follow-up only queues an ordinary run in the caller's own conversation; that run obeys every normal policy and approval.
+  if (name === "schedule_followup" || name === "schedule_list" || name === "schedule_cancel") return "execute";
   if (autoPrepare(config, name)) return "execute";
   return ordinaryPolicy(config.safeMode, readOnly.has(name));
 }

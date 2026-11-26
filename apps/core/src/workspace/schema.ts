@@ -4,6 +4,7 @@ import { isSqlite } from "../runtime/database.js";
 import type { ProPool } from "../runtime/database.js";
 import { assertProSqlite, migrateProSqlite } from "./sqlite-schema.js";
 import { MULTI_AGENT_TABLES, POSTGRES_MULTI_AGENT_DDL, POSTGRES_AGENT_PENDING_DDL, POSTGRES_AGENT_SCHEDULES_DDL } from "../multi-agent/schema.js";
+import { POSTGRES_FOLLOWUPS_DDL } from "../followups/schema.js";
 const DDL = `CREATE SCHEMA IF NOT EXISTS viper_pro;
 CREATE TABLE IF NOT EXISTS viper_pro.schema_version(version integer PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS viper_pro.workspaces(
@@ -35,7 +36,7 @@ export async function migrateProDatabase(pool: ProPool) {
   const tx = await pool.connect();
   try {
     await tx.query("BEGIN"); await tx.query("SELECT pg_advisory_xact_lock(731854298)"); await tx.query(DDL); await tx.query(AUTH_DDL); await tx.query(AUTH_DDL_V3); await tx.query(MEMORY_DDL);
-    await tx.query(POSTGRES_MULTI_AGENT_DDL); await tx.query(POSTGRES_AGENT_PENDING_DDL); await tx.query(POSTGRES_AGENT_SCHEDULES_DDL); await tx.query("COMMIT");
+    await tx.query(POSTGRES_MULTI_AGENT_DDL); await tx.query(POSTGRES_AGENT_PENDING_DDL); await tx.query(POSTGRES_AGENT_SCHEDULES_DDL); await tx.query(POSTGRES_FOLLOWUPS_DDL); await tx.query("COMMIT");
   } catch (error) { await tx.query("ROLLBACK"); throw error; } finally { tx.release(); }
 }
 export async function assertProSchema(pool: ProPool) {

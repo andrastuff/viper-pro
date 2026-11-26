@@ -24,6 +24,8 @@ export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   "viper_usage", "os_code_outline", // 3.3% each
   "os_project_check", // 2.8%
   "work_claims", "os_git_checkpoint", // 2.3% each
+  // New: continuing after a restart or a long job is only possible if the agent sees this tool without searching for it first.
+  "schedule_followup",
 ]);
 
 /** Pro default when the env does not choose its own pinned list. */

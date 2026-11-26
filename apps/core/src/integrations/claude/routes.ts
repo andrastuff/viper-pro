@@ -6,6 +6,7 @@ import type { Account, AuthStore } from "../../auth/store.js";
 import type { DynamicModelManager } from "../../models/dynamic.js";
 import { ClaudeBridgeServer } from "./bridge.js";
 import { ClaudeCredentialsManager, detectSystemClaude, generateClaudeAuthUrl } from "./credentials.js";
+import STANDARD_MODELS from "../../models/standard-models.json" with { type: "json" };
 
 export const CLAUDE_BASE = "/api/pro/integrations/claude";
 
@@ -78,13 +79,7 @@ async function readStatus(deps: ClaudeRouteDeps) {
     detectedSource: detection.source,
     detectedSubscription: detection.subscriptionType,
     authUrl: generateClaudeAuthUrl(),
-    models: [
-      { id: "claude-sonnet-5-5", name: "Claude 3.7 Sonnet", badge: "Recommended", description: "Flagship, terbaik untuk coding & penalaran umum" },
-      { id: "claude-opus-5-5", name: "Claude Opus 5.5", badge: "Flagship", description: "Penalaran arsitektur sistem & masalah mendalam" },
-      { id: "claude-haiku-5-5", name: "Claude 3.5 Haiku", badge: "Fast", description: "Respons super cepat, latensi terendah & hemat kuota" },
-      { id: "claude-3-5-sonnet-20241022", name: "Claude 3.5 Sonnet", badge: "Popular", description: "Model Claude 3.5 Sonnet stabil dan serbaguna" },
-      { id: "claude-3-opus-20240229", name: "Claude 3 Opus", badge: "Deep", description: "Penalaran dan analisis dokumen panjang" },
-    ],
+    models: STANDARD_MODELS.anthropic,
     activeModel: resolveActiveModel(deps.models),
     mcpConnected,
     mcpConfigPath: path.join(deps.workspaceRoot, ".mcp.json"),

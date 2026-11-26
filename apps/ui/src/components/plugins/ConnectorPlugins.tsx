@@ -4,9 +4,9 @@ import * as React from "react";
 import { Plus, Settings2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CredentialVaultIcon, DiscordLogo, GitHubLogo, NotionLogo, PostgreSqlLogo, SpotifyLogo } from "./BrandIcons";
-import { HermesConfigDialog } from "./HermesConfigDialog";
+import { ConnectorConfigDialog } from "./ConnectorConfigDialog";
 
-export interface HermesPluginConfig {
+export interface ConnectorPluginConfig {
   readonly id: string;
   readonly name: string;
   readonly desc: string;
@@ -16,7 +16,7 @@ export interface HermesPluginConfig {
   readonly hint: string;
 }
 
-const PLUGINS: readonly HermesPluginConfig[] = [
+const PLUGINS: readonly ConnectorPluginConfig[] = [
   {
     id: "github",
     name: "GitHub",
@@ -33,7 +33,7 @@ const PLUGINS: readonly HermesPluginConfig[] = [
     category: "dev",
     icon: PostgreSqlLogo,
     placeholder: "postgresql://user:pass@localhost:5432/dbname",
-    hint: "Koneksi database PostgreSQL (tersimpan aman di local vault)",
+    hint: "Koneksi database PostgreSQL",
   },
   {
     id: "discord",
@@ -65,15 +65,15 @@ const PLUGINS: readonly HermesPluginConfig[] = [
   {
     id: "vault",
     name: "Credential Vault",
-    desc: "Penyimpanan kunci API & token terenkripsi lokal (Hermes AES-256)",
+    desc: "Penyimpanan kunci API & token lokal di browser untuk konektor UI",
     category: "productivity",
     icon: CredentialVaultIcon,
-    placeholder: "Master Encryption Passphrase",
-    hint: "Mengamankan kredensial lokal tanpa sinkronisasi cloud",
+    placeholder: "Master Passphrase",
+    hint: "Disimpan lokal di browser tanpa sinkronisasi cloud",
   },
 ];
 
-const STORAGE_KEY = "viper:hermes-plugins";
+const STORAGE_KEY = "viper:connector-plugins";
 
 function loadConnections(): Record<string, string> {
   try {
@@ -84,8 +84,8 @@ function loadConnections(): Record<string, string> {
   }
 }
 
-export function HermesPlugins() {
-  const [activeDialog, setActiveDialog] = React.useState<HermesPluginConfig | null>(null);
+export function ConnectorPlugins() {
+  const [activeDialog, setActiveDialog] = React.useState<ConnectorPluginConfig | null>(null);
   const [connections, setConnections] = React.useState<Record<string, string>>(loadConnections);
 
   const saveConnection = (id: string, value: string) => {
@@ -107,21 +107,21 @@ export function HermesPlugins() {
   return (
     <>
       <PluginGroup
-        title="Developer & Data (Hermes)"
+        title="Developer & Data"
         desc="Integrasi repositori kode, kontrol versi, dan database PostgreSQL."
         plugins={devPlugins}
         connections={connections}
         onOpen={(p) => setActiveDialog(p)}
       />
       <PluginGroup
-        title="Produktivitas, Media & Keamanan (Hermes)"
-        desc="Konektor workspace, bot notifikasi, pemutar media, dan encrypted credential vault."
+        title="Produktivitas, Media & Keamanan"
+        desc="Konektor workspace, bot notifikasi, pemutar media, dan credential vault lokal."
         plugins={otherPlugins}
         connections={connections}
         onOpen={(p) => setActiveDialog(p)}
       />
       {activeDialog ? (
-        <HermesConfigDialog
+        <ConnectorConfigDialog
           plugin={activeDialog}
           currentValue={connections[activeDialog.id] ?? ""}
           onClose={() => setActiveDialog(null)}
@@ -142,9 +142,9 @@ function PluginGroup({
 }: {
   readonly title: string;
   readonly desc: string;
-  readonly plugins: readonly HermesPluginConfig[];
+  readonly plugins: readonly ConnectorPluginConfig[];
   readonly connections: Record<string, string>;
-  readonly onOpen: (plugin: HermesPluginConfig) => void;
+  readonly onOpen: (plugin: ConnectorPluginConfig) => void;
 }) {
   return (
     <div className="mt-6">
@@ -171,7 +171,7 @@ function PluginCard({
   connected,
   onOpen,
 }: {
-  readonly plugin: HermesPluginConfig;
+  readonly plugin: ConnectorPluginConfig;
   readonly connected: boolean;
   readonly onOpen: () => void;
 }) {

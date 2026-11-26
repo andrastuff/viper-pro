@@ -61,7 +61,7 @@ function registerStatusAndSetupTools(server: McpServer, deps: TelegramMcpDeps, s
   });
 
   server.registerTool("telegram_channel_setup", {
-    description: "Connect a Telegram bot using a bot token from @BotFather, and set allowed Telegram User IDs (Hermes-style access control). Automatically deletes old webhooks and starts long-polling.",
+    description: "Connect a Telegram bot using a bot token from @BotFather, and set allowed Telegram User IDs (strict allowlist access control). Automatically deletes old webhooks and starts long-polling.",
     inputSchema: z.object({
       botToken: z.string().trim().regex(BOT_TOKEN, "Token bot tidak valid (format 123456:ABC...)"),
       allowedUserIds: z.union([z.array(z.number().int().positive()), z.number().int().positive(), z.string()]).optional(),
@@ -85,7 +85,7 @@ function registerStatusAndSetupTools(server: McpServer, deps: TelegramMcpDeps, s
 
 function registerControlTools(server: McpServer, deps: TelegramMcpDeps, scope?: TrustedScope) {
   server.registerTool("telegram_channel_allow_user", {
-    description: "Add one or more numeric Telegram User IDs to the allowed users list (Hermes security model). Users find their ID from @userinfobot on Telegram. Once allowed, they can interact with Viper via Telegram.",
+    description: "Add one or more numeric Telegram User IDs to the allowed users list (strict ID allowlist). Users find their ID from @userinfobot on Telegram. Once allowed, they can interact with Viper via Telegram.",
     inputSchema: z.object({
       userIds: z.union([z.array(z.number().int().positive()), z.number().int().positive(), z.string()]),
     }).strict(),

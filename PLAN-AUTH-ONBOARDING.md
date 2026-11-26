@@ -61,8 +61,8 @@ Principles:
 
 ### One owner + capability checklist (no role tiers)
 
-Decision (22 Nov): no owner/admin/member/guest tiers. Hermes Agent also uses a binary gateway allowlist plus
-dangerous-command approval; tiered roles there are only a proposal (issue #527). Viper Pro uses:
+Decision (22 Nov): no owner/admin/member/guest tiers. Viper Pro uses a binary gateway allowlist plus
+dangerous-command approval:
 
 - **Owner (super user)**: the first account created at onboarding. Has every capability, cannot be restricted,
   manages other users. Today's interim owner is the local user (`dev` token -> actor `admin-dev`).

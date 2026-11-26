@@ -12,7 +12,7 @@ import { GoogleDialog } from "./GoogleDialog";
 import { pluginLabels, SERVICE_ICONS } from "./plugin-labels";
 import { TelegramPlugin } from "./TelegramPlugin";
 import { ClaudeCodePlugin } from "./ClaudeCodePlugin";
-import { HermesPlugins } from "./HermesPlugins";
+import { ConnectorPlugins } from "./ConnectorPlugins";
 
 function PluginContent({ status, l, onOpen }: {
   readonly status: GoogleStatus | null | "failed";
@@ -85,7 +85,7 @@ export function PluginsSection({ hideCardWrapper = false }: { readonly hideCardW
         description={l.googleGroupDesc} confirmLabel={l.disconnect} cancelLabel={l.cancel} />
       <TelegramPlugin />
       <ClaudeCodePlugin />
-      <HermesPlugins />
+      <ConnectorPlugins />
     </>
   );
 

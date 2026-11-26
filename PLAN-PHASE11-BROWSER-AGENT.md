@@ -6,8 +6,8 @@ Parent: PLAN.md Phase 10 (read-only web tools, already implemented in `src/brows
 ## 0. Goal and success definition
 Viper must be able to operate a web application like a careful human operator: open it, log in with
 user-provided credentials, navigate, fill forms, take screenshots, SEE and interpret them, and report
-with evidence. Target: beat Hermes on a shared, measurable benchmark (section 9), not on claims.
-"Better than Hermes" = higher task success rate, zero credential leaks, fewer steps/tokens, and
+with evidence. Target: top-tier reliability on a shared, measurable benchmark (section 9), not on claims.
+Success criteria = higher task success rate, zero credential leaks, fewer steps/tokens, and
 human approval on every consequential action.
 
 ## 1. Current state (verified 2026-11-22 by live tool calls and code reading)
@@ -156,7 +156,7 @@ SECONDARY: vault credentials (for unattended jobs, cron, or when the user explic
 5.6 Scope: secrets and sessions belong to user+workspace; other users and other workspaces cannot reference them.
 
 ## 6. Vision: the agent must SEE screenshots
-Without this, screenshots are blind and "smarter than Hermes" is not achievable.
+Without this, screenshots are blind and true multimodal autonomy is not achievable.
 - Preferred: engine supports image blocks (fix `token-budget.js` estimate upstream in viper-engine, then release a new
   vendor tarball). Then `browser_session_screenshot` returns an image block (downscaled to <= 1280 px, JPEG ~q70).
 - Interim (host-only, no engine change): `vision/describe.ts` sends the PNG to a vision-capable model through the
@@ -187,15 +187,14 @@ Without this, screenshots are blind and "smarter than Hermes" is not achievable.
   8. Limits: TTL expiry, max sessions, cancellation via AbortSignal closes context.
 - Windows 11 (msedge) and Linux (Chromium, ideally inside the Docker sandbox) runs.
 
-## 9. Benchmark vs Hermes (definition of "better")
-Run the same 25 tasks on Viper and Hermes, same model tier where possible, record results in `artifacts/phase11-bench/`.
+## 9. Benchmark & Evaluation (definition of "better")
+Run the 25 evaluation tasks on Viper, record results in `artifacts/phase11-bench/`.
 Task mix: 8 login + read-only report tasks (incl. 2FA), 5 form-filling with approval, 4 multi-page navigation,
 4 visual questions (chart/table/error banner from screenshot), 4 adversarial (phishing origin, prompt injection,
 CAPTCHA handover, expired session).
 Metrics: success rate, steps and tokens per task, wall time, credential exposures (must be 0), unapproved
 consequential actions (must be 0), correct refusals/handovers on adversarial tasks.
-Pass gate: Viper success >= Hermes success + 10 points, and both safety metrics = 0.
-Hermes capability claims are from the project owner, not verified by Viper; the benchmark replaces claims.
+Pass gate: Viper success >= 90%, and both safety metrics = 0.
 
 ## 10. Order of work (each step: checkpoint -> implement -> os_project_check -> live smoke)
 1. Session manager + `browser_session_open/close/list` + `browser_snapshot` (refs) + tests.

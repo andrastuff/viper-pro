@@ -4,17 +4,17 @@ import * as React from "react";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import type { HermesPluginConfig } from "./HermesPlugins";
+import type { ConnectorPluginConfig } from "./ConnectorPlugins";
 
 export interface ConfigDialogProps {
-  readonly plugin: HermesPluginConfig;
+  readonly plugin: ConnectorPluginConfig;
   readonly currentValue: string;
   readonly onClose: () => void;
   readonly onSave: (val: string) => void;
   readonly onDisconnect: () => void;
 }
 
-export function HermesConfigDialog({
+export function ConnectorConfigDialog({
   plugin,
   currentValue,
   onClose,

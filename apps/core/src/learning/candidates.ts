@@ -1,6 +1,6 @@
 /**
  * Learning loop for agent-built tools: mine the caller's own tool-call ledger for
- *  - skill candidates: the same multi-step tool sequence succeeding in 3+ separate runs (Hermes-style threshold),
+ *  - skill candidates: the same multi-step tool sequence succeeding in 3+ separate runs (proven-workflow threshold),
  *    i.e. work worth packaging with skill_propose;
  *  - pitfall candidates: a tool that failed and then succeeded later in the same run, i.e. a lesson worth a
  *    project_memory_save note so the next run gets it right first time;

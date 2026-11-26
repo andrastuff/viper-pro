@@ -1,6 +1,6 @@
 # VIPER PRO: Autonomous Engineering & Simulation Agent
 
-> **Vision**: An enterprise-grade, polyglot autonomous AI agent engineered to decisively outperform Nous Research Hermes by combining safe, sandboxed OS & Python simulation execution with durable state machines, procedural memory, self-evolving skills, time-travel debugging, and transactional PostgreSQL checkpointing.
+> **Vision**: An enterprise-grade, polyglot autonomous AI agent combining safe, sandboxed OS & Python simulation execution with durable state machines, procedural memory, self-evolving skills, time-travel debugging, and transactional PostgreSQL checkpointing.
 
 > **Monorepo (2026-11-23):** core code paths in this plan (`src/...`, `scripts/...`, `tests/...`, `skills/...`) are
 > relative to `apps/core/`; the web UI is `apps/ui/`. Runtime data and `.env` stay at the repo root. See
@@ -95,7 +95,7 @@ To prevent slash confusion between Windows (`D:\Development\App`) and Linux (`/a
 
 ## 4. Verified capability status (audit)
 
-Outperforming Hermes is a target, not a measured result. The previous comparison table mixed aspirations with unsupported competitor claims; it is intentionally replaced by implementation status.
+All capabilities are tracked by measured implementation status and test evidence rather than unsupported competitor comparisons.
 
 | Capability | Current evidence | Remaining gate |
 | --- | --- | --- |
@@ -107,7 +107,7 @@ Outperforming Hermes is a target, not a measured result. The previous comparison
 | Memory | Engine user memory plus reviewed procedural recipes with provenance | Recipes remain user assertions; no automatic executable skill promotion |
 | Interfaces | Existing shared web UI and typed charts | Dedicated CLI/workspace/time-travel are future phases |
 | Model routing/self-evolution | Planned | Not implemented or benchmarked |
-| Web research / browser | Native read-only tools in `src/browser/*` (fetch verified live; screenshot saved but not viewable by agent; search relevance broken) | Phase 11: sessions/actions, secure login, vision; Phase 12: ergonomics; Phase 13: `web_research`, citations, research eval vs Hermes (search API providers deferred) |
+| Web research / browser | Native read-only tools in `src/browser/*` (fetch verified live; screenshot saved but not viewable by agent; search relevance broken) | Phase 11: sessions/actions, secure login, vision; Phase 12: ergonomics; Phase 13: `web_research`, citations, research eval (search API providers deferred) |
 
 Detailed audit evidence and limitations must be read before promoting phase checkboxes to production readiness.
 
@@ -343,7 +343,7 @@ Full spec: [PLAN-PHASE11-BROWSER-AGENT.md](PLAN-PHASE11-BROWSER-AGENT.md). Statu
 - [x] 11.6 OTP + CAPTCHA handover protocol, bounded actions, resource gate, SSRF routing guard on persistent sessions.
 - [x] 11.6a UI Enhancement: Visual Artifacts Cards for skill runs (distinct format palettes for PDF, XLSX, DOCX, PNG, ZIP; image thumbnail preview; 1-click download & lightbox).
 - [x] 11.6b UI Enhancement: Live Browser Agent Preview & Visual Inspection (browser chrome mockup, multimodal vision drawer, pan/zoom inspection modal) + Interactive Browser Handover Card (`browser_login_handover` with 1-click resume).
-- [ ] 11.7 Fixture test suite + 25-task benchmark vs Hermes (pass: +10 pts success, 0 credential leaks, 0 unapproved actions).
+- [ ] 11.7 Fixture test suite + 25-task evaluation benchmark (pass: >= 90% success, 0 credential leaks, 0 unapproved actions).
 
 ### Phase 12: Agent Ergonomics (fewer wasted steps, fewer wrong conclusions) `[P1 - DONE 2026-11-23]`
 Source: Viper self-report 2026-11-22 plus failures seen live. Updated 2026-11-23 (Claude). Order: 12.11 baseline first, then
@@ -386,7 +386,7 @@ Open items:
 - [~] 12.10 Moved to Phase 15 (sub-agents / parallel lanes with separate budgets): too large for an ergonomics item.
 
 ### Phase 13: Deep Research & Knowledge `[P2 - EXPANSION]`
-Goal: research at least as well as Hermes on long, multi-source questions without exhausting the token budget,
+Goal: deep, reliable research on long, multi-source questions without exhausting the token budget,
 with every claim cited and cross-checked. Owner: open. Status: PROPOSED (Viper, 2026-11-22).
 Baseline (self-assessment, not benchmarked): fetch/read is good; search quality weak (HTML scraping); no PDF certainty;
 no image understanding; long research hits the token budget (observed twice in one session).
@@ -413,22 +413,21 @@ no image understanding; long research hits the token budget (observed twice in o
   (text diff, price/version regex) and notifies; uses existing job manager; rate limits per domain; owner approval to create.
 - [ ] 13.9 Research eval: 30 questions (10 factual-current, 10 technical docs/changelogs, 5 Indonesian local topics, 5 conflicting-
   source topics) with gold answers + required sources. Metrics: answer accuracy, citation precision (quote really on page),
-  source diversity, tokens, wall time. Run against Hermes on the same set; pass gate: accuracy >= Hermes, citation precision >= 95%.
+  source diversity, tokens, wall time. Pass gate: accuracy >= 90%, citation precision >= 95%.
 - Order: 13.2 -> 13.3 -> 13.9 baseline -> 13.4 -> 13.5 -> 13.6 -> 13.7 -> 13.8.
 - Open questions: Embeddings local or provider? Data policy for sending
   fetched private documents to the model provider?
 
 ### Phase 14: Integrations, Channels & Proactive Autonomy `[P2 - EXPANSION]`
 Goal: Viper works where the user already is (Telegram, email, calendar), produces real deliverables (documents, audio,
-posts), remembers and anticipates, and safely acts on schedules, matching or exceeding Hermes Agent and Odysseus AI.
+posts), remembers and anticipates, and safely acts on schedules.
 "AGI" is not a claim; target is measurable awareness (context, memory, proactive briefings) and safe autonomy.
 Owner: open. Status: PROPOSED (Viper, 2026-11-22).
 
-Research basis (fetched 2026-11-22, vendor pages, not independently verified):
-- Hermes Agent (hermes-agent.ai, MIT): bounded file memory (MEMORY.md ~2.2k chars facts, USER.md ~1.4k chars preferences;
-  over-limit writes fail), learning loop (proposes a skill after 3+ attempts of a multi-step task, refines from feedback),
+Reference architecture notes (2026-11-22):
+- Bounded file memory & learning loop: propose a skill after 3+ attempts of a multi-step task, refine from feedback,
   one gateway for Telegram/Discord/Slack/terminal (Telegram polling default, webhook optional, per-channel auth),
-  cron jobs, 39 ready skills, 1,000+ apps via Composio (hosted plan), PDFs/long documents.
+  scheduled cron jobs, ready skills, PDFs/long documents.
 - Odysseus AI (odysseusai.dev, AGPL-3.0): email IMAP/SMTP with triage/summaries/drafts + Gmail OAuth, notes/tasks/
   reminders, scheduled agent tasks, CalDAV calendar, ntfy push, ChromaDB vector memory + "Brain" notes, MCP client with
   built-in email/memory/RAG/image servers, deep research with report generation, blind model compare, speech, PWA mobile, 2FA.
@@ -531,7 +530,7 @@ Research basis (fetched 2026-11-22, vendor pages, not independently verified):
 
 - Order (quick wins first): 14.6 skill -> 14.1 Telegram -> 14.3 SMTP send -> 14.13 safety layer -> 14.2 MCP (Google) ->
   14.4 -> 14.5 -> 14.8 -> 14.7 -> 14.9 -> 14.10 -> 14.11 -> 14.12 -> 14.14.
-- PROPOSED priority vs Hermes (Viper, 2026-11-23, awaiting owner decision; see 16.7): 13.5 context compaction +
+- PROPOSED priority (Viper, 2026-11-23, awaiting owner decision; see 16.7): 13.5 context compaction +
   engine-side auto-continue -> 14.1 Telegram (then WhatsApp) with a minimal 14.13 (approval inbox, kill switch) ->
   14.5 scheduler -> 14.2 MCP hub -> 14.8/14.7 memory + learning loop behind the 12.11 eval -> 14.11 local models ->
   Phase 15. See each item above for implementation, verification and remaining acceptance criteria.
@@ -599,7 +598,7 @@ Work done in one owner session (Viper, 2026-11-23). All items UNCOMMITTED at tim
   setup of 16.8 (its modules are reused). Step 1 (core: per-account store, pairing, supervisor, routes; 7 tests) DONE
   2026-11-23, uncommitted; next: wiring in start.ts (after codex releases sqlite-host), Plugins card (after Claude
   commits PluginsSection), live bot test. Details and the wiring snippet: PLAN-CHANNELS.md section 7.
-- [ ] 16.7 Owner decision needed: priority of the Hermes-parity items (proposal in the Phase 14 notes above) and the
+- [ ] 16.7 Owner decision needed: priority of the parity items (proposal in the Phase 14 notes above) and the
   engine `.tgz` currently in the working tree (`97618787...`, replaced by another agent, not by Viper).
 
 ## 7. Architectural Invariants for Agents Working on this Repo

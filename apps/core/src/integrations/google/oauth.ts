@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 /**
- * Google OAuth for Viper Pro with the owner's own OAuth client (bring your own, like Hermes Agent and
+ * Google OAuth for Viper Pro with the owner's own OAuth client (bring your own, like
  * google_workspace_mcp): no shared Viper client, no relay; tokens go only between this server and Google.
  */
 export const GOOGLE_SERVICES = ["gmail", "calendar", "contacts", "drive"] as const;
@@ -123,7 +123,7 @@ export async function revoke(refreshToken: string, fetcher: Fetch = fetch): Prom
 
 /**
  * The code/state Google appended to the redirect, from a full URL pasted by the user (hosted Viper with a Desktop
- * client: the browser cannot reach the loopback redirect, so the user copies the address bar, as in Hermes Agent).
+ * client: the browser cannot reach the loopback redirect, so the user copies the address bar).
  */
 export function codeFromRedirect(redirected: string): { code: string; state: string } | { error: string } {
   let url: URL;

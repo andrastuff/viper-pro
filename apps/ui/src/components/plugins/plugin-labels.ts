@@ -16,7 +16,7 @@ const id = {
   done: "Google terhubung.", pickOne: "Pilih minimal satu layanan.",
   pasteTitle: "Langkah terakhir", pasteDesc: "Setelah menyetujui di Google, browser membuka alamat yang gagal dimuat (localhost). Itu normal: salin seluruh alamat dari address bar lalu tempel di sini.",
   pastePlaceholder: "http://localhost:47615/viper-google-callback?state=…&code=…", pasteSubmit: "Selesaikan", openGoogle: "Buka halaman Google",
-  setupTitle: "Siapkan OAuth client Google", setupDesc: "Sekali saja, sekitar 5 menit. Viper memakai client milik Anda sendiri, seperti agent open-source lain (Hermes, workspace-mcp).",
+  setupTitle: "Siapkan OAuth client Google", setupDesc: "Sekali saja, sekitar 5 menit. Viper memakai client milik Anda sendiri, seperti agent open-source lain (workspace-mcp).",
   steps: [
     ["Buat project", "Buka Google Cloud Console dan buat (atau pilih) project."],
     ["Aktifkan API", "Aktifkan Gmail API, Google Calendar API, People API, dan Google Drive API."],
@@ -47,7 +47,7 @@ const en: PluginLabels = {
   done: "Google connected.", pickOne: "Choose at least one service.",
   pasteTitle: "Last step", pasteDesc: "After approving on Google, the browser opens an address that fails to load (localhost). That is expected: copy the whole address from the address bar and paste it here.",
   pasteSubmit: "Finish", openGoogle: "Open Google's page",
-  setupTitle: "Set up your Google OAuth client", setupDesc: "Once, about 5 minutes. Viper uses your own client, like other open-source agents (Hermes, workspace-mcp).",
+  setupTitle: "Set up your Google OAuth client", setupDesc: "Once, about 5 minutes. Viper uses your own client, like other open-source agents (workspace-mcp).",
   steps: [
     ["Create a project", "Open Google Cloud Console and create (or pick) a project."],
     ["Enable APIs", "Enable the Gmail API, Google Calendar API, People API and Google Drive API."],

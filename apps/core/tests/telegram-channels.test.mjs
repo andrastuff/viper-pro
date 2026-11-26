@@ -34,8 +34,8 @@ function fakeClient() {
   };
 }
 
-test("Hermes security model: rejects unauthorized Telegram User IDs with numeric ID notice", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "viper-tg-hermes-"));
+test("Telegram security model: rejects unauthorized Telegram User IDs with numeric ID notice", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "viper-tg-access-"));
   const api = fakeApi();
   const client = fakeClient();
   const allowedUsers = new Set([123456]);
@@ -159,7 +159,7 @@ test("Telegram in-chat MCP tools: setup, status, allow_user, pause, and disconne
   assert.equal(endStatus.structuredContent.connected, false);
 });
 
-test("Hermes self-improvement: skill_patch writes reference file and outputs review notice", async () => {
+test("Skill self-improvement: skill_patch writes reference file and outputs review notice", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "viper-skill-patch-"));
   const skillDir = path.join(dir, "kaggle-competitions");
   await fs.mkdir(skillDir, { recursive: true });

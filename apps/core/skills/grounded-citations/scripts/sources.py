@@ -20,10 +20,10 @@ _CITE_RE = re.compile(r"\[(\d{1,4})\](?![(:])")
 def get_ledger_path(custom_path: str | None = None) -> Path:
     if custom_path:
         return Path(custom_path)
-    env_path = os.environ.get("VIPER_CITATION_LEDGER") or os.environ.get("HERMES_CITATION_LEDGER")
+    env_path = os.environ.get("VIPER_CITATION_LEDGER")
     if env_path:
         return Path(env_path)
-    home = Path(os.environ.get("VIPER_HOME") or os.environ.get("HERMES_HOME") or Path.home() / ".viper")
+    home = Path(os.environ.get("VIPER_HOME") or Path.home() / ".viper")
     return home / "cache" / "citations" / "ledger.json"
 
 def load_ledger(path: Path) -> dict:

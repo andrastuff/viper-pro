@@ -1,3 +1,0 @@
-#!/usr/bin/env sh
-# Hermes CLI (Hermes Agent compatible interface for Viper Pro)
-exec node "$(dirname "$0")/scripts/service.mjs" "$@"

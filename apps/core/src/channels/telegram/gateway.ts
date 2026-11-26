@@ -12,7 +12,7 @@ export interface GatewayDeps {
   readonly store: StateStore;
   /** Only these chat ids may use Viper. Required: an empty list refuses everyone (a per-user bot starts empty). */
   readonly allowedChats: ReadonlySet<number>;
-  /** Hermes-style access control: only numeric Telegram User IDs in this set are permitted. */
+  /** Strict access control: only numeric Telegram User IDs in this set are permitted. */
   readonly allowedUsers?: ReadonlySet<number>;
   /** Per-user bots: `/start <code>` from an unpaired private chat. Returns true when the chat is now paired. */
   readonly pair?: (chatId: number, code: string, username?: string) => Promise<boolean>;
@@ -192,7 +192,7 @@ export class TelegramGateway {
     this.follow(chatId, pending.runId);
   }
 
-  /** Unknown chat: pair with allowedUsers (Hermes security model) or valid `/start <code>`. */
+  /** Unknown chat: pair with allowedUsers (strict ID allowlist) or valid `/start <code>`. */
   private async unpaired(chatId: number, text: string, username?: string, fromId?: number) {
     if (fromId && this.deps.allowedUsers?.has(fromId)) {
       if (this.deps.pairUser) await this.deps.pairUser(chatId, fromId, username);

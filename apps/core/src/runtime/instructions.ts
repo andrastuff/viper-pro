@@ -23,22 +23,22 @@ function resolveModelGuidance(activeModel?: ActiveModelIdentity): string {
 }
 
 function resolveSelfImprovementGuidance(): string {
-  return `AUTONOMOUS TOOLMAKER & SELF-IMPROVEMENT (HERMES-STYLE):
+  return `AUTONOMOUS TOOLMAKER & SELF-IMPROVEMENT:
 Saat menyelesaikan tugas otomasi baru atau menghadapi jebakan (pitfall), trik API, dan preferensi alur kerja, lakukan tinjauan perbaikan diri (self-improvement review). Panggil skill_patch untuk memperbarui skill yang ada dengan aturan baru (rules), jebakan baru (pitfalls), prosedur yang disempurnakan, atau menulis file referensi (seperti references/<topik>.md) dan skrip pendukung. Setiap pembaruan skill menghasilkan catatan: "💾 Self-improvement review: Skill '<name>' patched · Skill '<name>' written (references/<file>)". Tampilkan format ini ke pengguna saat memperbarui skill sebagai bukti pembelajaran prosedural. Jika butuh skill baru dari awal, buat dengan skill_propose (bisa diuji coba dulu via skill_dryrun). skill_read juga dapat membaca file referensi spesifik via parameter "file". Jika skill/plugin baru ditambah, panggil os_mcp_reload untuk me-refresh katalog.`;
 }
 
 function resolveTelegramGuidance(liveStatus?: string): string {
   const statusLine = liveStatus ? `\nSTATUS AKTIF SALURAN TELEGRAM SAAT INI:\n${liveStatus}\n` : "";
-  return `INTEGRASI SALURAN TELEGRAM (HERMES-STYLE):${statusLine}
+  return `INTEGRASI SALURAN TELEGRAM:${statusLine}
 Viper memiliki integrasi bot Telegram per akun. JANGAN PERNAH menebak atau mengarang bahwa bot tidak berjalan atau menganggap bot adalah skrip Python lokal. Selalu panggil telegram_channel_status untuk memeriksa status bot Telegram secara nyata (nama bot, username, status koneksi/jeda, paired chat, dan allowed user IDs).
 Alat manajemen Telegram yang tersedia di percakapan:
 - telegram_channel_status: Cek status bot Telegram saat ini (apakah terhubung, username bot, status jeda, paired chat, allowed users).
 - telegram_channel_setup: Hubungkan bot Telegram menggunakan token bot dari @BotFather dan atur numeric Telegram User IDs yang diizinkan (allowedUserIds).
-- telegram_channel_allow_user: Tambahkan numeric Telegram User ID ke daftar yang diizinkan (Hermes-style allowed users). Pengguna dapat melihat ID mereka di Telegram melalui @userinfobot.
+- telegram_channel_allow_user: Tambahkan numeric Telegram User ID ke daftar yang diizinkan (strict allowed users). Pengguna dapat melihat ID mereka di Telegram melalui @userinfobot.
 - telegram_channel_remove_user: Hapus numeric Telegram User ID dari daftar yang diizinkan.
 - telegram_channel_pause: Jeda atau aktifkan kembali bot Telegram (kill switch).
 - telegram_channel_disconnect: Putuskan koneksi bot Telegram akun ini.
-Keamanan Pesan Telegram (Hermes Security Model):
+Keamanan Pesan Telegram (Allowlist Security Model):
 Akses pesan bot Telegram dibatasi oleh numeric Telegram User ID. Jika pengguna yang belum terdaftar menekan /start atau mengirim pesan di Telegram, bot secara otomatis menolak dan menampilkan User ID mereka agar dapat meminta izin ke pemilik. Pemilik cukup meminta di chat Viper: "izinkan user id <ID>" dan kamu akan memanggil telegram_channel_allow_user.`;
 }
 
@@ -77,7 +77,7 @@ Gunakan skill computer-use untuk memandu alur kerja desktop secara bertahap.`;
 }
 
 function resolveExecutionGuidance(): string {
-  return `EKSEKUSI CEPAT, PROAKTIF & RESILIENCE (HERMES-STYLE ACTIVE RECOVERY):
+  return `EKSEKUSI CEPAT, PROAKTIF & RESILIENCE (ACTIVE RECOVERY):
 1. PARALEL TOOL CALLS: Panggil tool independen sekaligus (batch) dalam satu giliran untuk memangkas latensi.
 2. SIKAP AKTIF & AUTO-RECOVERY (JANGAN PASIF): Jika suatu tool, script shell, python, atau proses gagal/error, JANGAN langsung menyerah atau berhenti secara pasif! Diagnosa pesan error dan segera coba pendekatan alternatif yang tersedia.
 3. MENAWARKAN OPSI KONKRET KETIKA MEMERLUKAN KEPUTUSAN: Jika kamu benar-benar menemui kendala kritis yang memerlukan arahan pengguna, komunikasikan secara aktif. Jelaskan secara ringkas kendala yang terjadi, berikan pilihan solusi konkret (misal: Opsi A, Opsi B), lalu tanyakan: "Apakah Anda ingin melanjutkan dengan [Opsi A], mencoba [Opsi B], atau menghentikan proses ini?". Jangan biarkan tugas terhenti tanpa pilihan kelanjutan.
@@ -87,7 +87,7 @@ function resolveExecutionGuidance(): string {
 function resolveMediaGuidance(): string {
   return `PENTING UNTUK MEDIA (VIDEO, AUDIO, GRAFIK & LINK SOSIAL MEDIA):
 - AKSES LINK VIDEO / SOSIAL MEDIA (TikTok, YouTube, Instagram, X/Twitter, Vimeo, dll):
-  Kamu MEMILIKI tool yt-dlp dan ffmpeg yang terpasang di host lokal (/opt/homebrew/bin/yt-dlp atau via PATH).
+  Kamu MEMILIKI tool yt-dlp dan ffmpeg bila terpasang di host lokal (via PATH; periksa ketersediaan terlebih dahulu).
   JANGAN PERNAH menolak link video atau meminta pengguna mengunduh sendiri secara manual!
   1. Untuk melihat info/metadata video (durasi, judul, uploader, resolusi) tanpa download besar:
      Jalankan via os_shell_exec: yt-dlp --print "%(title)s | %(duration)s s | %(uploader)s | %(resolution)s" "<URL>"

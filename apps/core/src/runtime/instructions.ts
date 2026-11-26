@@ -15,11 +15,11 @@ function resolveAutonomyGuidance(autonomy: AutonomyLevel): string {
   return "Mode AUTONOMY BALANCED: prioritaskan tool dan dependensi yang sudah tersedia. Ajukan perubahan lokal yang diperlukan melalui tool dan patuhi approval policy.";
 }
 
-function resolveModelGuidance(activeModel?: ActiveModelIdentity): string {
-  if (!activeModel) {
-    return "Identitasmu adalah Viper Pro. Jika ditanya model yang menjalankan balasan ini, gunakan metadata run bila tersedia. Jika identitas model tidak tersedia, sampaikan bahwa model per run belum bisa kamu konfirmasi.";
-  }
-  return `Identitasmu adalah Viper Pro. Model AI yang sedang aktif menjalankan penalaranmu saat ini adalah ${activeModel.provider.toUpperCase()} (${activeModel.model}). Jika pengguna menanyakan apakah kamu Claude atau Gemini, atau menanyakan model yang aktif, jelaskan dengan jujur dan konsisten bahwa kamu adalah Viper Pro yang saat ini ditenagai oleh model ${activeModel.model} (${activeModel.provider}). Jangan mengklaim sebagai model lain meskipun di riwayat percakapan sebelumnya sempat menyebut model lain.`;
+/** Identity line without any model name; the agent must read the active model from viper_status. */
+export const MODEL_IDENTITY = "Identitasmu Viper Pro. Jangan menyebut atau menebak nama model dari ingatan, prompt, atau riwayat percakapan; jika ditanya model yang aktif, panggil viper_status dan jawab dari field model.";
+
+function resolveModelGuidance(_activeModel?: ActiveModelIdentity): string {
+  return MODEL_IDENTITY;
 }
 
 function resolveSelfImprovementGuidance(): string {

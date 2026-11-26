@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { createProInstructions } from '../src/runtime/instructions.ts';
+import { createProInstructions, MODEL_IDENTITY } from '../src/runtime/instructions.ts';
 import { CORE_PROMPT, createProInstructionsV2, selectTopics } from '../src/runtime/instructions-v2.ts';
 import { PROMPT_TOPICS, SUB_AGENT_GUIDANCE } from '../src/runtime/instruction-topics.ts';
 
@@ -18,7 +18,7 @@ const size = (text) => ({ chars: text.length, tokens: Math.round(text.length / 3
 
 test('v2 keeps every tool and rule name v1 mentions (core + all topics)', () => {
   const v1 = createProInstructions('balanced', model);
-  const all = [CORE_PROMPT, SUB_AGENT_GUIDANCE, ...PROMPT_TOPICS.map((topic) => topic.text)].join('\n');
+  const all = [CORE_PROMPT, SUB_AGENT_GUIDANCE, MODEL_IDENTITY, ...PROMPT_TOPICS.map((topic) => topic.text)].join('\n');
   const names = [...new Set(v1.match(/\b[a-z]+(?:_[a-z0-9]+)+\b/g))].filter((name) => !['sub_agent', 'nama_file'].includes(name));
   const missing = names.filter((name) => !all.includes(name));
   assert.deepEqual(missing, [], `v1 names missing in v2: ${missing.join(', ')}`);
@@ -49,7 +49,12 @@ test('the first message is identical across topics, days and models (cache hit o
   const b = createProInstructionsV2({ userText: ['halo'], usedTools: ['python_execute'], activeModel: { provider: 'anthropic', model: 'claude-opus-5-5' }, today: '2026-12-01' });
   assert.equal(a.system, b.system);
   assert.notEqual(a.dynamic, b.dynamic);
-  assert.match(a.dynamic, /2026-11-26/); assert.match(a.dynamic, /qwen3\.8-flash/);
+  assert.match(a.dynamic, /2026-11-26/);
+  for (const text of [a.system, a.dynamic, b.dynamic]) {
+    assert.ok(!/qwen3\.8-flash|claude-opus-5-5|ditenagai/.test(text), 'prompt must not name the model');
+    assert.ok(!/ditenagai/.test(createProInstructions('balanced', model)), 'v1 prompt must not say ditenagai');
+  }
+  assert.match(a.dynamic, /viper_status/);
   assert.ok(!/Hari ini|2026-/.test(a.system), 'no date in the cacheable part');
   assert.ok(createProInstructionsV2({ userText: ['halo'] }).system.startsWith(CORE_PROMPT), 'every prompt starts with the same core');
 });
@@ -78,7 +83,8 @@ test('promptMessagesV2: static message first, run context last; topics from user
   assert.equal(stat.id, 'viper-pro-instructions'); assert.equal(dyn.id, 'viper-pro-run-context');
   assert.match(dyn.content[0].text, /PYTHON:/); assert.doesNotMatch(dyn.content[0].text, /JOB LATAR/);
   assert.doesNotMatch(stat.content[0].text, /PYTHON:/, 'topics never enter the cached first message');
-  assert.match(dyn.content[0].text, /qwen3\.8-flash/);
+  assert.doesNotMatch(dyn.content[0].text, /qwen3\.8-flash/, 'the model name never enters the prompt');
+  assert.match(dyn.content[0].text, /viper_status/);
   assert.equal(promptVersion(), 'v2');
 });
 

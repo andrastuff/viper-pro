@@ -1,5 +1,5 @@
 import type { AutonomyLevel } from "../config/env.js";
-import type { ActiveModelIdentity } from "./instructions.js";
+import { MODEL_IDENTITY, type ActiveModelIdentity } from "./instructions.js";
 import { PROMPT_TOPICS, SUB_AGENT_GUIDANCE, type PromptTopic } from "./instruction-topics.js";
 
 /**
@@ -93,11 +93,9 @@ function subAgentText(context: PromptContext): string {
 
 function dynamicPart(context: PromptContext): string {
   const today = context.today ?? new Date().toISOString().slice(0, 10);
-  const model = context.activeModel;
-  const identity = model
-    ? `Identitasmu Viper Pro, saat ini ditenagai ${model.model} (${model.provider}). Jika ditanya model yang aktif, jawab jujur dan konsisten; jangan mengaku model lain meskipun riwayat menyebut model lain.`
-    : "Identitasmu Viper Pro. Jika ditanya model yang aktif dan metadata run tidak tersedia, katakan bahwa model per run belum bisa dikonfirmasi.";
-  return `${identity}\nHari ini: ${today} (UTC).`;
+  // The model name is deliberately NOT injected: the run-level value could disagree with the
+  // account selection and the agent then repeated a wrong name. viper_status is the source of truth.
+  return `${MODEL_IDENTITY}\nHari ini: ${today} (UTC).`;
 }
 
 interface HistoryMessage {

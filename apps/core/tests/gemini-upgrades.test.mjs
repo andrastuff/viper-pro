@@ -14,6 +14,18 @@ test('context window per model: catalog, family heuristics and a conservative de
   assert.ok(small.windowTokens < large.windowTokens && small.maxInputBytes <= large.maxInputBytes);
 });
 
+test('VIPER_CONTEXT_TARGET_TOKENS lowers the compaction window but never raises it; invalid values are ignored', () => {
+  const real = resolveModelContextBudget('gemini', 'gemini-4-hydrogen', {});
+  assert.equal(real.windowTokens, 1_000_000, 'unset = real window');
+  const capped = resolveModelContextBudget('gemini', 'gemini-4-hydrogen', { VIPER_CONTEXT_TARGET_TOKENS: '100000' });
+  assert.equal(capped.windowTokens, 100_000);
+  assert.ok(capped.framingReserveTokens < capped.windowTokens);
+  assert.equal(resolveModelContextBudget('qwen', 'qwen3.8-flash', { VIPER_CONTEXT_TARGET_TOKENS: '900000' }).windowTokens, 131072, 'never above the model window');
+  for (const bad of ['abc', '1000', '-5', '', '1.5e5x']) {
+    assert.equal(resolveModelContextBudget('gemini', 'gemini-4-hydrogen', { VIPER_CONTEXT_TARGET_TOKENS: bad }).windowTokens, 1_000_000, `ignored: ${bad}`);
+  }
+});
+
 test('code outline: Python decorators belong to their def, nested defs are functions, strings are not code; Markdown ignores fences', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'viper-outline-'));
   try {

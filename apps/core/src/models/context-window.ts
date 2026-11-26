@@ -33,8 +33,19 @@ export function resolveModelContextWindow(provider: string, model: string): numb
   return matched ? matched[1] : DEFAULT_WINDOW;
 }
 
-export function resolveModelContextBudget(provider: string, model: string): ContextBudget {
-  const windowTokens = Math.min(2_000_000, Math.max(8_192, resolveModelContextWindow(provider, model)));
+/**
+ * VIPER_CONTEXT_TARGET_TOKENS (optional, min 32768): the engine only compacts history once the request exceeds the window,
+ * so with a 200k-1M window every step resends all earlier tool output. A smaller target makes it compact earlier and
+ * caps the per-step input cost. Unset or invalid = the model's real window (previous behaviour).
+ */
+function contextTarget(env: NodeJS.ProcessEnv): number | undefined {
+  const value = Number(env.VIPER_CONTEXT_TARGET_TOKENS);
+  return Number.isSafeInteger(value) && value >= 32_768 ? value : undefined;
+}
+
+export function resolveModelContextBudget(provider: string, model: string, env: NodeJS.ProcessEnv = process.env): ContextBudget {
+  const real = Math.min(2_000_000, Math.max(8_192, resolveModelContextWindow(provider, model)));
+  const windowTokens = Math.min(real, contextTarget(env) ?? real);
   const maxInputBytes = Math.min(16_777_216, Math.max(4_194_304, windowTokens * 4));
   const framingReserveTokens = Math.min(4096, Math.max(2048, Math.floor(windowTokens * 0.02)));
   return {

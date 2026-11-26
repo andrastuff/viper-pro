@@ -1,0 +1,46 @@
+// viper_usage: the agent reads its own token ledger; scope comes from the credential, never from arguments.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { registerUsageTool } from "../src/usage/mcp.ts";
+
+const scope = { actorId: "actor-1", appId: "viper-pro", tenantId: undefined };
+
+function fakeServer() {
+  const tools = new Map();
+  return { tools, registerTool: (name, config, handler) => tools.set(name, { config, handler }) };
+}
+const db = (rows) => ({ dialect: "sqlite", queries: [], query: async function (sql, values) { this.queries.push({ sql, values }); return { rows }; } });
+
+test("viper_usage is read-only and returns models plus the most expensive runs", async () => {
+  const server = fakeServer(), database = db([{ provider: "anthropic", model: "m", run_id: "run-a", calls: "4", failed: "0", input_tokens: "400000",
+    output_tokens: "2000", max_input: "150000", cache_read_tokens: "300000", cache_write_tokens: "0" }]);
+  registerUsageTool(server, database, scope);
+  const tool = server.tools.get("viper_usage");
+  assert.equal(tool.config.annotations.readOnlyHint, true);
+  const result = await tool.handler({ days: 3, topRuns: 5 });
+  assert.equal(result.isError, undefined);
+  const data = result.structuredContent;
+  assert.equal(data.kind, "viper_usage_v1");
+  assert.equal(data.models[0].inputTokens, 400000);
+  assert.equal(data.runs[0].avgInputPerCall, 100000);
+  assert.equal(data.runs[0].maxInputPerCall, 150000);
+  assert.ok(database.queries.every(({ values }) => values[0] === "actor-1"), "every query is limited to the caller");
+});
+
+test("topRuns=0 skips the per-run query; arguments cannot carry a scope", async () => {
+  const server = fakeServer(), database = db([]);
+  registerUsageTool(server, database, scope);
+  const tool = server.tools.get("viper_usage");
+  assert.deepEqual((await tool.handler({ days: 1, topRuns: 0 })).structuredContent.runs, []);
+  assert.equal(database.queries.length, 1);
+  assert.throws(() => tool.config.inputSchema.parse({ days: 1, topRuns: 1, actorId: "someone-else" }), "strict schema rejects extra scope fields");
+});
+
+test("without an engine-issued scope the tool fails closed", async () => {
+  const server = fakeServer(), database = db([]);
+  registerUsageTool(server, database, undefined);
+  const result = await server.tools.get("viper_usage").handler({ days: 1, topRuns: 1 });
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error.code, "USAGE_FAILED");
+  assert.equal(database.queries.length, 0, "no query without a scope");
+});

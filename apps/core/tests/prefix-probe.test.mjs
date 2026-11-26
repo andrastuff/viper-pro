@@ -49,6 +49,21 @@ test("a changed tool list is reported on its own, even when the messages are a c
   assert.equal(change.toolsChanged, true);
 });
 
+test("a changed tool list names the tools that appeared or disappeared, or says it was only reordered", () => {
+  const names = (...list) => list.map(name => ({ name, inputSchema: {} }));
+  const probe = new PrefixProbe();
+  probe.observe("r", "c1", base(), names("search", "os_grep", "os_file_read"));
+  probe.observe("r", "c2", [...base(), msg("a2", "assistant", "n")], names("search", "os_grep", "os_file_read", "artifact_publish"));
+  probe.observe("r", "c3", [...base(), msg("a2", "assistant", "n"), msg("a3", "assistant", "m")], names("search", "os_file_read", "os_grep", "artifact_publish"));
+  probe.observe("r", "c4", [...base(), msg("a2", "assistant", "n"), msg("a3", "assistant", "m"), msg("a4", "assistant", "k")], names("search", "os_file_read", "os_grep"));
+  const [, added, reordered, removed] = probe.forRun("r");
+  assert.deepEqual([added.toolsChanged, [...added.toolsAdded], [...added.toolsRemoved], added.toolsReordered], [true, ["artifact_publish"], [], false]);
+  assert.deepEqual([reordered.toolsChanged, [...reordered.toolsAdded], [...reordered.toolsRemoved], reordered.toolsReordered], [true, [], [], true], "same tools, different order also breaks the cache");
+  assert.deepEqual([[...removed.toolsAdded], [...removed.toolsRemoved]], [[], ["artifact_publish"]]);
+  probe.observe("r", "c5", [...base(), msg("a2", "assistant", "n"), msg("a3", "assistant", "m"), msg("a4", "assistant", "k"), msg("a5", "assistant", "z")], names("search", "os_file_read", "os_grep"));
+  assert.deepEqual([probe.forRun("r")[4].toolsChanged, [...probe.forRun("r")[4].toolsAdded]], [false, []], "an unchanged list reports nothing");
+});
+
 test("runs are tracked separately and the oldest runs are dropped beyond the cap", () => {
   const probe = new PrefixProbe();
   for (let i = 0; i < 45; i++) probe.observe(`run-${i}`, `c${i}`, base(), []);

@@ -17,9 +17,14 @@ export interface PrefixChange {
   /** Share of the request (by serialized size) before the first changed message: roughly what the cache can still serve. */
   readonly prefixShare: number | null;
   readonly toolsChanged: boolean;
+  /** Which tools appeared / disappeared (max 8 names each), or `order` when only their order changed. Empty when the list is unchanged. */
+  readonly toolsAdded: readonly string[];
+  readonly toolsRemoved: readonly string[];
+  readonly toolsReordered: boolean;
 }
 
-interface RunState { hashes: string[]; ids: string[]; sizes: number[]; toolsHash: string; changes: PrefixChange[] }
+interface RunState { hashes: string[]; ids: string[]; sizes: number[]; toolsHash: string; toolNames: string[]; changes: PrefixChange[] }
+interface Snapshot { hashes: string[]; ids: string[]; sizes: number[]; toolsHash: string; toolNames: string[] }
 interface ProbeMessage { readonly id: string; readonly role: string }
 
 const MAX_RUNS = 40;
@@ -35,9 +40,10 @@ export class PrefixProbe {
     const ids = messages.map(message => String(message.id));
     const sizes = serialized.map(text => text.length);
     const toolsHash = digest(JSON.stringify(tools ?? []));
+    const toolNames = Array.isArray(tools) ? tools.map(tool => String((tool as { name?: unknown } | null)?.name ?? "")) : [];
     const previous = this.runs.get(runId);
-    const change = previous ? compare(previous, { hashes, ids, sizes, toolsHash }, messages, modelCallId) : first(modelCallId, messages.length);
-    const state: RunState = { hashes, ids, sizes, toolsHash, changes: [...(previous?.changes ?? []), change].slice(-MAX_CHANGES) };
+    const change = previous ? compare(previous, { hashes, ids, sizes, toolsHash, toolNames }, messages, modelCallId) : first(modelCallId, messages.length);
+    const state: RunState = { hashes, ids, sizes, toolsHash, toolNames, changes: [...(previous?.changes ?? []), change].slice(-MAX_CHANGES) };
     this.runs.delete(runId); // re-insert: Map order = recency
     this.runs.set(runId, state);
     while (this.runs.size > MAX_RUNS) this.runs.delete(this.runs.keys().next().value as string);
@@ -48,21 +54,30 @@ export class PrefixProbe {
 }
 
 function first(modelCallId: string, count: number): PrefixChange {
-  return { modelCallId, messages: count, change: "first", firstChangedIndex: null, firstChangedId: null, firstChangedRole: null, prefixShare: null, toolsChanged: false };
+  return { modelCallId, messages: count, change: "first", firstChangedIndex: null, firstChangedId: null, firstChangedRole: null, prefixShare: null, toolsChanged: false, toolsAdded: [], toolsRemoved: [], toolsReordered: false };
 }
 
-function compare(previous: RunState, next: { hashes: string[]; ids: string[]; sizes: number[]; toolsHash: string }, messages: readonly ProbeMessage[], modelCallId: string): PrefixChange {
+function toolDiff(before: readonly string[], after: readonly string[]) {
+  const had = new Set(before), has = new Set(after);
+  const added = after.filter(name => !had.has(name)).slice(0, 8);
+  const removed = before.filter(name => !has.has(name)).slice(0, 8);
+  return { added, removed, reordered: added.length === 0 && removed.length === 0 && before.join("\n") !== after.join("\n") };
+}
+
+function compare(previous: RunState, next: Snapshot, messages: readonly ProbeMessage[], modelCallId: string): PrefixChange {
   const limit = Math.min(previous.hashes.length, next.hashes.length);
   let index = 0;
   while (index < limit && previous.hashes[index] === next.hashes[index]) index++;
   const toolsChanged = previous.toolsHash !== next.toolsHash;
+  const diff = toolsChanged ? toolDiff(previous.toolNames, next.toolNames) : { added: [], removed: [], reordered: false };
+  const toolFields = { toolsChanged, toolsAdded: diff.added, toolsRemoved: diff.removed, toolsReordered: diff.reordered };
   if (index === previous.hashes.length) {
     return { modelCallId, messages: messages.length, change: "append", firstChangedIndex: null, firstChangedId: null, firstChangedRole: null,
-      prefixShare: next.hashes.length === index ? 1 : share(next.sizes, index), toolsChanged };
+      prefixShare: next.hashes.length === index ? 1 : share(next.sizes, index), ...toolFields };
   }
   const message = messages[index];
   return { modelCallId, messages: messages.length, change: previous.ids[index] === next.ids[index] ? "rewritten" : "replaced", firstChangedIndex: index,
-    firstChangedId: message ? String(message.id) : null, firstChangedRole: message ? String(message.role) : null, prefixShare: share(next.sizes, index), toolsChanged };
+    firstChangedId: message ? String(message.id) : null, firstChangedRole: message ? String(message.role) : null, prefixShare: share(next.sizes, index), ...toolFields };
 }
 
 function share(sizes: readonly number[], index: number): number {

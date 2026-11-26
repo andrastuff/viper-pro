@@ -10,8 +10,8 @@ if (!TOKEN) throw new Error("VIPER_API_TOKEN is required");
 const repeat = Number(process.argv[process.argv.indexOf("--repeat") + 1]) || 1;
 const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : undefined;
 const MODES = {
-  team: "Gunakan sub-agent (agent_spawn lalu agent_wait) untuk bagian yang bisa dikerjakan paralel, lalu gabungkan hasilnya.",
-  solo: "Kerjakan sendiri. Jangan gunakan agent_spawn atau sub-agent apa pun.",
+  team: "auto",
+  solo: "off",
 };
 const TASKS = [
   { id: "layout", text: "Jelaskan struktur folder apps/core/src dan apps/ui/src: folder utama dan fungsinya masing-masing, singkat.",
@@ -23,8 +23,14 @@ const TASKS = [
 ];
 
 async function api(method, path, body, headers = {}, attempt = 1) {
+  // Runs are durable: when core restarts mid-eval (another agent, a deploy), a GET waits for it instead of aborting.
   const response = await fetch(BASE + path, { method, headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json", ...headers },
-    ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(30000) });
+    ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(30000) }).catch(async (error) => {
+    if (method !== "GET" || attempt >= 36) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    return null;
+  });
+  if (response === null) return api(method, path, body, headers, attempt + 1);
   const json = await response.json().catch(() => ({}));
   // A GET is safe to repeat: an occasional 5xx must not throw away a 10-minute comparison.
   if (response.status >= 500 && method === "GET" && attempt < 4) return api(method, path, body, headers, attempt + 1);
@@ -36,7 +42,8 @@ async function runOnce(db, task, mode) {
   const started = Date.now();
   const conversation = await api("POST", "/api/v1/conversations", { title: `eval ${task.id} ${mode}` });
   const run = await api("POST", `/api/v1/conversations/${conversation.conversationId}/runs`,
-    { input: { content: [{ type: "text", text: `${task.text}\n\n${MODES[mode]}` }] } }, { "Idempotency-Key": `eval-${Date.now()}-${mode}` });
+    { input: { content: [{ type: "text", text: task.text }] }, options: { delegation: MODES[mode] } },
+    { "Idempotency-Key": `eval-${Date.now()}-${mode}` });
   let status = "queued";
   while (!["completed", "partial", "failed", "cancelled"].includes(status) && Date.now() - started < 20 * 60000) {
     await new Promise((resolve) => setTimeout(resolve, 5000));
@@ -57,8 +64,8 @@ const results = [];
 try {
   for (let round = 0; round < repeat; round += 1) {
     for (const task of TASKS.filter((item) => !only || item.id === only)) {
-      // Both modes of one task run side by side, so provider load affects them alike.
-      results.push(...await Promise.all(["team", "solo"].map((mode) => runOnce(db, task, mode))));
+      // Avoid competing for the same worker slots. Alternate which mode runs first between rounds.
+      for (const mode of round % 2 === 0 ? ["solo", "team"] : ["team", "solo"]) results.push(await runOnce(db, task, mode));
       for (const row of results.slice(-2)) console.log(JSON.stringify(row));
     }
   }

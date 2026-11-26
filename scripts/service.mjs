@@ -13,6 +13,7 @@ import { ROOT, readEnv } from "./lib/launch.mjs";
 import { databaseDriver, migrateDatabase, requireDatabaseDriver } from "./lib/database-config.mjs";
 import { WINDOWS, alive, commandLine, inContainer, listeners, sleep, stopTree } from "./lib/service-process.mjs";
 import { PRODUCTION_PROCESS, ensureBuild, productionCommand } from "./lib/production.mjs";
+import { appMatches } from "./lib/process-match.mjs";
 import { requestRestart, runningSupervisor } from "./lib/supervisor-control.mjs";
 
 const STATE_DIR = path.join(ROOT, ".viper", "state");
@@ -21,15 +22,18 @@ const RESTART_MARKER = path.join(STATE_DIR, "restart.json");
 const LOGS = path.join(ROOT, ".viper", "logs");
 const env = { ...readEnv(), ...process.env };
 const APPS = {
-  core: { port: Number(env.VIPER_PRO_PORT || 4400), marker: /src[\\/]main\.ts|dist[\\/]main\.js/, health: coreHealthy, ready: 120_000 },
-  ui: { port: Number(env.VIPER_UI_PORT?.trim() || 3100), marker: /next/i, health: uiHealthy, ready: 180_000 },
+  core: { port: Number(env.VIPER_PRO_PORT || 4400), health: coreHealthy, ready: 120_000 },
+  ui: { port: Number(env.VIPER_UI_PORT?.trim() || 3100), health: uiHealthy, ready: 180_000 },
 };
 
 const args = process.argv.slice(2);
 const command = args[0] ?? "status";
 const target = ["core", "ui", "all"].includes(args[1]) ? args[1] : "all";
 const dryRun = args.includes("--dry-run");
-const delay = Number(option("--delay") ?? 5);
+// `--delay abc` used to become NaN: the restart then fired immediately (before the agent's reply was sent).
+const delayOption = option("--delay");
+const delay = delayOption === undefined ? 5 : Number(delayOption);
+const delayValid = Number.isFinite(delay) && delay >= 0 && delay <= 3600;
 const apps = target === "all" ? ["core", "ui"] : [target];
 
 function option(name) { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; }
@@ -58,18 +62,19 @@ async function uiHealthy() {
 }
 
 /**
- * Processes that may be stopped for an app: the launcher we recorded, plus port listeners whose command line is Viper's.
- * `foreign` collects listeners that are not (or cannot be verified as) Viper's; stop() refuses to start then.
+ * Processes that may be stopped for an app: the launcher we recorded, plus port listeners verified by appMatches()
+ * (this installation's own entry point, started by node). `foreign` collects listeners that are not (or cannot be
+ * verified as) Viper's; stop() refuses to start then.
  */
 function owned(app, foreign = []) {
   const found = [];
   const recorded = readState()[app];
-  if (recorded?.pid && alive(recorded.pid) && new RegExp(`apps[\\\\/]${app}`).test(commandLine(recorded.pid))) found.push({ pid: recorded.pid, group: !WINDOWS, why: "started by viper service" });
+  if (recorded?.pid && alive(recorded.pid) && appMatches(ROOT, app, commandLine(recorded.pid))) found.push({ pid: recorded.pid, group: !WINDOWS, why: "started by viper service" });
   for (const pid of listeners(APPS[app].port)) {
     if (found.some((item) => item.pid === pid)) continue;
     const line = commandLineSettled(pid);
     if (line === null) continue; // exited while we looked: nothing to stop
-    if (APPS[app].marker.test(line)) found.push({ pid, group: false, why: `listens on :${APPS[app].port}`, production: PRODUCTION_PROCESS.test(line) });
+    if (appMatches(ROOT, app, line)) found.push({ pid, group: false, why: `listens on :${APPS[app].port}`, production: PRODUCTION_PROCESS.test(line) });
     else foreign.push(`pid ${pid} on :${APPS[app].port} (${line.slice(0, 80) || "command line unavailable"})`);
   }
   return found;
@@ -146,13 +151,20 @@ function spawnApp(app, production, out) {
   return spawn(process.execPath, [path.join(ROOT, "scripts", "lib", "hidden-console.mjs"), spec.cmd, ...spec.args], options);
 }
 
-async function start(production = env.VIPER_MODE === "production") {
+async function start(production = env.VIPER_MODE === "production", { allowSupervised = false } = {}) {
   const driver = databaseDriver(env);
   if (!driver) throw new Error("Viper Pro is not set up yet. Run the launcher once (launch-windows.ps1 / ./launch.sh).");
   requireDatabaseDriver(driver);
   const state = readState();
+  // A supervisor (`npm start`) owns its children: starting a core while it waits out a crash pause fights it for the
+  // port and the core singleton lock, and its crash counter ends with everything stopped. `viper restart` handles that.
+  const supervisor = allowSupervised ? null : runningSupervisor();
   for (const app of apps) {
     if (await APPS[app].health()) { log(`${app} already running on :${APPS[app].port}`); continue; }
+    if (supervisor) {
+      throw new Error(`${app} is not healthy, but Viper Pro is supervised (${supervisor.mode}, pid ${supervisor.pid}): `
+        + `use \`viper restart ${app === "core" ? "core" : "ui"}\` instead of \`viper start\``);
+    }
     if (dryRun) { log(`[dry-run] would start ${app}`); continue; }
     // Never start into an occupied port (e.g. an unverified process kept it): fail clearly instead of a half restart.
     for (let i = 0; i < 60 && listeners(APPS[app].port).length; i += 1) await sleep(250);
@@ -215,11 +227,26 @@ async function worker() {
     if (production && !dryRun) await ensureBuild(env, { apps });
     const before = Object.fromEntries(plan.map(({ app }) => [app, listeners(APPS[app].port)]));
     await stop(plan);
-    await start(production);
+    // Nothing else brings Viper back once the plan has run: a start that fails (migration, spawn, health) is retried
+    // once, and only then reported. Before, the worker simply exited and left Viper Pro stopped.
+    await startWithRecovery(production);
     if (!dryRun) verifyRestarted(before);
     log(`restart ${target}: done`);
+  } catch (error) {
+    log(`restart ${target}: failed (${error.message}); Viper Pro is not running. Fix the cause, then run "viper start".`);
+    throw error;
   } finally {
     if (!dryRun) fs.rmSync(RESTART_MARKER, { force: true }); // a failed restart must not hide a later real crash
+  }
+}
+
+/** `start()` for the restart worker, which is itself the owner: retried once before Viper Pro is reported as down. */
+async function startWithRecovery(production) {
+  try { await start(production, { allowSupervised: true }); return; }
+  catch (error) {
+    log(`start after stop failed (${error.message}); retrying once in 5s`);
+    await sleep(5000);
+    await start(production, { allowSupervised: true });
   }
 }
 
@@ -252,6 +279,10 @@ async function containerRestart() {
 }
 
 async function main() {
+  // A restart delay is a promise to the caller (an agent that still has to send its reply): never run on NaN.
+  if ((command === "restart" || command === "__worker") && !delayValid) {
+    throw new Error(`--delay must be a number of seconds between 0 and 3600 (got "${delayOption}")`);
+  }
   if (inContainer(env)) return containerRestart();
   if (command === "status") return status();
   if (command === "stop") return stop();

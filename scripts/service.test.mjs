@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { inContainer, parseLsof, parseNetstat, parseSs } from "./lib/service-process.mjs";
+import { appMatches } from "./lib/process-match.mjs";
 
 test("parseNetstat finds LISTENING pids on the exact port (IPv4 and IPv6), ignores other ports and states", () => {
   const text = [
@@ -30,6 +31,37 @@ test("parseSs reads pid= from ss -ltnpH on the exact port", () => {
 
 test("parseLsof dedupes pids and ignores noise", () => {
   assert.deepEqual(parseLsof("612\n612\n\n700\nabc\n"), [612, 700]);
+});
+
+const ROOT = "D:\\Development\\App\\viper-pro";
+const win = { caseInsensitive: true };
+
+test("appMatches accepts only this installation's own core and UI entry points", () => {
+  const node = "C:\\Program Files\\nodejs\\node.exe";
+  assert.equal(appMatches(ROOT, "core", `${node} ${ROOT}\\apps\\core\\dist\\main.js`, win), true);
+  assert.equal(appMatches(ROOT, "core", `${node} --import tsx ${ROOT}\\apps\\core\\src\\main.ts`, win), true);
+  assert.equal(appMatches(ROOT, "ui", `${node} ${ROOT}\\apps\\ui\\scripts\\next.mjs dev`, win), true);
+  assert.equal(appMatches(ROOT, "ui", `${node} ${ROOT}\\.viper\\releases\\ui-1699999999999\\server.js`, win), true);
+  // same paths, different install (a copy of the repository) or an unrelated app
+  assert.equal(appMatches(ROOT, "core", `${node} C:\\Work\\viper-pro-copy\\apps\\core\\dist\\main.js`, win), false);
+  assert.equal(appMatches(ROOT, "core", `${node} C:\\other\\api\\dist\\main.js`, win), false);
+  assert.equal(appMatches(ROOT, "ui", `${node} C:\\other\\shop\\node_modules\\next\\dist\\bin\\next start`, win), false);
+  // the marker alone must not be enough: a program that merely mentions the file in its arguments
+  assert.equal(appMatches(ROOT, "core", `notepad.exe ${ROOT}\\apps\\core\\dist\\main.js`, win), false);
+  // the UI's next.mjs spawns next itself; that child is still the same install
+  assert.equal(appMatches(ROOT, "ui", `${node} ${ROOT}\\apps\\ui\\node_modules\\next\\dist\\bin\\next dev -p 3100`, win), true);
+  assert.equal(appMatches(ROOT, "ui", "", win), false);
+  assert.equal(appMatches(ROOT, "unknown", `${node} ${ROOT}\\apps\\core\\dist\\main.js`, win), false);
+});
+
+test("appMatches is case-sensitive off Windows", () => {
+  const root = "/opt/viper-pro";
+  assert.equal(appMatches(root, "core", `/usr/bin/node ${root}/apps/core/dist/main.js`, { caseInsensitive: false }), true);
+  assert.equal(appMatches(root, "core", `/usr/bin/node /opt/Viper-Pro/apps/core/dist/main.js`, { caseInsensitive: false }), false);
+  assert.equal(appMatches(root, "core", `/usr/bin/node /opt/viper-pro-old/apps/core/dist/main.js`, { caseInsensitive: false }), false);
+  // a path that merely starts with the same characters is a different install
+  assert.equal(appMatches(root, "core", `/usr/bin/node ${root}-backup/apps/core/dist/main.js`, { caseInsensitive: false }), false);
+  assert.equal(appMatches(root, "ui", `/usr/bin/node ${root}/apps/ui/node_modules/next/dist/bin/next start`, { caseInsensitive: false }), true);
 });
 
 test("container detection matches core: marker files, overridable by VIPER_CONTAINER", () => {

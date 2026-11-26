@@ -1,0 +1,36 @@
+// Which processes belong to Viper Pro's own apps (scripts/service.mjs). Plain Node, no dependencies.
+//
+// The check is anchored, not a substring search: the command line must run node AND name an entry point inside THIS
+// installation. Before, `viper stop` accepted any process whose command line merely contained "next" (the UI) or
+// `dist/main.js` (core), so an unrelated Next.js or NestJS app listening on :3100/:4400 could be killed.
+/** The path of `app`'s entry point, relative to the repository root (forward slashes). */
+const ENTRIES = {
+  core: [/^apps\/core\/src\/main\.ts$/, /^apps\/core\/dist\/main\.js$/],
+  ui: [/^apps\/ui\/scripts\/next\.mjs$/, /^apps\/ui\/node_modules\/next\//, /^\.viper\/releases\/ui-\d+\/server\.js$/],
+};
+
+/** Arguments of a command line, honouring "quoted paths with spaces". */
+function tokens(commandLine) {
+  const found = [];
+  for (const match of commandLine.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) found.push(match[1] ?? match[2] ?? match[3]);
+  return found;
+}
+
+/** A command line is written by cmd.exe on Windows and by `ps` elsewhere: compare one way. */
+const normalize = (value) => value.replace(/\\/g, "/");
+
+/**
+ * Does this command line belong to `app` of the installation rooted at `root`?
+ * Windows paths are case-insensitive, so the comparison folds case there.
+ */
+export function appMatches(root, app, commandLine, { caseInsensitive = process.platform === "win32" } = {}) {
+  const entries = ENTRIES[app];
+  if (!entries || !commandLine) return false;
+  const fold = (value) => (caseInsensitive ? value.toLowerCase() : value);
+  const parts = tokens(commandLine).map((token) => fold(normalize(token)));
+  // Started by node itself (directly, or through scripts/lib/hidden-console.mjs): notepad.exe given our main.js is not ours.
+  if (!parts.some((part) => /(^|\/)(node|node\.exe)$/.test(part))) return false;
+  // Not path.resolve(): it would turn another platform's absolute path (a test's "/opt/viper-pro") into a local one.
+  const base = `${fold(normalize(root)).replace(/\/+$/, "")}/`;
+  return parts.some((part) => part.startsWith(base) && entries.some((entry) => entry.test(part.slice(base.length))));
+}

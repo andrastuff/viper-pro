@@ -20,6 +20,7 @@ const args = process.argv.slice(2);
 let stopping = false;
 let restarting = false;
 const supervised = new Map();     // app -> { child, crashes: number[], expected: boolean }
+const pending = new Set();        // apps with a relaunch in flight, so two timers cannot start two copies
 
 const env = () => ({ ...readEnv(), ...process.env, NODE_ENV: "production" });
 const corePort = () => env().VIPER_PRO_PORT || 4400;
@@ -83,42 +84,103 @@ function onExit(app, reason) {
   }
   const pause = Math.min(30, 2 ** entry.crashes.length);
   console.error(paint.yellow(`${app} exited (${reason}); restarting in ${pause}s`));
-  setTimeout(() => {
-    if (stopping || restarting) return;
-    relaunch(app).catch((error) => { console.error(paint.red(`${app} restart failed: ${error.message}`)); onExit(app, "migration failed"); });
-  }, pause * 1000);
+  setTimeout(() => retryLater(app), pause * 1000);
 }
 
-/** Stops one app on purpose and waits until it is gone. */
+/**
+ * Restarts a crashed app, but never twice and never while a restart is in flight. Before, a crash during `viper restart`
+ * (a UI crash during a core restart, or the new core dying while its health check ran) was dropped and the app stayed
+ * down while the supervisor looked healthy.
+ */
+function retryLater(app) {
+  if (stopping) return;
+  if (restarting) { setTimeout(() => retryLater(app), 5000); return; } // the restart in flight launches it itself
+  const entry = supervised.get(app);
+  if (!entry || entry.expected || running(entry.child)) return; // back already, or stopped on purpose meanwhile
+  if (pending.has(app)) return;
+  pending.add(app);
+  relaunch(app)
+    .catch((error) => { console.error(paint.red(`${app} restart failed: ${error.message}`)); onExit(app, "migration failed"); })
+    .finally(() => pending.delete(app));
+}
+
+/** Stops one app on purpose and waits until it is gone (escalating when it ignores SIGTERM). */
 async function stopApp(app) {
   const entry = supervised.get(app);
   const child = entry?.child;
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  if (!running(child)) return;
   entry.expected = true;
-  const gone = new Promise((resolve) => child.once("exit", resolve));
-  killTree(child);
-  await Promise.race([gone, sleep(20_000)]);
+  if (!(await terminate(child))) throw new Error(`${app} (pid ${child.pid}) did not stop`);
 }
 
 /**
  * `viper restart` (also called by Viper itself): rebuild while the old version still serves, then replace core first
- * and the UI second, each waited for. A failure leaves the error in the log and the crash protection in charge.
+ * and the UI second, each waited for. An app that was stopped for the restart is always started again: before, a
+ * failing migration (or a slow health check) left that app down for good, because nothing else was going to start it.
  */
 async function restart({ target, delaySeconds }) {
   restarting = true;
+  const apps = target === "all" ? ["core", "ui"] : [target];
+  const stopped = [];
+  let failure;
   try {
     console.log(paint.yellow(`\nrestart requested (${target}); starting in ${delaySeconds}s`));
     await sleep(delaySeconds * 1000);
-    await ensureBuild(env(), { apps: target === "all" ? ["core", "ui"] : [target] }); // only what restarts
-    for (const app of target === "all" ? ["core", "ui"] : [target]) {
+    await ensureBuild(env(), { apps }); // only what restarts
+    for (const app of apps) {
+      // Recorded before stopping: stopApp() marks the app expected and can throw when the process will not die.
+      // Pushed afterwards, such an app was neither restarted here nor recovered below, and stayed down for good.
+      stopped.push(app);
+      await settlePending(app);
       await stopApp(app);
       await relaunch(app); // core: migrate after the old version stopped, before the new one starts
       if (!(await waitFor(HEALTH[app], app === "core" ? 120_000 : 60_000))) throw new Error(`${app} did not become healthy`);
       ok(`${app} restarted`);
     }
   } catch (error) {
+    failure = error;
     console.error(paint.red(`restart failed: ${error.message}; see .viper/logs`));
-  } finally { restarting = false; }
+  } finally {
+    restarting = false;
+    // Migrations fail on a real problem (database down, newer schema): say so once and try again in the background,
+    // where the crash protection (MAX_CRASHES) takes over instead of a silently dead app.
+    const why = failure ? `after a failed restart: ${failure.message}` : "it did not come back";
+    for (const app of stopped) await recover(app, why);
+  }
+}
+
+/**
+ * Waits for a crash-restart of `app` that is already running (retryLater) before touching it: two launches of the same
+ * app would fight for the port and core's singleton lock.
+ */
+async function settlePending(app) {
+  const deadline = Date.now() + 120_000;
+  while (pending.has(app) && Date.now() < deadline) await sleep(250);
+  if (pending.has(app)) warn(`${app} is still being restarted by the crash handler; restarting it anyway`);
+}
+
+/** After a restart that did not end healthy: leave the app in the crash-protection path, never silently down. */
+async function recover(app, why) {
+  if (stopping) return;
+  const entry = supervised.get(app);
+  if (!entry) return;
+  if (running(entry.child)) {
+    if (await HEALTH[app]()) return; // healthy after all: nothing to do
+    warn(`${app} is up but not healthy (${why}); stopping it`);
+    entry.expected = true; // this exit is ours: counting it would push MAX_CRASHES towards stopping everything
+    const gone = await terminate(entry.child);
+    entry.expected = false;
+    if (!gone) {
+      console.error(paint.red(`${app} (pid ${entry.child.pid}) does not stop; see .viper/logs/${app}.log`));
+      // Still not ours to start, but keep trying: a later attempt may find the process gone (or killable).
+      setTimeout(() => retryLater(app), 60_000);
+      return;
+    }
+  }
+  // stopApp() marked it expected (our own stop); the app is wanted again now, so the crash path may start it.
+  entry.expected = false;
+  warn(`${app} is not running (${why}); restarting in 15s`);
+  setTimeout(() => retryLater(app), 15_000);
 }
 
 function watchRestartRequests() {
@@ -129,18 +191,50 @@ function watchRestartRequests() {
   }, 1000).unref();
 }
 
-function killTree(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+const running = (child) => Boolean(child) && child.exitCode === null && child.signalCode === null;
+
+/** Terminates a whole tree. Windows has no graceful signal for console apps, so taskkill /T /F is the only option. */
+function killTree(child, signal = "SIGTERM") {
+  if (!running(child) || !child.pid) return;
   if (WINDOWS) spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
-  else { try { process.kill(-child.pid, "SIGTERM"); } catch { /* gone */ } }
+  else { try { process.kill(-child.pid, signal); } catch { /* gone */ } }
+}
+
+/**
+ * Stops a tree and makes sure it is really gone: SIGTERM, then SIGKILL after `graceMs`. Without the second step a
+ * child that ignores SIGTERM survived (as an orphan, once the supervisor exited) still holding the port and core's
+ * singleton lock, and the next start came up unhealthy.
+ */
+async function terminate(child, graceMs = 15_000) {
+  if (!running(child)) return true;
+  killTree(child, "SIGTERM");
+  const deadline = Date.now() + graceMs;
+  while (running(child) && Date.now() < deadline) await sleep(200);
+  if (running(child)) {
+    warn(`${child.pid} ignored SIGTERM; killing it`);
+    killTree(child, "SIGKILL");
+    const hardDeadline = Date.now() + 5000;
+    while (running(child) && Date.now() < hardDeadline) await sleep(100);
+  }
+  return !running(child);
 }
 
 function stopAll(code = 0) {
   if (stopping) return;
   stopping = true;
   console.log(paint.dim("\nStopping Viper Pro..."));
-  for (const { child } of supervised.values()) killTree(child);
-  setTimeout(() => process.exit(code), 500);
+  const children = [...supervised.values()].map(({ child }) => child).filter(running);
+  killTreeAll(children).then(() => process.exit(code), () => process.exit(code));
+}
+
+/** SIGTERM to every tree at once, then wait (bounded) and SIGKILL what is left, so Ctrl+C leaves no orphans. */
+async function killTreeAll(children) {
+  for (const child of children) killTree(child, "SIGTERM");
+  const deadline = Date.now() + 10_000;
+  while (children.some(running) && Date.now() < deadline) await sleep(200);
+  for (const child of children.filter(running)) killTree(child, "SIGKILL");
+  const hardDeadline = Date.now() + 3000;
+  while (children.some(running) && Date.now() < hardDeadline) await sleep(100);
 }
 process.on("SIGINT", () => stopAll(0));
 process.on("SIGTERM", () => stopAll(0));

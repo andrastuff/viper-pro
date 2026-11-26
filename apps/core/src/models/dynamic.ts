@@ -2,10 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Clock, RunEffortLookup } from "viper-engine";
 import { createProModelBinding, parseProModelConfig } from "./binding.js";
-import { getProviderCatalog, type ModelCatalog } from "./catalog.js";
+import { getProviderCatalog, type ModelCatalog, type ModelInfo } from "./catalog.js";
 import { firstExisting } from "../config/app-root.js";
 import { listOllamaModels, matchesOllamaModel } from "./ollama.js";
 import { isProvider, providerFrom, providerModel, PROVIDERS, validModelId, type Provider } from "./providers.js";
+import { fetchRemoteModels } from "./remote.js";
 
 export type SupportedProvider = Provider;
 export type SupportedEffort = "low" | "medium" | "high";
@@ -54,9 +55,9 @@ export class DynamicModelManager {
   private currentBinding: ModelBinding;
   private readonly clock: Clock;
   private readonly runEffort: RunEffortLookup | undefined;
-  private ollamaModels: readonly string[] | null = null;
-  private ollamaRefresh: Promise<void> | undefined;
-  private ollamaExpiresAt = 0;
+  private dynamicModels: Partial<Record<SupportedProvider, readonly ModelInfo[]>> = {};
+  private refreshPromise: Promise<void> | undefined;
+  private catalogExpiresAt = 0;
   private pendingWrite = Promise.resolve();
 
   constructor(clock: Clock, runEffort?: RunEffortLookup | undefined) {
@@ -74,7 +75,7 @@ export class DynamicModelManager {
   }
 
   public isConfigured(provider: Provider, model: string): boolean {
-    if (provider === "ollama") return this.ollamaModels?.some(id => matchesOllamaModel(id, model)) ?? false;
+    if (provider === "ollama") return this.dynamicModels.ollama?.some(m => matchesOllamaModel(m.id, model)) ?? false;
     return checkProviderAvailable(provider) === null;
   }
 
@@ -96,16 +97,31 @@ export class DynamicModelManager {
   }
 
   public getCatalog(): ModelCatalog {
-    return getProviderCatalog(this.activeProvider, this.activeModel, this.activeEffort, this.ollamaModels);
+    return getProviderCatalog(this.activeProvider, this.activeModel, this.activeEffort, this.dynamicModels);
   }
 
   public async refreshCatalog(force = false): Promise<void> {
-    if (!force && Date.now() < this.ollamaExpiresAt) return;
-    this.ollamaRefresh ??= listOllamaModels().then(models => {
-      this.ollamaModels = models;
-      this.ollamaExpiresAt = Date.now() + 10_000;
-    }).finally(() => { this.ollamaRefresh = undefined; });
-    await this.ollamaRefresh;
+    if (!force && Date.now() < this.catalogExpiresAt) return;
+    this.refreshPromise ??= this.doRefreshCatalog().finally(() => { this.refreshPromise = undefined; });
+    await this.refreshPromise;
+  }
+
+  private async doRefreshCatalog(): Promise<void> {
+    const providers: SupportedProvider[] = ["anthropic", "gemini", "openai", "qwen", "ollama"];
+    const results = await Promise.allSettled(providers.map(async (p) => {
+      if (p === "ollama") {
+        const ollama = await listOllamaModels();
+        if (!ollama) return { p, models: null };
+        return { p, models: ollama.map(id => ({ id, name: id, description: "Model Ollama lokal" })) };
+      }
+      return { p, models: await fetchRemoteModels(p) };
+    }));
+    for (const res of results) {
+      if (res.status === "fulfilled" && res.value.models) {
+        this.dynamicModels[res.value.p] = res.value.models;
+      }
+    }
+    this.catalogExpiresAt = Date.now() + 60_000;
   }
 
   public selectModel(provider?: string, model?: string, effort?: string, persist = true, manual = false): ModelSelectionResult {

@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { Clock, ShieldCheck } from "lucide-react";
+import { Clock, ShieldCheck, Zap } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
+import { updatePrefs } from "@/lib/prefs";
 import { Button } from "@/components/ui/button";
 import { SkillProposalApproval } from "./SkillProposalApproval";
 
@@ -50,6 +51,73 @@ function GenericApprovalView({
   );
 }
 
+function ApprovalActionButtons({
+  submitting,
+  expired,
+  onDecide,
+}: {
+  readonly submitting: boolean;
+  readonly expired: boolean;
+  readonly onDecide: (decision: "accept" | "reject") => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="mt-3 flex shrink-0 items-center justify-between gap-2 border-t border-border/40 pt-3">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={submitting || expired}
+        onClick={() => {
+          updatePrefs({ approvalMode: "always_allow" });
+          onDecide("accept");
+        }}
+        className="text-xs font-medium text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/10 hover:text-[var(--brand-viper)]"
+        title={t.approval.modeAlwaysAllowDesc}
+      >
+        <Zap className="mr-1.5 size-3.5" />
+        {t.approval.alwaysAllow}
+      </Button>
+      <div className="flex items-center gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={submitting || expired} onClick={() => onDecide("reject")}>
+          {t.approval.reject}
+        </Button>
+        <Button type="button" size="sm" disabled={submitting || expired} onClick={() => onDecide("accept")}>
+          {t.approval.accept}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function SkillProposalCard({
+  approval,
+  submitting,
+  expired,
+  onDecide,
+}: {
+  readonly approval: NonNullable<ReturnType<typeof useChat>["state"]["approval"]>;
+  readonly submitting: boolean;
+  readonly expired: boolean;
+  readonly onDecide: (d: "accept" | "reject") => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div role="alert" className="flex max-h-[min(38rem,75vh)] flex-col rounded-2xl border border-border bg-background p-4 shadow-md">
+      <div className="flex shrink-0 items-start justify-between gap-3 mb-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <ShieldCheck className="size-4 shrink-0 text-[var(--brand-viper)]" />
+          <span className="text-sm font-semibold">{t.approval.title}</span>
+        </div>
+        {approval.expiresAt ? <Countdown expiresAt={approval.expiresAt} expired={expired} /> : null}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+        <SkillProposalApproval args={approval.arguments} onDecide={onDecide} submitting={submitting} expired={expired} />
+      </div>
+    </div>
+  );
+}
+
 /** A write action waiting for the user's decision. Every argument is shown in full; buttons lock once expired. */
 export function ApprovalCard() {
   const { state, driver } = useChat();
@@ -67,20 +135,7 @@ export function ApprovalCard() {
   };
 
   if (approval.toolName === "skill_propose" || approval.toolTitle === "skill_propose") {
-    return (
-      <div role="alert" className="flex max-h-[min(38rem,75vh)] flex-col rounded-2xl border border-border bg-background p-4 shadow-md">
-        <div className="flex shrink-0 items-start justify-between gap-3 mb-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <ShieldCheck className="size-4 shrink-0 text-[var(--brand-viper)]" />
-            <span className="text-sm font-semibold">{t.approval.title}</span>
-          </div>
-          {approval.expiresAt ? <Countdown expiresAt={approval.expiresAt} expired={expired} /> : null}
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-          <SkillProposalApproval args={approval.arguments} onDecide={(d) => void decide(d)} submitting={submitting} expired={expired} />
-        </div>
-      </div>
-    );
+    return <SkillProposalCard approval={approval} submitting={submitting} expired={expired} onDecide={(d) => void decide(d)} />;
   }
 
   const entries = Object.entries(approval.arguments);
@@ -100,14 +155,7 @@ export function ApprovalCard() {
         <GenericApprovalView summary={approval.summary} entries={entries} args={approval.arguments} />
       </div>
 
-      <div className="mt-3 flex shrink-0 justify-end gap-2 border-t border-border/40 pt-3">
-        <Button type="button" variant="outline" size="sm" disabled={submitting || expired} onClick={() => void decide("reject")}>
-          {t.approval.reject}
-        </Button>
-        <Button type="button" size="sm" disabled={submitting || expired} onClick={() => void decide("accept")}>
-          {t.approval.accept}
-        </Button>
-      </div>
+      <ApprovalActionButtons submitting={submitting} expired={expired} onDecide={(d) => void decide(d)} />
     </div>
   );
 }

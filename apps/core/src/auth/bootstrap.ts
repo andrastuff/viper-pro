@@ -1,4 +1,4 @@
-import os from "node:os";
+ import os from "node:os";
 import type { FastifyInstance } from "fastify";
 import type { AppConfig } from "../config/env.js";
 import type { DynamicModelManager } from "../models/dynamic.js";
@@ -10,6 +10,7 @@ import { SetupCodes } from "./setup-code.js";
 import type { AuthStore } from "./store.js";
 import { createTelegramChannel } from "../channels/telegram/index.js";
 import { GoogleCredentials } from "../integrations/google/credentials.js";
+import { registerClaudeRoutes } from "../integrations/claude/routes.js";
 
 /**
  * Account start-up (PLAN-AUTH-ONBOARDING): load model keys saved by the wizard before the model binding is created,
@@ -33,6 +34,7 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
       registerAuthRoutes(app, { store: accounts, box, codes, limiter, models, setupCode,
         python: config.workspacePython.enabled, database: config.database.driver, codeRequired, suggestedName: osUserName(), google, onGoogleChanged });
       telegram.register(app);
+      registerClaudeRoutes(app, { store: accounts, workspaceRoot: config.workspaceRoot, models });
     },
   };
 }

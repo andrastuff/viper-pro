@@ -37,7 +37,7 @@ export function HistoryList({ onSelect, onActiveDeleted, enabled = true }: Histo
   };
 
   if (list === null) return <HistorySkeleton />;
-  if (list.length === 0) return <p className="px-3 py-2 text-sm text-muted-foreground">{t.history.empty}</p>;
+  if (list.length === 0) return <p className="px-3 py-2 text-xs text-muted-foreground">{t.history.empty}</p>;
 
   const needle = query.trim().toLocaleLowerCase();
   const shown = needle === "" ? list : list.filter((item) => item.title.toLocaleLowerCase().includes(needle));
@@ -48,12 +48,12 @@ export function HistoryList({ onSelect, onActiveDeleted, enabled = true }: Histo
         <SearchBox value={query} onChange={setQuery} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-        <nav aria-label={t.history.title} className="flex flex-col gap-4">
-          {shown.length === 0 ? <p className="px-3 text-sm text-muted-foreground">{t.history.noResults}</p> : null}
+        <nav aria-label={t.history.title} className="flex flex-col gap-3.5">
+          {shown.length === 0 ? <p className="px-3 text-xs text-muted-foreground">{t.history.noResults}</p> : null}
           {groupConversations(shown, pinned).map((group) => (
             <section key={group.key} aria-label={labels[group.key]}>
-              <h3 className="px-3 pb-1 text-xs font-medium text-muted-foreground">{labels[group.key]}</h3>
-              <ul className="flex flex-col">
+              <h3 className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground/75 uppercase">{labels[group.key]}</h3>
+              <ul className="flex flex-col gap-0.5">
                 {group.items.map((item) => (
                   <HistoryRow key={item.id} item={item} active={item.id === state.conversationId} pinned={pinned.includes(item.id)}
                     onSelect={() => onSelect(item.id)} onDelete={() => setDeleting(item)}
@@ -89,7 +89,7 @@ function SearchBox({ value, onChange }: { readonly value: string; readonly onCha
       role="search"
       onSubmit={(event) => event.preventDefault()}
       autoComplete="off"
-      className="flex items-center gap-2 rounded-lg border border-border/80 bg-background px-2.5 shadow-2xs transition-all focus-within:border-[var(--brand-viper)]/60 focus-within:ring-2 focus-within:ring-[var(--brand-viper)]/20"
+      className="flex items-center gap-2 rounded-xl border border-border/70 bg-background/70 px-2.5 shadow-2xs transition-all focus-within:border-[var(--brand-viper)]/60 focus-within:bg-background focus-within:ring-2 focus-within:ring-[var(--brand-viper)]/15"
     >
       <Search className="size-3.5 shrink-0 text-muted-foreground" />
       <label htmlFor="history-search-input" className="sr-only">{t.history.search}</label>
@@ -135,10 +135,10 @@ function HistoryRow({ item, active, pinned, onSelect, onDelete, onRename }: {
     return <RenameRow title={item.title} onDone={(title) => { setEditing(false); if (title && title !== item.title) onRename(title); }} />;
   }
   return (
-    <li className={cn("group relative flex items-center rounded-lg", active ? "bg-accent" : "hover:bg-accent/60")}>
+    <li className={cn("group relative flex items-center rounded-xl transition-colors",
+      active ? "bg-accent/90 text-accent-foreground font-medium shadow-2xs before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-1 before:rounded-full before:bg-[var(--brand-viper)]" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground")}>
       <button type="button" onClick={onSelect} aria-current={active ? "page" : undefined}
-        className="min-w-0 flex-1 overflow-hidden rounded-lg py-2 pl-3 pr-2 text-left text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        {/* Fade instead of an ellipsis: "…" next to the "⋯" button read as one control. The fade widens where the button sits. */}
+        className={cn("min-w-0 flex-1 overflow-hidden rounded-xl py-1.5 pr-2 text-left text-[13.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? "pl-4" : "pl-3")}>
         <span className={cn("block whitespace-nowrap", active ? FADE_ACTIVE : FADE_IDLE)}>
           {item.title}
         </span>
@@ -148,7 +148,7 @@ function HistoryRow({ item, active, pinned, onSelect, onDelete, onRename }: {
           <button ref={ref} type="button" onClick={toggle} aria-label={`${t.history.options}: ${item.title}`} {...aria}
             className={cn("flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground hover:shadow-xs",
               "focus-visible:opacity-100 group-hover:opacity-100", open || active ? "opacity-100" : "opacity-0")}>
-            <MoreHorizontal className="size-4" />
+            <MoreHorizontal className="size-3.5" />
           </button>
         )}>
         <MenuItem icon={<Pencil />} onSelect={() => setEditing(true)}>{t.history.rename}</MenuItem>
@@ -171,7 +171,7 @@ function RenameRow({ title, onDone }: { readonly title: string; readonly onDone:
     onDone(result === null ? null : result.trim());
   };
   return (
-    <li className="rounded-lg bg-accent px-1.5 py-1">
+    <li className="rounded-xl bg-accent px-1.5 py-1">
       <input autoFocus value={value} maxLength={200} aria-label={t.history.rename}
         onChange={(event) => setValue(event.target.value)}
         onFocus={(event) => event.currentTarget.select()}
@@ -180,7 +180,7 @@ function RenameRow({ title, onDone }: { readonly title: string; readonly onDone:
           if (event.key === "Enter") { event.preventDefault(); finish(value); }
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finish(null); }
         }}
-        className="h-8 w-full rounded-md border border-ring/60 bg-background px-2 text-sm outline-none" />
+        className="h-7.5 w-full rounded-lg border border-ring/60 bg-background px-2 text-xs outline-none" />
     </li>
   );
 }

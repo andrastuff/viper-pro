@@ -11,7 +11,7 @@ import path from "node:path";
  * PNG (~350 KB as base64) broke that insert, the run crashed and was recovered as "no confirmed outcome", so every
  * real screenshot failed. The PNG stays the user's file (download / chat preview).
  */
-const SCREENSHOT_TOOLS = new Set(["browser_screenshot", "browser_session_screenshot"]);
+const SCREENSHOT_TOOLS = new Set(["browser_screenshot", "browser_session_screenshot", "computer_use"]);
 /** Raw bytes; base64 grows ~4/3: 150 KB -> ~200 KB, under the 256 KB row limit with room for the text parts. */
 export const MAX_ATTACHED_IMAGE_BYTES = 150_000;
 

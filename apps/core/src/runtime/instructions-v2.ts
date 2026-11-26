@@ -99,7 +99,7 @@ export function promptVersion(env: NodeJS.ProcessEnv = process.env): "v1" | "v2"
  * last user messages of the conversation and from the tools this run already called (so a resumed run keeps them).
  */
 export function promptMessagesV2(checkpoint: { readonly history: readonly HistoryMessage[]; readonly runMessageIds: readonly string[] },
-  autonomy?: AutonomyLevel, activeModel?: ActiveModelIdentity, subAgents?: PromptContext["subAgents"]) {
+  autonomy?: AutonomyLevel, activeModel?: ActiveModelIdentity, subAgents?: PromptContext["subAgents"], liveStatus?: string) {
   const userText = checkpoint.history.filter(message => message.role === "user").slice(-3)
     .map(message => message.content.flatMap(block => block.type === "text" && block.text ? [block.text] : []).join("\n"));
   const run = new Set(checkpoint.runMessageIds);
@@ -108,6 +108,7 @@ export function promptMessagesV2(checkpoint: { readonly history: readonly Histor
     ...(subAgents ? { subAgents } : {}) });
   return [
     { id: "viper-pro-instructions", role: "system" as const, content: [{ type: "text" as const, text: prompt.system }] },
-    { id: "viper-pro-run-context", role: "system" as const, content: [{ type: "text" as const, text: prompt.dynamic }] },
+    { id: "viper-pro-run-context", role: "system" as const, content: [{ type: "text" as const, text: liveStatus ? `${prompt.dynamic}
+${liveStatus}` : prompt.dynamic }] },
   ];
 }

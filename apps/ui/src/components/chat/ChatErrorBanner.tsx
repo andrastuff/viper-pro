@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { CircleAlert, FileQuestion, Loader2, RotateCcw, WifiOff, X } from "lucide-react";
+import { CircleAlert, FileQuestion, Loader2, RotateCcw, WifiOff, X, MessageSquarePlus, StopCircle } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import type { ChatError } from "@/lib/chat/types";
 import { cn } from "@/lib/utils";
+import { fillComposer } from "./Composer";
 
 type Tone = "warning" | "danger" | "neutral";
 
@@ -18,14 +19,12 @@ const TONES: Readonly<Record<Tone, { readonly bar: string; readonly icon: string
 function presentation(error: ChatError, titles: ReturnType<typeof useI18n>["t"]["error"]) {
   if (error.kind === "network") return { tone: "warning" as const, title: titles.network, Icon: WifiOff };
   if (error.kind === "not_found") return { tone: "neutral" as const, title: titles.notFound, Icon: FileQuestion };
-  if (error.kind === "provider") return { tone: "danger" as const, title: titles.provider, Icon: CircleAlert };
+  if (error.kind === "provider") return { tone: "danger" as const, title: "Proses Terhenti / Kendala", Icon: CircleAlert };
   return { tone: "danger" as const, title: titles.title, Icon: CircleAlert };
 }
 
 /**
- * Status above the composer: an automatic reconnect in progress (not an error: the run keeps going on the server), or
- * the current error with a title per kind. "Try again" re-sends the last message only where that makes sense
- * (`retryable !== false`, a run that failed before answering), removing the failed attempt first.
+ * Active status card above the composer: replaces passive stoppage with interactive decision options.
  */
 export function ChatErrorBanner() {
   const { state } = useChat();
@@ -46,24 +45,76 @@ function ReconnectingNotice() {
   );
 }
 
+function RecoveryActions({ canRetry, onRetry, onGuide, onDismiss }: {
+  readonly canRetry: boolean;
+  readonly onRetry: () => void;
+  readonly onGuide: () => void;
+  readonly onDismiss: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-border/60 pt-2">
+      {canRetry ? (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="flex h-7 items-center gap-1.5 rounded-lg bg-foreground px-3 text-xs font-medium text-background transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <RotateCcw aria-hidden className="size-3.5" />
+          <span>{t.error.retry}</span>
+        </button>
+      ) : null}
+      <button
+        type="button"
+        onClick={onGuide}
+        className="flex h-7 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <MessageSquarePlus aria-hidden className="size-3.5 text-muted-foreground" />
+        <span>Ubah Arahan</span>
+      </button>
+      <button
+        type="button"
+        onClick={onDismiss}
+        className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs font-normal text-muted-foreground transition hover:bg-muted hover:text-foreground"
+      >
+        <StopCircle aria-hidden className="size-3.5" />
+        <span>Hentikan</span>
+      </button>
+    </div>
+  );
+}
+
 function ErrorNotice({ error, onDismiss }: { readonly error: ChatError; readonly onDismiss: () => void }) {
   const { state, driver } = useChat();
   const { t } = useI18n();
   const { tone, title, Icon } = presentation(error, t.error);
   const canRetry = error.retryable !== false && state.status === "failed" && state.messages.some((m) => m.role === "user");
+
+  const handleGuide = () => {
+    fillComposer("Coba gunakan cara lain: ");
+    onDismiss();
+  };
+
   return (
     <Shell tone={tone} role="alert">
-      <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", TONES[tone].icon)} />
-      <Body title={title} message={error.message} />
-      <div className="flex shrink-0 items-center gap-1">
-        {canRetry ? (
-          <button type="button" onClick={() => void driver.retry()}
-            className="flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
-            <RotateCcw aria-hidden className="size-3.5" />{t.error.retry}
-          </button>
-        ) : null}
-        <button type="button" onClick={onDismiss} aria-label={t.error.dismiss} title={t.error.dismiss}
-          className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      <div className="flex w-full items-start gap-3">
+        <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", TONES[tone].icon)} />
+        <div className="min-w-0 flex-1">
+          <Body title={title} message={error.message} />
+          <RecoveryActions
+            canRetry={canRetry}
+            onRetry={() => void driver.retry()}
+            onGuide={handleGuide}
+            onDismiss={onDismiss}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label={t.error.dismiss}
+          title={t.error.dismiss}
+          className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        >
           <X className="size-3.5" />
         </button>
       </div>
@@ -73,7 +124,7 @@ function ErrorNotice({ error, onDismiss }: { readonly error: ChatError; readonly
 
 function Shell({ tone, role, children }: { readonly tone: Tone; readonly role: "alert" | "status"; readonly children: React.ReactNode }) {
   return (
-    <div role={role} className="relative flex items-start gap-3 overflow-hidden rounded-xl border border-border bg-card py-2.5 pl-4 pr-2.5 shadow-xs">
+    <div role={role} className="relative flex flex-col overflow-hidden rounded-2xl border border-border bg-card p-3 shadow-xs">
       <span aria-hidden className={cn("absolute inset-y-0 left-0 w-1", TONES[tone].bar)} />
       {children}
     </div>
@@ -83,8 +134,11 @@ function Shell({ tone, role, children }: { readonly tone: Tone; readonly role: "
 function Body({ title, message }: { readonly title: string; readonly message: string }) {
   return (
     <div className="min-w-0 flex-1 text-[13px] leading-5">
-      <p className="font-medium text-foreground">{title}</p>
+      <p className="font-semibold text-foreground">{title}</p>
       <p className="break-words text-muted-foreground">{message}</p>
+      <p className="mt-1 text-[11px] text-muted-foreground/80">
+        Apakah Anda ingin melanjutkan dengan mencoba lagi, memberi arahan baru, atau menghentikan proses ini?
+      </p>
     </div>
   );
 }

@@ -41,6 +41,7 @@ export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoo
   readonly history?: ConversationHistoryReader;
   readonly workspaces?: WorkspaceResourcesPool; readonly workspaceContext?: Awaited<ReturnType<WorkspaceResourcesPool["resolve"]>>; readonly evolution?: EvolutionService;
   readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord; readonly claims?: WorkClaims;
+  readonly telegram?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
 function withImage(result: ReturnType<typeof formatted>, image: AttachedImage) {
   if (!image.blocks.length && !image.note) return result;
@@ -116,7 +117,6 @@ function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions)
   registerStatus(server, options);
   registerHistory(server, options);
   registerMcpReloadTool(server, options);
-  if (options.claims) registerClaimTools(server, options.claims);
 }
 function registerMcpReloadTool(server: McpServer, options: OsSuiteOptions) {
   server.registerTool("os_mcp_reload", {

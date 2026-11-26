@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import { hostError } from "../server/error-taxonomy.js";
 import { TOOL_TIMEOUT_MAX_MS } from "../config/limits.js";
@@ -8,7 +10,7 @@ import { toolFailure } from "../server/tool-errors.js";
 import { assertExecutionPolicy } from "../sandbox/policy.js";
 import { attachDownloads } from "../artifacts/links.js";
 import type { ArtifactPublisher } from "../artifacts/mcp.js";
-import { commitSkillProposal, dryRunSkillScript } from "./toolmaker.js";
+import { commitSkillProposal, dryRunSkillScript, patchSkill } from "./toolmaker.js";
 import { searchSkills } from "./search.js";
 
 const json = (data: Record<string, unknown>, isError = false) => ({ isError, structuredContent: data,
@@ -25,10 +27,17 @@ function registerCoreSkillTools(server: McpServer, engine: SkillEngine, requireD
         revision: item.revision, runtimes: item.runtimes, scriptCount: item.scriptCount })), hasMore: found.total > limit });
     } catch (error) { return toolFailure(error); }
   });
-  server.registerTool("skill_read", { description: "Read one skill SOP, revision and input schema before using skill_execute. Skills never grant permissions.",
-    inputSchema: z.object({ skill: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/) }).strict(), annotations: { readOnlyHint: true } }, async args => {
+  server.registerTool("skill_read", { description: "Read one skill SOP, revision and schema, or read a specific file inside the skill (e.g. references/guide.md).",
+    inputSchema: z.object({ skill: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/), file: z.string().max(128).optional() }).strict(),
+    annotations: { readOnlyHint: true } }, async args => {
     try {
       await engine.refresh(); const skill = await engine.getSkill(args.skill); if (!skill) return failure();
+      if (args.file) {
+        const filePath = path.resolve(skill.skillDir, path.normalize(args.file).replace(/\\/g, "/"));
+        if (!filePath.startsWith(skill.skillDir + path.sep)) throw new Error("Invalid file path");
+        const fileContent = await fs.readFile(filePath, "utf8");
+        return json({ skill: skill.metadata.name, file: args.file, content: utf8Prefix(fileContent, 16000) });
+      }
       return json({ name: skill.metadata.name, revision: skill.revision, instructions: utf8Prefix(skill.instructions, 16000),
         truncated: Buffer.byteLength(skill.instructions) > 16000, parameters: skill.metadata.parameters,
         scripts: skill.scripts.map(script => ({ name: script.name, path: script.relativePath, runtime: script.runtime })) });
@@ -80,6 +89,22 @@ function registerToolmakerTools(server: McpServer, engine: SkillEngine, requireD
       const res = await commitSkillProposal(engine.skillsDir, args, engine.loaderRef);
       if (onCommitted) await onCommitted().catch(() => {});
       return json({ kind: "skill_proposal_accepted_v1", ...res });
+    } catch (error) { return toolFailure(error); }
+  });
+  server.registerTool("skill_patch", { description: "Self-Improvement: Update an existing skill with new lessons learned (pitfalls, rules, procedure) or write a reference/script file (e.g. references/tabular-classification.md). Returns the self-improvement review notice.",
+    inputSchema: z.object({
+      skill: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
+      pitfall: z.string().max(2048).optional(),
+      rule: z.string().max(2048).optional(),
+      procedure: z.string().max(8192).optional(),
+      file: z.object({ path: z.string().max(128), content: z.string().max(65536) }).optional(),
+      explanation: z.string().max(1024).optional(),
+    }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: true } }, async args => {
+    try {
+      const res = await patchSkill(engine.skillsDir, args, engine.loaderRef);
+      if (onCommitted) await onCommitted().catch(() => {});
+      return json({ kind: "skill_patch_result_v1", ...res });
     } catch (error) { return toolFailure(error); }
   });
 }

@@ -17,6 +17,7 @@ export interface PairedChat { readonly id: number; readonly username: string | n
 export interface TelegramConnection {
   readonly botToken: string; readonly viperToken: string; readonly bot: BotInfo;
   readonly chat: PairedChat | null; readonly connectedAt: string;
+  readonly allowedUsers?: readonly number[];
 }
 type Store = Pick<AuthStore, "setting" | "saveSetting" | "issue" | "revokeApiToken">;
 
@@ -27,6 +28,15 @@ export class TelegramConnectionError extends Error {
 const PAIR_MS = 10 * 60_000;
 const key = { bot: (id: string) => `telegram.bot.${id}`, state: (id: string) => `telegram.state.${id}`, owner: (botId: number) => `telegram.botowner.${botId}`, accounts: "telegram.accounts" };
 export const INTERNAL_TOKEN_LABEL = "Telegram (otomatis)";
+
+function resolveUsers(allowed?: readonly number[], previous?: readonly number[]): readonly number[] | undefined {
+  if (allowed) return [...new Set(allowed)];
+  return previous ? [...previous] : undefined;
+}
+
+function resolveChat(previous: TelegramConnection | null, botId: number): PairedChat | null {
+  return previous?.bot.id === botId ? previous.chat : null;
+}
 
 export class TelegramConnections {
   private readonly codes = new Map<string, { accountId: string; expiresAt: number }>();
@@ -45,14 +55,17 @@ export class TelegramConnections {
   }
 
   /** Saves a verified bot for the account. Refuses a bot that another account already uses. */
-  async connect(accountId: string, botToken: string, bot: BotInfo): Promise<TelegramConnection> {
+  async connect(accountId: string, botToken: string, bot: BotInfo, allowedUsers?: readonly number[]): Promise<TelegramConnection> {
     const owner = await this.store.setting(key.owner(bot.id));
     if (owner && owner !== accountId) throw new TelegramConnectionError("TELEGRAM_BOT_IN_USE", "Bot ini sudah dipakai akun Viper lain. Buat bot baru di @BotFather.");
     const previous = await this.get(accountId);
     if (previous && previous.bot.id !== bot.id) await this.disconnect(accountId);
-    const viperToken = previous?.bot.id === bot.id ? previous.viperToken : (await this.store.issue(accountId, "api", INTERNAL_TOKEN_LABEL)).token;
-    const connection: TelegramConnection = { botToken, viperToken, bot, chat: previous?.bot.id === bot.id ? previous.chat : null,
-      connectedAt: new Date(this.now()).toISOString() };
+    const sameBot = previous?.bot.id === bot.id;
+    const viperToken = sameBot ? previous.viperToken : (await this.store.issue(accountId, "api", INTERNAL_TOKEN_LABEL)).token;
+    const users = resolveUsers(allowedUsers, previous?.allowedUsers);
+    const chat = resolveChat(previous, bot.id);
+    const connection: TelegramConnection = { botToken, viperToken, bot, chat,
+      ...(users ? { allowedUsers: users } : {}), connectedAt: new Date(this.now()).toISOString() };
     await this.write(accountId, connection);
     await this.store.saveSetting(key.owner(bot.id), accountId);
     await this.setListed(accountId, true);
@@ -72,12 +85,30 @@ export class TelegramConnections {
     for (const [code, entry] of this.codes) if (entry.accountId === accountId) this.codes.delete(code);
   }
 
-  async update(accountId: string, patch: Partial<Pick<TelegramConnection, "chat">>): Promise<TelegramConnection> {
+  async update(accountId: string, patch: Partial<Pick<TelegramConnection, "chat" | "allowedUsers">>): Promise<TelegramConnection> {
     const connection = await this.get(accountId);
     if (!connection) throw new TelegramConnectionError("TELEGRAM_NOT_CONNECTED", "Hubungkan bot Telegram dulu.");
     const next = { ...connection, ...patch };
     await this.write(accountId, next);
     return next;
+  }
+
+  async setAllowedUsers(accountId: string, userIds: readonly number[]): Promise<TelegramConnection> {
+    return this.update(accountId, { allowedUsers: [...new Set(userIds)] });
+  }
+
+  async addAllowedUsers(accountId: string, userIds: readonly number[]): Promise<TelegramConnection> {
+    const existing = (await this.get(accountId))?.allowedUsers ?? [];
+    return this.setAllowedUsers(accountId, [...existing, ...userIds]);
+  }
+
+  async removeAllowedUser(accountId: string, userId: number): Promise<TelegramConnection> {
+    const existing = (await this.get(accountId))?.allowedUsers ?? [];
+    return this.setAllowedUsers(accountId, existing.filter(id => id !== userId));
+  }
+
+  async pairChat(accountId: string, chatId: number, username?: string): Promise<TelegramConnection> {
+    return this.update(accountId, { chat: { id: chatId, username: username ?? null, pairedAt: new Date(this.now()).toISOString() } });
   }
 
   /** One-time code for the deep link t.me/<bot>?start=<code>; replaces earlier codes of the account. */

@@ -19,7 +19,7 @@ const size = (text) => ({ chars: text.length, tokens: Math.round(text.length / 3
 test('v2 keeps every tool and rule name v1 mentions (core + all topics)', () => {
   const v1 = createProInstructions('balanced', model);
   const all = [CORE_PROMPT, SUB_AGENT_GUIDANCE, ...PROMPT_TOPICS.map((topic) => topic.text)].join('\n');
-  const names = [...new Set(v1.match(/\b[a-z]+(?:_[a-z0-9]+)+\b/g))].filter((name) => !['sub_agent'].includes(name));
+  const names = [...new Set(v1.match(/\b[a-z]+(?:_[a-z0-9]+)+\b/g))].filter((name) => !['sub_agent', 'nama_file'].includes(name));
   const missing = names.filter((name) => !all.includes(name));
   assert.deepEqual(missing, [], `v1 names missing in v2: ${missing.join(', ')}`);
 });

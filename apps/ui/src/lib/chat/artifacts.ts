@@ -1,6 +1,8 @@
 import { extractFileDiff } from "./line-diff";
 import { extractTerminalData } from "./terminal";
 import { toolKind } from "./tool-views";
+import { extractMessageDownloads, fileTypeLabel, formatBytes } from "./downloads";
+import { extractScreenshotData } from "@/components/chat/tool-views/browser/types";
 import type { ChatMessage, ToolActivity } from "./types";
 
 export type ArtifactKind = "file" | "chart" | "job" | "image";
@@ -23,6 +25,13 @@ export interface ArtifactJobDetails {
   readonly messageId: string;
 }
 
+export interface ArtifactDownloadDetails {
+  readonly downloadUrl: string;
+  readonly mime: string;
+  readonly bytes: number;
+  readonly path: string;
+}
+
 export interface ArtifactItem {
   readonly id: string;
   readonly kind: ArtifactKind;
@@ -33,6 +42,7 @@ export interface ArtifactItem {
   readonly messageId: string;
   readonly fileDetails?: ArtifactFileDetails;
   readonly jobDetails?: ArtifactJobDetails;
+  readonly downloadDetails?: ArtifactDownloadDetails;
 }
 
 function extractCharts(message: ChatMessage): ArtifactItem[] {
@@ -89,14 +99,62 @@ function extractJobArtifact(tool: ToolActivity, messageId: string): ArtifactItem
   };
 }
 
-/** Extracts all unique artifacts (files, charts, jobs) generated across conversation messages. */
+function extractDownloadArtifacts(message: ChatMessage): ArtifactItem[] {
+  const downloads = extractMessageDownloads(message.tools);
+  const items: ArtifactItem[] = downloads.map((dl) => ({
+    id: `download-${dl.downloadUrl}`,
+    kind: dl.mime.startsWith("image/") ? "image" : "file",
+    title: dl.name,
+    subtitle: formatBytes(dl.bytes),
+    metadata: fileTypeLabel(dl.name),
+    toolId: dl.toolId,
+    messageId: message.id,
+    downloadDetails: {
+      downloadUrl: dl.downloadUrl,
+      mime: dl.mime,
+      bytes: dl.bytes,
+      path: dl.path,
+    },
+  }));
+
+  for (const tool of message.tools) {
+    const sc = extractScreenshotData(tool);
+    if (sc?.downloadUrl && !items.some((i) => i.downloadDetails?.downloadUrl === sc.downloadUrl)) {
+      const name = sc.path ? sc.path.split("/").pop() ?? "screenshot.png" : "screenshot.png";
+      items.push({
+        id: `screenshot-${sc.downloadUrl}`,
+        kind: "image",
+        title: name,
+        subtitle: sc.url.replace(/^https?:\/\//, "").slice(0, 32),
+        metadata: "PNG",
+        toolId: tool.id,
+        messageId: message.id,
+        downloadDetails: {
+          downloadUrl: sc.downloadUrl,
+          mime: "image/png",
+          bytes: 0,
+          path: sc.path,
+        },
+      });
+    }
+  }
+
+  return items;
+}
+
+/** Extracts all unique artifacts (files, downloads, charts, jobs) generated across conversation messages. */
 export function extractConversationArtifacts(messages: readonly ChatMessage[]): readonly ArtifactItem[] {
   const otherArtifacts: ArtifactItem[] = [];
   const filesByPath = new Map<string, ArtifactItem>();
+  const downloadsByUrl = new Map<string, ArtifactItem>();
 
   for (const message of messages) {
     if (message.role !== "assistant") continue;
     otherArtifacts.push(...extractCharts(message));
+
+    for (const dl of extractDownloadArtifacts(message)) {
+      if (dl.downloadDetails) downloadsByUrl.set(dl.downloadDetails.downloadUrl, dl);
+    }
 
     for (const tool of message.tools) {
       const kind = toolKind(tool.name);
@@ -109,5 +167,5 @@ export function extractConversationArtifacts(messages: readonly ChatMessage[]): 
     }
   }
 
-  return [...filesByPath.values(), ...otherArtifacts];
+  return [...downloadsByUrl.values(), ...filesByPath.values(), ...otherArtifacts];
 }

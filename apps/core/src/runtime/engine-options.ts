@@ -20,11 +20,14 @@ export interface EngineAdaptersOptions {
   readonly credentialForScope?: (scope: TrustedScope) => string;
   readonly activeModel?: () => { readonly provider: string; readonly model: string };
   readonly hub?: McpHub;
+  /** Live Telegram connection status for this user, added to the per-run part of the prompt. */
+  readonly getTelegramStatus?: (scope?: TrustedScope) => Promise<string | undefined>;
 }
-export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel, hub }: EngineAdaptersOptions) {
+export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel, hub, getTelegramStatus }: EngineAdaptersOptions) {
   const readOnly = new Set(OS_TOOLS_DEFINITIONS.filter(tool => tool.annotations?.readOnlyHint).map(tool => tool.name));
   readOnly.add("skill_list"); readOnly.add("skill_read"); readOnly.add("viper_status"); readOnly.add("os_mcp_reload");
   readOnly.add("python_environment_info"); readOnly.add("job_status"); readOnly.add("job_list");
+  readOnly.add("telegram_channel_status");
   for (const name of ["procedure_search", "procedure_read", "procedure_proposals", "procedure_outcome", "procedure_runs", "procedure_proposal_read"]) readOnly.add(name);
   for (const name of ["workspace_list", "progress_read", "progress_list", "evolution_list", "evolution_read"]) readOnly.add(name);
   for (const name of ["conversation_recent", "conversation_search", "conversation_read"]) readOnly.add(name);
@@ -52,16 +55,22 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
       ? (autoApprovedCheck(config, tool.definition.ref.name, call?.arguments) ? "execute"
         : decideProTool(config, readOnly, tool.definition.ref.name, call?.arguments['tool'], requestsRendering(call?.arguments)))
       : hub?.decide(tool) ?? "reject" },
-    instructions: async (_scope, checkpoint) => promptVersion() === "v2"
-      ? promptMessagesV2(checkpoint, config.autonomyLevel, activeModel?.(),
-        { enabled: subAgentsEnabled(), followParentModel: followParentByEnv() }).map(message => parseMessage(message))
-      : [parseMessage({ id: "viper-pro-instructions", role: "system",
-        content: [{ type: "text", text: createProInstructions(config.autonomyLevel, activeModel?.()) }] })],
+    instructions: async (scope, checkpoint) => {
+      const liveTelegram = getTelegramStatus ? await getTelegramStatus(scope).catch(() => undefined) : undefined;
+      if (promptVersion() !== "v2") return [parseMessage({ id: "viper-pro-instructions", role: "system",
+        content: [{ type: "text", text: createProInstructions(config.autonomyLevel, activeModel?.(), liveTelegram) }] })];
+      // Live status is per-run text: it goes in the second message so the first stays cacheable.
+      return promptMessagesV2(checkpoint, config.autonomyLevel, activeModel?.(),
+        { enabled: subAgentsEnabled(), followParentModel: followParentByEnv() }, liveTelegram).map(message => parseMessage(message));
+    },
     // Default for anything a model does not set; each run gets the window of the model it is pinned to (contextForModel).
     context: resolveModelContextBudget("", ""),
     contextForModel: ({ provider, model }) => resolveModelContextBudget(provider ?? "", model),
     onEvent: event => {
-      if (event.type === "run_stopped") console.log(JSON.stringify({ event: "pro_run_stopped", status: event.status, reason: event.reason }));
+      if (event.type === "run_stopped") {
+        const failure = "modelFailure" in event ? (event as { modelFailure?: unknown }).modelFailure : undefined;
+        console.log(JSON.stringify({ event: "pro_run_stopped", status: event.status, reason: event.reason, ...(failure ? { failure } : {}) }));
+      }
     },
   };
   return options;

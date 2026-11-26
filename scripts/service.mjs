@@ -9,12 +9,13 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, readEnv } from "./lib/launch.mjs";
+import { ROOT, paint, readEnv } from "./lib/launch.mjs";
 import { databaseDriver, migrateDatabase, requireDatabaseDriver } from "./lib/database-config.mjs";
 import { WINDOWS, alive, commandLine, inContainer, listeners, sleep, stopTree } from "./lib/service-process.mjs";
 import { PRODUCTION_PROCESS, ensureBuild, productionCommand } from "./lib/production.mjs";
 import { appMatches } from "./lib/process-match.mjs";
 import { requestRestart, runningSupervisor } from "./lib/supervisor-control.mjs";
+import { listModelsCli, setModelCli, showModelStatus } from "./lib/model-cli.mjs";
 
 const STATE_DIR = path.join(ROOT, ".viper", "state");
 const STATE = path.join(STATE_DIR, "service.json");
@@ -27,8 +28,10 @@ const APPS = {
 };
 
 const args = process.argv.slice(2);
-const command = args[0] ?? "status";
-const target = ["core", "ui", "all"].includes(args[1]) ? args[1] : "all";
+const isGateway = args[0] === "gateway";
+const command = isGateway ? (args[1] ?? "status") : (args[0] ?? "status");
+const targetArg = isGateway ? args[2] : args[1];
+const target = ["core", "ui", "all"].includes(targetArg) ? targetArg : "all";
 const dryRun = args.includes("--dry-run");
 // `--delay abc` used to become NaN: the restart then fired immediately (before the agent's reply was sent).
 const delayOption = option("--delay");
@@ -278,7 +281,66 @@ async function containerRestart() {
   child.unref();
 }
 
+function showHelp() {
+  console.log(`\n${paint.bold("Viper CLI")} - Service control, model setup, and gateway daemon\n
+${paint.bold("Usage:")} viper <command> [options]  (or ./viper <command>)\n
+${paint.bold("Commands:")}
+  ${paint.cyan("setup")}                      Run initial setup wizard / install dependencies
+  ${paint.cyan("gateway restart")} [target]   Restart background gateway services (core, ui, all)
+  ${paint.cyan("gateway status")}             Check health & running processes of gateway
+  ${paint.cyan("gateway start")} [target]     Start gateway in the background
+  ${paint.cyan("gateway stop")} [target]      Stop background gateway processes
+  ${paint.cyan("model")}                      Show active AI model configuration & status
+  ${paint.cyan("model list")} [provider]      List available models from provider API
+  ${paint.cyan("model set")} <prov> <mod>     Set active model and provider
+  ${paint.cyan("mcp")}                        Run Model Context Protocol (MCP) stdio server
+  ${paint.cyan("connect claude")}             Connect Viper Pro MCP tools to Claude Code
+  ${paint.cyan("status | start | stop | restart")} Direct service operations\n`);
+}
+
+async function runMcp() {
+  const child = spawn(process.execPath, [path.join(ROOT, "scripts", "mcp-stdio.mjs")], { stdio: "inherit" });
+  return new Promise((resolve) => child.on("exit", (code) => { if (code) process.exit(code); resolve(); }));
+}
+
+async function runConnectClaude() {
+  const mcpConfigPath = path.join(ROOT, ".mcp.json");
+  const mcpConfig = {
+    mcpServers: {
+      viper: {
+        command: "node",
+        args: ["scripts/mcp-stdio.mjs"]
+      }
+    }
+  };
+  fs.writeFileSync(mcpConfigPath, JSON.stringify(mcpConfig, null, 2) + "\n");
+  console.log(`\n${paint.bold("✓ Claude Code MCP Configuration connected successfully!")}`);
+  console.log(`File configured: ${paint.cyan(".mcp.json")}\n`);
+  console.log(`To use Viper Pro tools with Claude Code:`);
+  console.log(`  1. Run ${paint.cyan("claude")} in this directory — Claude Code will auto-discover Viper Pro tools.`);
+  console.log(`  2. Or register globally: ${paint.cyan(`claude mcp add viper node ${path.join(ROOT, "scripts", "mcp-stdio.mjs")}`)}`);
+  console.log(`  3. Verify with: ${paint.cyan("claude mcp list")}\n`);
+}
+
+async function runSetup() {
+  const child = spawn(process.execPath, [path.join(ROOT, "scripts", "setup.mjs"), ...args.slice(1)], { stdio: "inherit" });
+  return new Promise((resolve) => child.on("exit", (code) => { if (code) process.exit(code); resolve(); }));
+}
+
+async function runModel() {
+  const sub = isGateway ? args[2] : args[1];
+  const subArgs = isGateway ? args.slice(3) : args.slice(2);
+  if (sub === "list") return listModelsCli(subArgs[0], env);
+  if (sub === "set") return setModelCli(subArgs, env);
+  return showModelStatus(env);
+}
+
 async function main() {
+  if (["help", "--help", "-h"].includes(command)) return showHelp();
+  if (command === "setup") return runSetup();
+  if (command === "model") return runModel();
+  if (command === "mcp") return runMcp();
+  if (command === "connect") return runConnectClaude();
   // A restart delay is a promise to the caller (an agent that still has to send its reply): never run on NaN.
   if ((command === "restart" || command === "__worker") && !delayValid) {
     throw new Error(`--delay must be a number of seconds between 0 and 3600 (got "${delayOption}")`);
@@ -289,7 +351,7 @@ async function main() {
   if (command === "start") return start();
   if (command === "restart") return scheduleRestart();
   if (command === "__worker") return worker();
-  throw new Error(`unknown command "${command}". Use: status | start | stop | restart [core|ui|all] [--dry-run] [--delay seconds]`);
+  throw new Error(`unknown command "${command}". Run viper --help for available commands.`);
 }
 
 main().catch((error) => { log(`error: ${error.message}`); process.exit(1); });

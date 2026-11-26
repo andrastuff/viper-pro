@@ -91,6 +91,9 @@ export class AuthStore {
     return result.rows[0] ? account(result.rows[0]) : null;
   }
 
+  /** Same as byActor; name used by the Telegram channel. */
+  byActorId(actorId: string): Promise<Account | null> { return this.byActor(actorId); }
+
   async expiringSessions(actorId: string) {
     const now = this.now();
     const found = await this.pool.query(`SELECT count(*) AS count, min(c.expires_at) AS "nextExpiry"

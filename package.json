@@ -7,6 +7,8 @@
     "dev": "node scripts/dev.mjs",
     "start": "node scripts/start.mjs",
     "service": "node scripts/service.mjs",
+    "hermes": "node scripts/service.mjs",
+    "viper": "node scripts/service.mjs",
     "account": "npm --prefix apps/core run account --silent --",
     "install:all": "npm --prefix apps/core ci && npm --prefix apps/ui ci",
     "setup:python": "npm --prefix apps/core run setup:python",

@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 
 /** Per chat: the Viper conversation it continues, and automatic continues used since the last real request. */
 export interface ChatState { conversationId?: string; activeRunId?: string; autoContinues?: number }
@@ -27,7 +28,7 @@ export class GatewayStateStore implements StateStore {
 
   async save(state: GatewayState): Promise<void> {
     await fs.mkdir(path.dirname(this.file), { recursive: true });
-    const temp = `${this.file}.${process.pid}.tmp`;
+    const temp = `${this.file}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
     await fs.writeFile(temp, JSON.stringify(state, null, 2));
     await fs.rename(temp, this.file);
   }

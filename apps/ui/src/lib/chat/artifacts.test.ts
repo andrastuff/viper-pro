@@ -79,4 +79,46 @@ describe("extractConversationArtifacts", () => {
     expect(artifacts.some((a) => a.kind === "chart" && a.title === "Monthly Sales")).toBe(true);
     expect(artifacts.some((a) => a.kind === "job" && a.title === "Build App")).toBe(true);
   });
+
+  it("extracts downloadable files and screenshots", () => {
+    const messages: ChatMessage[] = [
+      {
+        id: "m1",
+        role: "assistant",
+        text: "Berikut filenya",
+        createdAt: 1,
+        streaming: false,
+        tools: [
+          {
+            id: "t_dl",
+            name: "artifact_publish",
+            title: "Publish",
+            status: "succeeded",
+            resultData: {
+              downloads: [
+                {
+                  name: "berita_detik.png",
+                  path: "output/berita_detik.png",
+                  mime: "image/png",
+                  bytes: 796672,
+                  downloadUrl: "/files/dl/123456789012345678901234567/berita_detik.png",
+                },
+                {
+                  name: "laporan.pdf",
+                  path: "output/laporan.pdf",
+                  mime: "application/pdf",
+                  bytes: 1048576,
+                  downloadUrl: "/files/dl/123456789012345678901234567/laporan.pdf",
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ];
+
+    const artifacts = extractConversationArtifacts(messages);
+    expect(artifacts.some((a) => a.title === "berita_detik.png" && a.kind === "image")).toBe(true);
+    expect(artifacts.some((a) => a.title === "laporan.pdf" && a.kind === "file")).toBe(true);
+  });
 });

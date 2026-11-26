@@ -44,14 +44,19 @@ export class BotSupervisor {
     const connection = await this.deps.connections.get(accountId);
     if (!connection) return;
     const chats = new Set<number>(connection.chat ? [connection.chat.id] : []);
+    const allowedUsers = new Set<number>(connection.allowedUsers ?? []);
     const gateway = await new TelegramGateway({
       api: this.deps.apiFor(connection.botToken), client: this.deps.clientFor(connection.viperToken),
-      store: this.deps.connections.stateStore(accountId), allowedChats: chats, maxAutoContinue: this.deps.maxAutoContinue,
+      store: this.deps.connections.stateStore(accountId), allowedChats: chats, allowedUsers,
+      maxAutoContinue: this.deps.maxAutoContinue,
       pair: (chatId, code, username) => this.pair(accountId, chats, chatId, code, username),
+      pairUser: (chatId, userId, username) => this.pairUser(accountId, chats, chatId, userId, username),
       ...(this.deps.follow ? { follow: this.deps.follow } : {}), log: event => this.log({ ...event, accountId }),
     }).init();
     const runner: Runner = { gateway, abort: new AbortController(), chats, status: { state: "running", lastError: null, lastActivityAt: null }, done: Promise.resolve() };
     runner.done = this.loop(accountId, runner);
+    // Register the `/` menu outside the polling loop so a Telegram hiccup cannot delay updates.
+    void runner.gateway.syncCommands();
     this.runners.set(accountId, runner);
   }
 
@@ -94,6 +99,12 @@ export class BotSupervisor {
     const paired = await this.deps.connections.pair(accountId, code, chatId, username);
     if (paired) chats.add(chatId);
     return paired;
+  }
+
+  private async pairUser(accountId: string, chats: Set<number>, chatId: number, _userId: number, username?: string) {
+    await this.deps.connections.pairChat(accountId, chatId, username);
+    chats.add(chatId);
+    return true;
   }
 
   private async loop(accountId: string, runner: Runner) {

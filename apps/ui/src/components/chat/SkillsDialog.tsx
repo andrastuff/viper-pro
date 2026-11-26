@@ -9,6 +9,7 @@ import type { SkillDetail, SkillSummary } from "@/lib/skills/types";
 import { InstalledSkillsTab } from "./skills/InstalledSkillsTab";
 import { SkillUploadTab } from "./skills/SkillUploadTab";
 import { SkillDetailModal } from "./skills/SkillDetailModal";
+import { ClaudeCodeModal } from "@/components/plugins/ClaudeCodePlugin";
 
 interface SkillsDialogProps {
   readonly open: boolean;
@@ -90,19 +91,13 @@ function useSkillsManager(open: boolean) {
   };
 }
 
-export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
-  const [tab, setTab] = React.useState<"installed" | "upload">("installed");
-  const [selectedSkill, setSelectedSkill] = React.useState<SkillDetail | null>(null);
+function useSkillActions(reload: () => void, setTab: (t: "installed" | "upload") => void) {
   const [uploading, setUploading] = React.useState(false);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
   const [uploadSuccess, setUploadSuccess] = React.useState<string | null>(null);
 
-  const { skills, loading, reload } = useSkillsManager(open);
-
   const handleUpload = async (content: string, name?: string) => {
-    setUploading(true);
-    setUploadError(null);
-    setUploadSuccess(null);
+    setUploading(true); setUploadError(null); setUploadSuccess(null);
     try {
       const res = await browserSkills().upload({ content, name });
       if (res.ok) {
@@ -110,22 +105,26 @@ export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
         reload();
         setTimeout(() => setTab("installed"), 1000);
       }
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Gagal memasang skill");
-    } finally {
-      setUploading(false);
-    }
+    } catch (err) { setUploadError(err instanceof Error ? err.message : "Gagal memasang skill"); }
+    finally { setUploading(false); }
   };
 
   const handleDelete = async (skill: SkillSummary) => {
     if (!window.confirm(`Hapus skill '${skill.name}'?`)) return;
-    try {
-      await browserSkills().delete(skill.name);
-      reload();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Gagal menghapus skill");
-    }
+    try { await browserSkills().delete(skill.name); reload(); }
+    catch (err) { alert(err instanceof Error ? err.message : "Gagal menghapus skill"); }
   };
+
+  return { uploading, uploadError, uploadSuccess, handleUpload, handleDelete };
+}
+
+export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
+  const [tab, setTab] = React.useState<"installed" | "upload">("installed");
+  const [selectedSkill, setSelectedSkill] = React.useState<SkillDetail | null>(null);
+  const [claudeOpen, setClaudeOpen] = React.useState(false);
+
+  const { skills, loading, reload } = useSkillsManager(open);
+  const { uploading, uploadError, uploadSuccess, handleUpload, handleDelete } = useSkillActions(reload, setTab);
 
   return (
     <>
@@ -140,6 +139,7 @@ export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
               onSelect={(s) => void browserSkills().get(s.name).then((res) => res.ok && setSelectedSkill(res.skill))}
               onRun={(s) => { onRunSkill(`Gunakan skill ${s.name} untuk: `); onClose(); }}
               onDelete={(s) => void handleDelete(s)}
+              onOpenClaudeCode={() => setClaudeOpen(true)}
             />
           ) : (
             <SkillUploadTab onUpload={handleUpload} uploading={uploading} error={uploadError} success={uploadSuccess} />
@@ -147,6 +147,7 @@ export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
         </div>
       </Modal>
       <SkillDetailModal skill={selectedSkill} onClose={() => setSelectedSkill(null)} onRun={(name) => { onRunSkill(`Gunakan skill ${name} untuk: `); onClose(); }} />
+      <ClaudeCodeModal open={claudeOpen} onClose={() => setClaudeOpen(false)} />
     </>
   );
 }

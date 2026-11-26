@@ -28,6 +28,8 @@ import { artifactSigner } from "../artifacts/links.js";
 import { registerArtifactRoute } from "../artifacts/route.js";
 import { SkillLoader } from "../skills/loader.js";
 import { registerSkillsRoutes } from "../skills/route.js";
+import { status as fetchTelegramStatus } from "../channels/telegram/routes.js";
+import { initClaudeIntegration } from "../integrations/claude/routes.js";
 import type { TrustedScope } from "viper-engine";
 import { upgradeSchema } from "./schema-upgrade.js";
 import { loadMcpHub } from "../integrations/mcp/config.js";
@@ -117,6 +119,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     const artifacts = artifactSigner(config.cursorSecret, config.fileLinkTtlMs);
     const fingerprint = await startupFingerprint(config);
     os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces, artifacts,
+      telegram: accountRuntime.telegram,
       ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
       ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}),
       hub, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,
@@ -125,6 +128,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
       ...historyOption(config, pool) });
     const osMcpUrl = os.url;
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);
+    await initClaudeIntegration(config.workspaceRoot);
     const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool));
     const models = resolveProModels(dependencies, modelManager, config.model, pool);
     const authenticate = createProAuthenticator(auth, pool, config.appId, osMcpUrl);
@@ -140,11 +144,30 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes,
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),
       engine: { ...createProEngineAdapters({ config, osMcpUrl, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope,
-        activeModel: () => { const c = modelManager.getCatalog().current; return { provider: c.provider, model: c.model }; }, hub }), ...models } });
+        activeModel: () => { const c = modelManager.getCatalog().current; return { provider: c.provider, model: c.model }; }, hub,
+        getTelegramStatus: scope => telegramLiveStatus(accounts, accountRuntime.telegram, scope) }), ...models } });
     channels = accountRuntime.telegram;
     void channels.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));
     void lock.lost.then(() => { process.exitCode = 1; return close(); }).catch(() => undefined);
     return { address: host.address, done: host.done, close };
   } catch (error) { await close().catch(() => undefined); throw error; }
+}
+
+function formatTelegramLiveStatus(res: NonNullable<Awaited<ReturnType<typeof fetchTelegramStatus>>>) {
+  if (!res.connected) return "Belum ada bot Telegram yang terhubung untuk akun ini.";
+  const state = res.paused ? "DIJEDA" : (res.state === "running" ? "AKTIF" : res.state.toUpperCase());
+  const chat = res.chat?.username ? `, paired dengan @${res.chat.username}` : "";
+  const users = res.allowedUsers.length ? res.allowedUsers.join(", ") : "semua (belum dibatasi)";
+  return `Bot Telegram @${res.bot.username} sedang ${state}${chat}. Allowed user IDs: ${users}.`;
+}
+
+async function telegramLiveStatus(accounts: AuthStore, telegram: Awaited<ReturnType<typeof prepareAccounts>>["telegram"], scope?: TrustedScope) {
+  if (!telegram) return undefined;
+  const owner = await accounts.owner();
+  const actor = scope?.actorId ? await accounts.byActorId(scope.actorId) : undefined;
+  const accountId = actor?.id ?? owner?.id;
+  if (!accountId) return undefined;
+  const res = await fetchTelegramStatus(telegram, accountId).catch(() => null);
+  return res ? formatTelegramLiveStatus(res) : undefined;
 }
 

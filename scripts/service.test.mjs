@@ -71,3 +71,13 @@ test("container detection matches core: marker files, overridable by VIPER_CONTA
   assert.equal(inContainer({ VIPER_CONTAINER: "false" }, () => true), false);
   assert.equal(inContainer({ VIPER_CONTAINER: "true" }, () => false), true);
 });
+
+test("setEnvLine updates existing keys or appends missing ones", async () => {
+  const { setEnvLine } = await import("./lib/model-cli.mjs");
+  const initial = "FOO=bar\nVIPER_MODEL_PROVIDER=anthropic\n";
+  const updated = setEnvLine(initial, "VIPER_MODEL_PROVIDER", "qwen");
+  assert.equal(updated, "FOO=bar\nVIPER_MODEL_PROVIDER=qwen\n");
+
+  const appended = setEnvLine(updated, "VIPER_MODEL_EFFORT", "high");
+  assert.match(appended, /VIPER_MODEL_EFFORT=high/);
+});

@@ -1,7 +1,7 @@
 import type { ApprovalView, EngineClientPort } from "viper-engine";
 import type { TelegramCallback, TelegramPort, TelegramUpdate } from "./api.js";
 import type { ChatState, GatewayState, StateStore } from "./state.js";
-import { approvalButtons, approvalText, chunks, HELP, parseCallback } from "./format.js";
+import { approvalButtons, approvalText, BOT_COMMANDS, chunks, HELP, parseCallback } from "./format.js";
 import { followRun, type FollowOptions } from "./runs.js";
 import { CONTINUE_TEXT, continueDecision } from "../continue.js";
 
@@ -12,8 +12,12 @@ export interface GatewayDeps {
   readonly store: StateStore;
   /** Only these chat ids may use Viper. Required: an empty list refuses everyone (a per-user bot starts empty). */
   readonly allowedChats: ReadonlySet<number>;
+  /** Hermes-style access control: only numeric Telegram User IDs in this set are permitted. */
+  readonly allowedUsers?: ReadonlySet<number>;
   /** Per-user bots: `/start <code>` from an unpaired private chat. Returns true when the chat is now paired. */
   readonly pair?: (chatId: number, code: string, username?: string) => Promise<boolean>;
+  /** Auto-pairing when user ID is in allowedUsers */
+  readonly pairUser?: (chatId: number, userId: number, username?: string) => Promise<boolean>;
   readonly maxAutoContinue: number;
   readonly follow?: FollowOptions;
   readonly log?: (event: Record<string, unknown>) => void;
@@ -58,14 +62,28 @@ export class TelegramGateway {
 
   async handle(update: TelegramUpdate) {
     if (update.callback_query) return this.onCallback(update.callback_query);
-    const msg = update.message;
-    if (!msg?.text) return;
+    if (update.message?.text) return this.onMessage(update.message, update.update_id);
+  }
+
+  private async onMessage(msg: NonNullable<TelegramUpdate["message"]>, updateId: number) {
     if (msg.chat.type !== undefined && msg.chat.type !== "private") return this.say(msg.chat.id, "Viper hanya melayani chat pribadi untuk saat ini.");
-    const text = msg.text.trim();
-    if (!this.deps.allowedChats.has(msg.chat.id)) return this.unpaired(msg.chat.id, text, msg.from?.username);
+    const text = msg.text!.trim(), fromId = msg.from?.id;
+    if (this.isUserForbidden(fromId)) return this.refuse(msg.chat.id, fromId);
+    if (!this.deps.allowedChats.has(msg.chat.id)) return this.unpaired(msg.chat.id, text, msg.from?.username, fromId);
     if (text.startsWith("/")) return this.command(msg.chat.id, text.split(/\s+/)[0]!.split("@")[0]!.toLowerCase());
     if (this.state.paused) return this.say(msg.chat.id, "⏸ Viper sedang dijeda (kill switch). Ketik /resume untuk mengaktifkan lagi.");
-    await this.start(msg.chat.id, text, `tg-${msg.chat.id}-${update.update_id}`, true);
+    await this.start(msg.chat.id, text, `tg-${msg.chat.id}-${updateId}`, true);
+  }
+
+  private isUserForbidden(fromId?: number): boolean {
+    const users = this.deps.allowedUsers;
+    return Boolean(users && users.size > 0 && (!fromId || !users.has(fromId)));
+  }
+
+  /** Registers the `/` autocomplete menu; failure must never stop polling. */
+  async syncCommands() {
+    try { await this.deps.api.setCommands?.(BOT_COMMANDS); }
+    catch (error) { this.log({ event: "telegram_set_commands_failed", error: message(error) }); }
   }
 
   private async command(chatId: number, name: string) {
@@ -144,15 +162,20 @@ export class TelegramGateway {
     }
   }
 
+  private isAuthorizedChat(chatId?: number, fromId?: number): boolean {
+    if (chatId === undefined || !this.deps.allowedChats.has(chatId)) return false;
+    return !this.isUserForbidden(fromId);
+  }
+
   /** The pending approval a button press may decide, or the reason it may not. */
   private callbackTarget(query: TelegramCallback): { chatId: number; decision: "accept" | "reject"; pending: PendingApproval } | string {
     const chatId = query.message?.chat.id;
-    if (chatId === undefined || !this.deps.allowedChats.has(chatId)) return "Akses ditolak.";
+    if (!this.isAuthorizedChat(chatId, query.from?.id)) return "Akses ditolak.";
     const parsed = parseCallback(query.data);
     const pending = parsed ? this.approvals.get(parsed.approvalId) : undefined;
     if (!parsed || !pending || pending.chatId !== chatId) return "Persetujuan ini tidak dikenal atau sudah kedaluwarsa. Buka UI.";
     if (this.state.paused) return "Viper sedang dijeda. Ketik /resume dulu.";
-    return { chatId, decision: parsed.decision, pending };
+    return { chatId: chatId!, decision: parsed.decision, pending };
   }
 
   private async onCallback(query: TelegramCallback) {
@@ -169,21 +192,33 @@ export class TelegramGateway {
     this.follow(chatId, pending.runId);
   }
 
-  /** Unknown chat: pair with a valid `/start <code>`, otherwise refuse without revealing anything about the owner. */
-  private async unpaired(chatId: number, text: string, username?: string) {
+  /** Unknown chat: pair with allowedUsers (Hermes security model) or valid `/start <code>`. */
+  private async unpaired(chatId: number, text: string, username?: string, fromId?: number) {
+    if (fromId && this.deps.allowedUsers?.has(fromId)) {
+      if (this.deps.pairUser) await this.deps.pairUser(chatId, fromId, username);
+      this.log({ event: "telegram_user_paired", chatId, fromId });
+      void this.syncCommands();
+      return this.say(chatId, `✅ Terhubung dengan Viper!\nHalo! User ID ${fromId} terverifikasi.\n\n${HELP}`);
+    }
     const code = /^\/start(?:@\w+)?\s+([A-Za-z0-9_-]{6,64})$/.exec(text)?.[1];
     if (code && this.deps.pair && await this.deps.pair(chatId, code, username)) {
       this.log({ event: "telegram_paired", chatId });
+      void this.syncCommands();
       return this.say(chatId, `✅ Terhubung dengan Viper.\n\n${HELP}`);
     }
-    return this.refuse(chatId);
+    return this.refuse(chatId, fromId);
   }
 
-  private async refuse(chatId: number) {
-    this.log({ event: "telegram_refused", chatId });
+  private async refuse(chatId: number, fromId?: number) {
+    const id = fromId ?? chatId;
+    this.log({ event: "telegram_refused", chatId, fromId: id });
+    if (this.deps.allowedUsers && this.deps.allowedUsers.size > 0) {
+      await this.say(chatId, `⛔ Akses ditolak. User ID Telegram Anda: ${id}.\nAkun Anda belum terdaftar di daftar pengguna yang diizinkan (allowed users).\nMinta pemilik bot untuk mengizinkan User ID ini di chat Viper.`);
+      return;
+    }
     await this.say(chatId, this.deps.pair
       ? "Chat ini belum terhubung. Buka Viper → Pengaturan → Plugins → Telegram, lalu tekan \"Buka di Telegram\"."
-      : `Akses ditolak. Chat ID Anda: ${chatId}. Minta pemilik Viper menambahkannya ke VIPER_TELEGRAM_ALLOWED_CHAT_IDS.`);
+      : `Akses ditolak. Chat ID Anda: ${chatId}. Minta pemilik Viper menambahkannya ke VIPER_TELEGRAM_ALLOWED_USERS.`);
   }
 
   private async cancelAll() {

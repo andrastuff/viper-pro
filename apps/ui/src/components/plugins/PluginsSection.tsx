@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 import { GoogleDialog } from "./GoogleDialog";
 import { pluginLabels, SERVICE_ICONS } from "./plugin-labels";
 import { TelegramPlugin } from "./TelegramPlugin";
+import { ClaudeCodePlugin } from "./ClaudeCodePlugin";
+import { HermesPlugins } from "./HermesPlugins";
 
 function PluginContent({ status, l, onOpen }: {
   readonly status: GoogleStatus | null | "failed";
@@ -82,6 +84,8 @@ export function PluginsSection({ hideCardWrapper = false }: { readonly hideCardW
       <ConfirmModal open={confirming} onClose={() => setConfirming(false)} onConfirm={() => void disconnect()} title={l.disconnect}
         description={l.googleGroupDesc} confirmLabel={l.disconnect} cancelLabel={l.cancel} />
       <TelegramPlugin />
+      <ClaudeCodePlugin />
+      <HermesPlugins />
     </>
   );
 
@@ -105,7 +109,7 @@ function ServiceCard({ service, connected, onOpen }: { readonly service: GoogleS
     <li>
       <button type="button" onClick={onOpen} aria-label={`${name}: ${connected ? l.manage : l.add}`}
         className="group flex w-full items-center gap-3 rounded-2xl border border-border/70 p-3 text-left transition-colors hover:border-input hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15">
-        <span aria-hidden className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", tint)}><Icon className="size-5" /></span>
+        <span aria-hidden className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", tint)}><Icon className="size-6 shrink-0" /></span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold">{name}</span>
           <span className="block truncate text-xs text-muted-foreground">{connected ? l.connected : description}</span>

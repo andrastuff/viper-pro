@@ -1,5 +1,5 @@
 import type { ApprovalView, ContentBlock } from "viper-engine";
-import type { InlineButton } from "./api.js";
+import type { BotCommand, InlineButton } from "./api.js";
 
 const LIMIT = 4000; // Telegram allows 4096 characters per message
 const SECRET_KEY = /pass(word)?|secret|token|api[_-]?key|authorization|cookie/i;
@@ -43,6 +43,15 @@ export function parseCallback(data: string | undefined): { decision: "accept" | 
   const match = /^(ok|no):([A-Za-z0-9_-]{1,60})$/.exec(data ?? "");
   return match ? { decision: match[1] === "ok" ? "accept" : "reject", approvalId: match[2]! } : undefined;
 }
+
+export const BOT_COMMANDS: readonly BotCommand[] = [
+  { command: "new", description: "Mulai percakapan baru" },
+  { command: "status", description: "Status Viper saat ini" },
+  { command: "stop", description: "Hentikan pekerjaan dan jeda Viper" },
+  { command: "resume", description: "Aktifkan Viper lagi" },
+  { command: "id", description: "Tampilkan chat ID Anda" },
+  { command: "help", description: "Daftar perintah" },
+];
 
 export const HELP = [
   "Viper Pro di Telegram.",

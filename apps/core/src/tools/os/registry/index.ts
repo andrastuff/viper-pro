@@ -7,6 +7,7 @@ import { devTools } from "./dev.js";
 import { worktreeTools } from "./worktrees.js";
 import { browserTools } from "./browser.js";
 import { browserSessionTools } from "./browser-session.js";
+import { computerUseTools } from "./computer-use.js";
 import { workspacePath } from "../workspace.js";
 import { normalizeOsPath } from "../paths.js";
 import { assertGitWorkspace } from "../git.js";
@@ -20,6 +21,7 @@ interface DispatchOptions { workspaceRoot?: string; signal?: AbortSignal; requir
 export const OS_REGISTRY = [
   ...systemTools, ...fileTools, ...dockerTools, ...sandboxTools,
   ...devTools, ...worktreeTools, ...browserTools, ...browserSessionTools,
+  ...computerUseTools,
 ];
 /** Tools whose cwd must be confined to the workspace (defaults to the workspace root). */
 const CWD_TOOLS = new Set(["os_shell_exec", "os_docker_compose", "os_project_check", "os_git_status", "os_git_diff", "os_git_checkpoint", "os_git_rollback"]);

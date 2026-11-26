@@ -43,7 +43,7 @@ const ENDPOINTS: Record<Exclude<KeyProvider, "qwen">, (env: NodeJS.ProcessEnv) =
 };
 
 /** Checks the provider. Qwen uses a one-token request to verify the selected model as well as the key. */
-export async function verifyKey(provider: KeyProvider, key: string, env: NodeJS.ProcessEnv = process.env, fetcher: typeof fetch = fetch, model = "qwen-plus") {
+export async function verifyKey(provider: KeyProvider, key: string, env: NodeJS.ProcessEnv = process.env, fetcher: typeof fetch = fetch, model = "qwen3.8-flash") {
   try {
     const response = provider === "qwen" ? await probeQwen(key, model, env, fetcher) : await probeCatalog(provider, key, env, fetcher);
     if (response.ok && provider === "qwen") return await verifyQwenStream(response);

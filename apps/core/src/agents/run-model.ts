@@ -9,11 +9,12 @@ type Resolve<B> = (pinned?: Pinned, runId?: string) => B | Promise<B>;
 
 /**
  * Sub-agent model choice (PLAN-SUBAGENTS §8). A child run's first delivery has no pinned model: take the parent's
- * model, then resolve the profile's tier from the providers the account can call. The engine pins the result, so a
+ * model, then resolve the profile's tier from the providers the account can call (a light task on Opus gets Haiku).
+ * VIPER_SUB_AGENT_MODEL=parent keeps every sub-agent on the parent's model instead. The engine pins the result, so a
  * resumed child keeps it. Root runs and resumed runs pass through unchanged.
  */
 export function agentRunModel<B>(db: Queryable, resolve: Resolve<B & Pinned>, providers: () => readonly TierProvider[],
-  allowOtherProviders = false): Resolve<B & Pinned> {
+  allowOtherProviders = false, followParentModel = followParentByEnv()): Resolve<B & Pinned> {
   return async (pinned, runId) => {
     if (pinned || !runId) return resolve(pinned, runId);
     const row = (await db.query(`SELECT r.parent_run_id, r.agent_profile, l.metadata FROM viper_engine.runs r
@@ -21,10 +22,16 @@ export function agentRunModel<B>(db: Queryable, resolve: Resolve<B & Pinned>, pr
       { parent_run_id?: string | null; agent_profile?: string | null; metadata?: unknown } | undefined;
     if (!row?.parent_run_id) return resolve(undefined, runId);
     const parent = await resolve(undefined, row.parent_run_id);
+    if (followParentModel) return parent;
     const tier = childTier(allProfiles().find(profile => profile.name === row.agent_profile)?.tier ?? "parent", requestedTier(row.metadata));
     const choice = pickTierModel({ tier, parent: { provider: parent.provider, model: parent.model }, providers: providers(), allowOtherProviders });
     return choice.via === "parent" ? parent : resolve({ provider: choice.provider, model: choice.model });
   };
+}
+
+/** VIPER_SUB_AGENT_MODEL=parent: every sub-agent uses the parent's model (simplest cost picture, no tier routing). */
+export function followParentByEnv(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.VIPER_SUB_AGENT_MODEL?.trim().toLowerCase() === "parent";
 }
 
 /** The tier the parent asked for in agent_spawn (link metadata; JSON text on SQLite). */

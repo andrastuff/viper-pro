@@ -11,8 +11,8 @@ const ORDER: readonly AgentTier[] = ["fast", "balanced", "deep"];
 const PATTERNS: Readonly<Record<AgentTier, RegExp>> = {
   // Whole name segments only: "mini" must not match "gemini".
   fast: /haiku|flash|(^|[-_.])(mini|nano|lite|small)([-_.]|$)/i,
-  balanced: /sonnet|(^|[-_.])(pro|medium|turbo)([-_.]|$)/i,
-  deep: /opus|hydrogen|ultra|reason|(^|[-_.])(o\d|large)([-_.]|$)/i,
+  balanced: /sonnet|(^|[-_.])(pro|plus|medium|turbo)([-_.]|$)/i,
+  deep: /opus|hydrogen|ultra|reason|(^|[-_.])(o\d|max|large)([-_.]|$)/i,
 };
 
 export interface TierProvider {

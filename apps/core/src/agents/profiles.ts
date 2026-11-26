@@ -3,6 +3,8 @@ import type { AgentTier } from "./tiers.js";
 /**
  * Built-in sub-agent profiles (PLAN-SUBAGENTS §6.2). `tools` narrows the parent's tools by name; the engine never lets a
  * profile add a tool, and an approval-gated tool (shell) still asks the user. Read-only profiles are the P1 scope.
+ * Light profiles use a cheaper tier of the parent's provider; VIPER_SUB_AGENT_MODEL=parent makes every sub-agent use the
+ * parent's model instead (agents/run-model.ts).
  */
 export interface ProAgentProfile {
   readonly name: string;

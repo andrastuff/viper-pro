@@ -10,6 +10,7 @@ import { AuthStore } from "../auth/store.js";
 import { modelIdentity, userModelSelection } from "../models/user-selection.js";
 import { bearer } from "../auth/http.js";
 import { registerModelGuard } from "../auth/model-guard.js";
+import { registerModelManagementRoutes } from "../models/routes.js";
 
 type Pool = Parameters<typeof assertSchemaReady>[0];
 
@@ -24,6 +25,7 @@ export const PUBLIC_HOST_ROUTES = ["/health/live", "/health/ready"] as const;
 
 const selection = z.object({ provider: z.string().max(40).optional(), model: z.string().max(128).optional(),
   addModels: z.array(z.string().trim().min(1).max(128)).max(12).optional(),
+  removeModels: z.array(z.string().trim().min(1).max(128)).max(12).optional(),
   effort: z.enum(["low", "medium", "high"]).optional() }).strict();
 
 function registerRoutes(app: FastifyInstance, options: ProEngineHostOptions, preferences: ReturnType<typeof userModelSelection>, readiness: () => Promise<unknown>) {
@@ -64,6 +66,8 @@ function registerRoutes(app: FastifyInstance, options: ProEngineHostOptions, pre
     }
     return reply.code(200).send({ ok: true, current: result.current });
   });
+
+  registerModelManagementRoutes(app, modelManager, preferences, identity);
 }
 
 function queuedResolver(pool: Pool, resolve: NonNullable<ProEngineHostOptions["engine"]["resolveRunModel"]>) {

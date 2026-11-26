@@ -1,0 +1,90 @@
+{
+  "anthropic": [
+    {
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "description": "Penalaran mendalam untuk masalah kompleks & arsitektur"
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "description": "Keseimbangan terbaik performa cerdas, coding, dan kecepatan"
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "description": "Kecepatan tinggi, hemat token, dan efisien untuk tugas terarah"
+    },
+    {
+      "id": "claude-fable-5-2",
+      "name": "Claude Fable 5.2",
+      "description": "Model mutakhir untuk penulisan dan penalaran kreatif"
+    }
+  ],
+  "gemini": [
+    {
+      "id": "gemini-4-hydrogen",
+      "name": "Gemini 4 Hydrogen",
+      "description": "Model generasi Gemini 4 penalaran mutakhir"
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "name": "Gemini 3.8 Flash",
+      "description": "Respon kilat, multimodal generasi 3.8"
+    },
+    {
+      "id": "gemini-nano-banana-2.1",
+      "name": "Gemini Nano Banana 2.1",
+      "description": "Model multimodal visual responsif (perlu Google Cloud billing)"
+    },
+    {
+      "id": "gemini-3.1-flash-lite-image",
+      "name": "Gemini 3.1 Flash-Lite Image",
+      "description": "Model multimodal visual hemat kuota (perlu Google Cloud billing)"
+    }
+  ],
+  "openai": [
+    {
+      "id": "o1",
+      "name": "o1",
+      "description": "Penalaran matematika dan logika mendalam"
+    },
+    {
+      "id": "gpt-4o",
+      "name": "GPT-4o",
+      "description": "Model serbaguna untuk teks, penalaran, dan visi"
+    },
+    {
+      "id": "gpt-4o-mini",
+      "name": "GPT-4o Mini",
+      "description": "Cepat dan hemat biaya untuk tugas standar"
+    },
+    {
+      "id": "o3-mini",
+      "name": "o3-mini",
+      "description": "Penalaran STEM dan coding berkecepatan tinggi"
+    }
+  ],
+  "qwen": [
+    {
+      "id": "qwen-max",
+      "name": "Qwen Max",
+      "description": "Model flagship Qwen untuk tugas kompleks & penalaran mendalam"
+    },
+    {
+      "id": "qwen-plus",
+      "name": "Qwen Plus",
+      "description": "Model Qwen serbaguna dengan dukungan tool calling cerdas"
+    },
+    {
+      "id": "qwen3.8-flash",
+      "name": "Qwen 3.8 Flash",
+      "description": "Model Qwen generasi 3.8 berkecepatan tinggi dan hemat biaya"
+    },
+    {
+      "id": "deepseek-v4.1-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "description": "Model DeepSeek via DashScope untuk penalaran dan coding cepat"
+    }
+  ]
+}

@@ -1,8 +1,9 @@
 export const PROVIDERS = {
   anthropic: { modelEnv: "VIPER_MODEL", keyEnv: "ANTHROPIC_API_KEY", defaultModel: "claude-opus-5-5", customModel: false },
-  gemini: { modelEnv: "VIPER_GEMINI_MODEL", keyEnv: "GEMINI_API_KEY", defaultModel: "gemini-3.5-flash-lite", customModel: false },
+  gemini: { modelEnv: "VIPER_GEMINI_MODEL", keyEnv: "GEMINI_API_KEY", defaultModel: "gemini-3.8-flash", customModel: false },
+  // OpenAI-compatible endpoints and DashScope serve many model names beyond the curated list: keep them open.
   openai: { modelEnv: "VIPER_OPENAI_MODEL", keyEnv: "OPENAI_API_KEY", defaultModel: "gpt-4o", customModel: true },
-  qwen: { modelEnv: "VIPER_QWEN_MODEL", keyEnv: "DASHSCOPE_API_KEY", defaultModel: "qwen-plus", customModel: true },
+  qwen: { modelEnv: "VIPER_QWEN_MODEL", keyEnv: "DASHSCOPE_API_KEY", defaultModel: "qwen3.8-flash", customModel: true },
   ollama: { modelEnv: "VIPER_OLLAMA_MODEL", keyEnv: null, defaultModel: "qwen3:8b", customModel: true },
 } as const;
 

@@ -1,0 +1,66 @@
+/**
+ * Topic modules of the v2 system prompt (instructions-v2.ts). A topic is included when its words appear in the recent
+ * user messages or when the run already used one of its tools. Texts are v1's rules, grouped; keep each one complete on
+ * its own, because a topic is either fully present or absent.
+ */
+export interface PromptTopic {
+  readonly id: string;
+  readonly words: RegExp;
+  readonly tools: readonly string[];
+  readonly text: string;
+}
+
+export const PROMPT_TOPICS: readonly PromptTopic[] = Object.freeze([
+  { id: "python", tools: ["python_"],
+    words: /python|\bdata\b|csv|excel|xlsx|analis|statisti|pandas|numpy|notebook|kernel|grafik|chart|plot|visuali|hitung|kalkul|script|skrip/i,
+    text: `PYTHON: periksa python_environment_info (tanpa project untuk menemukan environment yang bisa dipakai ulang), lalu python_environment_prepare dengan project ID stabil. Environment project persisten dan terpisah dari .venv aplikasi; jangan instal global, --user, atau ke .venv Viper. Patuhi installPolicy; jika disabled jangan mengakali dengan shell.
+Gunakan python_execute dengan revision environment yang dikembalikan. Kode kecil boleh inline; pekerjaan panjang tulis sebagai modul .py di workspace dan jalankan dengan expectedSha256. kernelId melanjutkan variabel; eksekusi file tanpa kernelId sekali pakai (keepKernel=true bila masih perlu). Kernel bisa hilang setelah idle/timeout/restart: simpan hasil penting ke workspace.
+KERNEL_UNAVAILABLE = kernel hilang, ulangi tanpa kernelId dengan revision sama. KERNEL_LIMIT_REACHED = slot penuh, pakai ulang kernelId atau tutup kernel. Tutup kernel setelah selesai. Jika kode gagal, baca traceback lalu perbaiki; bangun program besar bertahap lewat file tools.` },
+  { id: "media", tools: ["artifact_"],
+    words: /grafik|chart|plot|video|gambar|image|foto|animasi|audio|unduh|download|pdf|laporan|report|artefak|slide|presentasi|dokumen/i,
+    text: `MEDIA & FILE: grafik pakai skill python-data-plotter bila cocok atau managed Python; UI merender typed charts yang valid, jangan menyalin payload grafik atau membuat URL localhost. Media lain: periksa skill/runtime yang tersedia dan laporkan hanya artefak yang benar-benar dihasilkan; jangan memaksakan video slideshow untuk animasi karakter.
+File untuk diunduh: simpan di output/ workspace. Hasil skill berisi downloadUrl; file lain panggil artifact_publish. UI menampilkan lampiran unduhan; di jawaban sebut nama file saja, jangan tulis downloadUrl sebagai tautan, path lokal, atau URL karangan.` },
+  { id: "code", tools: ["os_file_edit", "os_file_write", "os_git_", "os_project_check"],
+    words: /\bkode\b|\bcode\b|\bbug|error|perbaiki|\bfix|refactor|\btest|\btes\b|commit|\bgit\b|repo|build|typecheck|lint|fungsi|function|file\b|edit|ubah/i,
+    text: `KODE: os_file_edit dengan target unik dan expectedSha256; gabungkan beberapa perubahan satu file ke edits[] dan rantaikan sha256 tanpa membaca ulang. Alur aman: os_git_checkpoint sebelum perubahan berisiko, edit, lalu os_project_check (typecheck dan test terkait); jika gagal perbaiki dari diagnostics, bila tak bisa os_git_rollback dengan dryRun dulu.
+Eksperimen berisiko: os_git_worktree_create, kerjakan di cwd yang dikembalikan, periksa os_git_worktree_diff dan os_project_check. Worktree tidak menyalin node_modules/venv; jangan merge otomatis. Rollback worktree diawali dryRun.` },
+  { id: "process", tools: ["os_process_", "os_system_", "os_net_", "os_service_"],
+    words: /proses|process|\bram\b|\bcpu\b|memori|memory usage|zombie|\bkill\b|hang|not responding|\bport\b|\bpid\b|lambat|berat/i,
+    text: `PROSES: os_info untuk platform, os_process_list untuk inspeksi (bukan shell berulang). RAM tinggi, banyak proses node, parent hilang, dan Not Responding bukan bukti zombie. Identifikasi PID, waktu mulai, dan fungsinya sebelum mengusulkan penghentian; perubahan memerlukan persetujuan.` },
+  { id: "skills", tools: ["skill_", "os_mcp_reload", "tool_learning"],
+    words: /skill|toolmaker|otomasi|automasi|otomatis|plugin|\bmcp\b|berulang|rutin|tool baru/i,
+    text: `SKILL: skill_list lalu skill_read; ikuti schema dan revision persis pada skill_execute. Skill adalah resep opsional, bukan batas kemampuan; kegagalan skill tidak berarti tugas mustahil.
+TOOLMAKER: untuk otomasi kompleks atau berulang, susun skill baru dengan skill_propose (uji dulu dengan skill_dryrun); pemasangan memerlukan persetujuan. Jika helper Python yang sama dipakai berulang, panggil tool_learning_candidates; jangan memasang tanpa review. Skill/plugin baru dari pengguna: os_mcp_reload.` },
+  { id: "procedures", tools: ["procedure_"],
+    words: /resep|prosedur|procedure|seperti (sebelumnya|kemarin|biasa)|cara yang sama|feedback/i,
+    text: `PROSEDUR: untuk tugas serupa pengalaman sebelumnya, procedure_search lalu procedure_read; resep adalah referensi, bukan otoritas. Setelah hasil dikonfirmasi pengguna: procedure_runs menemukan bukti, procedure_outcome membaca revision feedback, procedure_feedback merekam pesan user, procedure_propose menyusun resep; procedure_review butuh pesan user baru dengan teks persis dan approval. Jangan mengarang bukti atau menjadikan proposal skill otomatis.` },
+  { id: "jobs", tools: ["job_"],
+    words: /\bjob\b|latar|background|lama|long[- ]running|pantau|monitor|progres|berjalan terus|antrian/i,
+    text: `JOB LATAR: proses panjang pakai job_start (kind=python atau shell) dan cetak baris "PROGRESS 40%" atau "120/600". Pantau dengan job_status (waitMs sampai 600000); saat melanjutkan sesi panggil job_list. job_cancel untuk menghentikan.` },
+  { id: "continue", tools: ["conversation_", "workspace_briefing", "progress_read"],
+    words: /^\s*(lanjut|lanjutkan|continue|terus)\b|kemarin|sebelumnya|obrolan|percakapan lain|riwayat|history|terakhir kali|sesi lalu/im,
+    text: `MELANJUTKAN: jika pengguna berkata "lanjut" tanpa konteks jelas, panggil python_environment_info tanpa project dan baca recentProgress; lanjutkan pekerjaan terbaru yang relevan, sebutkan kandidat bila ambigu. Untuk sesi baru yang melanjutkan pekerjaan, panggil workspace_briefing.
+Riwayat obrolan lain: conversation_recent atau conversation_search lalu conversation_read seperlunya (hanya milik pengguna ini). Sebutkan tanggalnya, perlakukan sebagai data lama, dan katakan jujur bila tidak ditemukan.` },
+  { id: "memory", tools: ["project_memory_"],
+    words: /ingat|catat|simpan keputusan|memory|memori proyek|pelajaran|keputusan/i,
+    text: `MEMORI PROYEK: project_memory_search hanya untuk catatan relevan, verifikasi fakta lama. Ajukan project_memory_save untuk keputusan atau pelajaran yang sudah diverifikasi; penyimpanan memerlukan persetujuan. Jangan dipanggil untuk sapaan.` },
+  { id: "workspace", tools: ["workspace_"],
+    words: /workspace|bersama|shared|anggota|member|tim\b|kolaborasi/i,
+    text: `WORKSPACE: tool biasa memakai workspace pribadi. workspace_list untuk proyek bersama dan workspace_tool {workspaceId,tool,input} per panggilan. Jangan membaca progres/file pengguna lain; viewer tidak boleh mengubah data.` },
+  { id: "evolution", tools: ["evolution_"],
+    words: /evolution|self[- ]?improv|perbaiki dirimu|tingkatkan dirimu|upgrade viper/i,
+    text: `EVOLUTION: self-improvement hanya lewat evolution_propose/prepare/evaluate/review bila tersedia untuk operator. Kandidat harus lolos evaluasi dan approval; approved bukan berarti deployed. Jangan hot-patch, merge, atau restart layanan otomatis.` },
+  { id: "service", tools: [],
+    words: /restart|mulai ulang|service|layanan|matikan viper|hidupkan|status viper|\.env\b|repack/i,
+    text: `LAYANAN: restart Viper hanya bila diminta pengguna: "node scripts/service.mjs restart --dry-run" dari root repo, lalu "node scripts/service.mjs restart" sebagai aksi TERAKHIR (jawab dulu; koneksi sesi terputus dan percakapan bisa dilanjutkan). Status: "node scripts/service.mjs status". Di container, start/stop dikelola Docker.
+Koordinasi agen: sebelum restart Pro, repack engine, edit .env, atau perubahan banyak file di repo bersama, panggil work_claims lalu work_claim (area "pro-restart"/"engine-repack"/"env" atau files); jika ada conflicts beri tahu pengguna dan jangan lanjut. Lepas klaim setelah selesai.` },
+  { id: "database", tools: [],
+    words: /postgres|psql|\bsql\b|database|basis data|tabel/i,
+    text: `POSTGRESQL: kolom nama tabel di pg_stat_user_tables adalah "relname" (bukan "tablename").` },
+  { id: "sandbox", tools: ["sandbox_"],
+    words: /docker|sandbox|container|kontainer|isolasi/i,
+    text: `SANDBOX: sandbox_info untuk kemampuan isolasi. Jika Docker diwajibkan dan tidak tersedia, laporkan hambatan; native bukan isolasi OS.` },
+  { id: "subagents", tools: ["agent_"],
+    words: /sub-?agent|subagent|paralel|parallel|tim agen|delegasi|bagi tugas/i,
+    text: `SUB-AGENT: delegasikan hanya bagian besar yang independen (review banyak file, tes panjang); tugas kecil kerjakan sendiri karena sub-agent membaca ulang konteks dan memakan token. Model sub-agent dipilih dari tier profil (tugas ringan memakai model lebih ringan dari penyedia yang sama), kecuali host mengatur semua sub-agent memakai model induk.` },
+]);

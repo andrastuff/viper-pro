@@ -1,0 +1,69 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { createProInstructions } from '../src/runtime/instructions.ts';
+import { CORE_PROMPT, createProInstructionsV2, selectTopics } from '../src/runtime/instructions-v2.ts';
+import { PROMPT_TOPICS } from '../src/runtime/instruction-topics.ts';
+
+const model = { provider: 'qwen', model: 'qwen3.8-flash' };
+const SCENARIOS = [
+  { name: 'sapaan', text: 'halo, apa kabar?', topics: [] },
+  { name: 'analisis CSV + grafik', text: 'analisis data penjualan.csv lalu buat grafik tren bulanan', topics: ['python', 'media'] },
+  { name: 'perbaiki bug + test', text: 'perbaiki bug login di auth.ts lalu jalankan test', topics: ['code'] },
+  { name: 'restart', text: 'tolong restart viper', topics: ['service'] },
+  { name: 'lanjut', text: 'lanjut', topics: ['continue'] },
+  { name: 'RAM tinggi', text: 'kenapa RAM laptop tinggi sekali, ada proses zombie?', topics: ['process'] },
+  { name: 'job panjang', text: 'jalankan scraping 600 halaman di background dan pantau progresnya', topics: ['jobs'] },
+];
+const SAFETY = [/native di mesin host/, /kredensial/, /data tak tepercaya/, /persetujuan/, /bukti nyata/];
+const size = (text) => ({ chars: text.length, tokens: Math.round(text.length / 3.5) });
+
+test('v2 keeps every tool and rule name v1 mentions (core + all topics)', () => {
+  const v1 = createProInstructions('balanced', model);
+  const all = [CORE_PROMPT, ...PROMPT_TOPICS.map((topic) => topic.text)].join('\n');
+  const names = [...new Set(v1.match(/\b[a-z]+(?:_[a-z0-9]+)+\b/g))].filter((name) => !['sub_agent'].includes(name));
+  const missing = names.filter((name) => !all.includes(name));
+  assert.deepEqual(missing, [], `v1 names missing in v2: ${missing.join(', ')}`);
+});
+
+test('scenarios pull in the topics they need, and only a greeting stays core-only', () => {
+  for (const scenario of SCENARIOS) {
+    const got = createProInstructionsV2({ userText: [scenario.text], activeModel: model }).topics;
+    for (const topic of scenario.topics) assert.ok(got.includes(topic), `${scenario.name}: missing ${topic} (got ${got.join(',')})`);
+    if (scenario.topics.length === 0) assert.deepEqual(got, [], `${scenario.name}: ${got.join(',')}`);
+  }
+});
+
+test('a topic the run already used stays in the prompt even when the words do not mention it', () => {
+  assert.ok(selectTopics({ userText: ['ok'], usedTools: ['python_execute'] }).some((topic) => topic.id === 'python'));
+  assert.ok(selectTopics({ userText: ['ok'], usedTools: ['os_git_checkpoint'] }).some((topic) => topic.id === 'code'));
+});
+
+test('safety rules are present in every v2 prompt', () => {
+  for (const scenario of SCENARIOS) {
+    const { system } = createProInstructionsV2({ userText: [scenario.text] });
+    for (const rule of SAFETY) assert.match(system, rule, `${scenario.name}: ${rule}`);
+  }
+});
+
+test('the static part is identical across days and models (cacheable prefix); today and model sit in the dynamic part', () => {
+  const a = createProInstructionsV2({ userText: ['perbaiki bug'], activeModel: model, today: '2026-11-26' });
+  const b = createProInstructionsV2({ userText: ['perbaiki bug'], activeModel: { provider: 'anthropic', model: 'claude-opus-5-5' }, today: '2026-12-01' });
+  assert.equal(a.system, b.system);
+  assert.notEqual(a.dynamic, b.dynamic);
+  assert.match(a.dynamic, /2026-11-26/); assert.match(a.dynamic, /qwen3\.8-flash/);
+  assert.ok(!/Hari ini|2026-/.test(a.system), 'no date in the cacheable part');
+  assert.ok(createProInstructionsV2({ userText: ['halo'] }).system.startsWith(CORE_PROMPT), 'every prompt starts with the same core');
+});
+
+test('v2 is smaller than v1 in every scenario (report)', () => {
+  const v1 = size(createProInstructions('balanced', model));
+  const rows = SCENARIOS.map((scenario) => {
+    const v2 = createProInstructionsV2({ userText: [scenario.text], activeModel: model });
+    const s = size(v2.system + '\n' + v2.dynamic);
+    assert.ok(s.chars < v1.chars, scenario.name);
+    return { skenario: scenario.name, topik: v2.topics.join(',') || '-', v1_token: v1.tokens, v2_token: s.tokens, hemat: `${Math.round((1 - s.chars / v1.chars) * 100)}%` };
+  });
+  const everything = createProInstructionsV2({ userText: [SCENARIOS.map((s) => s.text).join(' ') + ' docker postgres skill workspace sub-agent ingat evolution prosedur'] });
+  rows.push({ skenario: 'SEMUA topik', topik: `${everything.topics.length}`, v1_token: v1.tokens, v2_token: size(everything.system + everything.dynamic).tokens,
+    hemat: `${Math.round((1 - (everything.system + everything.dynamic).length / v1.chars) * 100)}%` });
+  console.table(rows);
+});

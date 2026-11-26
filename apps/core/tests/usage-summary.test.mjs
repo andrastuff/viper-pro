@@ -1,7 +1,7 @@
 // Token usage per model, from the engine's own ledger (viper_engine.model_calls): numbers instead of guesses.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { usageByCall, usageByRun, usageSummary } from "../src/usage/summary.ts";
+import { usageByCall, usageByRun, usageByTool, usageSummary } from "../src/usage/summary.ts";
 
 const scope = { actorId: "actor-1", appId: "viper-pro", tenantId: undefined };
 
@@ -107,6 +107,36 @@ test("usageByCall uses timestamptz arithmetic on PostgreSQL and clamps the limit
   assert.match(db.queries[0].sql, /extract\(epoch from started_at\) \* 1000/);
   assert.doesNotMatch(db.queries[0].sql, /started_at_ms/);
   assert.match(db.queries[0].sql, /LIMIT 200$/);
+});
+
+test("usageByTool ranks tools by the number of runs using them and reports the share of all runs", async () => {
+  const db = fakeDb([
+    { tool_name: "os_file_read", calls: "120", runs: "40", failed: "2", total_runs: "50" },
+    { tool_name: "os_project_check", calls: "30", runs: "10", failed: "5", total_runs: "50" },
+    { tool_name: "rare_tool", calls: 1, runs: 1, failed: null, total_runs: 50 },
+  ]);
+  const result = await usageByTool(db, scope, { days: 7, limit: 3, now: Date.UTC(2026, 10, 26) });
+  assert.equal(result.totalRuns, 50);
+  assert.deepEqual(result.tools[0], { tool: "os_file_read", calls: 120, runs: 40, runShare: 0.8, failed: 2 });
+  assert.equal(result.tools[1].runShare, 0.2);
+  assert.equal(result.tools[2].failed, 0, "no failures: zero, not NaN");
+  const { sql, values } = db.queries[0];
+  assert.match(sql, /FROM viper_engine\.tool_calls/);
+  assert.match(sql, /actor_id = \$1 AND app_id = \$2 AND tenant_key = \$3 AND created_at_ms >= \$4/, "only the caller's own tool calls");
+  assert.match(sql, /FROM viper_engine\.model_calls WHERE actor_id = \$1 AND app_id = \$2 AND tenant_key = \$3 AND started_at_ms >= \$4/, "the run total is the caller's too");
+  assert.match(sql, /ORDER BY count\(DISTINCT run_id\) DESC, count\(\*\) DESC LIMIT 3$/);
+  assert.equal(values[3], Date.UTC(2026, 10, 26) - 7 * 86_400_000);
+});
+
+test("usageByTool without runs has no share, and uses timestamptz columns on PostgreSQL with a clamped limit", async () => {
+  assert.equal((await usageByTool(fakeDb([]), scope)).totalRuns, 0);
+  assert.equal((await usageByTool(fakeDb([{ tool_name: "t", calls: 1, runs: 1, failed: 0, total_runs: 0 }]), scope)).tools[0].runShare, null);
+  const postgres = fakeDb([], null);
+  await usageByTool(postgres, scope, { limit: 99999 });
+  assert.match(postgres.queries[0].sql, /created_at >= to_timestamp\(\$4 \/ 1000\.0\)/);
+  assert.match(postgres.queries[0].sql, /started_at >= to_timestamp\(\$4 \/ 1000\.0\)/);
+  assert.doesNotMatch(postgres.queries[0].sql, /_at_ms/);
+  assert.match(postgres.queries[0].sql, /LIMIT 100$/);
 });
 
 test("the period is clamped to 1..90 days", async () => {

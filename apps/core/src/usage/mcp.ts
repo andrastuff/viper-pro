@@ -1,12 +1,28 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { TrustedScope } from "viper-engine";
-import { usageByCall, usageByRun, usageSummary } from "./summary.js";
+import { usageByCall, usageByRun, usageByTool, usageSummary } from "./summary.js";
+import { parseToolDiscoveryConfig } from "viper-engine";
+import { withCorePinned } from "../config/core-tools.js";
 import { sharedPrefixProbe } from "../runtime/prefix-probe.js";
 
 interface Queryable { query(sql: string, values?: readonly unknown[]): Promise<{ rows: readonly unknown[] }>; readonly dialect?: string }
 
 export const USAGE_TOOL_NAMES = ["viper_usage"] as const;
+
+/**
+ * The pinned list this process really uses (env VIPER_TOOL_PINNED or the core default). Same two steps as config/env.ts, but WITHOUT
+ * parseAppConfig: that validates the whole application config (secrets, ports...) and would make a diagnostic tool fail for unrelated reasons.
+ */
+export function pinnedTools(env: Readonly<Record<string, string | undefined>> = process.env): readonly string[] {
+  const discoveryEnv = env.VIPER_TOOL_DISCOVERY_MODE?.trim() ? env : { ...env, VIPER_TOOL_DISCOVERY_MODE: "on" };
+  return withCorePinned(parseToolDiscoveryConfig(discoveryEnv), env).pinned;
+}
+
+/** Same matching rule as the engine's discovery controller: the exact alias or an alias ending in `__<name>`. */
+export function isPinned(tool: string, pinned: readonly string[]): boolean {
+  return pinned.some(name => tool === name || tool.endsWith(`__${name}`));
+}
 
 /**
  * Token usage of the caller's own runs, read from the engine ledger. The agent measures where tokens go (which model, which
@@ -15,9 +31,10 @@ export const USAGE_TOOL_NAMES = ["viper_usage"] as const;
 export function registerUsageTool(server: McpServer, db: Queryable, scope?: TrustedScope) {
   server.registerTool("viper_usage", {
     description: "Token usage of this user's own runs from the engine ledger: totals per model (calls, input/output/cache tokens, cache hit ratio) and the most expensive runs "
-      + "(avg/max input per call = context size; many calls with small input = looping). Use it to decide token optimisations from numbers, and to check them after a change. order=recent lists the newest runs first (find the run you just did, e.g. after a restart; each run has lastCallAt). Pass runId (one of `runs`) to get that run's calls in order with the gap since the previous call and the cache-write share: a full rewrite after a long gap = cache TTL expired, a rewrite on every step = unstable prompt prefix. `prefix` (calls made since the last restart) names the first message that differed from the previous request: id/role, rewritten vs replaced, share of the request before it, and whether the tool list changed. Read-only.",
+      + "(avg/max input per call = context size; many calls with small input = looping). Use it to decide token optimisations from numbers, and to check them after a change. order=recent lists the newest runs first (find the run you just did, e.g. after a restart; each run has lastCallAt). Pass runId (one of `runs`) to get that run's calls in order with the gap since the previous call and the cache-write share: a full rewrite after a long gap = cache TTL expired, a rewrite on every step = unstable prompt prefix. `prefix` (calls made since the last restart) names the first message that differed from the previous request: id/role, rewritten vs replaced, share of the request before it, and whether the tool list changed. topTools>0 adds tool usage (runs and share of runs using each tool, marked pinned or not): with tool discovery on, calling an unpinned tool changes the tool list and invalidates the prompt cache, so pin what many runs use. Read-only.",
     inputSchema: z.object({ days: z.number().int().min(1).max(90).default(3), topRuns: z.number().int().min(0).max(20).default(8),
-      runId: z.string().min(1).max(128).optional(), order: z.enum(["cost", "recent"]).default("cost") }).strict(),
+      runId: z.string().min(1).max(128).optional(), order: z.enum(["cost", "recent"]).default("cost"),
+      topTools: z.number().int().min(0).max(100).default(0) }).strict(),
     annotations: { readOnlyHint: true },
   }, async (args) => {
     try {
@@ -29,9 +46,13 @@ export function registerUsageTool(server: McpServer, db: Queryable, scope?: Trus
         const merged = calls.map(call => { const prefix = probe.get(call.modelCallId); return prefix ? { ...call, prefix } : call; });
         return { structuredContent: { kind: "viper_usage_v1", runId, calls: merged }, content: [{ type: "text" as const, text: "Usage attached." }] };
       }
-      const [byModel, byRun] = await Promise.all([usageSummary(db, scope, { days: args.days }),
-        args.topRuns > 0 ? usageByRun(db, scope, { days: args.days, limit: args.topRuns, order: args.order }) : Promise.resolve({ runs: [] })]);
-      return { structuredContent: { kind: "viper_usage_v1", days: byModel.days, since: byModel.since, models: byModel.models, total: byModel.total, runs: byRun.runs },
+      const [byModel, byRun, byTool] = await Promise.all([usageSummary(db, scope, { days: args.days }),
+        args.topRuns > 0 ? usageByRun(db, scope, { days: args.days, limit: args.topRuns, order: args.order }) : Promise.resolve({ runs: [] }),
+        args.topTools > 0 ? usageByTool(db, scope, { days: args.days, limit: args.topTools }) : Promise.resolve(undefined)]);
+      const pinned = byTool ? pinnedTools() : [];
+      const toolUsage = byTool ? { totalRuns: byTool.totalRuns, tools: byTool.tools.map(row => ({ ...row, pinned: isPinned(row.tool, pinned) })) } : undefined;
+      return { structuredContent: { kind: "viper_usage_v1", days: byModel.days, since: byModel.since, models: byModel.models, total: byModel.total, runs: byRun.runs,
+        ...(toolUsage ? { toolUsage } : {}) },
         content: [{ type: "text" as const, text: "Usage attached." }] };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

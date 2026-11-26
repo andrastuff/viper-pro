@@ -52,6 +52,43 @@ export async function usageSummary(db: Queryable, scope: TrustedScope, input: { 
   return { days, since: new Date(since).toISOString(), models, total };
 }
 
+export interface ToolUsageRow {
+  readonly tool: string;
+  readonly calls: number;
+  /** Distinct runs that called the tool, and that as a share of all runs in the period. */
+  readonly runs: number;
+  readonly runShare: number | null;
+  readonly failed: number;
+}
+
+/**
+ * Which tools the caller's runs actually use. With tool discovery on, calling a tool that is not pinned loads it and changes the
+ * model's tool list, which throws away the provider's prompt cache for the whole conversation (measured: ~280k tokens rewritten on
+ * that step). Pin what many runs use; leave rare tools to discovery. Ordered by the number of runs using the tool.
+ */
+export async function usageByTool(db: Queryable, scope: TrustedScope, input: { days?: number; limit?: number; now?: number } = {}) {
+  const requested = Number.isFinite(input.days) ? Math.round(input.days as number) : 7;
+  const days = Math.min(90, Math.max(1, requested));
+  const limit = Math.min(100, Math.max(1, Number.isFinite(input.limit) ? Math.round(input.limit as number) : 40));
+  const since = (input.now ?? Date.now()) - days * DAY_MS;
+  const sqlite = isSqlite(db as Parameters<typeof isSqlite>[0]);
+  const toolCutoff = sqlite ? "created_at_ms >= $4" : "created_at >= to_timestamp($4 / 1000.0)";
+  const modelCutoff = sqlite ? "started_at_ms >= $4" : "started_at >= to_timestamp($4 / 1000.0)";
+  const result = await db.query(`SELECT tool_name, count(*) AS calls, count(DISTINCT run_id) AS runs,
+      sum(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
+      (SELECT count(DISTINCT run_id) FROM viper_engine.model_calls WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND ${modelCutoff}) AS total_runs
+    FROM viper_engine.tool_calls
+    WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND ${toolCutoff}
+    GROUP BY tool_name ORDER BY count(DISTINCT run_id) DESC, count(*) DESC LIMIT ${limit}`, [scope.actorId, scope.appId, scope.tenantId ?? "", since]);
+  let totalRuns = 0;
+  const tools: ToolUsageRow[] = result.rows.map((value) => {
+    const row = value as Record<string, unknown>;
+    totalRuns = Math.max(totalRuns, num(row.total_runs));
+    return { tool: String(row.tool_name), calls: num(row.calls), runs: num(row.runs), runShare: null, failed: num(row.failed) };
+  }).map(row => ({ ...row, runShare: totalRuns > 0 ? Math.round((row.runs / totalRuns) * 1000) / 1000 : null }));
+  return { days, since: new Date(since).toISOString(), totalRuns, tools };
+}
+
 export interface CallUsageRow {
   readonly n: number;
   /** Engine id of the call; matches the prefix probe record of the same call. */

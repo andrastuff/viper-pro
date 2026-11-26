@@ -1,7 +1,7 @@
 // viper_usage: the agent reads its own token ledger; scope comes from the credential, never from arguments.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { registerUsageTool } from "../src/usage/mcp.ts";
+import { isPinned, pinnedTools, registerUsageTool } from "../src/usage/mcp.ts";
 
 const scope = { actorId: "actor-1", appId: "viper-pro", tenantId: undefined };
 
@@ -65,6 +65,33 @@ test("runId merges the prefix probe record of the same call; calls the probe nev
   assert.equal(calls[1].prefix.firstChangedId, "s0");
   assert.equal(calls[2].prefix, undefined);
   sharedPrefixProbe.clear();
+});
+
+test("isPinned matches like the engine: exact alias or an alias ending in __name", () => {
+  assert.equal(isPinned("os_grep", ["os_grep"]), true);
+  assert.equal(isPinned("os__os_grep", ["os_grep"]), true);
+  assert.equal(isPinned("os_grep_extra", ["os_grep"]), false);
+  assert.equal(isPinned("xos_grep", ["os_grep"]), false, "a mere suffix without the __ separator is not a match");
+  assert.equal(isPinned("os_grep", []), false);
+});
+
+test("pinnedTools follows VIPER_TOOL_PINNED, else the core default, and needs no other configuration", () => {
+  assert.ok(pinnedTools({}).includes("os_file_read"), "core default, with an empty environment (no secrets required)");
+  assert.deepEqual([...pinnedTools({ VIPER_TOOL_PINNED: "a, b" })], ["a", "b"]);
+});
+
+test("topTools adds tool usage marked pinned or not; without it the output has none", async () => {
+  const server = fakeServer();
+  const database = db([{ tool_name: "os_file_read", calls: "9", runs: "3", failed: "0", total_runs: "4", provider: "p", model: "m", run_id: "r" },
+    { tool_name: "definitely_not_a_real_tool", calls: "2", runs: "1", failed: "0", total_runs: "4" }]);
+  registerUsageTool(server, database, scope);
+  const tool = server.tools.get("viper_usage");
+  const withTools = (await tool.handler({ days: 3, topRuns: 0, topTools: 5, order: "cost" })).structuredContent;
+  assert.equal(withTools.toolUsage.totalRuns, 4);
+  assert.equal(withTools.toolUsage.tools.find(row => row.tool === "os_file_read").pinned, true, "os_file_read is in the core pinned list");
+  assert.equal(withTools.toolUsage.tools.find(row => row.tool === "definitely_not_a_real_tool").pinned, false);
+  const without = (await tool.handler({ days: 3, topRuns: 0, topTools: 0, order: "cost" })).structuredContent;
+  assert.equal(without.toolUsage, undefined);
 });
 
 test("without an engine-issued scope the tool fails closed", async () => {

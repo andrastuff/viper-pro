@@ -46,6 +46,27 @@ test("runId returns that run's calls only, scoped to the caller", async () => {
   assert.deepEqual(database.queries[0].values.slice(0, 3), ["actor-1", "viper-pro", ""]);
 });
 
+test("runId merges the prefix probe record of the same call; calls the probe never saw stay plain", async () => {
+  const { sharedPrefixProbe } = await import("../src/runtime/prefix-probe.ts");
+  sharedPrefixProbe.clear();
+  const m = (id, text) => ({ id, role: "system", content: [{ type: "text", text }] });
+  sharedPrefixProbe.observe("run-p", "mc-seen", [m("s0", "A")], []);
+  sharedPrefixProbe.observe("run-p", "mc-seen-2", [m("s0", "B")], []);
+  const server = fakeServer();
+  const database = db([
+    { id: "mc-seen", outcome: "succeeded", started_ms: "1000", ended_ms: "2000", input_tokens: "10", cache_read_tokens: "0", cache_write_tokens: "10" },
+    { id: "mc-seen-2", outcome: "succeeded", started_ms: "3000", ended_ms: "4000", input_tokens: "10", cache_read_tokens: "0", cache_write_tokens: "10" },
+    { id: "mc-before-restart", outcome: "succeeded", started_ms: "5000", ended_ms: "6000", input_tokens: "10", cache_read_tokens: "0", cache_write_tokens: "10" },
+  ]);
+  registerUsageTool(server, database, scope);
+  const { calls } = (await server.tools.get("viper_usage").handler({ days: 3, topRuns: 8, runId: "run-p", order: "cost" })).structuredContent;
+  assert.equal(calls[0].prefix.change, "first");
+  assert.equal(calls[1].prefix.change, "rewritten");
+  assert.equal(calls[1].prefix.firstChangedId, "s0");
+  assert.equal(calls[2].prefix, undefined);
+  sharedPrefixProbe.clear();
+});
+
 test("without an engine-issued scope the tool fails closed", async () => {
   const server = fakeServer(), database = db([]);
   registerUsageTool(server, database, undefined);

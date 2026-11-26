@@ -83,13 +83,13 @@ test("usageByRun clamps limit and period; limit is never interpolated unsanitise
 
 test("usageByCall orders one run's calls and reports the gap and cache-write share per call", async () => {
   const db = fakeDb([
-    { outcome: "succeeded", started_ms: "1000", ended_ms: "3000", input_tokens: "100000", cache_read_tokens: "0", cache_write_tokens: "100000" },
+    { id: "mc-1", outcome: "succeeded", started_ms: "1000", ended_ms: "3000", input_tokens: "100000", cache_read_tokens: "0", cache_write_tokens: "100000" },
     { outcome: "succeeded", started_ms: "5000", ended_ms: "6000", input_tokens: "102000", cache_read_tokens: "100000", cache_write_tokens: "2000" },
     { outcome: "failed", started_ms: "400000", ended_ms: null, input_tokens: null, cache_read_tokens: null, cache_write_tokens: null },
   ]);
   const { runId, calls } = await usageByCall(db, scope, { runId: "run-x" });
   assert.equal(runId, "run-x");
-  assert.deepEqual(calls[0], { n: 1, outcome: "succeeded", gapMs: null, durationMs: 2000, inputTokens: 100000, cacheReadTokens: 0, cacheWriteTokens: 100000, writeShare: 1 });
+  assert.deepEqual(calls[0], { n: 1, modelCallId: "mc-1", outcome: "succeeded", gapMs: null, durationMs: 2000, inputTokens: 100000, cacheReadTokens: 0, cacheWriteTokens: 100000, writeShare: 1 });
   assert.equal(calls[1].gapMs, 4000);
   assert.equal(calls[1].writeShare, 0.02, "a healthy step writes only the new tail");
   assert.equal(calls[2].gapMs, 395000, "a gap above the cache TTL explains a full rewrite");

@@ -54,6 +54,8 @@ export async function usageSummary(db: Queryable, scope: TrustedScope, input: { 
 
 export interface CallUsageRow {
   readonly n: number;
+  /** Engine id of the call; matches the prefix probe record of the same call. */
+  readonly modelCallId: string;
   readonly outcome: string;
   /** Milliseconds since the previous call of this run started (null for the first): a gap above the cache TTL explains a full rewrite. */
   readonly gapMs: number | null;
@@ -75,7 +77,7 @@ export async function usageByCall(db: Queryable, scope: TrustedScope, input: { r
   const sqlite = isSqlite(db as Parameters<typeof isSqlite>[0]);
   const started = sqlite ? "started_at_ms" : "(extract(epoch from started_at) * 1000)";
   const ended = sqlite ? "ended_at_ms" : "(extract(epoch from ended_at) * 1000)";
-  const result = await db.query(`SELECT outcome, ${started} AS started_ms, ${ended} AS ended_ms, input_tokens, cache_read_tokens, cache_write_tokens
+  const result = await db.query(`SELECT id, outcome, ${started} AS started_ms, ${ended} AS ended_ms, input_tokens, cache_read_tokens, cache_write_tokens
     FROM viper_engine.model_calls
     WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND run_id = $4
     ORDER BY ${started} ASC LIMIT ${limit}`, [scope.actorId, scope.appId, scope.tenantId ?? "", input.runId]);
@@ -87,7 +89,7 @@ export async function usageByCall(db: Queryable, scope: TrustedScope, input: { r
     const inputTokens = num(row.input_tokens), cacheWriteTokens = num(row.cache_write_tokens);
     const gapMs = previous !== null && start !== null ? Math.max(0, Math.round(start - previous)) : null;
     if (start !== null) previous = start;
-    return { n: index + 1, outcome: String(row.outcome), gapMs, durationMs: start !== null && end !== null ? Math.max(0, Math.round(end - start)) : null,
+    return { n: index + 1, modelCallId: String(row.id ?? ""), outcome: String(row.outcome), gapMs, durationMs: start !== null && end !== null ? Math.max(0, Math.round(end - start)) : null,
       inputTokens, cacheReadTokens: num(row.cache_read_tokens), cacheWriteTokens,
       writeShare: inputTokens > 0 ? Math.round((cacheWriteTokens / inputTokens) * 1000) / 1000 : null };
   });

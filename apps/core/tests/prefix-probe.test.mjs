@@ -1,0 +1,69 @@
+// The probe names the first message that differs from the previous request of the same run: the thing that decides a prompt-cache miss.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PrefixProbe } from "../src/runtime/prefix-probe.ts";
+
+const msg = (id, role, text) => ({ id, role, content: [{ type: "text", text }] });
+const base = () => [msg("s0", "system", "STATIC"), msg("s1", "system", "RUN CONTEXT"), msg("u1", "user", "work"), msg("t1", "tool", "x".repeat(400))];
+
+test("the first call of a run is 'first'; appending messages is a healthy 'append' with the whole previous request as prefix", () => {
+  const probe = new PrefixProbe();
+  probe.observe("r", "c1", base(), []);
+  probe.observe("r", "c2", [...base(), msg("a2", "assistant", "next")], []);
+  const [one, two] = probe.forRun("r");
+  assert.equal(one.change, "first");
+  assert.equal(two.change, "append");
+  assert.equal(two.firstChangedIndex, null);
+  assert.equal(two.toolsChanged, false);
+});
+
+test("a message whose content changes is 'rewritten', with its index, id, role and the share of the request before it", () => {
+  const probe = new PrefixProbe();
+  probe.observe("r", "c1", base(), []);
+  const next = base(); next[1] = msg("s1", "system", "RUN CONTEXT changed");
+  probe.observe("r", "c2", next, []);
+  const change = probe.forRun("r")[1];
+  assert.equal(change.change, "rewritten");
+  assert.equal(change.firstChangedIndex, 1);
+  assert.equal(change.firstChangedId, "s1");
+  assert.equal(change.firstChangedRole, "system");
+  assert.ok(change.prefixShare > 0 && change.prefixShare < 0.3, `only the small first message precedes it, got ${change.prefixShare}`);
+});
+
+test("a different message at the same index is 'replaced' (compaction summary, insertion or removal)", () => {
+  const probe = new PrefixProbe();
+  probe.observe("r", "c1", base(), []);
+  probe.observe("r", "c2", [base()[0], base()[1], msg("context-abc", "user", "summary"), base()[3]], []);
+  const change = probe.forRun("r")[1];
+  assert.equal(change.change, "replaced");
+  assert.equal(change.firstChangedId, "context-abc");
+  assert.equal(change.firstChangedIndex, 2);
+});
+
+test("a changed tool list is reported on its own, even when the messages are a clean append", () => {
+  const probe = new PrefixProbe();
+  probe.observe("r", "c1", base(), [{ name: "a" }]);
+  probe.observe("r", "c2", [...base(), msg("a2", "assistant", "n")], [{ name: "a" }, { name: "b" }]);
+  const change = probe.forRun("r")[1];
+  assert.equal(change.change, "append");
+  assert.equal(change.toolsChanged, true);
+});
+
+test("runs are tracked separately and the oldest runs are dropped beyond the cap", () => {
+  const probe = new PrefixProbe();
+  for (let i = 0; i < 45; i++) probe.observe(`run-${i}`, `c${i}`, base(), []);
+  assert.equal(probe.forRun("run-0").length, 0, "oldest run evicted");
+  assert.equal(probe.forRun("run-44").length, 1);
+  probe.observe("run-44", "c-next", base(), []);
+  assert.equal(probe.forRun("run-44").length, 2);
+  assert.equal(probe.forRun("run-43").length, 1, "another run is unaffected");
+});
+
+test("an empty or shrinking request does not throw and is reported", () => {
+  const probe = new PrefixProbe();
+  probe.observe("r", "c1", base(), undefined);
+  probe.observe("r", "c2", [], undefined);
+  const change = probe.forRun("r")[1];
+  assert.equal(change.messages, 0);
+  assert.equal(change.change, "replaced");
+});

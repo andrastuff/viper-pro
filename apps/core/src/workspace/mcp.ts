@@ -5,13 +5,18 @@ import type { WorkspaceResourcesPool } from "./resources.js";
 import { progressBody } from "./progress.js";
 import { mirrorProgress } from "./progress-view.js";
 import { toolFailure } from "../server/tool-errors.js";
+import { registerMemoryTools, type AwarenessOptions } from "../memory/mcp.js";
+import { registerLearningTools } from "../learning/mcp.js";
+import { MEMORY_READ_TOOLS } from "../memory/schema.js";
 export const workspaceCall = z.object({ workspaceId: z.string().uuid(), tool: z.string().min(1).max(100), input: z.record(z.string(), z.unknown()) }).strict();
 const READ = new Set(["os_file_read", "os_code_outline", "os_directory_list", "os_grep", "sandbox_info", "python_environment_info", "job_status", "job_list", "skill_list", "skill_read", "progress_read", "progress_list",
-  "web_search", "browser_fetch", "browser_extract", "web_read_document"]);
-const WRITE = new Set(["os_file_write", "os_file_edit", "sandbox_exec", "python_environment_prepare", "python_execute", "python_kernel_close", "job_start", "job_cancel", "progress_update"]);
+  "web_search", "browser_fetch", "browser_extract", "web_read_document", ...MEMORY_READ_TOOLS]);
+const WRITE = new Set(["os_file_write", "os_file_edit", "sandbox_exec", "python_environment_prepare", "python_execute", "python_kernel_close", "job_start", "job_cancel", "progress_update",
+  "project_memory_save", "project_memory_forget"]);
 export function workspaceTarget(name: string) { return READ.has(name) || WRITE.has(name); }
 export function workspaceReadOnly(name: string) { return READ.has(name); }
-export function registerWorkspaceTools(server: McpServer, pool: WorkspaceResourcesPool, scope: TrustedScope, workspaceId: string, root: string) {
+export function registerWorkspaceTools(server: McpServer, pool: WorkspaceResourcesPool, scope: TrustedScope, workspaceId: string, root: string,
+  options: AwarenessOptions = {}) {
   const call = workspaceResult;
   server.registerTool("workspace_list", { description: "List only your private and explicitly shared workspaces. Ordinary tools default to your private workspace; use workspace_tool for an explicit shared workspace. No global progress scan.",
     inputSchema: z.object({}).strict(), annotations: { readOnlyHint: true } }, () => call(() => pool.store.list(scope)));
@@ -22,6 +27,8 @@ export function registerWorkspaceTools(server: McpServer, pool: WorkspaceResourc
   server.registerTool("workspace_tool", { description: "Run one file/Python/job/progress/sandbox tool in an explicitly selected authorized workspace: {workspaceId,tool,input}. Selection applies only to this call, so concurrent sessions cannot switch each other's workspace. Membership is rechecked on every call; viewers cannot mutate. No credentials/actor/root fields accepted.",
     inputSchema: workspaceCall, annotations: { readOnlyHint: false } }, async () => { throw new Error("Workspace routing is unavailable"); });
   registerProgress(server, pool, scope, workspaceId, root, call);
+  registerMemoryTools(server, pool, scope, workspaceId, options);
+  registerLearningTools(server, pool.store.pool, scope);
 }
 async function workspaceResult(work: () => Promise<unknown>) {
   try { return { structuredContent: { kind: "viper_workspace_v1", data: await work() }, content: [{ type: "text" as const, text: "Workspace result attached." }] }; }

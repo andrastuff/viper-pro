@@ -1,0 +1,129 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import type { TrustedScope } from "viper-engine";
+import { isSqlite, proTransaction, type ProPool } from "../runtime/database.js";
+import { projectId } from "../python/paths.js";
+import { MEMORY_KINDS } from "./schema.js";
+import { normalize, rank, type MemoryCandidate } from "./search.js";
+
+export const MAX_MEMORIES_PER_WORKSPACE = 1000;
+const CANDIDATES = 1000;
+const SECRET = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|xox[bp]|vps)_[A-Za-z0-9]{16,}/i;
+
+export const memoryInput = z.object({
+  project: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/),
+  kind: z.enum(MEMORY_KINDS),
+  title: z.string().trim().min(3).max(160),
+  body: z.string().trim().min(1).max(2000),
+  tags: z.array(z.string().trim().min(1).max(40)).max(8).default([]),
+  expiresAt: z.iso.datetime().nullable().optional(),
+  expectedRevision: z.number().int().min(0).optional(),
+}).strict();
+export type MemoryInput = z.input<typeof memoryInput>;
+
+function titleKey(title: string) { return normalize(title).replace(/\s+/g, " ").trim(); }
+function iso(value: unknown) { return value instanceof Date ? value.toISOString() : String(value); }
+function tagList(value: unknown): string[] {
+  const parsed: unknown = typeof value === "string" ? JSON.parse(value) : value;
+  return Array.isArray(parsed) ? parsed.map(String) : [];
+}
+function toCandidate(row: Record<string, unknown>): MemoryCandidate {
+  return { id: String(row.id), project: String(row.project_id), kind: String(row.kind), title: String(row.title),
+    body: String(row.body), tags: tagList(row.tags), updatedAt: iso(row.updated_at) };
+}
+function toRecord(row: Record<string, unknown>) {
+  return { ...toCandidate(row), createdBy: String(row.created_by), updatedBy: String(row.updated_by),
+    createdAt: iso(row.created_at), revision: Number(row.revision), expiresAt: row.expires_at == null ? null : iso(row.expires_at) };
+}
+function checkedExpiry(value: string | null | undefined, now: string) {
+  if (!value) return value;
+  const expiry = new Date(value).toISOString();
+  if (expiry <= now) throw new Error("Project memory expiry must be in the future");
+  return expiry;
+}
+
+async function updateOrInsert(
+  tx: Parameters<Parameters<typeof proTransaction>[1]>[0],
+  workspaceId: string,
+  existing: Record<string, unknown> | undefined,
+  id: string,
+  fields: readonly unknown[],
+  expiry: string | null | undefined,
+  project: string,
+  key: string,
+) {
+  if (existing) {
+    const expiresAt = expiry === undefined ? existing.expires_at : expiry;
+    const updated = await tx.query(`UPDATE viper_pro.project_memory SET kind=$3,title=$4,body=$5,tags=$6,updated_by=$7,updated_at=$8,
+      expires_at=$9,revision=revision+1 WHERE workspace_id=$1 AND id=$2 AND revision=$10`,
+    [workspaceId, id, ...fields, expiresAt, existing.revision]);
+    if (!updated.rowCount) throw new Error("Project memory revision conflict");
+    return;
+  }
+  const count = await tx.query("SELECT count(*) AS n FROM viper_pro.project_memory WHERE workspace_id=$1", [workspaceId]);
+  if (Number((count.rows[0] as Record<string, unknown>).n) >= MAX_MEMORIES_PER_WORKSPACE) throw new Error("Project memory is full; forget outdated notes first");
+  await tx.query(`INSERT INTO viper_pro.project_memory(id,workspace_id,project_id,title_key,kind,title,body,tags,created_by,updated_by,created_at,updated_at,expires_at)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$10,$11)`, [id, workspaceId, project, key, ...fields, expiry ?? null]);
+}
+
+export class ProjectMemoryStore {
+  constructor(private readonly pool: ProPool, private readonly workspaceId: string) {}
+
+  /** Upsert by (project, normalized title): saving the same lesson twice refines it instead of duplicating it. */
+  async save(scope: TrustedScope, input: MemoryInput) {
+    const value = memoryInput.parse(input); projectId(value.project);
+    if (SECRET.test([value.title, value.body, ...value.tags].join("\n"))) throw new Error("Project memory must not contain secrets or credentials");
+    const tags = [...new Set(value.tags.map(tag => tag.toLowerCase()))], now = new Date().toISOString(), key = titleKey(value.title);
+    const expiry = checkedExpiry(value.expiresAt, now);
+    return proTransaction(this.pool, async tx => {
+      if (!isSqlite(this.pool)) await tx.query("SELECT id FROM viper_pro.workspaces WHERE id=$1 FOR UPDATE", [this.workspaceId]);
+      const matches = await tx.query("SELECT id,revision,expires_at FROM viper_pro.project_memory WHERE workspace_id=$1 AND project_id=$2 AND title_key=$3", [this.workspaceId, value.project, key]);
+      const existing = matches.rows[0] as Record<string, unknown> | undefined;
+      const revision = Number(existing?.revision ?? 0), id = existing ? String(existing.id) : randomUUID();
+      if (revision !== (value.expectedRevision ?? 0)) throw new Error("Project memory revision conflict");
+      const fields = [value.kind, value.title, value.body, JSON.stringify(tags), scope.actorId, now];
+      await updateOrInsert(tx, this.workspaceId, existing, id, fields, expiry, value.project, key);
+      return { id, revision: revision + 1, updated: Boolean(existing), project: value.project, kind: value.kind, title: value.title };
+    });
+  }
+
+  async search(query: string, options: { project?: string | undefined; kind?: string | undefined; limit?: number | undefined } = {}) {
+    const params: unknown[] = [this.workspaceId, new Date().toISOString()]; let filter = " AND (expires_at IS NULL OR expires_at > $2)";
+    if (options.project) { params.push(projectId(options.project)); filter += ` AND project_id=$${params.length}`; }
+    if (options.kind) { params.push(z.enum(MEMORY_KINDS).parse(options.kind)); filter += ` AND kind=$${params.length}`; }
+    const result = await this.pool.query(`SELECT * FROM viper_pro.project_memory WHERE workspace_id=$1${filter} ORDER BY updated_at DESC LIMIT ${CANDIDATES}`, params);
+    const limit = Math.min(Math.max(options.limit ?? 8, 1), 20);
+    const candidates = result.rows.map(row => toCandidate(row as Record<string, unknown>));
+    return { total: candidates.length, items: rank(candidates, query, limit) };
+  }
+
+  async read(id: string) {
+    const result = await this.pool.query("SELECT * FROM viper_pro.project_memory WHERE workspace_id=$1 AND id=$2 AND (expires_at IS NULL OR expires_at > $3)",
+      [this.workspaceId, z.string().uuid().parse(id), new Date().toISOString()]);
+    const row = result.rows[0] as Record<string, unknown> | undefined;
+    if (!row) throw new Error("Project memory not found in this workspace");
+    return toRecord(row);
+  }
+
+  async edit(scope: TrustedScope, id: string, revision: number, body: string, expiresAt: string | null) {
+    if (SECRET.test(body)) throw new Error("Project memory must not contain secrets or credentials");
+    const now = new Date().toISOString(), expiry = checkedExpiry(expiresAt, now);
+    const result = await this.pool.query(`UPDATE viper_pro.project_memory
+      SET body=$4,expires_at=$5,updated_by=$6,updated_at=$7,revision=revision+1
+      WHERE workspace_id=$1 AND id=$2 AND revision=$3 AND (expires_at IS NULL OR expires_at > $7) RETURNING *`,
+    [this.workspaceId, id, revision, body, expiry, scope.actorId, now]);
+    const saved = result.rows[0] as Record<string, unknown> | undefined;
+    return saved ? toRecord(saved) : null;
+  }
+
+  async removeRevision(id: string, revision: number) {
+    const result = await this.pool.query("DELETE FROM viper_pro.project_memory WHERE workspace_id=$1 AND id=$2 AND revision=$3",
+      [this.workspaceId, id, revision]);
+    return result.rowCount === 1;
+  }
+
+  async forget(id: string, revision: number) {
+    if (!await this.removeRevision(z.string().uuid().parse(id), revision)) throw new Error("Project memory not found at this revision");
+    return { id, forgotten: true };
+  }
+}

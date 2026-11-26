@@ -4,12 +4,14 @@ import * as React from "react";
 import {
   Activity,
   Bot,
+  GitFork,
   HelpCircle,
   Plus,
   Puzzle,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Users,
   Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -25,6 +27,8 @@ const ICONS: Record<SlashCommand["iconName"], React.ReactNode> = {
   zap: <Zap className="size-4 text-amber-500" />,
   shield: <ShieldCheck className="size-4 text-emerald-500" />,
   help: <HelpCircle className="size-4 text-blue-500" />,
+  gitfork: <GitFork className="size-4 text-[var(--brand-viper)]" />,
+  users: <Users className="size-4 text-sky-500" />,
 };
 
 interface SlashCommandPopupProps {
@@ -86,7 +90,7 @@ export function SlashCommandPopup({
 
   React.useEffect(() => {
     const el = listRef.current?.children[selectedIndex] as HTMLElement | undefined;
-    el?.scrollIntoView({ block: "nearest" });
+    el?.scrollIntoView?.({ block: "nearest" });
   }, [selectedIndex]);
 
   if (commands.length === 0) return null;

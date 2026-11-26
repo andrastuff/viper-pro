@@ -47,6 +47,10 @@ function useCatalogLoader(
       client.getModels().then((data) => {
         if (!active) return;
         setCatalog(data);
+        setError(null);
+        if (data.current.effort && data.current.effort !== currentEffort) {
+          updatePrefs({ effort: data.current.effort });
+        }
       }).catch(() => undefined);
     };
 

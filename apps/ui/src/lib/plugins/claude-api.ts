@@ -13,9 +13,14 @@ export interface ClaudeModelItem {
   readonly description: string;
 }
 
+export type ClaudeAuthMode = "claude_pro" | "api_key";
+
 export interface ClaudeStatus {
   readonly connected: boolean;
   readonly proConnected: boolean;
+  readonly hasEnvApiKey?: boolean;
+  readonly authMode?: ClaudeAuthMode;
+  readonly activeAuthSource?: ClaudeAuthMode | "none";
   readonly subscriptionType?: string;
   readonly source?: "keychain" | "file" | "manual";
   readonly detected: boolean;
@@ -54,8 +59,13 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<Re
 
 export const claudeApi = {
   status: () => call<ClaudeStatus>("GET", ""),
-  connectPro: (codeOrToken?: string) =>
-    call<ClaudeStatus>("POST", "/connect-pro", codeOrToken ? { code: codeOrToken, token: codeOrToken } : {}),
+  connectPro: (codeOrToken?: string, mode?: ClaudeAuthMode) =>
+    call<ClaudeStatus>("POST", "/connect-pro", {
+      ...(codeOrToken ? { code: codeOrToken, token: codeOrToken } : {}),
+      ...(mode ? { mode } : {}),
+    }),
+  switchAuth: (mode: ClaudeAuthMode) =>
+    call<ClaudeStatus>("POST", "/switch-auth", { mode }),
   disconnect: () => call<ClaudeStatus>("POST", "/disconnect"),
   activateModel: (model = "claude-sonnet-5-5") =>
     call<{ ok: boolean; activeModel: string }>("POST", "/activate-model", { model }),

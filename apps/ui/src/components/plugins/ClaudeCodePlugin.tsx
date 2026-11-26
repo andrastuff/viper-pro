@@ -2,18 +2,24 @@
 
 import * as React from "react";
 import { Modal } from "@/components/ui/modal";
-import { claudeApi, type ClaudeStatus } from "@/lib/plugins/claude-api";
+import { claudeApi, type ClaudeAuthMode, type ClaudeStatus } from "@/lib/plugins/claude-api";
 import { cn } from "@/lib/utils";
 import { ClaudeLogo } from "./BrandIcons";
 import { ModelListView, OAuthConnectView } from "./ClaudeProConnectView";
 
 function cardSubtitle(status: ClaudeStatus | null): string {
-  if (status?.proConnected) return "Langganan Claude Pro Aktif · Claude 3.7 Sonnet";
-  if (status?.detected) return "Langganan terdeteksi di Mac · 1-Klik Hubungkan";
-  return "Gunakan Claude Pro ($20/bln) tanpa biaya API";
+  if (status?.proConnected && status.activeAuthSource === "api_key") {
+    return "OAuth Bridge tersimpan · Memakai API Key (.env)";
+  }
+  if (status?.proConnected) return "OAuth Bridge Proxy Aktif · Prioritas Utama";
+  if (status?.detected) return "Kredensial OAuth terdeteksi · 1-Klik Hubungkan";
+  return "Gunakan Claude Pro via OAuth Bridge Proxy";
 }
 
 function cardBadge(status: ClaudeStatus | null) {
+  if (status?.proConnected && status.activeAuthSource === "api_key") {
+    return { text: "API Key", className: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300" };
+  }
   if (status?.proConnected) {
     return { text: "Aktif", className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" };
   }
@@ -96,6 +102,12 @@ function ModalTabs({
   );
 }
 
+function notifyModelChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("viper:model-changed"));
+  }
+}
+
 function useClaudeModalState(open: boolean) {
   const [status, setStatus] = React.useState<ClaudeStatus | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -113,36 +125,51 @@ function useClaudeModalState(open: boolean) {
     return () => { live = false; };
   }, [open]);
 
-  const handleConnectPro = async (tokenOrCode?: string) => {
-    setBusy(true);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const handleConnectPro = async (tokenOrCode?: string, mode?: ClaudeAuthMode) => {
+    setBusy(true); setError(null);
     try {
-      const res = await claudeApi.connectPro(tokenOrCode);
-      if (res.ok) { setStatus(res.data); setTab("models"); }
+      const res = await claudeApi.connectPro(tokenOrCode, mode);
+      if (res.ok) { setStatus(res.data); setTab("models"); notifyModelChanged(); }
+      else setError(res.message || "Gagal menghubungkan Claude Pro.");
+    } finally { setBusy(false); }
+  };
+
+  const handleSwitchAuth = async (mode: ClaudeAuthMode) => {
+    setBusy(true); setError(null);
+    try {
+      const res = await claudeApi.switchAuth(mode);
+      if (res.ok) { setStatus(res.data); notifyModelChanged(); }
+      else setError(res.message || "Gagal mengganti sumber autentikasi.");
     } finally { setBusy(false); }
   };
 
   const handleDisconnect = async () => {
-    setBusy(true);
+    setBusy(true); setError(null);
     try {
       const res = await claudeApi.disconnect();
-      if (res.ok) { setStatus(res.data); setTab("auth"); }
+      if (res.ok) { setStatus(res.data); setTab("auth"); notifyModelChanged(); }
+      else setError(res.message || "Gagal memutuskan koneksi Claude Pro.");
     } finally { setBusy(false); }
   };
 
   const handleActivateModel = async (model: string) => {
-    setBusy(true);
+    setBusy(true); setError(null);
     try {
-      await claudeApi.activateModel(model);
+      const pick = await claudeApi.activateModel(model);
+      if (!pick.ok) { setError(pick.message || "Gagal mengaktifkan model Claude."); return; }
       const res = await claudeApi.status();
       if (res.ok) setStatus(res.data);
+      notifyModelChanged();
     } finally { setBusy(false); }
   };
 
-  return { status, busy, tab, setTab, handleConnectPro, handleDisconnect, handleActivateModel };
+  return { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect, handleActivateModel };
 }
 
 export function ClaudeCodeModal({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }) {
-  const { status, busy, tab, setTab, handleConnectPro, handleDisconnect, handleActivateModel } =
+  const { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect, handleActivateModel } =
     useClaudeModalState(open);
 
   if (!status && !busy) return null;
@@ -151,18 +178,20 @@ export function ClaudeCodeModal({ open, onClose }: { readonly open: boolean; rea
     <Modal
       open={open}
       onClose={onClose}
-      title="Langganan Claude Pro (Anthropic)"
-      description="Hubungkan akun Claude Pro Anda ($20/bulan) langsung di Viper Pro tanpa biaya saldo token API."
+      title="Claude Pro (OAuth Bridge Proxy)"
+      description="Hubungkan akun Claude Pro melalui OAuth Bridge Proxy lokal dan kelola prioritas terhadap API Key (.env)."
       closeLabel="Tutup"
       className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto"
     >
       <div className="py-1">
         <ModalTabs tab={tab} setTab={setTab} modelCount={status?.models?.length ?? 5} />
+        {error ? <p role="alert" className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">{error}</p> : null}
         {tab === "models" && status ? (
           <ModelListView
             status={status}
             busy={busy}
             onActivateModel={handleActivateModel}
+            onSwitchAuth={handleSwitchAuth}
             onDisconnect={handleDisconnect}
           />
         ) : status ? (
@@ -186,9 +215,9 @@ export function ClaudeCodePlugin({ defaultOpen = false }: { readonly defaultOpen
   return (
     <div className="mt-6">
       <div className="mb-3">
-        <div className="text-sm font-semibold">Coding Agent & LLM</div>
+        <div className="text-sm font-semibold">Model Bridge (OAuth)</div>
         <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-          Hubungkan langganan Claude Pro Anda ke Viper Pro untuk menggunakan model Claude 3.7 Sonnet langsung dari antarmuka web.
+          Hubungkan langganan Claude Pro via OAuth Bridge Proxy untuk memilih dan menggunakan model Claude di antarmuka web.
         </p>
       </div>
       <ul className="grid gap-2 sm:grid-cols-2">

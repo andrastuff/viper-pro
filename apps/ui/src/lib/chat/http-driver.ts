@@ -9,6 +9,7 @@ import { AssistantStream } from "./assistant-stream";
 import { InputQueue, steerRun } from "./steering";
 import { withReconnect } from "./resilience";
 import { beforeActiveTurn, hasContent } from "./timeline";
+import { requiresExplicitApproval } from "./approval-guard";
 import { watchRun, type RunWatchHooks } from "./run-watcher";
 import { isAlwaysAllowEnabled } from "../prefs";
 import { BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type ChatDriver, type ChatError, type ConversationSummary, type RunStatus, type SendOptions } from "./types";
@@ -241,7 +242,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private awaitApproval(view: ApprovalView): void {
     const current = this.approvals.offer(view); // null: already answered here, or no longer open
     if (current === null) return;
-    if (isAlwaysAllowEnabled()) {
+    if (isAlwaysAllowEnabled() && !requiresExplicitApproval(current)) {
       // decideApproval only takes an approval while waiting for one; no card is shown.
       this.set({ status: "waiting_for_approval", approval: null });
       void this.decideApproval("accept");

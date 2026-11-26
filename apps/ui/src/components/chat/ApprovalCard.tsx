@@ -4,7 +4,7 @@ import * as React from "react";
 import { Clock, ShieldCheck, Zap } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
-import { updatePrefs } from "@/lib/prefs";
+import { updatePrefs, usePrefs } from "@/lib/prefs";
 import { Button } from "@/components/ui/button";
 import { SkillProposalApproval } from "./SkillProposalApproval";
 
@@ -122,6 +122,7 @@ function SkillProposalCard({
 export function ApprovalCard() {
   const { state, driver } = useChat();
   const { t } = useI18n();
+  const { approvalMode } = usePrefs();
   const approval = state.approval;
   const [submitting, setSubmitting] = React.useState(false);
   const expired = useExpired(approval?.expiresAt ?? null);
@@ -133,6 +134,8 @@ export function ApprovalCard() {
     setSubmitting(true);
     try { await driver.decideApproval(decision); } finally { setSubmitting(false); }
   };
+
+  const guardedNotice = approvalMode === "always_allow";
 
   if (approval.toolName === "skill_propose" || approval.toolTitle === "skill_propose") {
     return <SkillProposalCard approval={approval} submitting={submitting} expired={expired} onDecide={(d) => void decide(d)} />;
@@ -150,6 +153,12 @@ export function ApprovalCard() {
         </div>
         {approval.expiresAt ? <Countdown expiresAt={approval.expiresAt} expired={expired} /> : null}
       </div>
+
+      {guardedNotice ? (
+        <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-300">
+          Mode Selalu Izinkan aktif — aksi berisiko tinggi tetap memerlukan konfirmasi manual.
+        </p>
+      ) : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto pr-1">
         <GenericApprovalView summary={approval.summary} entries={entries} args={approval.arguments} />

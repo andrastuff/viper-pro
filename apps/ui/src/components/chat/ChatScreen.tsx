@@ -16,12 +16,14 @@ import { ClarificationBox } from "./ClarificationBox";
 import { Composer, fillComposer } from "./Composer";
 import { HistoryList } from "./HistoryList";
 import { SettingsDialog } from "./SettingsDialog";
-import { OPEN_SETTINGS_EVENT, type SettingsTab } from "@/lib/settings/navigation";
+import { OPEN_SETTINGS_EVENT, openSettingsTab, type SettingsTab } from "@/lib/settings/navigation";
 import { RiskAcknowledgementGate } from "./RiskAcknowledgement";
 import { IconButton, Sidebar } from "./Sidebar";
 import { Thread } from "./Thread";
 import { ArtifactPanel } from "./ArtifactPanel";
 import { SkillsDialog } from "./SkillsDialog";
+import { SystemStatusDialog } from "./SystemStatusDialog";
+import { ContextWindowBadge } from "./ContextWindowBadge";
 
 export interface ChatScreenProps {
   /** `page` = full page (/chat), `embed` = narrow panel inside another app (/embed). */
@@ -135,6 +137,53 @@ function useSettingsState() {
   return { settingsOpen, setSettingsOpen, target };
 }
 
+function usePageSlashEvents(
+  onNewChat: () => void,
+  setSkillsOpen: (open: boolean) => void,
+  setStatusOpen: (open: boolean) => void,
+) {
+  const newChatRef = React.useRef(onNewChat);
+  React.useEffect(() => { newChatRef.current = onNewChat; });
+  React.useEffect(() => {
+    const onNew = () => newChatRef.current();
+    const onSkills = () => setSkillsOpen(true);
+    const onStatus = () => setStatusOpen(true);
+    const onPlugins = () => openSettingsTab("plugins");
+    window.addEventListener("viper:new-chat", onNew);
+    window.addEventListener("viper:open-skills", onSkills);
+    window.addEventListener("viper:open-status", onStatus);
+    window.addEventListener("viper:open-plugins", onPlugins);
+    return () => {
+      window.removeEventListener("viper:new-chat", onNew);
+      window.removeEventListener("viper:open-skills", onSkills);
+      window.removeEventListener("viper:open-status", onStatus);
+      window.removeEventListener("viper:open-plugins", onPlugins);
+    };
+  }, [setSkillsOpen, setStatusOpen]);
+}
+
+function PageHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpen, onToggleArtifacts, t }: {
+  readonly sidebarOpen: boolean; readonly onOpenSidebar: () => void; readonly onNewChat: () => void;
+  readonly artifactsOpen: boolean; readonly onToggleArtifacts: () => void; readonly t: ReturnType<typeof useI18n>["t"];
+}) {
+  return (
+    <header className="flex h-14 shrink-0 items-center justify-between gap-1 px-2">
+      <div className="flex items-center gap-1">
+        {!sidebarOpen ? (
+          <>
+            <IconButton label={t.nav.toggleSidebar} onClick={onOpenSidebar}><PanelLeftOpen /></IconButton>
+            <IconButton label={t.nav.newChat} onClick={onNewChat}><SquarePen /></IconButton>
+          </>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-1.5">
+        <ContextWindowBadge />
+        <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts} className={artifactsOpen ? "bg-accent text-foreground" : undefined}><Layers /></IconButton>
+      </div>
+    </header>
+  );
+}
+
 function PageLayout() {
   const { state, driver } = useChat();
   const { t } = useI18n();
@@ -146,6 +195,7 @@ function PageLayout() {
   const [artifactsOpen, setArtifactsOpen] = React.useState(false);
   const { settingsOpen, setSettingsOpen, target } = useSettingsState();
   const [skillsOpen, setSkillsOpen] = React.useState(false);
+  const [statusOpen, setStatusOpen] = React.useState(false);
   const isMobile = () => !isDesktop();
 
   useChatKeyboardShortcuts(state.status, driver, setSidebarOpen);
@@ -156,6 +206,7 @@ function PageLayout() {
     router.push("/chat");
     if (isMobile()) setSidebarOpen(false);
   };
+  usePageSlashEvents(newChat, setSkillsOpen, setStatusOpen);
   const select = (id: string) => {
     router.push(`/chat/${encodeURIComponent(id)}`); // OpenFromUrl opens it (once)
     if (isMobile()) setSidebarOpen(false);
@@ -168,21 +219,8 @@ function PageLayout() {
         onOpenSettings={() => { setSettingsOpen(true); if (isMobile()) setSidebarOpen(false); }}
         onOpenSkills={() => { setSkillsOpen(true); if (isMobile()) setSidebarOpen(false); }} />
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-1 px-2">
-          <div className="flex items-center gap-1">
-            {!sidebarOpen ? (
-              <>
-                <IconButton label={t.nav.toggleSidebar} onClick={() => setSidebarOpen(true)}><PanelLeftOpen /></IconButton>
-                <IconButton label={t.nav.newChat} onClick={newChat}><SquarePen /></IconButton>
-              </>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-1">
-            <IconButton label={t.artifacts.toggle} onClick={() => setArtifactsOpen(!artifactsOpen)}>
-              <Layers />
-            </IconButton>
-          </div>
-        </header>
+        <PageHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={newChat}
+          artifactsOpen={artifactsOpen} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)} t={t} />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <div className="flex flex-1 flex-col min-w-0">
             <Thread onSuggestion={onSuggestion} />
@@ -194,6 +232,7 @@ function PageLayout() {
       <SettingsDialog key={target.version} open={settingsOpen} onClose={() => setSettingsOpen(false)}
         initialTab={target.tab} agentId={target.agentId} />
       <SkillsDialog open={skillsOpen} onClose={() => setSkillsOpen(false)} onRunSkill={(prompt) => fillComposer(prompt)} />
+      <SystemStatusDialog open={statusOpen} onClose={() => setStatusOpen(false)} onNewChat={newChat} />
       <RiskAcknowledgementGate />
     </div>
   );
@@ -219,7 +258,11 @@ function EmbedLayout() {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [historyOpen]);
 
-  const newChat = () => { driver.reset(); setHistoryOpen(false); };
+  const newChat = React.useCallback(() => { driver.reset(); setHistoryOpen(false); }, [driver]);
+  useEffect(() => {
+    window.addEventListener("viper:new-chat", newChat);
+    return () => window.removeEventListener("viper:new-chat", newChat);
+  }, [newChat]);
 
   return (
     <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">

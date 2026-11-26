@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { pruneInputDirectory } from "./cleanup";
 
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 const ALLOWED_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov", ".webm", ".mkv", ".avi"]);
@@ -87,6 +88,7 @@ export async function POST(request: Request) {
       throw new AttachmentError("Invalid attachment path", 400);
     }
     await fs.writeFile(filePath, buffer);
+    void pruneInputDirectory(inputDir, Date.now(), fileName).catch(() => undefined);
 
     return NextResponse.json({
       ok: true,

@@ -4,9 +4,13 @@ import { ChatProvider } from "@/lib/chat/use-chat";
 import { ChatStore } from "@/lib/chat/store";
 import type { ChatDriver, ChatState, ConversationSummary, SendOptions } from "@/lib/chat/types";
 import { EMPTY_CHAT } from "@/lib/chat/types";
+import { agentsApi } from "@/lib/agents/api";
+import { claudeApi } from "@/lib/plugins/claude-api";
+import { OPEN_SETTINGS_EVENT } from "@/lib/settings/navigation";
 import { updatePrefs } from "@/lib/prefs";
 import { ApprovalCard } from "./ApprovalCard";
 import { ChatErrorBanner } from "./ChatErrorBanner";
+import { ContextWindowBadge } from "./ContextWindowBadge";
 import { Composer, fillComposer } from "./Composer";
 import { HistoryList } from "./HistoryList";
 import { SettingsDialog } from "./SettingsDialog";
@@ -33,8 +37,8 @@ class FakeDriver extends ChatStore implements ChatDriver {
 
 const mount = (driver: FakeDriver, ui: React.ReactNode) => render(<ChatProvider driver={driver} onAuthRequired={() => undefined}>{ui}</ChatProvider>);
 
-beforeEach(() => { localStorage.clear(); updatePrefs({ theme: "system", locale: "id", effort: "medium", pinned: [] }); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+beforeEach(() => { localStorage.clear(); updatePrefs({ theme: "system", locale: "id", effort: "medium", approvalMode: "ask", delegation: "auto", pinned: [] }); });
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe("Composer", () => {
   it("Enter sends with the chosen mode; Shift+Enter and IME composition do not", async () => {
@@ -117,6 +121,54 @@ describe("Composer", () => {
       },
     });
   });
+
+  it("exposes ApprovalModePicker outside and puts agent/sub-agent settings into gear menu and slash commands", async () => {
+    vi.stubEnv("STANDALONE_AUTH", "true");
+    vi.spyOn(agentsApi, "profiles").mockResolvedValue({
+      ok: true,
+      data: { enabled: true, builtin: [], custom: [], tools: [] },
+    });
+
+    const driver = new FakeDriver();
+    mount(driver, <Composer />);
+
+    // Approval picker is accessible directly in Composer bar
+    fireEvent.click(screen.getByRole("button", { name: /^Tanya Izin/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Selalu izinkan/i }));
+    expect(JSON.parse(localStorage.getItem("viper:prefs:v1")!).approvalMode).toBe("always_allow");
+    fireEvent.click(screen.getByRole("button", { name: /^Selalu izinkan/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Tanya Izin/i }));
+    expect(JSON.parse(localStorage.getItem("viper:prefs:v1")!).approvalMode).toBe("ask");
+
+    // Gear menu holds sub-agent delegation and agent team settings
+    const gearBtn = await screen.findByRole("button", { name: "Pengaturan agen dan opsi" });
+    fireEvent.click(gearBtn);
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /Delegasi: Mati/i }));
+    expect(JSON.parse(localStorage.getItem("viper:prefs:v1")!).delegation).toBe("off");
+
+    const settingsEvents: unknown[] = [];
+    window.addEventListener(OPEN_SETTINGS_EVENT, (e) => settingsEvents.push((e as CustomEvent).detail));
+    fireEvent.click(gearBtn);
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Tim Agen & Sub-Agent/i }));
+    expect(settingsEvents).toEqual([{ tab: "agents", agentId: undefined }]);
+
+    // Slash command '/' opens agent/approval commands and executes without sending a chat message
+    const box = screen.getByLabelText("Tanya Viper");
+    fireEvent.change(box, { target: { value: "/allow" } });
+    expect(await screen.findByRole("listbox", { name: "Daftar perintah slash" })).toBeTruthy();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(JSON.parse(localStorage.getItem("viper:prefs:v1")!).approvalMode).toBe("always_allow");
+
+    fireEvent.change(box, { target: { value: "/delegasi" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(JSON.parse(localStorage.getItem("viper:prefs:v1")!).delegation).toBe("auto");
+    expect(driver.send).not.toHaveBeenCalled();
+
+    // Multi-word message starting with slash-like text sends normally instead of misfiring a command
+    fireEvent.change(box, { target: { value: "/status error 500 di server" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(driver.send).toHaveBeenCalledWith("/status error 500 di server", expect.anything());
+  });
 });
 
 describe("History", () => {
@@ -191,8 +243,10 @@ describe("Settings", () => {
 describe("Error banner and approval", () => {
   it("retry only for a failed run that may be retried; never for a failed delete", () => {
     const driver = new FakeDriver();
-    driver.setState({ status: "failed", error: { kind: "provider", message: "Gagal" },
-      messages: [{ id: "u", role: "user", text: "Halo", streaming: false, tools: [], createdAt: 1 }] });
+    driver.setState({
+      status: "failed", error: { kind: "provider", message: "Gagal" },
+      messages: [{ id: "u", role: "user", text: "Halo", streaming: false, tools: [], createdAt: 1 }]
+    });
     mount(driver, <ChatErrorBanner />);
     fireEvent.click(screen.getByRole("button", { name: "Coba lagi" }));
     expect(driver.retry).toHaveBeenCalledTimes(1);
@@ -202,12 +256,48 @@ describe("Error banner and approval", () => {
 
   it("approval shows every argument in full and sends the decision once", async () => {
     const driver = new FakeDriver();
-    driver.setState({ status: "waiting_for_approval", approval: { approvalId: "ap", toolName: "t", toolTitle: "Buat jadwal",
-      summary: "Buat jadwal untuk Agus", arguments: { employee: "Agus Setiawan", shift: { name: "Pagi", start: "08:00" } }, expiresAt: null } });
+    driver.setState({
+      status: "waiting_for_approval", approval: {
+        approvalId: "ap", toolName: "t", toolTitle: "Buat jadwal",
+        summary: "Buat jadwal untuk Agus", arguments: { employee: "Agus Setiawan", shift: { name: "Pagi", start: "08:00" } }, expiresAt: null
+      }
+    });
     mount(driver, <ApprovalCard />);
     expect(screen.getByText('{"name":"Pagi","start":"08:00"}')).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Tolak" }));
     await waitFor(() => expect(driver.decideApproval).toHaveBeenCalledWith("reject"));
+  });
+
+  it("shows quick API Key switch + retry button on provider quota failure and renders ContextWindowBadge", async () => {
+    vi.stubEnv("STANDALONE_AUTH", "true");
+    vi.spyOn(claudeApi, "status").mockResolvedValue({
+      ok: true,
+      data: {
+        connected: true, proConnected: true, hasEnvApiKey: true, activeAuthSource: "claude_pro",
+        detected: false, models: [], mcpConnected: false, mcpConfigPath: "", launcherPath: "", toolsCount: 0, workspaceRoot: "",
+      },
+    });
+    const switchSpy = vi.spyOn(claudeApi, "switchAuth").mockResolvedValue({
+      ok: true,
+      data: {
+        connected: true, proConnected: true, hasEnvApiKey: true, activeAuthSource: "api_key",
+        detected: false, models: [], mcpConnected: false, mcpConfigPath: "", launcherPath: "", toolsCount: 0, workspaceRoot: "",
+      },
+    });
+
+    const driver = new FakeDriver();
+    driver.setState({
+      status: "failed",
+      error: { kind: "provider", message: "Quota exceeded (429)" },
+      messages: [{ id: "u", role: "user", text: "Analisis file ini ya", streaming: false, tools: [], createdAt: 1 }],
+    });
+    mount(driver, <><ContextWindowBadge /><ChatErrorBanner /></>);
+
+    expect(screen.getByText(/\/ 200k/i)).toBeTruthy();
+    const switchBtn = await screen.findByRole("button", { name: /Pindah ke API Key \(\.env\) & Coba Lagi/i });
+    fireEvent.click(switchBtn);
+    await waitFor(() => expect(switchSpy).toHaveBeenCalledWith("api_key"));
+    await waitFor(() => expect(driver.retry).toHaveBeenCalledTimes(1));
   });
 });
 

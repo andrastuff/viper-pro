@@ -5,7 +5,8 @@ export interface SlashCommand {
   readonly label: string;
   readonly description: string;
   readonly category: "system" | "session" | "config";
-  readonly iconName: "activity" | "plus" | "trash" | "sparkles" | "puzzle" | "bot" | "zap" | "shield" | "help";
+  readonly iconName: "activity" | "plus" | "trash" | "sparkles" | "puzzle" | "bot" | "zap" | "shield" | "help" | "gitfork" | "users";
+  readonly standaloneOnly?: boolean;
 }
 
 export const SLASH_COMMANDS: readonly SlashCommand[] = [
@@ -17,6 +18,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     description: "Lihat status runtime, model aktif, server, sandboxing & integrasi",
     category: "system",
     iconName: "activity",
+    standaloneOnly: true,
   },
   {
     id: "new",
@@ -37,6 +39,35 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     iconName: "trash",
   },
   {
+    id: "agent",
+    name: "/agent",
+    aliases: ["/agen", "/subagent", "/agents"],
+    label: "Tim Agen & Sub-Agent",
+    description: "Buka pengaturan profil agen permanen & sub-agent",
+    category: "config",
+    iconName: "users",
+    standaloneOnly: true,
+  },
+  {
+    id: "delegation",
+    name: "/delegation",
+    aliases: ["/delegasi", "/sub"],
+    label: "Delegasi Sub-Agent",
+    description: "Toggle delegasi sub-agent: Otomatis / Mati",
+    category: "config",
+    iconName: "gitfork",
+  },
+  {
+    id: "send-agent",
+    name: "/send-agent",
+    aliases: ["/kirim-agen", "/delegate"],
+    label: "Kirim ke Agen",
+    description: "Kirim tugas ke salah satu agen permanen",
+    category: "config",
+    iconName: "bot",
+    standaloneOnly: true,
+  },
+  {
     id: "skills",
     name: "/skills",
     aliases: ["/skill"],
@@ -44,15 +75,17 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     description: "Buka katalog kemampuan & skills Viper Pro",
     category: "config",
     iconName: "sparkles",
+    standaloneOnly: true,
   },
   {
     id: "plugins",
     name: "/plugins",
     aliases: ["/plugin"],
     label: "Kelola Plugin",
-    description: "Buka pengaturan plugin (Claude Code, Google Workspace, Telegram)",
+    description: "Buka pengaturan plugin (Claude Pro, Google Workspace, Telegram)",
     category: "config",
     iconName: "puzzle",
+    standaloneOnly: true,
   },
   {
     id: "model",
@@ -62,6 +95,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     description: "Buka pengaturan atau ganti model AI yang digunakan",
     category: "config",
     iconName: "bot",
+    standaloneOnly: true,
   },
   {
     id: "mode",
@@ -75,8 +109,8 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   {
     id: "allow",
     name: "/allow",
-    aliases: ["/selalu-izinkan", "/auto"],
-    label: "Selalu Izinkan",
+    aliases: ["/selalu-izinkan", "/auto", "/approval"],
+    label: "Persetujuan Alat",
     description: "Toggle mode persetujuan alat: Selalu Izinkan / Tanya Dulu",
     category: "config",
     iconName: "shield",
@@ -89,15 +123,17 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     description: "Tampilkan panduan dan daftar semua perintah slash yang tersedia",
     category: "system",
     iconName: "help",
+    standaloneOnly: true,
   },
 ];
 
-export function findMatchingCommands(input: string): readonly SlashCommand[] {
+export function findMatchingCommands(input: string, includeStandalone = true): readonly SlashCommand[] {
   const trimmed = input.trim();
-  if (!trimmed.startsWith("/")) return [];
-  const query = trimmed.slice(1).toLowerCase().split(/\s+/)[0];
-  if (query === "") return SLASH_COMMANDS;
-  return SLASH_COMMANDS.filter((cmd) => {
+  if (!trimmed.startsWith("/") || /\s/.test(trimmed) || trimmed.startsWith("//")) return [];
+  const pool = includeStandalone ? SLASH_COMMANDS : SLASH_COMMANDS.filter((c) => !c.standaloneOnly);
+  const query = trimmed.slice(1).toLowerCase();
+  if (query === "") return pool;
+  return pool.filter((cmd) => {
     const nameMatch = cmd.name.slice(1).startsWith(query);
     const aliasMatch = cmd.aliases?.some((a) => a.slice(1).startsWith(query)) ?? false;
     const labelMatch = cmd.label.toLowerCase().includes(query);
@@ -105,8 +141,10 @@ export function findMatchingCommands(input: string): readonly SlashCommand[] {
   });
 }
 
-export function matchExactCommand(input: string): SlashCommand | undefined {
-  const token = input.trim().split(/\s+/)[0].toLowerCase();
-  if (!token.startsWith("/")) return undefined;
-  return SLASH_COMMANDS.find((cmd) => cmd.name === token || cmd.aliases?.includes(token));
+export function matchExactCommand(input: string, includeStandalone = true): SlashCommand | undefined {
+  const trimmed = input.trim();
+  if (!trimmed.startsWith("/") || /\s/.test(trimmed)) return undefined;
+  const token = trimmed.toLowerCase();
+  const pool = includeStandalone ? SLASH_COMMANDS : SLASH_COMMANDS.filter((c) => !c.standaloneOnly);
+  return pool.find((cmd) => cmd.name === token || cmd.aliases?.includes(token));
 }

@@ -1,9 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { CircleAlert, FileQuestion, Loader2, RotateCcw, WifiOff, X, MessageSquarePlus, StopCircle } from "lucide-react";
+import { CircleAlert, Cpu, FileQuestion, KeyRound, Loader2, MessageSquarePlus, RotateCcw, StopCircle, WifiOff, X } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
+import { standaloneAuth } from "@/lib/auth/session";
+import { claudeApi } from "@/lib/plugins/claude-api";
+import { openSettingsTab } from "@/lib/settings/navigation";
 import type { ChatError } from "@/lib/chat/types";
 import { cn } from "@/lib/utils";
 import { fillComposer } from "./Composer";
@@ -45,11 +48,31 @@ function ReconnectingNotice() {
   );
 }
 
-function RecoveryActions({ canRetry, onRetry, onGuide, onDismiss }: {
-  readonly canRetry: boolean;
-  readonly onRetry: () => void;
-  readonly onGuide: () => void;
-  readonly onDismiss: () => void;
+const QUOTA_ERROR_PATTERN = /quota|kuota|limit|rate|429|exhausted|habis|saldo|credit|overloaded|unauthorized|401/i;
+
+function useQuotaRecovery(error: ChatError) {
+  const [canSwitchApiKey, setCanSwitchApiKey] = React.useState(false);
+  const [switching, setSwitching] = React.useState(false);
+  const isQuotaOrProvider = error.kind === "provider" || QUOTA_ERROR_PATTERN.test(error.message);
+  const canOpenModels = standaloneAuth() && isQuotaOrProvider;
+
+  React.useEffect(() => {
+    if (!canOpenModels) return;
+    let live = true;
+    void claudeApi.status().then((res) => {
+      if (!live || !res.ok) return;
+      const d = res.data;
+      setCanSwitchApiKey(Boolean(d.proConnected && d.hasEnvApiKey && d.activeAuthSource === "claude_pro"));
+    });
+    return () => { live = false; };
+  }, [canOpenModels]);
+
+  return { canSwitchApiKey: canOpenModels && canSwitchApiKey, canOpenModels, switching, setSwitching };
+}
+
+function RecoveryActions({ canRetry, canSwitchApiKey, canOpenModels, switching, onSwitchRetry, onOpenModels, onRetry, onGuide, onDismiss }: {
+  readonly canRetry: boolean; readonly canSwitchApiKey: boolean; readonly canOpenModels: boolean; readonly switching: boolean;
+  readonly onSwitchRetry: () => void; readonly onOpenModels: () => void; readonly onRetry: () => void; readonly onGuide: () => void; readonly onDismiss: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -58,27 +81,40 @@ function RecoveryActions({ canRetry, onRetry, onGuide, onDismiss }: {
         <button
           type="button"
           onClick={onRetry}
-          className="flex h-7 items-center gap-1.5 rounded-lg bg-foreground px-3 text-xs font-medium text-background transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring"
+          disabled={switching}
+          className="flex h-7 items-center gap-1.5 rounded-lg bg-foreground px-3 text-xs font-medium text-background transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
         >
           <RotateCcw aria-hidden className="size-3.5" />
-          <span>{t.error.retry}</span>
+          <span>{t.error.retry}</span></button>
+      ) : null}
+      {canSwitchApiKey ? (
+        <button
+          type="button"
+          onClick={onSwitchRetry}
+          disabled={switching}
+          className="flex h-7 items-center gap-1.5 rounded-lg border border-[var(--brand-viper)]/40 bg-[var(--brand-viper)]/10 px-2.5 text-xs font-semibold text-[var(--brand-viper)] transition hover:bg-[var(--brand-viper)]/20 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+        >
+          {switching ? <Loader2 aria-hidden className="size-3.5 animate-spin" /> : <KeyRound aria-hidden className="size-3.5" />}
+          <span>Pindah ke API Key (.env){canRetry ? " & Coba Lagi" : ""}</span>
         </button>
       ) : null}
-      <button
-        type="button"
-        onClick={onGuide}
-        className="flex h-7 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <MessageSquarePlus aria-hidden className="size-3.5 text-muted-foreground" />
-        <span>Ubah Arahan</span>
+      {canOpenModels ? (
+        <button
+          type="button"
+          onClick={onOpenModels}
+          className="flex h-7 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Cpu aria-hidden className="size-3.5 text-muted-foreground" />
+          <span>Ganti Model</span>
+        </button>
+      ) : null}
+      <button type="button" onClick={onGuide}
+        className="flex h-7 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
+        <MessageSquarePlus aria-hidden className="size-3.5 text-muted-foreground" /><span>Ubah Arahan</span>
       </button>
-      <button
-        type="button"
-        onClick={onDismiss}
-        className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs font-normal text-muted-foreground transition hover:bg-muted hover:text-foreground"
-      >
-        <StopCircle aria-hidden className="size-3.5" />
-        <span>Hentikan</span>
+      <button type="button" onClick={onDismiss}
+        className="flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs font-normal text-muted-foreground transition hover:bg-muted hover:text-foreground">
+        <StopCircle aria-hidden className="size-3.5" /><span>Hentikan</span>
       </button>
     </div>
   );
@@ -89,6 +125,21 @@ function ErrorNotice({ error, onDismiss }: { readonly error: ChatError; readonly
   const { t } = useI18n();
   const { tone, title, Icon } = presentation(error, t.error);
   const canRetry = error.retryable !== false && state.status === "failed" && state.messages.some((m) => m.role === "user");
+  const { canSwitchApiKey, canOpenModels, switching, setSwitching } = useQuotaRecovery(error);
+  const [switchError, setSwitchError] = React.useState<string | null>(null);
+
+  const handleSwitchRetry = async () => {
+    setSwitching(true); setSwitchError(null);
+    try {
+      const res = await claudeApi.switchAuth("api_key");
+      if (!res.ok) { setSwitchError(res.message || "Gagal pindah ke API Key (.env)."); return; }
+      window.dispatchEvent(new CustomEvent("viper:model-changed"));
+      if (canRetry) void driver.retry();
+      else onDismiss();
+    } finally {
+      setSwitching(false);
+    }
+  };
 
   const handleGuide = () => {
     fillComposer("Coba gunakan cara lain: ");
@@ -101,8 +152,14 @@ function ErrorNotice({ error, onDismiss }: { readonly error: ChatError; readonly
         <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", TONES[tone].icon)} />
         <div className="min-w-0 flex-1">
           <Body title={title} message={error.message} />
+          {switchError ? <p className="mt-1 text-xs text-destructive">{switchError}</p> : null}
           <RecoveryActions
             canRetry={canRetry}
+            canSwitchApiKey={canSwitchApiKey}
+            canOpenModels={canOpenModels}
+            switching={switching}
+            onSwitchRetry={() => void handleSwitchRetry()}
+            onOpenModels={() => openSettingsTab("model")}
             onRetry={() => void driver.retry()}
             onGuide={handleGuide}
             onDismiss={onDismiss}

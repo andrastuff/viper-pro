@@ -203,8 +203,8 @@ function ClaudeCodeBanner({ onOpen }: { readonly onOpen?: () => void }) {
       <div className="flex items-center gap-2">
         <span className="flex size-6 items-center justify-center rounded-lg bg-[var(--brand-viper)]/15 text-[var(--brand-viper)] font-bold text-xs">⚡</span>
         <div>
-          <p className="font-semibold text-foreground">Akses Skill di Terminal via Claude Code CLI</p>
-          <p className="text-[11px] text-muted-foreground">Jalankan seluruh skill & tool Viper Pro di sesi coding Claude Code Anda.</p>
+          <p className="font-semibold text-foreground">Langganan Claude Pro (OAuth Bridge Proxy)</p>
+          <p className="text-[11px] text-muted-foreground">Gunakan kuota Claude Pro langsung di Viper Pro melalui OAuth Bridge Proxy lokal.</p>
         </div>
       </div>
       <Button
@@ -214,7 +214,7 @@ function ClaudeCodeBanner({ onOpen }: { readonly onOpen?: () => void }) {
         onClick={onOpen}
         className="h-7 text-xs font-semibold border-[var(--brand-viper)]/40 hover:bg-[var(--brand-viper)]/10 text-[var(--brand-viper)] shrink-0 ml-2"
       >
-        Hubungkan MCP
+        Atur OAuth Bridge
       </Button>
     </div>
   );

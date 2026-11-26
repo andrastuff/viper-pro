@@ -1,21 +1,24 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Bot, Paperclip, Square } from "lucide-react";
+import { ArrowUp, Paperclip, Square } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { standaloneAuth } from "@/lib/auth/session";
 import { BUSY_STATUSES, type SendOptions } from "@/lib/chat/types";
 import { useSendOptions } from "@/lib/chat/use-send-options";
 import { cn } from "@/lib/utils";
+import { ApprovalModePicker } from "./ApprovalModePicker";
 import { AttachmentPreview } from "./AttachmentPreview";
+import { ComposerGearMenu } from "./ComposerGearMenu";
 import { EffortPicker } from "./EffortPicker";
-import { DelegationPicker } from "./DelegationPicker";
 import { SendToAgentDialog } from "./SendToAgentDialog";
+import { SlashCommandPopup } from "./SlashCommandPopup";
 import { ModelPicker } from "./ModelPicker";
 import { isMultiModelEnabled } from "@/lib/edition";
 import { QueuedInputs, WorkingStrip } from "./QueuedInputs";
 import { useDraft } from "./use-draft";
+import { useSlashCommands } from "./use-slash-commands";
 import {
   ACCEPTED_MEDIA_TYPES,
   prepareAttachment,
@@ -96,11 +99,10 @@ function submitMessage(
   void submitWithAttachment(driver, value, attachment, status, options);
 }
 
-function ComposerPillBar({ disabled, queueOnly, canSend, showAgents, onAttach, onSendToAgent }: {
-  readonly disabled: boolean; readonly queueOnly: boolean; readonly canSend: boolean; readonly showAgents: boolean;
+function ComposerPillBar({ disabled, queueOnly, canSend, compact, onAttach, onSendToAgent }: {
+  readonly disabled: boolean; readonly queueOnly: boolean; readonly canSend: boolean; readonly compact: boolean;
   readonly onAttach: () => void; readonly onSendToAgent: () => void;
 }) {
-  const { t } = useI18n();
   const showMulti = isMultiModelEnabled();
   return (
     <div className="mt-1.5 flex items-center justify-between gap-2">
@@ -112,12 +114,8 @@ function ComposerPillBar({ disabled, queueOnly, canSend, showAgents, onAttach, o
         </button>
         {showMulti ? <ModelPicker disabled={disabled} /> : null}
         <EffortPicker disabled={disabled} />
-        {showAgents && <DelegationPicker disabled={disabled} />}
-        {showAgents && <button type="button" onClick={onSendToAgent} disabled={disabled || !canSend}
-          aria-label={t.message.sendToAgent} title={t.message.sendToAgent}
-          className="flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
-          <Bot className="size-4" />
-        </button>}
+        <ApprovalModePicker disabled={disabled} />
+        <ComposerGearMenu disabled={disabled} compact={compact} onSendToAgent={onSendToAgent} />
       </div>
       <SendOrStop canSend={canSend} queueOnly={queueOnly} />
     </div>
@@ -125,10 +123,8 @@ function ComposerPillBar({ disabled, queueOnly, canSend, showAgents, onAttach, o
 }
 
 /**
- * Message box: grows with the text (Shift+Enter = new line, Enter = send, IME-safe), mode picker on the
- * left, send/stop on the right. While Viper asks a question, the same box answers it. While Viper works the
- * box stays open: Enter steers the run (or queues the message when the host cannot steer) and Stop cancels.
- * The unsent draft survives a reload.
+ * Message box: grows with the text (Shift+Enter = new line, Enter = send, IME-safe), model, mode, approval,
+ * gear menu (agent & sub-agent controls) + `/` slash commands on the left, send/stop on the right.
  */
 export function Composer({ compact = false }: { readonly compact?: boolean }) {
   const { state, driver } = useChat();
@@ -139,6 +135,8 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
   const { answering, busy, queueOnly } = composerStatus(state);
   const mediaDisabled = busy || answering;
+  const openAgentDialog = React.useCallback(() => setAgentDraft(text.startsWith("/") ? "" : text), [text]);
+  const slash = useSlashCommands({ text, setText, includeStandalone: standaloneAuth() && !compact, onSendToAgent: openAgentDialog });
   const {
     attachment, error: mediaError, isDragging, fileInputRef,
     handlePaste, handleDrop, handleDragOver, handleDragLeave,
@@ -149,28 +147,36 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
   useAutosize(inputRef, text);
 
   const placeholder = placeholderFor(answering, busy, queueOnly, t.composer);
-  const submit = () => submitMessage(driver, text, setText, { answering, busy }, options, attachment, removeAttachment);
+  const submit = () => {
+    if (slash.tryExecuteExact(text)) return;
+    submitMessage(driver, text, setText, { answering, busy }, options, attachment, removeAttachment);
+  };
 
   return (
     <div className="w-full">
       <QueuedInputs compact={compact} />
-      <form onSubmit={(event) => { event.preventDefault(); submit(); }}
-        onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
-        className={formClass(isDragging, busy, compact)}>
-        <WorkingStrip queueOnly={queueOnly} />
-        <input ref={fileInputRef} type="file" accept={ACCEPTED_MEDIA_TYPES}
-          onChange={onFileInputChange} className="hidden" aria-label="Pilih file media" />
-        {attachment && <AttachmentPreview attachment={attachment} onRemove={removeAttachment} />}
-        {mediaError && <p role="alert" className="mb-1.5 px-1.5 text-xs text-destructive">{mediaError}</p>}
-        <label htmlFor="viper-composer" className="sr-only">{placeholder}</label>
-        <textarea id="viper-composer" ref={inputRef} rows={1} value={text} placeholder={placeholder}
-          onChange={(event) => setText(event.target.value)} onPaste={handlePaste}
-          onKeyDown={(event) => onKeyDownHandler(event, text, submit, state.messages, setText)}
-          className={textareaClass(compact)} style={{ maxHeight: MAX_HEIGHT }} />
-        <ComposerPillBar disabled={mediaDisabled} canSend={Boolean(text.trim() || attachment)}
-          queueOnly={queueOnly} showAgents={standaloneAuth() && !compact}
-          onAttach={openFilePicker} onSendToAgent={() => setAgentDraft(text)} />
-      </form>
+      <div className="relative">
+        {slash.isOpen ? (
+          <SlashCommandPopup commands={slash.matchingCommands} selectedIndex={slash.selectedIndex}
+            onSelect={slash.executeCommand} onHover={slash.setSelectedIndex} />
+        ) : null}
+        <form onSubmit={(event) => { event.preventDefault(); submit(); }}
+          onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
+          className={formClass(isDragging, busy, compact)}>
+          <WorkingStrip queueOnly={queueOnly} />
+          <input ref={fileInputRef} type="file" accept={ACCEPTED_MEDIA_TYPES}
+            onChange={onFileInputChange} className="hidden" aria-label="Pilih file media" />
+          {attachment && <AttachmentPreview attachment={attachment} onRemove={removeAttachment} />}
+          {mediaError && <p role="alert" className="mb-1.5 px-1.5 text-xs text-destructive">{mediaError}</p>}
+          <label htmlFor="viper-composer" className="sr-only">{placeholder}</label>
+          <textarea id="viper-composer" ref={inputRef} rows={1} value={text} placeholder={placeholder}
+            onChange={(event) => setText(event.target.value)} onPaste={handlePaste}
+            onKeyDown={(event) => { if (!slash.handleSlashKeyDown(event)) onKeyDownHandler(event, text, submit, state.messages, setText); }}
+            className={textareaClass(compact)} style={{ maxHeight: MAX_HEIGHT }} />
+          <ComposerPillBar disabled={mediaDisabled} canSend={Boolean(text.trim() || attachment)}
+            queueOnly={queueOnly} compact={compact} onAttach={openFilePicker} onSendToAgent={openAgentDialog} />
+        </form>
+      </div>
       {agentDraft !== null && <SendToAgentDialog open onClose={() => setAgentDraft(null)} initialPrompt={agentDraft} />}
       <p className={cn("mt-1.5 text-center text-xs text-muted-foreground", compact && "sr-only")}>{t.composer.disclaimer}</p>
     </div>

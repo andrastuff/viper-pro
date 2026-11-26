@@ -36,21 +36,29 @@ function useSystemStatusData(open: boolean) {
 
   React.useEffect(() => {
     if (!open) return;
-    const token = readBrowserToken();
-    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-
-    fetch("/api/pro/integrations/claude", { headers })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data) {
-          setServerState({
-            coreOk: true,
-            claudeProConnected: Boolean(data.proConnected),
-            claudeSource: data.source,
-          });
-        }
-      })
-      .catch(() => {});
+    let live = true;
+    const load = () => {
+      const token = readBrowserToken();
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      fetch("/api/pro/integrations/claude", { headers, cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (live && data) {
+            setServerState({
+              coreOk: true,
+              claudeProConnected: Boolean(data.proConnected),
+              claudeSource: data.source,
+            });
+          }
+        })
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener("viper:model-changed", load);
+    return () => {
+      live = false;
+      window.removeEventListener("viper:model-changed", load);
+    };
   }, [open]);
 
   return serverState;
@@ -97,7 +105,7 @@ export function SystemStatusDialog({ open, onClose, onNewChat }: SystemStatusDia
             <StatusRow
               label="Langganan Claude Pro"
               value={serverState.claudeProConnected ? "Terhubung & Aktif" : "Belum Terhubung"}
-              badge={serverState.claudeSource === "keychain" ? "macOS Keychain" : undefined}
+              badge={serverState.claudeSource === "keychain" ? "Kredensial Lokal" : undefined}
               ok={serverState.claudeProConnected}
             />
             <StatusRow label="Saluran Telegram" value="Tersedia via Bot Plugin" badge="Plugin" />

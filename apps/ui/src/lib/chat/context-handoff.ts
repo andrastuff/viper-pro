@@ -1,0 +1,199 @@
+"use client";
+
+import * as React from "react";
+import type { ChatMessage } from "./types";
+import type { ModelCatalogResponse } from "@/lib/viper/types";
+
+const SYSTEM_PROMPT_OVERHEAD_TOKENS = 1200;
+const MAX_SUMMARY_CHARS = 3200;
+
+const PROVIDER_DEFAULT_WINDOWS: Readonly<Record<string, number>> = {
+  anthropic: 200_000,
+  gemini: 1_000_000,
+  qwen: 131_072,
+  openai: 128_000,
+};
+
+export interface ContextUsageStats {
+  readonly usedTokens: number;
+  readonly windowTokens: number;
+  readonly pct: number;
+  readonly severity: "normal" | "warning" | "critical";
+}
+
+export interface PendingHandoff {
+  readonly sourceConversationId: string | null;
+  readonly summary: string;
+  readonly estimatedTokens: number;
+}
+
+function fallbackWindow(provider: string, model: string): number {
+  const m = model.toLowerCase();
+  if (m.includes("image") || m.includes("nano-banana")) return 65_536;
+  return PROVIDER_DEFAULT_WINDOWS[provider] ?? 128_000;
+}
+
+export function resolveModelWindow(
+  provider: string,
+  model: string,
+  catalog: ModelCatalogResponse,
+): number {
+  const activeInfo = catalog.providers.find((p) => p.id === provider)?.models.find((m) => m.id === model);
+  return activeInfo?.contextWindow ?? fallbackWindow(provider, model);
+}
+
+export function estimateThreadTokens(messages: readonly ChatMessage[]): number {
+  if (messages.length === 0) return 0;
+  let chars = 0;
+  for (const m of messages) {
+    chars += m.text.length;
+    for (const tool of m.tools) {
+      chars += tool.name.length + tool.title.length + (tool.result?.length ?? 0) + JSON.stringify(tool.arguments ?? {}).length;
+    }
+  }
+  return Math.round(chars / 4) + SYSTEM_PROMPT_OVERHEAD_TOKENS;
+}
+
+export function formatCompactTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}k`;
+  return String(tokens);
+}
+
+export function computeContextUsage(
+  messages: readonly ChatMessage[],
+  provider: string,
+  model: string,
+  catalog: ModelCatalogResponse,
+): ContextUsageStats {
+  const windowTokens = resolveModelWindow(provider, model, catalog);
+  const usedTokens = estimateThreadTokens(messages);
+  const pct = Math.min(100, Math.round((usedTokens / Math.max(1, windowTokens)) * 100));
+  const severity = pct >= 80 ? "critical" : pct >= 60 ? "warning" : "normal";
+  return { usedTokens, windowTokens, pct, severity };
+}
+
+function redactSecrets(text: string): string {
+  return text
+    .replace(/\b(?:sk-[a-zA-Z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g, "[REDACTED]")
+    .replace(/\bBearer\s+[A-Za-z0-9._-]{16,}/gi, "Bearer [REDACTED]");
+}
+
+function compactMessageText(raw: string, maxChars: number): string {
+  const cleaned = redactSecrets(raw.replace(/```[\s\S]*?```/g, "[kode/output diringkas]").replace(/\s+\n/g, "\n")).trim();
+  if (cleaned.length <= maxChars) return cleaned;
+  return `${cleaned.slice(0, maxChars - 1).trimEnd()}…`;
+}
+
+function formatToolLabel(tool: ChatMessage["tools"][number]): string {
+  const args = tool.arguments;
+  const rawPath = args ? (args.path ?? args.Path ?? args.file) : undefined;
+  return typeof rawPath === "string" && rawPath.trim() ? `${tool.name}(${rawPath.trim()})` : tool.name;
+}
+
+function collectRecentFilesAndTools(messages: readonly ChatMessage[]): string[] {
+  const seen = new Set<string>();
+  for (const m of messages.slice(-10)) {
+    for (const tool of m.tools) {
+      seen.add(formatToolLabel(tool));
+      if (seen.size >= 10) return [...seen];
+    }
+  }
+  return [...seen];
+}
+
+function selectUserAndAssistant(messages: readonly ChatMessage[]) {
+  const users = messages.filter((m) => m.role === "user" && m.text.trim().length > 0);
+  const assistants = messages.filter((m) => m.role === "assistant" && m.text.trim().length > 0);
+  return {
+    firstUser: users[0],
+    recentUsers: users.slice(-3),
+    recentAssistants: assistants.slice(-2),
+  };
+}
+
+/**
+ * Builds a concise, zero-LLM-cost structured handoff brief (~<=800 tokens)
+ * so a fresh conversation immediately understands recent context and decisions.
+ */
+export function buildHandoffSummary(input: {
+  readonly conversationId: string | null;
+  readonly messages: readonly ChatMessage[];
+}): string {
+  const { conversationId, messages } = input;
+  const { firstUser, recentUsers, recentAssistants } = selectUserAndAssistant(messages);
+  const tools = collectRecentFilesAndTools(messages);
+
+  const lines: string[] = [
+    conversationId
+      ? `Sumber sesi sebelumnya: ${conversationId} (${messages.length} pesan). Gunakan conversation_read jika butuh detail historis penuh.`
+      : `Ringkasan sesi sebelumnya (${messages.length} pesan).`,
+  ];
+
+  if (firstUser && (!recentUsers.includes(firstUser))) {
+    lines.push(`Topik awal: ${compactMessageText(firstUser.text, 220)}`);
+  }
+  if (recentUsers.length > 0) {
+    lines.push("Permintaan terakhir pengguna:");
+    for (const u of recentUsers) lines.push(`- ${compactMessageText(u.text, 320)}`);
+  }
+  if (recentAssistants.length > 0) {
+    lines.push("Status & kesimpulan terakhir asisten:");
+    for (const a of recentAssistants) lines.push(`- ${compactMessageText(a.text, 550)}`);
+  }
+  if (tools.length > 0) {
+    lines.push(`File / tool aktif terakhir: ${tools.join(", ")}`);
+  }
+
+  const joined = lines.join("\n");
+  return joined.length <= MAX_SUMMARY_CHARS ? joined : `${joined.slice(0, MAX_SUMMARY_CHARS - 1).trimEnd()}…`;
+}
+
+let currentHandoff: PendingHandoff | null = null;
+const listeners = new Set<() => void>();
+const notify = () => { for (const fn of listeners) fn(); };
+
+export function setPendingHandoff(next: PendingHandoff | null): void {
+  currentHandoff = next;
+  notify();
+}
+
+export function updatePendingHandoffSummary(summary: string): void {
+  if (!currentHandoff) return;
+  currentHandoff = { ...currentHandoff, summary, estimatedTokens: Math.max(1, Math.round(summary.length / 4)) };
+  notify();
+}
+
+export function clearPendingHandoff(): void {
+  if (currentHandoff === null) return;
+  currentHandoff = null;
+  notify();
+}
+
+export function usePendingHandoff(): PendingHandoff | null {
+  return React.useSyncExternalStore(
+    (cb) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+    () => currentHandoff,
+    () => null,
+  );
+}
+
+export function splitToNewChat(input: {
+  readonly conversationId: string | null;
+  readonly messages: readonly ChatMessage[];
+}): void {
+  const summary = buildHandoffSummary(input);
+  setPendingHandoff({
+    sourceConversationId: input.conversationId,
+    summary,
+    estimatedTokens: Math.max(1, Math.round(summary.length / 4)),
+  });
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("viper:new-chat"));
+  }
+}
+
+export function mergeHandoffPrompt(handoff: PendingHandoff, userText: string): string {
+  const body = userText.trim() || "Lanjutkan pekerjaan/pembahasan terakhir berdasarkan konteks di atas.";
+  return `[KONTEKS LANJUTAN]\n${handoff.summary.trim()}\n[/KONTEKS LANJUTAN]\n\n${body}`;
+}

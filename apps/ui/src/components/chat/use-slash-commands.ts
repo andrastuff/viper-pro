@@ -23,6 +23,7 @@ const DISPATCH_EVENTS: Record<string, string> = {
   help: "viper:open-status",
   new: "viper:new-chat",
   clear: "viper:new-chat",
+  split: "viper:split-chat",
   skills: "viper:open-skills",
 };
 

@@ -30,6 +30,15 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     iconName: "plus",
   },
   {
+    id: "split",
+    name: "/split",
+    aliases: ["/handoff", "/compact"],
+    label: "Pecah ke Chat Baru (+ Konteks)",
+    description: "Ringkas konteks terakhir secara hemat lalu lanjut ke chat baru",
+    category: "session",
+    iconName: "gitfork",
+  },
+  {
     id: "clear",
     name: "/clear",
     aliases: ["/clean"],

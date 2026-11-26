@@ -11,11 +11,18 @@ import { cn } from "@/lib/utils";
 import { ApprovalModePicker } from "./ApprovalModePicker";
 import { AttachmentPreview } from "./AttachmentPreview";
 import { ComposerGearMenu } from "./ComposerGearMenu";
+import { ComposerHandoffChip } from "./ComposerHandoffChip";
 import { EffortPicker } from "./EffortPicker";
 import { SendToAgentDialog } from "./SendToAgentDialog";
 import { SlashCommandPopup } from "./SlashCommandPopup";
 import { ModelPicker } from "./ModelPicker";
 import { isMultiModelEnabled } from "@/lib/edition";
+import {
+  clearPendingHandoff,
+  mergeHandoffPrompt,
+  usePendingHandoff,
+  type PendingHandoff,
+} from "@/lib/chat/context-handoff";
 import { QueuedInputs, WorkingStrip } from "./QueuedInputs";
 import { useDraft } from "./use-draft";
 import { useSlashCommands } from "./use-slash-commands";
@@ -87,9 +94,12 @@ function submitMessage(
   options: SendOptions,
   attachment: AttachedImage | null,
   removeAttachment: () => void,
+  handoff: PendingHandoff | null,
 ) {
-  const value = text.trim();
-  if (value === "" && !attachment) return;
+  const raw = text.trim();
+  if (raw === "" && !attachment && !handoff) return;
+  const value = handoff ? mergeHandoffPrompt(handoff, raw) : raw;
+  if (handoff) clearPendingHandoff();
   setText("");
   if (!attachment) {
     dispatchMessage(driver, value, status, options);
@@ -122,6 +132,10 @@ function ComposerPillBar({ disabled, queueOnly, canSend, compact, onAttach, onSe
   );
 }
 
+function canSubmitDraft(text: string, attachment: AttachedImage | null, handoff: PendingHandoff | null): boolean {
+  return Boolean(text.trim() || attachment || handoff);
+}
+
 /**
  * Message box: grows with the text (Shift+Enter = new line, Enter = send, IME-safe), model, mode, approval,
  * gear menu (agent & sub-agent controls) + `/` slash commands on the left, send/stop on the right.
@@ -132,6 +146,7 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
   const options = useSendOptions(compact);
   const [text, setText] = React.useState("");
   const [agentDraft, setAgentDraft] = React.useState<string | null>(null);
+  const handoff = usePendingHandoff();
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
   const { answering, busy, queueOnly } = composerStatus(state);
   const mediaDisabled = busy || answering;
@@ -149,7 +164,7 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
   const placeholder = placeholderFor(answering, busy, queueOnly, t.composer);
   const submit = () => {
     if (slash.tryExecuteExact(text)) return;
-    submitMessage(driver, text, setText, { answering, busy }, options, attachment, removeAttachment);
+    submitMessage(driver, text, setText, { answering, busy }, options, attachment, removeAttachment, handoff);
   };
 
   return (
@@ -164,6 +179,7 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
           onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
           className={formClass(isDragging, busy, compact)}>
           <WorkingStrip queueOnly={queueOnly} />
+          {handoff ? <ComposerHandoffChip handoff={handoff} /> : null}
           <input ref={fileInputRef} type="file" accept={ACCEPTED_MEDIA_TYPES}
             onChange={onFileInputChange} className="hidden" aria-label="Pilih file media" />
           {attachment && <AttachmentPreview attachment={attachment} onRemove={removeAttachment} />}
@@ -173,7 +189,7 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
             onChange={(event) => setText(event.target.value)} onPaste={handlePaste}
             onKeyDown={(event) => { if (!slash.handleSlashKeyDown(event)) onKeyDownHandler(event, text, submit, state.messages, setText); }}
             className={textareaClass(compact)} style={{ maxHeight: MAX_HEIGHT }} />
-          <ComposerPillBar disabled={mediaDisabled} canSend={Boolean(text.trim() || attachment)}
+          <ComposerPillBar disabled={mediaDisabled} canSend={canSubmitDraft(text, attachment, handoff)}
             queueOnly={queueOnly} compact={compact} onAttach={openFilePicker} onSendToAgent={openAgentDialog} />
         </form>
       </div>

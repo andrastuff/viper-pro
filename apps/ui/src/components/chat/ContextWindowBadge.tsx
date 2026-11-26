@@ -1,71 +1,92 @@
 "use client";
 
 import * as React from "react";
+import { GitFork, SquarePen } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useModelConfig } from "@/lib/chat/use-model-config";
-import type { ChatMessage } from "@/lib/chat/types";
+import {
+  computeContextUsage,
+  formatCompactTokens,
+  splitToNewChat,
+} from "@/lib/chat/context-handoff";
 import { cn } from "@/lib/utils";
 
-const SYSTEM_PROMPT_OVERHEAD_TOKENS = 1200;
-
-const PROVIDER_DEFAULT_WINDOWS: Readonly<Record<string, number>> = {
-  anthropic: 200_000,
-  gemini: 1_000_000,
-  qwen: 131_072,
-  openai: 128_000,
-};
-
-function fallbackWindow(provider: string, model: string): number {
-  const m = model.toLowerCase();
-  if (m.includes("image") || m.includes("nano-banana")) return 65_536;
-  return PROVIDER_DEFAULT_WINDOWS[provider] ?? 128_000;
+function useClosePopover(open: boolean, ref: React.RefObject<HTMLDivElement | null>, close: () => void) {
+  React.useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) close(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, ref, close]);
 }
 
-export function estimateThreadTokens(messages: readonly ChatMessage[]): number {
-  if (messages.length === 0) return 0;
-  let chars = 0;
-  for (const m of messages) {
-    chars += m.text.length;
-    for (const tool of m.tools) {
-      chars += tool.name.length + tool.title.length + (tool.result?.length ?? 0) + JSON.stringify(tool.arguments ?? {}).length;
-    }
-  }
-  return Math.round(chars / 4) + SYSTEM_PROMPT_OVERHEAD_TOKENS;
-}
-
-function formatCompactTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
-  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}k`;
-  return String(tokens);
-}
-
-/** Compact header indicator showing estimated conversation token consumption against the model's context window. */
+/** Interactive header badge showing context usage & instant actions to split or reset conversation. */
 export function ContextWindowBadge() {
   const { state } = useChat();
   const { catalog } = useModelConfig();
-  const { provider, model } = catalog.current;
-
-  const activeInfo = catalog.providers.find((p) => p.id === provider)?.models.find((m) => m.id === model);
-  const windowTokens = activeInfo?.contextWindow ?? fallbackWindow(provider, model);
-  const usedTokens = estimateThreadTokens(state.messages);
-  const pct = Math.min(100, Math.round((usedTokens / Math.max(1, windowTokens)) * 100));
+  const [open, setOpen] = React.useState(false);
+  const boxRef = React.useRef<HTMLDivElement>(null);
+  const close = React.useCallback(() => setOpen(false), []);
+  useClosePopover(open, boxRef, close);
 
   if (state.messages.length === 0) return null;
 
-  const barTone = pct >= 85 ? "bg-destructive" : pct >= 65 ? "bg-amber-500" : "bg-emerald-500";
-  const textTone = pct >= 85 ? "text-destructive border-destructive/30 bg-destructive/10" : "text-muted-foreground border-border/70 bg-muted/40";
-  const title = `Perkiraan teks riwayat: ~${usedTokens.toLocaleString()} token. Konteks aktual dapat berbeda karena batas riwayat, ringkasan, gambar, dan instruksi. Perkiraan jendela model: ${windowTokens.toLocaleString()} token.`;
+  const { usedTokens, windowTokens, pct, severity } = computeContextUsage(
+    state.messages, catalog.current.provider, catalog.current.model, catalog,
+  );
+  const barTone = severity === "critical" ? "bg-destructive" : severity === "warning" ? "bg-amber-500" : "bg-emerald-500";
+  const textTone = severity === "critical"
+    ? "text-destructive border-destructive/30 bg-destructive/10 hover:bg-destructive/15"
+    : "text-muted-foreground border-border/70 bg-muted/40 hover:bg-accent";
+  const title = `Perkiraan teks riwayat: ~${usedTokens.toLocaleString()} dari ${windowTokens.toLocaleString()} token. Klik untuk opsi pecah chat.`;
 
   return (
-    <div
-      title={title}
-      aria-label={title}
-      className={cn("flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium", textTone)}
-    >
-      <span className="hidden sm:block h-1.5 w-8 overflow-hidden rounded-full bg-background/80 ring-1 ring-border/50">
-        <span className={cn("block h-full rounded-full transition-all", barTone)} style={{ width: `${Math.max(4, pct)}%` }} />
-      </span>
-      <span className="tabular-nums">Riwayat ~{formatCompactTokens(usedTokens)} / {formatCompactTokens(windowTokens)}</span>
+    <div ref={boxRef} className="relative">
+      <button type="button" onClick={() => setOpen((v) => !v)} title={title} aria-label={title} aria-expanded={open}
+        className={cn("flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors", textTone)}>
+        <span className="hidden sm:block h-1.5 w-8 overflow-hidden rounded-full bg-background/80 ring-1 ring-border/50">
+          <span className={cn("block h-full rounded-full transition-all", barTone)} style={{ width: `${Math.max(4, pct)}%` }} />
+        </span>
+        <span className="tabular-nums">Riwayat ~{formatCompactTokens(usedTokens)} / {formatCompactTokens(windowTokens)}</span>
+      </button>
+      {open ? (
+        <ContextActionMenu usedTokens={usedTokens} windowTokens={windowTokens}
+          onSplit={() => { close(); splitToNewChat({ conversationId: state.conversationId, messages: state.messages }); }}
+          onNewBlank={() => { close(); window.dispatchEvent(new CustomEvent("viper:new-chat")); }} />
+      ) : null}
+    </div>
+  );
+}
+
+function ContextActionMenu({ usedTokens, windowTokens, onSplit, onNewBlank }: {
+  readonly usedTokens: number; readonly windowTokens: number;
+  readonly onSplit: () => void; readonly onNewBlank: () => void;
+}) {
+  return (
+    <div role="dialog" aria-label="Opsi konteks percakapan"
+      className="absolute right-0 top-full z-30 mt-2 w-72 rounded-2xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-lg">
+      <p className="font-semibold">Pengelolaan Konteks</p>
+      <p className="mt-1 leading-relaxed text-muted-foreground">
+        Estimasi riwayat di layar: <strong>~{usedTokens.toLocaleString()}</strong> / {windowTokens.toLocaleString()} token.
+        Backend otomatis memadatkan giliran lama, namun memecah ke chat baru menjaga fokus &amp; menghemat kuota.
+      </p>
+      <div className="mt-2.5 flex flex-col gap-1.5">
+        <button type="button" onClick={onSplit}
+          className="flex w-full items-center gap-2 rounded-xl bg-foreground px-3 py-2 text-left font-medium text-background hover:opacity-90">
+          <GitFork className="size-3.5 shrink-0" />
+          <span>Pindah ke Chat Baru (+ Konteks)</span>
+        </button>
+        <button type="button" onClick={onNewBlank}
+          className="flex w-full items-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-left font-medium text-foreground hover:bg-accent">
+          <SquarePen className="size-3.5 shrink-0" />
+          <span>Chat Baru Kosong</span>
+        </button>
+      </div>
     </div>
   );
 }

@@ -1,0 +1,147 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatProvider } from "@/lib/chat/use-chat";
+import { ChatStore } from "@/lib/chat/store";
+import {
+  buildHandoffSummary,
+  clearPendingHandoff,
+  setPendingHandoff,
+} from "@/lib/chat/context-handoff";
+import { EMPTY_CHAT, type ChatDriver, type ChatMessage, type ChatState, type ConversationSummary, type SendOptions } from "@/lib/chat/types";
+import { updatePrefs } from "@/lib/prefs";
+import { Composer } from "./Composer";
+import { ContextReminderBanner } from "./ContextReminderBanner";
+import { ContextWindowBadge } from "./ContextWindowBadge";
+
+class FakeDriver extends ChatStore implements ChatDriver {
+  renameConversation = vi.fn(async () => undefined);
+  sent: { text: string; options?: SendOptions }[] = [];
+  list: ConversationSummary[] = [];
+  send = vi.fn(async (text: string, options?: SendOptions) => { this.sent.push({ text, options }); });
+  retry = vi.fn(async () => undefined);
+  decideApproval = vi.fn(async () => undefined);
+  answerInput = vi.fn(async () => undefined);
+  steer = vi.fn(async () => undefined);
+  removeQueued = vi.fn();
+  stop = vi.fn(async () => undefined);
+  open = vi.fn(async () => undefined);
+  reset = vi.fn(() => this.replace(EMPTY_CHAT));
+  listConversations = vi.fn(async () => this.list);
+  deleteConversation = vi.fn(async () => undefined);
+  clearAllConversations = vi.fn(async () => undefined);
+  setState(patch: Partial<ChatState>) { this.set(patch); }
+}
+
+function makeMsg(id: string, role: "user" | "assistant", text: string): ChatMessage {
+  return { id, role, text, streaming: false, tools: [], createdAt: Date.now() };
+}
+
+const mount = (driver: FakeDriver, ui: React.ReactNode) => render(
+  <ChatProvider driver={driver} onAuthRequired={() => undefined}>{ui}</ChatProvider>,
+);
+
+beforeEach(() => {
+  localStorage.clear();
+  clearPendingHandoff();
+  updatePrefs({ theme: "system", locale: "id", effort: "medium", approvalMode: "ask", delegation: "auto", pinned: [] });
+});
+
+afterEach(() => {
+  cleanup();
+  clearPendingHandoff();
+  vi.restoreAllMocks();
+});
+
+describe("buildHandoffSummary", () => {
+  it("redacts secrets, keeps recent context & tool paths, and stays compact", () => {
+    const msgs: ChatMessage[] = [
+      makeMsg("1", "user", "Tolong audit modul auth pakai key sk-1234567890abcdef123456"),
+      {
+        id: "2",
+        role: "assistant",
+        text: "Audit selesai. Token Bearer supersecret_token_value_12345 sudah dibersihkan.",
+        streaming: false,
+        tools: [{ id: "t1", name: "os_file_read", title: "Baca auth", status: "succeeded", arguments: { path: "apps/core/src/auth.ts" } }],
+        createdAt: Date.now(),
+      },
+    ];
+    const summary = buildHandoffSummary({ conversationId: "conv-abc", messages: msgs });
+    expect(summary).toContain("conv-abc");
+    expect(summary).not.toContain("sk-1234567890");
+    expect(summary).not.toContain("supersecret_token_value");
+    expect(summary).toContain("os_file_read(apps/core/src/auth.ts)");
+    expect(summary.length).toBeLessThanOrEqual(3200);
+  });
+});
+
+describe("ContextWindowBadge & ContextReminderBanner", () => {
+  it("stays hidden below 80% threshold and shows actionable options when context is dense", () => {
+    const driver = new FakeDriver();
+    driver.setState({ conversationId: "conv-1", messages: [makeMsg("1", "user", "Halo Viper")] });
+    mount(driver, <ContextReminderBanner />);
+    expect(screen.queryByRole("status")).toBeNull();
+
+    act(() => {
+      driver.setState({
+        conversationId: "conv-2",
+        messages: [makeMsg("m1", "user", "x".repeat(700_000))],
+      });
+    });
+    expect(screen.getByText(/Konteks mulai penuh|Riwayat melewati jendela model/i)).toBeTruthy();
+
+    const onNewChat = vi.fn();
+    window.addEventListener("viper:new-chat", onNewChat);
+    fireEvent.click(screen.getByRole("button", { name: /Pindah ke Chat Baru \(\+ Konteks\)/i }));
+    window.removeEventListener("viper:new-chat", onNewChat);
+    expect(onNewChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows dismissing the reminder banner for the current conversation", () => {
+    const driver = new FakeDriver();
+    driver.setState({ conversationId: "conv-d1", messages: [makeMsg("m1", "user", "y".repeat(820_000))] });
+    mount(driver, <ContextReminderBanner />);
+    fireEvent.click(screen.getByRole("button", { name: "Tutup pengingat konteks" }));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("opens interactive popover when header ContextWindowBadge is clicked", () => {
+    const driver = new FakeDriver();
+    driver.setState({ conversationId: "conv-badge", messages: [makeMsg("1", "user", "Cek file")] });
+    mount(driver, <ContextWindowBadge />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Perkiraan teks riwayat/i }));
+    expect(screen.getByRole("dialog", { name: "Opsi konteks percakapan" })).toBeTruthy();
+
+    const onNewChat = vi.fn();
+    window.addEventListener("viper:new-chat", onNewChat);
+    fireEvent.click(screen.getByRole("button", { name: "Chat Baru Kosong" }));
+    window.removeEventListener("viper:new-chat", onNewChat);
+    expect(onNewChat).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Composer with ComposerHandoffChip", () => {
+  it("merges carried context into the first prompt of a new chat and clears afterward", () => {
+    const driver = new FakeDriver();
+    setPendingHandoff({
+      sourceConversationId: "conv-old",
+      summary: "Topik: Perbaikan login OAuth.\nFile: routes.ts",
+      estimatedTokens: 15,
+    });
+    mount(driver, <Composer />);
+
+    expect(screen.getByText(/Konteks sesi sebelumnya siap dibawa/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Lihat \/ Edit/i }));
+    const summaryInput = screen.getByLabelText("Ringkasan konteks yang dibawa ke chat baru");
+    fireEvent.change(summaryInput, { target: { value: "Topik final: Lanjutkan OAuth fix." } });
+
+    const box = screen.getByLabelText("Tanya Viper");
+    fireEvent.change(box, { target: { value: "Sekarang buat unit test-nya" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+
+    expect(driver.sent).toHaveLength(1);
+    expect(driver.sent[0]!.text).toContain("[KONTEKS LANJUTAN]\nTopik final: Lanjutkan OAuth fix.\n[/KONTEKS LANJUTAN]");
+    expect(driver.sent[0]!.text).toContain("Sekarang buat unit test-nya");
+    expect(screen.queryByText(/Konteks sesi sebelumnya siap dibawa/i)).toBeNull();
+  });
+});

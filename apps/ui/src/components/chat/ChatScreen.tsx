@@ -23,6 +23,7 @@ import { Thread } from "./Thread";
 import { ArtifactPanel } from "./ArtifactPanel";
 import { SkillsDialog } from "./SkillsDialog";
 import { SystemStatusDialog } from "./SystemStatusDialog";
+import { ContextReminderBanner } from "./ContextReminderBanner";
 import { ContextWindowBadge } from "./ContextWindowBadge";
 
 export interface ChatScreenProps {
@@ -60,6 +61,7 @@ function Dock({ compact }: { readonly compact: boolean }) {
     <div className={cn("mx-auto flex w-full shrink-0 flex-col gap-2 bg-background", compact
       ? "px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "max-w-3xl px-4 pb-4")}>
       <ChatErrorBanner />
+      <ContextReminderBanner />
       <ApprovalCard />
       <ClarificationBox />
       <Composer compact={compact} />

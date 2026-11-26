@@ -84,3 +84,29 @@ test('Tool dispatch: web_read_document blocks private URL through dispatchOsTool
     /blocked/i,
   );
 });
+
+test('Query-focused extraction retrieves matching sections beyond initial maxChars offset', () => {
+  const filler = 'General documentation introduction filler text. '.repeat(40);
+  const html = `
+    <!DOCTYPE html>
+    <html><head><title>Docs</title></head><body><article>
+      <h1>Introduction</h1>
+      <p>${filler}</p>
+      <h2>Authentication</h2>
+      <p>Use bearer tokens in the Authorization header for every request.</p>
+      <h2>Rate Limits</h2>
+      <p>Requests are capped at 60 per minute per workspace.</p>
+    </article></body></html>
+  `;
+  const focused = extractPageContent(html, 'https://example.com/docs', { maxChars: 500, query: 'bearer authorization token' });
+  assert.ok(focused.text.includes('Authentication'));
+  assert.ok(focused.text.includes('Authorization header'));
+  assert.equal(focused.truncated, true);
+
+  const fallback = extractPageContent(html, 'https://example.com/docs', { maxChars: 500, query: 'nonexistentkeywordxyz' });
+  assert.ok(fallback.text.includes('Introduction'), 'falls back to leading slice when query has no match');
+
+  const singleLineTextHtml = `<html><body><article><p>${Array.from({ length: 60 }, (_, i) => `Line ${i} filler content.`).join('\n')}\nCRITICAL_SECRET_FLAG_99</p></article></body></html>`;
+  const plainFocused = extractPageContent(singleLineTextHtml, 'https://example.com/plain', { format: 'text', maxChars: 500, query: 'CRITICAL_SECRET_FLAG_99' });
+  assert.ok(plainFocused.text.includes('CRITICAL_SECRET_FLAG_99'), 'finds query match even in single-newline plain text');
+});

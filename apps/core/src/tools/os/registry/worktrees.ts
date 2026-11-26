@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { define, location } from "./definition.js";
 import { GitWorktrees } from "../../../worktrees/manager.js";
-const id = z.string().uuid();
+const id = z.string().regex(/^(?:[a-f0-9]{12}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/); // short IDs + legacy UUIDs
 export const worktreeTools = [
-  define("os_git_worktree_create", "Create a Viper-owned Git worktree and unique branch for experiments without editing the source HEAD/index/files. Default snapshots current tracked and non-ignored untracked work. Uses .viper/worktrees, excluded locally from Git; dependencies/venvs are not copied. Returns an explicit cwd. No auto merge.",
-    { cwd: location.optional(), label: z.string().max(80).optional(), includeWorkingTree: z.boolean().optional() }, false,
+  define("os_git_worktree_create", "Create a Viper-owned Git worktree and unique branch for experiments without editing the source HEAD/index/files. Default snapshots current tracked and non-ignored untracked work. Uses .viper/worktrees/<12-hex id>, excluded locally from Git. Existing node_modules of the repo root, apps/core and apps/ui are linked (not copied) so checks run immediately; linkDependencies=false skips that. Python venvs are not copied. Returns an explicit cwd. No auto merge.",
+    { cwd: location.optional(), label: z.string().max(80).optional(), includeWorkingTree: z.boolean().optional(), linkDependencies: z.boolean().optional() }, false,
     async args => (await GitWorktrees.at(args.cwd ?? ".")).create(args)),
   define("os_git_worktree_list", "Discover managed experimental worktrees and base commits after a restart. Failed/incomplete records require inspection; they are never automatically deleted.",
     { cwd: location.optional() }, true, async args => (await GitWorktrees.at(args.cwd ?? ".")).list()),

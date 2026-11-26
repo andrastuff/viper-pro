@@ -9,6 +9,26 @@ test('outline reports real syntax locations, digest, filtering and parsing error
   await fs.writeFile(file,'function broken( {');assert.ok((await codeOutline({path:file})).syntaxErrors>0);
   await assert.rejects(dispatchOsTool('os_code_outline',{path:'../outside.ts'},{workspaceRoot:root}),/outside/);
   assert.equal(workspaceTarget('os_code_outline'),true);assert.equal(permittedOsTool('os_code_outline',false),true);
+
+  const pyFile=path.join(root,'worker.py');
+  await fs.writeFile(pyFile,'# comment with """ triple quote\n"""\ndef fake_in_docstring(): pass\n"""\nclass Engine:\n  async def step(self):\n    return 1\n\ndef _helper():\n  pass\n\ndef run_all():\n  return True\n');
+  const pyOut=await codeOutline({path:pyFile});
+  assert.deepEqual(pyOut.symbols.map(s=>[s.name,s.kind,s.exported]),[
+    ['Engine','ClassDeclaration',true],
+    ['step','MethodDeclaration',false],
+    ['_helper','FunctionDeclaration',false],
+    ['run_all','FunctionDeclaration',true],
+  ]);
+  assert.equal(pyOut.symbols[0].endLine,7);
+
+  const mdFile=path.join(root,'guide.md');
+  await fs.writeFile(mdFile,'# Overview\nIntro\n```bash\n# not a heading\n```\n## Setup\nDetails\n# End\nLast\n');
+  const mdOut=await codeOutline({path:mdFile});
+  assert.deepEqual(mdOut.symbols.map(s=>[s.name,s.kind,s.startLine,s.endLine]),[
+    ['Overview','Heading1',1,7],
+    ['Setup','Heading2',6,7],
+    ['End','Heading1',8,9],
+  ]);
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
 test('fuzzy hint never applies edits; batch failure remains atomic and hash guard remains effective',async()=>{

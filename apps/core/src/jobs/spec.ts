@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { detectOs } from "../tools/os/detector.js";
+import { powerShellScript } from "../tools/os/shell.js";
 import { workspacePath } from "../tools/os/workspace.js";
 import { assertExecutionPolicy } from "../sandbox/policy.js";
 import type { PythonWorkspace } from "../python/workspace.js";
@@ -12,8 +13,7 @@ export async function shellSpec(input: JobStartInput, requireDocker = false): Pr
   if (!command || input.file || input.project) throw new Error("Invalid job parameters: shell requires command without file/project");
   const os = await detectOs();
   if (os.platform !== "win32") return { binary: os.defaultShell, args: ["-c", command], summary: command.slice(0, 300), env: {} };
-  const code = `[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $ErrorActionPreference='Stop';
-    try { & { ${command} }; if ($LASTEXITCODE -ne $null) {exit $LASTEXITCODE}; exit 0 } catch {[Console]::Error.WriteLine($_.Exception.Message); exit 1}`;
+  const code = powerShellScript(command); // same failure semantics as os_shell_exec/sandbox_exec
   return { binary: os.defaultShell, args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(code, "utf16le").toString("base64")], summary: command.slice(0, 300), env: {} };
 }
 export async function pythonSpec(input: JobStartInput, python: PythonWorkspace | undefined, directory: string, cwd: string, requireDocker = false): Promise<JobSpec> {

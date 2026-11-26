@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, type WriteStream } from "node:fs";
 import { finished } from "node:stream/promises";
 import path from "node:path";
-import { stopOwnedTree } from "../tools/os/process-tree.js";
+import { stopOwnedChild } from "../tools/os/process-tree.js";
 import { shellEnvironment } from "../tools/os/shell-environment.js";
 import { JOB_LOG_CAP_BYTES } from "../config/limits.js";
 import type { JobMeta, JobSpec } from "./types.js";
@@ -31,7 +31,7 @@ export class RunningJob {
   }
   private async stopNow() {
     const child = this.child;
-    if (child.pid && child.exitCode === null && child.signalCode === null) await stopOwnedTree(child.pid, true);
+    await stopOwnedChild(child);
     await waitFor(this.done, 8000);
     if (this.meta.state !== "lost" && this.meta.state !== "running") return true;
     const confirmed = child.exitCode !== null || child.signalCode !== null;

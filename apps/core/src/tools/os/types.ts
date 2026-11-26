@@ -40,6 +40,7 @@ export interface FileReadOptions {
   readonly startLine?: number | undefined;
   readonly endLine?: number | undefined;
   readonly maxBytes?: number | undefined;
+  readonly lineNumbers?: boolean | undefined;
 }
 
 export interface FileReadResult {

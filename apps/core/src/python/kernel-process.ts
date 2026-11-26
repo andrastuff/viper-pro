@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { stopOwnedTree } from "../tools/os/process-tree.js";
+import { stopOwnedChild } from "../tools/os/process-tree.js";
 import { shellEnvironment } from "../tools/os/shell-environment.js";
 import { PythonRuntime } from "./runtime.js";
 import type { ProcessCommand } from "./types.js";
@@ -75,7 +75,7 @@ async function stopChild(child: ChildProcessWithoutNullStreams) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const exited = new Promise<boolean>(resolve => child.once("exit", () => resolve(true)));
   try {
-    await stopOwnedTree(child.pid, true);
+    await stopOwnedChild(child);
     const stopped = await Promise.race([exited, new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), 2000); })]);
     if (!stopped) throw new PythonOperationError("KERNEL_CLEANUP_UNCONFIRMED", "Native kernel termination was not confirmed; inspect task-owned PID " + child.pid + " before retrying.");
   } finally { clearTimeout(timer); }

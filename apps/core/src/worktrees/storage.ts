@@ -6,7 +6,8 @@ export class WorktreeStorage {
   constructor(readonly root: string) {}
   async directory() { return workspacePath(this.root, ".viper/worktrees"); }
   async target(id: string) {
-    if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error("Invalid managed worktree ID");
+    // 12 hex = current short IDs (keeps paths under Windows' 260-char limit); 36 = UUIDs of older worktrees.
+    if (!/^(?:[a-f0-9]{12}|[a-f0-9-]{36})$/.test(id)) throw new Error("Invalid managed worktree ID");
     const expected = path.join(await this.directory(), id), actual = await workspacePath(this.root, expected);
     if (actual !== expected) throw new Error("Linked worktree paths are not supported"); return actual;
   }

@@ -57,31 +57,43 @@ function pyRow(trimmed: string, lineNum: number, indent: number, stack: { isClas
   return { isClass, row: { name: match[2]!.slice(0, 200), kind, startLine: lineNum, endLine: lineNum, exported: indent === 0 && !match[2]!.startsWith("_") } };
 }
 
+interface PyScan {
+  readonly rows: SymbolRow[];
+  readonly stack: { indent: number; index: number; isClass: boolean }[];
+  inQuote: string | null;
+  lastCodeLine: number;
+  /** First line of the decorators above the next def/class. */
+  decorators: number | undefined;
+}
+
+/** True when the line is code (not blank, a comment, or inside/opening a triple-quoted string). */
+function pyCodeLine(scan: PyScan, trimmed: string): boolean {
+  if (scan.inQuote === null && (!trimmed || trimmed.startsWith("#"))) return false;
+  const wasQuoted = scan.inQuote !== null;
+  scan.inQuote = toggleTripleQuote(trimmed, scan.inQuote);
+  return !wasQuoted && scan.inQuote === null;
+}
+
+function pyLine(scan: PyScan, raw: string, lineNum: number) {
+  const trimmed = raw.trim();
+  if (!pyCodeLine(scan, trimmed)) return;
+  const indent = raw.length - raw.trimStart().length;
+  closeIndented(scan.stack, scan.rows, indent, scan.lastCodeLine);
+  scan.lastCodeLine = lineNum;
+  if (trimmed.startsWith("@")) { scan.decorators ??= lineNum; return; }
+  const found = pyRow(trimmed, scan.decorators ?? lineNum, indent, scan.stack);
+  scan.decorators = undefined;
+  if (!found) return;
+  scan.rows.push(found.row);
+  scan.stack.push({ indent, index: scan.rows.length - 1, isClass: found.isClass });
+}
+
 function outlinePython(text: string) {
   const lines = text.split(/\r?\n/);
-  const rows: SymbolRow[] = [];
-  const stack: { indent: number; index: number; isClass: boolean }[] = [];
-  let inQuote: string | null = null;
-  let lastCodeLine = 1;
-  let decorators: number | undefined; // first line of the decorators above the next def/class
-  for (let i = 0; i < lines.length && rows.length < 1000; i++) {
-    const raw = lines[i]!; const trimmed = raw.trim();
-    if (inQuote === null && (!trimmed || trimmed.startsWith("#"))) continue;
-    const wasQuoted = inQuote !== null;
-    inQuote = toggleTripleQuote(trimmed, inQuote);
-    if (wasQuoted || inQuote !== null) continue;
-    const indent = raw.length - raw.trimStart().length;
-    closeIndented(stack, rows, indent, lastCodeLine);
-    lastCodeLine = i + 1;
-    if (trimmed.startsWith("@")) { decorators ??= i + 1; continue; }
-    const found = pyRow(trimmed, decorators ?? i + 1, indent, stack);
-    decorators = undefined;
-    if (!found) continue;
-    rows.push(found.row);
-    stack.push({ indent, index: rows.length - 1, isClass: found.isClass });
-  }
-  closeIndented(stack, rows, -1, lastCodeLine);
-  return { rows, capped: rows.length >= 1000, syntaxErrors: 0 };
+  const scan: PyScan = { rows: [], stack: [], inQuote: null, lastCodeLine: 1, decorators: undefined };
+  for (let i = 0; i < lines.length && scan.rows.length < 1000; i++) pyLine(scan, lines[i]!, i + 1);
+  closeIndented(scan.stack, scan.rows, -1, scan.lastCodeLine);
+  return { rows: scan.rows, capped: scan.rows.length >= 1000, syntaxErrors: 0 };
 }
 
 function closeHeadings(stack: { level: number; index: number }[], rows: SymbolRow[], level: number, endLine: number) {

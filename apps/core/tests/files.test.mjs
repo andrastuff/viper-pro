@@ -29,3 +29,30 @@ test('simultaneous exclusive creates never overwrite the winner; reads respect U
     assert.ok(!result.content.includes('\ufffd')); assert.equal(result.truncated,true);
   }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+test('readFileChunk formats line numbers by default and grepFiles skips heavy dirs and supports globs',async()=>{
+  const root=await fs.mkdtemp(path.resolve('artifacts/files-smart-'));
+  try{
+    const src=path.join(root,'src.ts');
+    await writeFileAtomic({path:src,content:'alpha\nbeta\ngamma'});
+    const numbered=await readFileChunk({path:src,startLine:2,endLine:3});
+    assert.equal(numbered.content,'2| beta\n3| gamma');
+    assert.equal(numbered.startLine,2); assert.equal(numbered.endLine,3);
+    const raw=await readFileChunk({path:src,startLine:2,endLine:3,lineNumbers:false});
+    assert.equal(raw.content,'beta\ngamma');
+
+    await fs.mkdir(path.join(root,'node_modules','pkg'),{recursive:true});
+    await fs.mkdir(path.join(root,'.git'),{recursive:true});
+    await fs.writeFile(path.join(root,'node_modules','pkg','ignored.ts'),'NEEDLE_TOKEN');
+    await fs.writeFile(path.join(root,'.git','config'),'NEEDLE_TOKEN');
+    await fs.writeFile(path.join(root,'notes.md'),'NEEDLE_TOKEN');
+    await fs.writeFile(path.join(root,'match.ts'),'const x = "NEEDLE_TOKEN";');
+
+    const tsOnly=await grepFiles({path:root,pattern:'NEEDLE_TOKEN',filePattern:'*.ts'});
+    assert.equal(tsOnly.totalMatches,1);
+    assert.equal(path.basename(tsOnly.matches[0].file),'match.ts');
+
+    const regexMulti=await grepFiles({path:root,pattern:'NEEDLE_[A-Z]+',isRegex:true});
+    assert.equal(regexMulti.totalMatches,2);
+  }finally{await fs.rm(root,{recursive:true,force:true});}
+});

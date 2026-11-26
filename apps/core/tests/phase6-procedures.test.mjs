@@ -5,6 +5,7 @@ import {startOsMcpHttpServer} from '../src/server/os-mcp-server.ts';
 import {recipeText,readRecipe} from '../src/procedures/recipe.ts';
 import {ProcedureBank} from '../src/procedures/bank.ts';
 import {parseAppConfig} from '../src/config/env.ts';import {createProEngineAdapters} from '../src/runtime/engine-options.ts';
+import {osConnectionId} from '../src/runtime/connection-scope.ts';
 const scope=id=>scopeFromAuthenticatedIdentity({actorId:id,appId:'viper-pro',tenantId:'tenant-a'});
 const recipe={title:'Render animation',when:'Custom short animation',steps:['Prepare project environment','Render a preview'],verification:['Inspect frames and audio'],requirements:['pillow'],limitations:'Recheck runtime versions'};
 
@@ -39,7 +40,8 @@ test('real MCP binds procedure scope to issued credentials and rejects root/forg
 test('procedure feedback and review require approval even with safe mode disabled',()=>{
  const config=parseAppConfig({VIPER_DB_HOST:'127.0.0.1',VIPER_DB_NAME:'fixture',VIPER_DB_USER:'fixture',VIPER_CURSOR_SECRET:'a'.repeat(64),VIPER_MODEL_PROVIDER:'anthropic',ANTHROPIC_API_KEY:'fixture',VIPER_SAFE_MODE:'false'});
  const adapter=createProEngineAdapters({config,osMcpUrl:'http://127.0.0.1:1/mcp',osMcpToken:'a'.repeat(64)});
- for(const name of ['procedure_feedback','procedure_review'])assert.equal(adapter.policy.decide({definition:{ref:{name}}}),'requires_approval');
- assert.equal(adapter.policy.decide({definition:{ref:{name:'procedure_propose'}}}),'execute');
+ const s=scope('alice'),own=name=>({definition:{ref:{name}},context:{scope:s,connection:{id:osConnectionId(s)}}});
+ for(const name of ['procedure_feedback','procedure_review'])assert.equal(adapter.policy.decide(own(name)),'requires_approval');
+ assert.equal(adapter.policy.decide(own('procedure_propose')),'execute');
  assert.equal(parseAppConfig({...process.env,VIPER_DB_HOST:'127.0.0.1',VIPER_DB_NAME:'fixture',VIPER_DB_USER:'fixture',VIPER_CURSOR_SECRET:'a'.repeat(64),VIPER_MODEL_PROVIDER:'anthropic',ANTHROPIC_API_KEY:'fixture',VIPER_PROCEDURES_ENABLED:'false'}).proceduresEnabled,false);
 });

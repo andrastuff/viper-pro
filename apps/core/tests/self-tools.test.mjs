@@ -100,3 +100,28 @@ test('new tools are registered with correct read-only flags', () => {
   const flags = Object.fromEntries(OS_REGISTRY.map(tool => [tool.name, tool.readOnly]));
   assert.deepEqual([flags.os_project_check, flags.os_git_status, flags.os_git_diff, flags.os_git_checkpoint, flags.os_git_rollback], [false, true, true, false, false]);
 });
+
+test('pytest, vitest and eslint parsers produce structured diagnostics and skip cleanly when missing', async () => {
+  const { parsePytest, parseVitest, parseEslint } = await import('../src/tools/os/project-check-parsers.ts');
+  const { projectCheck } = await import('../src/tools/os/project-check.ts');
+  const py = parsePytest('FAILED tests/test_math.py::test_add - AssertionError: 1 != 2\n=== 1 failed, 3 passed in 0.12s ===');
+  assert.equal(py.summary.failed, 1); assert.equal(py.summary.passed, 3);
+  assert.equal(py.failures[0].name, 'tests/test_math.py::test_add');
+
+  const vt = parseVitest(JSON.stringify({
+    numTotalTests: 2, numPassedTests: 1, numFailedTests: 1,
+    testResults: [{ name: 'a.test.ts', assertionResults: [{ fullName: 'adds', status: 'failed', failureMessages: ['boom'] }] }],
+  }));
+  assert.equal(vt.summary.fail, 1); assert.equal(vt.failures[0].name, 'adds');
+
+  const es = parseEslint(JSON.stringify([{ filePath: 'src\\x.ts', messages: [{ line: 4, column: 2, severity: 2, ruleId: 'no-unused-vars', message: 'unused' }] }]));
+  assert.deepEqual(es[0], { file: 'src/x.ts', line: 4, column: 2, code: 'no-unused-vars', message: 'unused' });
+
+  const dir = await temp('viper-chk-');
+  try {
+    const res = await projectCheck({ cwd: dir, checks: ['vitest', 'lint'] });
+    assert.equal(res.ok, false);
+    assert.match(String(res.checks[0].skipped), /vitest/);
+    assert.match(String(res.checks[1].skipped), /eslint/);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});

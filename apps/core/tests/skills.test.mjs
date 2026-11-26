@@ -36,3 +36,19 @@ test('real Python skill computes statistics, all chart types, regression and saf
     const noData=await skills.execute({skill:skill.metadata.name,params:{}}).catch(error=>error); assert.ok(noData instanceof Error);
   }finally{ await fs.rm(workspace,{recursive:true,force:true}); }
 });
+
+test('searchSkills uses Hybrid BM25 + bilingual semantic matching for skill_list', async () => {
+  const { searchSkills } = await import('../src/skills/search.ts');
+  const catalog = [
+    { name: 'python-data-plotter', description: 'Generate chart and regression plot from CSV data', parameters: {}, revision: 'a'.repeat(64), scriptCount: 1, runtimes: ['python'], tags: ['analytics'] },
+    { name: 'docker-audit', description: 'Inspect running containers and memory usage', parameters: {}, revision: 'b'.repeat(64), scriptCount: 1, runtimes: ['bash'], tags: ['ops'] },
+  ];
+  const empty = searchSkills(catalog, '', 10);
+  assert.equal(empty.total, 2);
+
+  const byIndo = searchSkills(catalog, 'grafik penjualan', 5);
+  assert.equal(byIndo.items[0].name, 'python-data-plotter', 'grafik matches chart/plot via bilingual semantic + BM25');
+
+  const byRuntime = searchSkills(catalog, 'container', 5);
+  assert.equal(byRuntime.items[0].name, 'docker-audit');
+});

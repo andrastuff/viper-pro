@@ -126,9 +126,9 @@ export async function dryRunSkillScript(params: {
   readonly testInput?: string | undefined;
   readonly timeoutMs?: number | undefined;
 }) {
-  const tmpDir = path.join(os.tmpdir(), "viper-dryrun-" + randomUUID());
-  await fs.mkdir(tmpDir, { recursive: true });
   const scriptName = params.fileName ?? (params.runtime === "python" ? "script.py" : "script.js");
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(scriptName)) throw new Error("Invalid dry-run script filename");
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "viper-dryrun-"));
   const scriptPath = path.join(tmpDir, scriptName);
 
   try {

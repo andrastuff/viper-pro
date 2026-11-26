@@ -12,14 +12,39 @@ export async function executeShell(command: string, options: ShellExecOptions = 
     durationMs: 0, timedOut: false, cancelled: true, truncated: false };
   const os = await detectOs();
   if (os.platform !== "win32") return addHint(await spawnShell(os.defaultShell, ["-c", command], command, options));
-  // EncodedCommand avoids nested shell quoting; Stop makes PowerShell cmdlet failures observable.
-  const script = `[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $OutputEncoding=[Console]::OutputEncoding;
-    $ErrorActionPreference='Stop'; try { & { ${command} }; if ($LASTEXITCODE -ne $null) { exit $LASTEXITCODE }; exit 0 }
-    catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`;
-  return addHint(await spawnShell(os.defaultShell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], command, options));
+  return addHint(await spawnShell(os.defaultShell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(powerShellScript(command), "utf16le").toString("base64")], command, options));
+}
+/**
+ * Runs the command dot-sourced, i.e. in script scope (variables persist; no `& { }` child scope; no global Stop that
+ * kills scripts on native stderr). Failure is decided from the whole command, not only its last statement (`$?` alone
+ * reports `Remove-Item missing; Write-Output ok` as success):
+ *  - a cmdlet error actually written to the error stream (not ones silenced with -ErrorAction or handled by try/catch);
+ *  - a non-zero native exit code;
+ *  - an uncaught terminating error.
+ * Native stderr text (warnings, progress) is passed through to stderr and is not a failure by itself.
+ */
+export function powerShellScript(command: string) {
+  return `$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [Console]::OutputEncoding
+$global:LASTEXITCODE = $null
+$viperErrors = 0
+. {
+${command}
+} 2>&1 | ForEach-Object {
+  if ($_ -is [System.Management.Automation.ErrorRecord]) {
+    if ($_.FullyQualifiedErrorId -notlike 'NativeCommandError*') { $viperErrors++ ; [Console]::Error.WriteLine(($_ | Out-String).TrimEnd()) }
+    else { [Console]::Error.WriteLine($_.Exception.Message) }
+  } else { $_ }
+}
+$viperSucceeded = $?
+if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if (-not $viperSucceeded -or $viperErrors -gt 0) { exit 1 }
+exit 0`;
 }
 function addHint(result: ShellExecResult): ShellExecResult {
-  const suggestion = shellHint(process.platform, result.exitCode, result.stderr);
+  const suggestion = shellHint(process.platform, result.exitCode, result.stderr, result.command);
   return suggestion ? { ...result, suggestion } : result;
 }
 function validate(value: number, minimum: number, maximum: number, name: string) {

@@ -29,7 +29,7 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   const google = new GoogleCredentials(accounts, box);
   return {
     telegram, google,
-    register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured" | "refreshCatalog">,
+    register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured" | "refreshCatalog" | "rebindCurrent">,
       onGoogleChanged: (actorId?: string) => Promise<unknown>) {
       registerAuthRoutes(app, { store: accounts, box, codes, limiter, models, setupCode,
         python: config.workspacePython.enabled, database: config.database.driver, codeRequired, suggestedName: osUserName(), google, onGoogleChanged });

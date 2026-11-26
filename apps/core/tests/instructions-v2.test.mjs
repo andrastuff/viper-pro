@@ -79,7 +79,7 @@ test('promptMessagesV2: static message first, run context last; topics from user
   assert.match(dyn.content[0].text, /PYTHON:/); assert.doesNotMatch(dyn.content[0].text, /JOB LATAR/);
   assert.doesNotMatch(stat.content[0].text, /PYTHON:/, 'topics never enter the cached first message');
   assert.match(dyn.content[0].text, /qwen3\.8-flash/);
-  assert.equal(promptVersion({}), 'v2'); assert.equal(promptVersion({ VIPER_PROMPT: 'v1' }), 'v1');
+  assert.equal(promptVersion(), 'v2');
 });
 
 test('sub-agent topic: only when sub-agents are on, also for large-scope work, with the configured model rule', () => {

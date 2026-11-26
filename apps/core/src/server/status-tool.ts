@@ -30,16 +30,48 @@ export function capabilityReport(isolation: WorkspaceIsolation, operator: boolea
 /** Product naming: the super user is the "owner" (internally the operator principal). */
 export function publicRole(role: string): "owner" | "user" { return role === "operator" ? "owner" : "user"; }
 
-export interface StatusContext { readonly workspaceRoot?: string | undefined; readonly claims?: WorkClaims | undefined }
+/** The model new runs of the caller's account use (provider/model/effort), plus how Claude is authenticated. */
+export interface ActiveModelInfo {
+  readonly provider: string;
+  readonly model: string;
+  readonly effort?: string | undefined;
+  /** Only for anthropic: "claude_pro" (subscription OAuth via the local bridge), "api_key" (.env) or "none". */
+  readonly authSource?: string | undefined;
+}
+
+export interface StatusContext {
+  readonly workspaceRoot?: string | undefined;
+  readonly claims?: WorkClaims | undefined;
+  readonly model?: (() => Promise<ActiveModelInfo | undefined>) | undefined;
+}
+
+const MODEL_NOTE = "Model selected for new runs of this account. The engine pins it when a run is queued, so a run that already "
+  + "started keeps its model; sub-agents can use another model through tier routing (their reports name it).";
+
+/**
+ * Which model is in use, so an agent can answer "which model are you?" from evidence instead of guessing. A model that
+ * cannot be determined is reported as unknown with the reason; it is never filled in.
+ */
+export async function modelReport(resolve?: () => Promise<ActiveModelInfo | undefined>) {
+  if (!resolve) return { model: { known: false as const, reason: "Model selection is not available in this context." } };
+  try {
+    const info = await resolve();
+    if (!info?.provider || !info.model) return { model: { known: false as const, reason: "No model is selected for this account." } };
+    return { model: { known: true as const, ...info, note: MODEL_NOTE } };
+  } catch (error) {
+    return { model: { known: false as const, reason: `Could not read the model selection: ${error instanceof Error ? error.message : String(error)}` } };
+  }
+}
 
 export function registerStatusTool(server: McpServer, isolation: WorkspaceIsolation, operator: boolean, fingerprint?: FingerprintRecord, context: StatusContext = {}) {
   server.registerTool("viper_status", {
-    description: "Explain this session's role, sandbox mode/engine (Docker running or not) and which host tools are enabled or disabled, with the reason and how an admin enables them. Call it when a tool seems missing or execution is refused, instead of guessing, and at the start of a resumed task. `fingerprint`/`changedSince` say which startup config changed since the previous start. `repository` shows recent commits (possibly by other agents), uncommitted changes, top-level layout and active work claims, so you notice moved files before acting on stale assumptions. `build` says whether the running core matches src (stale or orphan dist = changes not active / unknown code running). Read-only; policy changes are admin config, never agent actions.",
+    description: "Explain this session's role, sandbox mode/engine (Docker running or not) and which host tools are enabled or disabled, with the reason and how an admin enables them. Call it when a tool seems missing or execution is refused, instead of guessing, and at the start of a resumed task. `fingerprint`/`changedSince` say which startup config changed since the previous start. `repository` shows recent commits (possibly by other agents), uncommitted changes, top-level layout and active work claims, so you notice moved files before acting on stale assumptions. `build` says whether the running core matches src (stale or orphan dist = changes not active / unknown code running). `model` is the provider/model new runs of this account use (and how Claude is authenticated); answer questions about which model is active from it, not from memory. Read-only; policy changes are admin config, never agent actions.",
     inputSchema: z.object({}).strict(), annotations: { readOnlyHint: true },
   }, async () => {
     const repository = context.workspaceRoot ? await repoAwareness(context.workspaceRoot, context.claims) : null;
     const build = operator ? await buildAwareness() : undefined; // host layout is owner-only information
-    return { structuredContent: { ...capabilityReport(isolation, operator), ...fingerprintReport(fingerprint), repository, ...(build ? { build } : {}) },
+    const model = await modelReport(context.model);
+    return { structuredContent: { ...capabilityReport(isolation, operator), ...model, ...fingerprintReport(fingerprint), repository, ...(build ? { build } : {}) },
       content: [{ type: "text" as const, text: "Viper status attached." }] };
   });
 }

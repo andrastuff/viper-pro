@@ -85,7 +85,7 @@ test('sonnet 5.5 is included in default anthropic catalog and custom models can 
     removeModels: ['claude-sonet-5.5'],
   });
   assert.equal(removeRes.ok, true);
-  assert.equal(removeRes.current.model, 'claude-opus-5-5', 'active model resets to default when deleted');
+  assert.equal(removeRes.current.model, 'claude-sonnet-5-5', 'active model resets to the default (Sonnet) when deleted');
 
   const catAfterRemove = await selection.catalog(scope);
   const anthropicAfter = catAfterRemove.providers.find(p => p.id === 'anthropic');

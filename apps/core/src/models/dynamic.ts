@@ -96,6 +96,10 @@ export class DynamicModelManager {
     return createProModelBinding(parsedConfig, this.clock);
   }
 
+  public rebindCurrent(): void {
+    this.currentBinding = this.instantiateBinding(this.activeProvider, this.activeModel);
+  }
+
   public getCatalog(): ModelCatalog {
     return getProviderCatalog(this.activeProvider, this.activeModel, this.activeEffort, this.dynamicModels);
   }

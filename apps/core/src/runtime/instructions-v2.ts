@@ -87,11 +87,10 @@ interface HistoryMessage {
 }
 
 /**
- * v2 is the default since the live A/B (2026-11-26, Qwen 3.8 Flash, 5 tasks): same outcomes and checks as v1 with
- * 14.6% fewer input tokens (about 2.2k per model call). VIPER_PROMPT=v1 falls back to the original prompt.
+ * System prompt v2 is always active by default (14.6% fewer input tokens with cache-friendly static prefix).
  */
-export function promptVersion(env: NodeJS.ProcessEnv = process.env): "v1" | "v2" {
-  return env.VIPER_PROMPT?.trim().toLowerCase() === "v1" ? "v1" : "v2";
+export function promptVersion(): "v2" {
+  return "v2";
 }
 
 /**

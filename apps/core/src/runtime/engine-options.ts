@@ -4,8 +4,7 @@ import { parseId, parseMessage } from "viper-engine";
 import type { AppConfig } from "../config/env.js";
 import { osConnectionId } from "./connection-scope.js";
 import { OS_TOOLS_DEFINITIONS } from "../tools/os/index.js";
-import { createProInstructions } from "./instructions.js";
-import { promptMessagesV2, promptVersion } from "./instructions-v2.js";
+import { promptMessagesV2 } from "./instructions-v2.js";
 import { followParentByEnv, subAgentsEnabled } from "../agents/run-model.js";
 import { autoApprovedCheck, decideProTool, requestsRendering } from "./tool-policy.js";
 import type { McpHub } from "../integrations/mcp/hub.js";
@@ -36,6 +35,7 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
   const revoked = { ok: false, code: "revoked" } as const;
   const options: Omit<ViperEngineOptions, "model"> = {
     approvalTtlMs: config.approvalTtlMs,
+    maxHistoryUserTurns: config.maxChatBubbles,
     limits: config.limits,
     userMemory: config.userMemory, budgetProfiles: config.budgetProfiles, toolDiscovery: config.toolDiscovery,
     ...subAgentEngineOptions(),
@@ -55,10 +55,8 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
       ? (autoApprovedCheck(config, tool.definition.ref.name, call?.arguments) ? "execute"
         : decideProTool(config, readOnly, tool.definition.ref.name, call?.arguments['tool'], requestsRendering(call?.arguments)))
       : hub?.decide(tool) ?? "reject" },
-    instructions: async (scope, checkpoint) => {
-      const liveTelegram = getTelegramStatus ? await getTelegramStatus(scope).catch(() => undefined) : undefined;
-      if (promptVersion() !== "v2") return [parseMessage({ id: "viper-pro-instructions", role: "system",
-        content: [{ type: "text", text: createProInstructions(config.autonomyLevel, activeModel?.(), liveTelegram) }] })];
+    instructions: async (_scope, checkpoint) => {
+      const liveTelegram = getTelegramStatus ? await getTelegramStatus(_scope).catch(() => undefined) : undefined;
       // Live status is per-run text: it goes in the second message so the first stays cacheable.
       return promptMessagesV2(checkpoint, config.autonomyLevel, activeModel?.(),
         { enabled: subAgentsEnabled(), followParentModel: followParentByEnv() }, liveTelegram).map(message => parseMessage(message));

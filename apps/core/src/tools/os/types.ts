@@ -147,6 +147,8 @@ export interface GrepResult {
   readonly matches: readonly GrepMatch[];
   readonly totalMatches: number;
   readonly truncated: boolean;
+  /** Set when an empty literal search was probably meant as a regex. */
+  readonly hint?: string;
 }
 
 export interface SystemStatsResult {

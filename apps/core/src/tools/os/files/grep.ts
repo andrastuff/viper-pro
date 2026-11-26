@@ -121,24 +121,41 @@ async function searchOne(file: string, options: GrepOptions, limit: number, runn
   return { matches, truncated: data.partial || indexes.length > limit || indexes.some(index => Buffer.byteLength(lines[index] ?? "") > 512) };
 }
 
+/**
+ * A literal search that found nothing although the pattern reads like a regex (`a|b`, `.*`, `\b`, `^x`, `(?:`): the
+ * empty result is easily misread as "not in the code", so say how to search it as a regex instead.
+ */
+export function regexHint(pattern: string, isRegex: boolean | undefined, totalMatches: number): string | undefined {
+  if (isRegex || totalMatches > 0) return undefined;
+  const looksLikeRegex = /\w\|\w|\.\*|\.\+|\\[bdswBDSW.()|\[\]]|^\^|\$$|\(\?[:=!]|\[[^\]]+\][*+?]/.test(pattern);
+  return looksLikeRegex
+    ? "No literal match. The pattern looks like a regular expression (e.g. `|`, `.*`, `\\b`); it was searched as plain text. Repeat with isRegex: true."
+    : undefined;
+}
+
+async function scanMatches(files: readonly string[], options: GrepOptions, limit: number, runner: ReturnType<typeof createRegexRunner> | undefined, initialTruncated: boolean, signal?: AbortSignal) {
+  const matches: GrepMatch[] = [];
+  let truncated = initialTruncated;
+  for (const file of files) {
+    signal?.throwIfAborted();
+    const result = await searchOne(file, options, limit - matches.length, runner, signal);
+    matches.push(...result.matches);
+    truncated ||= result.truncated;
+    if (matches.length >= limit) { truncated = true; break; }
+  }
+  return { matches, truncated };
+}
+
 export async function grepFiles(options: GrepOptions, signal?: AbortSignal) {
   signal?.throwIfAborted();
-  const root = normalizeOsPath(options.path);
   const limit = options.limit ?? 50;
   validate(options.pattern, limit);
-  const scan = await collectFiles(root, options.recursive ?? true, options.filePattern, signal);
+  const scan = await collectFiles(normalizeOsPath(options.path), options.recursive ?? true, options.filePattern, signal);
   const runner = options.isRegex ? createRegexRunner(options.pattern, Boolean(options.caseSensitive)) : undefined;
-  const matches: GrepMatch[] = [];
-  let truncated = scan.truncated;
   try {
-    for (const file of scan.files) {
-      signal?.throwIfAborted();
-      const result = await searchOne(file, options, limit - matches.length, runner, signal);
-      matches.push(...result.matches);
-      truncated ||= result.truncated;
-      if (matches.length >= limit) { truncated = true; break; }
-    }
-    return { pattern: options.pattern, matches, totalMatches: matches.length, truncated };
+    const { matches, truncated } = await scanMatches(scan.files, options, limit, runner, scan.truncated, signal);
+    const hint = regexHint(options.pattern, options.isRegex, matches.length);
+    return { pattern: options.pattern, matches, totalMatches: matches.length, truncated, ...(hint ? { hint } : {}) };
   } finally {
     runner?.close();
   }

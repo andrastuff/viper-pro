@@ -39,9 +39,9 @@ export interface ModelCatalog {
 
 const DEFAULT_MODELS: Record<Exclude<Provider, "ollama">, readonly ModelInfo[]> = {
   anthropic: [
-    { id: "claude-sonnet-5-5", name: "Claude 3.7 Sonnet", badge: "Recommended", description: "Model Claude tercanggih untuk coding, penalaran, dan analisis (Claude Pro)" },
+    { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", badge: "Recommended", description: "Model Claude tercanggih untuk coding, penalaran, dan analisis (Claude Pro)" },
     { id: "claude-opus-5-5", name: "Claude Opus 5.5", badge: "Flagship", description: "Penalaran mendalam untuk masalah kompleks & arsitektur" },
-    { id: "claude-haiku-5-5", name: "Claude 3.5 Haiku", badge: "Fast", description: "Kecepatan tinggi, hemat token, dan responsif" },
+    { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", badge: "Fast", description: "Kecepatan tinggi, hemat token, dan responsif" },
     { id: "claude-3-5-sonnet-20241022", name: "Claude 3.5 Sonnet", badge: "Popular", description: "Model Claude 3.5 Sonnet stabil dan serbaguna" },
     { id: "claude-3-opus-20240229", name: "Claude 3 Opus", badge: "Deep", description: "Penalaran dan analisis dokumen panjang" },
     { id: "claude-haiku-4-5", name: "Claude Haiku 4.5", badge: "Fast", description: "Hemat token dan efisien untuk tugas terarah" },

@@ -39,6 +39,18 @@ const delay = delayOption === undefined ? 5 : Number(delayOption);
 const delayValid = Number.isFinite(delay) && delay >= 0 && delay <= 3600;
 const apps = target === "all" ? ["core", "ui"] : [target];
 
+/**
+ * Who asked, for service.log: a restart that nobody remembers asking for (an agent, a script, another terminal) used
+ * to be logged without any trace of its origin. `--by <text>` names the caller explicitly; otherwise the parent process
+ * and whether this runs inside Viper (VIPER_JOB_ID or an agent shell) are recorded. Never secrets: names and pids only.
+ */
+function requester() {
+  const by = option("--by")?.replace(/[^\w .:@/-]/g, "").slice(0, 80);
+  const parts = [by ? `by "${by}"` : null, `parent pid ${process.ppid}`, process.env.VIPER_JOB_ID ? `job ${process.env.VIPER_JOB_ID}` : null,
+    process.env.VIPER_AGENT_RUN_ID ? `run ${process.env.VIPER_AGENT_RUN_ID}` : null, `user ${process.env.USERNAME || process.env.USER || "unknown"}`];
+  return parts.filter(Boolean).join(", ");
+}
+
 function option(name) { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; }
 function log(message) {
   const line = `${new Date().toISOString()} ${message}`;
@@ -199,7 +211,7 @@ function scheduleRestart() {
   const supervisor = runningSupervisor();
   if (supervisor) {
     if (!dryRun) requestRestart(target, delay);
-    log(`${dryRun ? "[dry-run] would ask" : "asked"} the ${supervisor.mode} supervisor (pid ${supervisor.pid}) to restart ${target}`);
+    log(`${dryRun ? "[dry-run] would ask" : "asked"} the ${supervisor.mode} supervisor (pid ${supervisor.pid}) to restart ${target} (${requester()})`);
     console.log(JSON.stringify({ scheduled: !dryRun, via: "supervisor", target, delaySeconds: delay, log: ".viper/logs/core.log",
       note: "The supervisor restarts Viper Pro in the background; this session's connection drops and the conversation can be continued once it is back." }));
     return;
@@ -210,6 +222,7 @@ function scheduleRestart() {
   fs.writeFileSync(RESTART_MARKER, JSON.stringify({ at: new Date().toISOString(), target }));
   fs.mkdirSync(LOGS, { recursive: true });
   const out = fs.openSync(path.join(LOGS, "service.log"), "a");
+  log(`restart ${target} scheduled in ${delay}s (${requester()})`);
   const child = spawn(process.execPath, [path.join(ROOT, "scripts", "service.mjs"), "__worker", target, "--delay", String(delay)],
     // stdout ignored: the worker writes service.log through log(); piping it there too doubled every line.
     { cwd: ROOT, detached: true, windowsHide: true, stdio: ["ignore", "ignore", out] });

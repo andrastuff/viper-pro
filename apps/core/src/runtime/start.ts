@@ -29,11 +29,13 @@ import { registerArtifactRoute } from "../artifacts/route.js";
 import { SkillLoader } from "../skills/loader.js";
 import { registerSkillsRoutes } from "../skills/route.js";
 import { status as fetchTelegramStatus } from "../channels/telegram/routes.js";
-import { initClaudeIntegration } from "../integrations/claude/routes.js";
+import { claudeAuthSource, initClaudeIntegration } from "../integrations/claude/routes.js";
+import { userModelSelection } from "../models/user-selection.js";
 import type { TrustedScope } from "viper-engine";
 import { upgradeSchema } from "./schema-upgrade.js";
 import { loadMcpHub } from "../integrations/mcp/config.js";
 import { McpHub } from "../integrations/mcp/hub.js";
+import { registerMcpRoutes } from "../integrations/mcp/routes.js";
 import { registerProjectMemoryRoutes } from "../memory/routes.js";
 
 function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
@@ -58,12 +60,14 @@ interface RouteDeps {
   readonly onSkillsChanged?: () => Promise<void>;
   readonly onGoogleChanged: (actorId?: string) => Promise<unknown>;
   readonly projectMemoryStore?: WorkspaceStore;
+  readonly mcpHub?: { readonly store: AuthStore; readonly hub: McpHub; readonly workspaceRoot: string; readonly onChanged: () => Promise<unknown> };
 }
 
 function registerProRoutes(deps: RouteDeps) {
   registerArtifactRoute(deps.app, { signer: deps.artifacts, authenticate: deps.authenticate, rootFor: deps.rootFor, log: e => console.log(JSON.stringify(e)) });
   deps.accountRuntime.register(deps.app, deps.modelManager, deps.onGoogleChanged);
   registerSkillsRoutes(deps.app, new SkillLoader(deps.skillsDir), deps.onSkillsChanged);
+  if (deps.mcpHub) registerMcpRoutes(deps.app, deps.mcpHub);
   if (deps.projectMemoryStore) registerProjectMemoryRoutes(deps.app, { store: deps.projectMemoryStore, authenticate: deps.authenticate });
 }
 
@@ -94,6 +98,16 @@ function createProAuthenticator(auth: ReturnType<typeof authentication>, pool: P
   };
 }
 
+function createActiveModelReader(accounts: AuthStore, workspaceRoot: string, getManager: () => DynamicModelManager | undefined) {
+  return async (scope: TrustedScope) => {
+    const modelManager = getManager();
+    if (!modelManager) return undefined;
+    const selection = await userModelSelection(accounts, modelManager).current(scope);
+    return { provider: selection.provider, model: selection.model, ...(selection.effort ? { effort: selection.effort } : {}),
+      ...(selection.provider === "anthropic" ? { authSource: claudeAuthSource(workspaceRoot) } : {}) };
+  };
+}
+
 export async function startPro(config: AppConfig, dependencies: ProDependencies = {}) {
   await assertWorkspace(config.workspaceRoot);
   const lock = await lockProDatabase(config.database, config.appId, config.singletonWaitMs);
@@ -116,11 +130,12 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     const hub = new McpHub(await loadMcpHub(config.workspaceRoot), pool, scope => workspaces.operator(scope), accounts, accountRuntime.google);
     const procedures = config.proceduresEnabled ? new ProcedureBank(createEngineRecall(pool), createEngineLearning(pool), new ProcedureEvidenceReader(pool)) : undefined;
     const evolution = config.evolution.enabled ? new EvolutionService(config.workspaceRoot, workspaces, new EvolutionStore(pool, workspaces.store), evaluator(config), !config.requireDocker, config.evolution.digest ?? "unconfigured") : undefined;
-    const artifacts = artifactSigner(config.cursorSecret, config.fileLinkTtlMs);
+    let modelManagerRef: DynamicModelManager | undefined;
     const fingerprint = await startupFingerprint(config);
-    os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces, artifacts,
-      telegram: accountRuntime.telegram,
-      ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
+    os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces,
+      artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs),
+      activeModel: createActiveModelReader(accounts, config.workspaceRoot, () => modelManagerRef),
+      telegram: accountRuntime.telegram, ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
       ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}),
       hub, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,
       loginHealth: async scope => scope.tenantId ? undefined : accounts.expiringSessions(scope.actorId),
@@ -130,16 +145,16 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);
     await initClaudeIntegration(config.workspaceRoot);
     const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool));
+    modelManagerRef = modelManager;
     const models = resolveProModels(dependencies, modelManager, config.model, pool);
     const authenticate = createProAuthenticator(auth, pool, config.appId, osMcpUrl);
     const rootFor = async (scope: TrustedScope, workspaceId: string) => (await workspaces.resolve(scope, workspaceId, false)).workspaceRoot;
-    const onSkillsChanged = async () => {
-      await workspaces.refreshAllSkills();
-      await touchConnectionRevision(pool, undefined, config.appId);
-    };
+    const onSkillsChanged = async () => { await workspaces.refreshAllSkills(); await touchConnectionRevision(pool, undefined, config.appId); };
     const routes = (app: Parameters<typeof registerArtifactRoute>[0]) =>
-      registerProRoutes({ app, artifacts, authenticate, rootFor, accountRuntime, modelManager, skillsDir: config.skillsDir, onSkillsChanged,
+      registerProRoutes({ app, artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs), authenticate, rootFor, accountRuntime,
+        modelManager, skillsDir: config.skillsDir, onSkillsChanged,
         onGoogleChanged: actorId => touchConnectionRevision(pool, actorId, config.appId),
+        mcpHub: { store: accounts, hub, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
         ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}) });
     host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes,
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),

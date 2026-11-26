@@ -19,7 +19,7 @@ export async function fetchRemoteModels(
 
 async function fetchAnthropicModels(env: ModelEnvironment, fetcher: typeof fetch): Promise<readonly ModelInfo[] | null> {
   const key = env.ANTHROPIC_API_KEY?.trim();
-  if (!key) return null;
+  if (!key || key === "claude-pro-active" || key === "not-configured") return null;
   try {
     const res = await fetcher("https://api.anthropic.com/v1/models?limit=100", {
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },

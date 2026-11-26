@@ -1,8 +1,13 @@
-import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { exchangeClaudeAuthCode, refreshClaudeToken } from "./oauth.js";
+
+export { exchangeClaudeAuthCode, generateClaudeAuthUrl, refreshClaudeToken } from "./oauth.js";
+import { SecretBox } from "../../auth/crypto.js";
+
+export type ClaudeAuthMode = "claude_pro" | "api_key";
 
 export interface ClaudeCredentialsData {
   readonly accessToken: string;
@@ -11,6 +16,7 @@ export interface ClaudeCredentialsData {
   readonly subscriptionType?: string | undefined;
   readonly rateLimitTier?: string | undefined;
   readonly source: "keychain" | "file" | "manual";
+  readonly authMode?: ClaudeAuthMode | undefined;
 }
 
 export interface ClaudeDetection {
@@ -39,18 +45,31 @@ function parseRawJson(raw: string): Record<string, unknown> | null {
   }
 }
 
-function extractOAuth(data: Record<string, unknown> | null, source: "keychain" | "file" | "manual"): ClaudeCredentialsData | null {
+function parseAuthMode(value: unknown): ClaudeAuthMode {
+  return value === "api_key" ? "api_key" : "claude_pro";
+}
+
+function parseCredSource(value: unknown, fallback: "keychain" | "file" | "manual") {
+  return value === "keychain" || value === "file" || value === "manual" ? value : fallback;
+}
+
+function optionalStr(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function extractOAuth(data: Record<string, unknown> | null, fallbackSource: "keychain" | "file" | "manual"): ClaudeCredentialsData | null {
   if (!data) return null;
   const oauth = (data.claudeAiOauth && typeof data.claudeAiOauth === "object" ? data.claudeAiOauth : data) as Record<string, unknown>;
   const accessToken = typeof oauth.accessToken === "string" ? oauth.accessToken.trim() : "";
   if (!accessToken) return null;
   return {
     accessToken,
-    refreshToken: typeof oauth.refreshToken === "string" ? oauth.refreshToken : undefined,
+    refreshToken: optionalStr(oauth.refreshToken),
     expiresAt: typeof oauth.expiresAt === "number" ? oauth.expiresAt : undefined,
-    subscriptionType: typeof oauth.subscriptionType === "string" ? oauth.subscriptionType : undefined,
-    rateLimitTier: typeof oauth.rateLimitTier === "string" ? oauth.rateLimitTier : undefined,
-    source,
+    subscriptionType: optionalStr(oauth.subscriptionType),
+    rateLimitTier: optionalStr(oauth.rateLimitTier),
+    source: parseCredSource(oauth.source, fallbackSource),
+    authMode: parseAuthMode(oauth.authMode),
   };
 }
 
@@ -102,176 +121,160 @@ export async function detectSystemClaude(): Promise<ClaudeDetection> {
   return { detected: false };
 }
 
-const pkceStore = new Map<string, { readonly verifier: string; readonly expiresAt: number }>();
-
-export function generateClaudeAuthUrl(): string {
-  const verifier = crypto.randomBytes(32).toString("base64url");
-  const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
-  const state = crypto.randomBytes(32).toString("base64url");
-  pkceStore.set(state, { verifier, expiresAt: Date.now() + 600_000 });
-
-  const params = new URLSearchParams({
-    code: "true",
-    client_id: OAUTH_CLIENT_ID,
-    response_type: "code",
-    redirect_uri: OAUTH_REDIRECT_URI,
-    scope: OAUTH_SCOPES,
-    code_challenge: challenge,
-    code_challenge_method: "S256",
-    state,
-  });
-  return `https://claude.ai/oauth/authorize?${params.toString()}`;
+/**
+ * The deployment secret that seals other secrets at rest, derived exactly like auth/bootstrap.ts does for the model API
+ * keys: VIPER_SECRET_KEY as text, else the bytes of the hex VIPER_CURSOR_SECRET (config/env.ts decodes it the same way).
+ */
+function deploymentSecret(env: NodeJS.ProcessEnv = process.env): string | Uint8Array | null {
+  const key = env.VIPER_SECRET_KEY?.trim();
+  if (key) return key;
+  const cursor = env.VIPER_CURSOR_SECRET?.trim() ?? "";
+  return /^(?:[a-fA-F0-9]{2}){32,256}$/.test(cursor) ? Uint8Array.from(Buffer.from(cursor, "hex")) : null;
 }
 
-async function requestToken(payload: Record<string, unknown>): Promise<Record<string, unknown> | null> {
-  for (const endpoint of TOKEN_ENDPOINTS) {
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "User-Agent": TOKEN_USER_AGENT },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(12000),
-      });
-      if (res.ok) return (await res.json()) as Record<string, unknown>;
-    } catch {
-      // Continue to next endpoint
-    }
-  }
-  return null;
-}
-
-function isDirectToken(str: string): boolean {
-  return str.startsWith("sk-ant-") || str.startsWith("ey") || str.startsWith("cc-");
-}
-
-function parseCodeParts(raw: string) {
-  const parts = raw.split("#");
-  return { code: parts[0] || "", state: parts[1] || "" };
-}
-
-function normalizeTokenResult(data: Record<string, unknown> | null): ClaudeCredentialsData | null {
-  if (!data || typeof data.access_token !== "string" || !data.access_token) return null;
-  const refreshToken = typeof data.refresh_token === "string" ? data.refresh_token : undefined;
-  const expiresIn = typeof data.expires_in === "number" ? data.expires_in : 3600;
-  return {
-    accessToken: data.access_token,
-    refreshToken,
-    expiresAt: Date.now() + expiresIn * 1000,
-    source: "manual",
-    subscriptionType: "pro",
-  };
-}
-
-export async function exchangeClaudeAuthCode(rawInput: string): Promise<ClaudeCredentialsData | null> {
-  const trimmed = rawInput.trim();
-  if (isDirectToken(trimmed)) {
-    return { accessToken: trimmed, source: "manual", subscriptionType: "pro" };
-  }
-  const { code, state } = parseCodeParts(trimmed);
-  const stored = pkceStore.get(state);
-  const payload: Record<string, unknown> = {
-    grant_type: "authorization_code",
-    client_id: OAUTH_CLIENT_ID,
-    code,
-    state,
-    redirect_uri: OAUTH_REDIRECT_URI,
-    ...(stored?.verifier ? { code_verifier: stored.verifier } : {}),
-  };
-  return normalizeTokenResult(await requestToken(payload));
-}
-
-export async function refreshClaudeToken(refreshToken: string): Promise<ClaudeCredentialsData | null> {
-  if (!refreshToken) return null;
-  return normalizeTokenResult(await requestToken({
-    grant_type: "refresh_token",
-    refresh_token: refreshToken,
-    client_id: OAUTH_CLIENT_ID,
-  }));
+export interface ClaudeCredentialsOptions {
+  /** Seals the tokens on disk. Default: VIPER_SECRET_KEY, else VIPER_CURSOR_SECRET; null stores clear text. */
+  readonly secret?: string | Uint8Array | null;
 }
 
 export class ClaudeCredentialsManager {
   private current: ClaudeCredentialsData | null = null;
+  /** The refresh in flight: parallel requests near expiry wait for it instead of each rotating the refresh token. */
+  private refreshing: Promise<void> | null = null;
+  private pendingStorage: Promise<void> = Promise.resolve();
   private readonly stateFile: string;
+  private readonly box: SecretBox | null;
 
-  constructor(workspaceRoot: string) {
+  constructor(workspaceRoot: string, options: ClaudeCredentialsOptions = {}) {
     this.stateFile = path.join(workspaceRoot, ".viper", "state", "claude-pro.json");
+    const secret = options.secret === undefined ? deploymentSecret() : options.secret;
+    this.box = secret ? new SecretBox(secret) : null;
   }
 
   public async init(): Promise<ClaudeCredentialsData | null> {
-    try {
-      const raw = await fs.readFile(this.stateFile, "utf8");
-      const parsed = extractOAuth(parseRawJson(raw), "manual");
-      if (parsed) {
-        this.current = parsed;
-        return parsed;
+    let raw: string;
+    try { raw = await fs.readFile(this.stateFile, "utf8"); } catch { return null; } // no saved login
+    const stored = parseRawJson(raw);
+    const sealed = typeof stored?.sealed === "string" ? stored.sealed : null;
+    let data = stored;
+    if (sealed) {
+      try {
+        if (!this.box) throw new Error("no deployment secret");
+        data = parseRawJson(this.box.open(sealed));
+      } catch {
+        // A changed VIPER_SECRET_KEY/VIPER_CURSOR_SECRET: report disconnected, keep the file (the old secret restores it).
+        console.error(JSON.stringify({ event: "claude_pro_credentials_unreadable",
+          hint: "VIPER_SECRET_KEY/VIPER_CURSOR_SECRET changed or missing; connect Claude Pro again" }));
+        return null;
       }
-    } catch {
-      // No saved state
     }
-    return null;
+    const parsed = extractOAuth(data, "manual");
+    if (!parsed) return null;
+    this.current = parsed;
+    if (!sealed && this.box) await this.persist(parsed); // a clear-text file from an older version is sealed at once
+    return parsed;
   }
 
   public getCredentials(): ClaudeCredentialsData | null {
     return this.current;
   }
 
+  /**
+   * The access token, refreshed shortly before it expires. Returns null for a token that has expired and could not be
+   * refreshed: sending it only produced an unexplained 401 from Anthropic.
+   */
   public async getToken(): Promise<string | null> {
     if (!this.current) return null;
-    const now = Date.now();
-    if (this.current.expiresAt && now > this.current.expiresAt - 60_000 && this.current.refreshToken) {
-      const refreshed = await refreshClaudeToken(this.current.refreshToken);
-      if (refreshed) {
-        this.current = { ...this.current, ...refreshed };
-        await this.persist(this.current);
-      }
+    if (this.needsRefresh(this.current)) {
+      this.refreshing ??= this.refresh().finally(() => { this.refreshing = null; });
+      await this.refreshing;
     }
-    return this.current.accessToken;
+    const creds = this.current;
+    if (!creds) return null; // disconnected while the refresh ran
+    return creds.expiresAt && Date.now() >= creds.expiresAt ? null : creds.accessToken;
   }
 
-  public async connectFromSystem(): Promise<ClaudeCredentialsData | null> {
+  private needsRefresh(creds: ClaudeCredentialsData): boolean {
+    return Boolean(creds.expiresAt && creds.refreshToken && Date.now() > creds.expiresAt - 60_000);
+  }
+
+  private async refresh(): Promise<void> {
+    const before = this.current;
+    if (!before?.refreshToken) return;
+    const refreshed = await refreshClaudeToken(before.refreshToken);
+    if (!refreshed || this.current !== before) return; // failed, or disconnected/replaced meanwhile
+    // Only what the token endpoint actually returned replaces our values: a response without refresh_token keeps the
+    // current one (before, it was erased, so the next expiry could not be refreshed), and the source and plan of the
+    // original login are kept instead of being reset to "manual"/"pro".
+    await this.saveCreds({
+      ...before,
+      accessToken: refreshed.accessToken,
+      expiresAt: refreshed.expiresAt,
+      ...(refreshed.refreshToken ? { refreshToken: refreshed.refreshToken } : {}),
+    });
+  }
+
+  public async connectFromSystem(preferredMode: ClaudeAuthMode = "claude_pro"): Promise<ClaudeCredentialsData | null> {
     const creds = readFromKeychain() ?? (await readFromFile());
-    if (!creds) return null;
-    this.current = creds;
-    await this.persist(creds);
-    return creds;
+    return creds ? this.saveCreds({ ...creds, authMode: preferredMode }) : null;
   }
 
-  public async connectManual(input: string): Promise<ClaudeCredentialsData> {
+  public async connectManual(input: string, preferredMode: ClaudeAuthMode = "claude_pro"): Promise<ClaudeCredentialsData> {
     const trimmed = input.trim();
+    if (trimmed.length < 8) {
+      throw new Error("Token atau kode otorisasi Claude tidak valid (terlalu pendek).");
+    }
     if (trimmed.includes("#")) {
       const exchanged = await exchangeClaudeAuthCode(trimmed);
       if (!exchanged) {
         throw new Error("Gagal menukarkan kode otorisasi Claude. Pastikan Anda menyalin kode terbaru dari Claude.ai.");
       }
-      this.current = exchanged;
-      await this.persist(exchanged);
-      return exchanged;
+      return this.saveCreds({ ...exchanged, authMode: preferredMode });
     }
-    const creds: ClaudeCredentialsData = {
-      accessToken: trimmed,
-      source: "manual",
-      subscriptionType: "pro",
-    };
+    return this.saveCreds({ accessToken: trimmed, source: "manual", subscriptionType: "pro", authMode: preferredMode });
+  }
+
+  public async setAuthMode(mode: ClaudeAuthMode): Promise<ClaudeCredentialsData | null> {
+    return this.current ? this.saveCreds({ ...this.current, authMode: mode }) : null;
+  }
+
+  private async saveCreds(creds: ClaudeCredentialsData): Promise<ClaudeCredentialsData> {
     this.current = creds;
-    await this.persist(creds);
+    await this.queueStorage(() => this.persist(creds));
     return creds;
   }
 
   public async disconnect(): Promise<void> {
     this.current = null;
-    try {
-      await fs.unlink(this.stateFile);
-    } catch {
-      // File may not exist
-    }
+    await this.queueStorage(async () => {
+      try { await fs.unlink(this.stateFile); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    });
   }
 
+  private queueStorage(operation: () => Promise<void>): Promise<void> {
+    const pending = this.pendingStorage.then(operation);
+    this.pendingStorage = pending.catch(() => undefined);
+    return pending;
+  }
+
+  /**
+   * Access and refresh tokens are as good as a password for the subscription: sealed with the deployment secret like
+   * the model API keys, written to a temporary file and renamed so a crash never leaves half a token behind.
+   */
   private async persist(creds: ClaudeCredentialsData): Promise<void> {
+    const body = this.box ? JSON.stringify({ sealed: this.box.seal(JSON.stringify(creds)) }) : JSON.stringify(creds, null, 2);
+    const temp = `${this.stateFile}.${process.pid}.tmp`;
     try {
       await fs.mkdir(path.dirname(this.stateFile), { recursive: true });
-      await fs.writeFile(this.stateFile, JSON.stringify(creds, null, 2), "utf8");
-    } catch {
-      // Non-fatal if state cannot be saved
+      await fs.writeFile(temp, body, { encoding: "utf8", mode: 0o600 });
+      await fs.rename(temp, this.stateFile);
+    } catch (error) {
+      await fs.rm(temp, { force: true }).catch(() => undefined);
+      // Non-fatal (the login still works until restart), but no longer silent.
+      console.error(JSON.stringify({ event: "claude_pro_credentials_not_saved", error: error instanceof Error ? error.message : String(error) }));
     }
   }
 }

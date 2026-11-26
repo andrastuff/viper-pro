@@ -28,6 +28,14 @@ export interface ProfileMetric {
 }
 export type Result<T> = { readonly ok: true; readonly data: T } | { readonly ok: false; readonly message: string };
 
+export interface PersistentAgent {
+  readonly id: string; readonly name: string; readonly instructions: string; readonly revision: number;
+}
+export interface AgentTask {
+  readonly id: string; readonly agentId: string; readonly status: string; readonly dueAt: string; readonly title: string;
+  readonly sourceId: string | null; readonly runId: string | null;
+}
+
 const base = () => (process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api").replace(/\/$/, "");
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<Result<T>> {
@@ -47,4 +55,28 @@ export const agentsApi = {
   profiles: () => call<ProfilesView>("GET", "/profiles"),
   saveCustom: (profiles: readonly AgentProfile[]) => call<{ custom: AgentProfile[] }>("PUT", "/profiles", { profiles }),
   metrics: () => call<{ profiles: ProfileMetric[] }>("GET", "/metrics"),
+};
+
+const permanent = "/persistent";
+export const MAX_AGENT_TASK_LENGTH = 6000;
+
+export function newTaskRequestId() {
+  // getRandomValues is also available over HTTP on a private network.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
+export const permanentAgentsApi = {
+  list: () => call<{ agents: PersistentAgent[] }>("GET", permanent),
+  save: (input: { name: string; instructions: string }, agent?: PersistentAgent) => agent
+    ? call<PersistentAgent>("PUT", `${permanent}/${agent.id}`, { ...input, revision: agent.revision })
+    : call<PersistentAgent>("POST", permanent, input),
+  tasks: (id: string) => call<{ tasks: AgentTask[] }>("GET", `${permanent}/${id}/tasks`),
+  send: (id: string, input: { requestId: string; prompt: string; dueAt?: string; sourceId?: string }) =>
+    call<AgentTask>("POST", `${permanent}/${id}/tasks`, input),
+  result: (task: string) => call<AgentTask & { answer: string | null }>("GET", `${permanent}/tasks/${task}`),
+  cancel: (task: string) => call<void>("POST", `${permanent}/tasks/${task}/cancel`),
 };

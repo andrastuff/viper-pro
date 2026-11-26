@@ -23,11 +23,19 @@ function bindingIds(scope: TrustedScope, server: ExternalMcpServer) {
 }
 
 export class McpHub {
-  private readonly servers: readonly ExternalMcpServer[];
+  private servers: readonly ExternalMcpServer[];
   constructor(servers: readonly ExternalMcpServer[], private readonly db: QueryableDb,
     private readonly operator: (scope: TrustedScope) => boolean, private readonly accounts: Pick<AuthStore, "byActor">,
     private readonly google: Pick<GoogleCredentials, "connection" | "accessToken">) {
     this.servers = servers.filter(server => server.enabled);
+  }
+  public reload(servers: readonly ExternalMcpServer[]) {
+    this.servers = servers.filter(server => server.enabled);
+  }
+  public async readinessForAccount(accountId: string, server: ExternalMcpServer): Promise<boolean> {
+    if (server.auth.kind === "none") return true;
+    const connection = await this.google.connection(accountId);
+    return connection !== null && server.auth.services.every(service => servicesIn(connection.scopes).includes(service));
   }
   private visible(scope: TrustedScope, server: ExternalMcpServer) {
     return server.roles.includes(this.operator(scope) ? "owner" : "user");
@@ -43,27 +51,35 @@ export class McpHub {
     const account = await this.accounts.byActor(scope.actorId);
     return account?.onboarded ? account.id : null;
   }
-  private async readiness(scope: TrustedScope, server: ExternalMcpServer) {
-    if (server.auth.kind === "none") return true;
-    const id = await this.account(scope);
-    const connection = id ? await this.google.connection(id) : null;
-    return connection !== null && server.auth.services.every(service => servicesIn(connection.scopes).includes(service));
+  private async readyServers(scope: TrustedScope) {
+    const visible = this.servers.filter(server => this.visible(scope, server));
+    const needsGoogle = visible.some(server => server.auth.kind === "google");
+    const account = needsGoogle ? await this.account(scope) : null;
+    const connection = account ? await this.google.connection(account) : null;
+    const services = connection ? servicesIn(connection.scopes) : [];
+    return visible.map(server => ({
+      server,
+      authorizationReady: server.auth.kind === "none"
+        || (connection !== null && server.auth.services.every(service => services.includes(service))),
+    }));
   }
   async status(scope: TrustedScope) {
-    return Promise.all(this.servers.filter(server => this.visible(scope, server)).map(async server => ({
-      id: server.id, authorizationReady: await this.readiness(scope, server),
-    })));
+    return (await this.readyServers(scope)).map(({ server, authorizationReady }) => ({
+      id: server.id, authorizationReady,
+    }));
   }
   async connections(scope: TrustedScope) {
-    const active = await this.status(scope);
-    return Promise.all(active.filter(server => server.authorizationReady).map(async item => {
-      const server = this.servers.find(entry => entry.id === item.id)!;
+    const active = await this.readyServers(scope);
+    const connections = await Promise.all(active.filter(item => item.authorizationReady).map(async ({ server }) => {
+      if (!this.servers.includes(server)) return undefined;
       const ids = bindingIds(scope, server);
       await ensureOsMcpServer(this.db, scope.appId, endpointRef(server), scope.tenantId, ids.serverId);
       await ensureOsConnectionForActor(this.db, scope.actorId, scope.appId, scope.tenantId, ids);
+      if (!this.servers.includes(server)) return undefined;
       return { id: parseId("mcp_connection", ids.connectionId), namespace: `ext${server.id}`,
         allowTool: (name: string) => allowsMcpTool(server, name), optionalTimeoutMs: 2000, untrustedOutput: true };
     }));
+    return connections.filter(connection => connection !== undefined);
   }
   endpoint(reference: string) {
     return this.servers.find(server => endpointRef(server) === reference)?.url;

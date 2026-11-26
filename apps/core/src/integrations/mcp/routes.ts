@@ -1,0 +1,184 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { bearer, fail, issues } from "../../auth/http.js";
+import type { Account, AuthStore } from "../../auth/store.js";
+import { GOOGLE_SERVICES } from "../google/oauth.js";
+import { loadMcpHub, parseMcpHubConfig, type ExternalMcpServer } from "./config.js";
+import type { McpHub } from "./hub.js";
+
+export const MCP_BASE = "/api/pro/integrations/mcp";
+
+const idPattern = /^[a-z][a-z0-9]{0,11}$/;
+const toggleBody = z.object({ id: z.string().regex(idPattern), enabled: z.boolean() }).strict();
+const removeBody = z.object({ id: z.string().regex(idPattern) }).strict();
+const saveBody = z.object({
+  id: z.string().regex(idPattern),
+  url: z.string().url().max(2048),
+  allow: z.array(z.string().min(1).max(256)).min(1).max(1000),
+  readOnly: z.array(z.string().min(1).max(256)).max(1000).default([]),
+  roles: z.array(z.enum(["owner", "user"])).min(1).max(2).default(["owner"]),
+  authKind: z.enum(["none", "google"]).default("none"),
+  authServices: z.array(z.enum(GOOGLE_SERVICES)).max(4).default([]),
+}).strict();
+
+export interface McpRouteDeps {
+  readonly store: Pick<AuthStore, "identify">;
+  readonly workspaceRoot: string;
+  readonly hub: Pick<McpHub, "reload" | "readinessForAccount">;
+  readonly onChanged?: () => Promise<unknown>;
+}
+
+type Handler = (account: Account, request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
+
+function withOwner(deps: McpRouteDeps, handler: Handler, sessionOnly = true) {
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    const token = bearer(request) ?? "";
+    const account = await deps.store.identify(token);
+    if (!account?.onboarded) return fail(reply, 401, "AUTHENTICATION_REQUIRED", "Sign in again.");
+    if (sessionOnly && !token.startsWith("vps_")) {
+      return fail(reply, 403, "SESSION_REQUIRED", "Only a signed-in browser session can do this.");
+    }
+    if (account.role !== "owner") {
+      return fail(reply, 403, "OWNER_REQUIRED", "Hanya pemilik workspace yang dapat mengubah server MCP.");
+    }
+    return handler(account, request, reply);
+  };
+}
+
+function configPathOf(root: string): string {
+  return path.join(root, "config", "mcp-servers.json");
+}
+
+async function readMcpStatus(deps: McpRouteDeps, account: Account) {
+  const servers = await loadMcpHub(deps.workspaceRoot);
+  const items = await Promise.all(servers.map(async (server) => ({
+    id: server.id,
+    url: server.url,
+    enabled: server.enabled,
+    roles: server.roles,
+    allowCount: server.allow.length,
+    denyCount: server.deny.length,
+    readOnlyCount: server.readOnly.length,
+    authKind: server.auth.kind,
+    authServices: server.auth.kind === "google" ? server.auth.services : [],
+    authorizationReady: await deps.hub.readinessForAccount(account.id, server),
+  })));
+  return {
+    configPath: configPathOf(deps.workspaceRoot),
+    servers: items,
+  };
+}
+
+async function saveMcpServers(root: string, servers: readonly ExternalMcpServer[]): Promise<readonly ExternalMcpServer[]> {
+  const validated = parseMcpHubConfig({ servers: [...servers] });
+  const target = configPathOf(root);
+  const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  await fs.writeFile(temp, `${JSON.stringify({ servers: validated }, null, 2)}\n`, "utf8");
+  await fs.rename(temp, target);
+  return validated;
+}
+
+async function handleToggle(deps: McpRouteDeps, account: Account, request: FastifyRequest, reply: FastifyReply) {
+  const parsed = toggleBody.safeParse(request.body ?? {});
+  if (!parsed.success) return fail(reply, 400, "INVALID_REQUEST", issues(parsed.error));
+
+  let current: ExternalMcpServer[];
+  try { current = await loadMcpHub(deps.workspaceRoot); }
+  catch { return fail(reply, 400, "MCP_CONFIG_INVALID", "Konfigurasi server MCP tidak valid."); }
+  if (!current.some((s) => s.id === parsed.data.id)) {
+    return fail(reply, 404, "MCP_SERVER_NOT_FOUND", `Server MCP '${parsed.data.id}' tidak ditemukan.`);
+  }
+  const next = current.map((s) => (s.id === parsed.data.id ? { ...s, enabled: parsed.data.enabled } : s));
+  const validated = await saveMcpServers(deps.workspaceRoot, next);
+  deps.hub.reload(validated);
+  await deps.onChanged?.();
+  return readMcpStatus(deps, account);
+}
+
+const pendingChanges = new Map<string, Promise<unknown>>();
+async function serializeChange<T>(root: string, work: () => Promise<T>): Promise<T> {
+  const previous = pendingChanges.get(root) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(work);
+  pendingChanges.set(root, next);
+  try { return await next; }
+  finally { if (pendingChanges.get(root) === next) pendingChanges.delete(root); }
+}
+
+async function handleReload(deps: McpRouteDeps, account: Account, reply: FastifyReply) {
+  try {
+    const servers = await loadMcpHub(deps.workspaceRoot);
+    deps.hub.reload(servers);
+    await deps.onChanged?.();
+    return readMcpStatus(deps, account);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Konfigurasi config/mcp-servers.json tidak valid.";
+    return fail(reply, 400, "MCP_CONFIG_INVALID", msg);
+  }
+}
+
+function buildServerEntry(data: z.infer<typeof saveBody>): ExternalMcpServer {
+  return {
+    id: data.id,
+    url: data.url,
+    enabled: true,
+    roles: data.roles,
+    allow: data.allow,
+    deny: [],
+    readOnly: data.readOnly,
+    auth: data.authKind === "google" ? { kind: "google", services: data.authServices } : { kind: "none" },
+  };
+}
+
+async function handleSave(deps: McpRouteDeps, account: Account, request: FastifyRequest, reply: FastifyReply) {
+  const parsed = saveBody.safeParse(request.body ?? {});
+  if (!parsed.success) return fail(reply, 400, "INVALID_REQUEST", issues(parsed.error));
+  const entry = buildServerEntry(parsed.data);
+  try {
+    const current = await loadMcpHub(deps.workspaceRoot);
+    const exists = current.some((s) => s.id === entry.id);
+    const next = exists ? current.map((s) => (s.id === entry.id ? { ...entry, enabled: s.enabled, deny: s.deny } : s)) : [...current, entry];
+    const validated = await saveMcpServers(deps.workspaceRoot, next);
+    deps.hub.reload(validated);
+    await deps.onChanged?.();
+    return readMcpStatus(deps, account);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Konfigurasi server MCP tidak valid.";
+    return fail(reply, 400, "MCP_CONFIG_INVALID", msg);
+  }
+}
+
+async function handleRemove(deps: McpRouteDeps, account: Account, request: FastifyRequest, reply: FastifyReply) {
+  const parsed = removeBody.safeParse(request.body ?? {});
+  if (!parsed.success) return fail(reply, 400, "INVALID_REQUEST", issues(parsed.error));
+  const current = await loadMcpHub(deps.workspaceRoot);
+  if (!current.some((s) => s.id === parsed.data.id)) {
+    return fail(reply, 404, "MCP_SERVER_NOT_FOUND", `Server MCP '${parsed.data.id}' tidak ditemukan.`);
+  }
+  const validated = await saveMcpServers(deps.workspaceRoot, current.filter((s) => s.id !== parsed.data.id));
+  deps.hub.reload(validated);
+  await deps.onChanged?.();
+  return readMcpStatus(deps, account);
+}
+
+export function registerMcpRoutes(app: FastifyInstance, deps: McpRouteDeps): void {
+  app.get(MCP_BASE, withOwner(deps, async (account, _req, reply) => {
+    try {
+      return await readMcpStatus(deps, account);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Konfigurasi config/mcp-servers.json tidak valid.";
+      return fail(reply, 400, "MCP_CONFIG_INVALID", msg);
+    }
+  }, false));
+  app.post(`${MCP_BASE}/toggle`, withOwner(deps, async (account, req, reply) =>
+    serializeChange(deps.workspaceRoot, () => handleToggle(deps, account, req, reply))));
+  app.post(`${MCP_BASE}/save`, withOwner(deps, async (account, req, reply) =>
+    serializeChange(deps.workspaceRoot, () => handleSave(deps, account, req, reply))));
+  app.post(`${MCP_BASE}/remove`, withOwner(deps, async (account, req, reply) =>
+    serializeChange(deps.workspaceRoot, () => handleRemove(deps, account, req, reply))));
+  app.post(`${MCP_BASE}/reload`, withOwner(deps, async (account, _req, reply) =>
+    serializeChange(deps.workspaceRoot, () => handleReload(deps, account, reply))));
+}

@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import Fastify from "fastify";
 import { parseId } from "viper-engine";
 import { allowsMcpTool, loadMcpHub, parseMcpHubConfig } from "../src/integrations/mcp/config.ts";
 import { McpHub } from "../src/integrations/mcp/hub.ts";
+import { registerMcpRoutes } from "../src/integrations/mcp/routes.ts";
 import { parseAppConfig } from "../src/config/env.ts";
 import { createProEngineAdapters } from "../src/runtime/engine-options.ts";
 import { osConnectionId } from "../src/runtime/connection-scope.ts";
@@ -97,6 +100,28 @@ test("hub: Google credentials need an onboarded, non-tenant account and refresh 
   assert.deepEqual((await tenantHub.connections(scope("owner", "t1"))).map(c => c.namespace), ["extnotes"], "tenant scopes have no Pro account");
 });
 
+test("hub reads Google readiness once and tolerates reload while resolving connections", async () => {
+  const config = parseMcpHubConfig({ servers: [
+    { id: "gmail", url: "https://mcp.example.com/gmail", allow: ["read"], auth: { kind: "google", services: ["gmail"] } },
+    { id: "gmailtwo", url: "https://mcp.example.com/other", allow: ["read"], auth: { kind: "google", services: ["gmail"] } },
+  ] });
+  let accounts = 0;
+  let reads = 0;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const db = { query: async () => ({ rows: [], rowCount: 1 }) };
+  const hub = new McpHub(config, db, () => true,
+    { byActor: async () => { accounts += 1; return { id: "account", onboarded: true }; } },
+    { connection: async () => { reads += 1; await gate; return { scopes: GMAIL }; }, accessToken: async () => "token" });
+  const pending = hub.connections(scope("owner"));
+  await new Promise(resolve => setImmediate(resolve));
+  hub.reload([]);
+  release();
+  assert.deepEqual(await pending, []);
+  assert.equal(accounts, 1);
+  assert.equal(reads, 1);
+});
+
 test("engine adapters route hub connections to the hub and keep the OS server on Pro policy", async () => {
   const config = parseAppConfig({ VIPER_DB_HOST: "127.0.0.1", VIPER_DB_USER: "f", VIPER_DB_NAME: "f", VIPER_CURSOR_SECRET: "a".repeat(64),
     VIPER_MODEL_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "fixture", VIPER_MODEL: "fixture" });
@@ -115,4 +140,82 @@ test("engine adapters route hub connections to the hub and keep the OS server on
   assert.deepEqual(await adapters.credentials.resolve(owner, engineConnection), { ok: true, credential: { kind: "none" } });
   assert.equal(adapters.resolveEndpoint({ transport: "streamable_http", endpointRef }).url, "http://127.0.0.1:7001/mcp");
   assert.throws(() => adapters.resolveEndpoint({ transport: "streamable_http", endpointRef: "https://evil.example/mcp" }));
+});
+
+test("MCP hub routes list, toggle, reload, and restrict mutations to owner sessions", async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "viper-mcp-routes-"));
+  await mkdir(path.join(tmpDir, "config"), { recursive: true });
+  await writeFile(path.join(tmpDir, "config", "mcp-servers.json"), JSON.stringify({
+    servers: [{ id: "notes", url: "http://127.0.0.1:7001/mcp", allow: ["note_list"], deny: ["note_drop"], readOnly: ["note_list"], enabled: true }],
+  }));
+
+  const { hub } = fakeHub();
+  let changes = 0;
+  let role = "owner";
+  const app = Fastify();
+  registerMcpRoutes(app, {
+    store: { identify: async () => ({ id: "acc-1", actorId: "actor-1", onboarded: true, role }) },
+    workspaceRoot: tmpDir,
+    hub,
+    onChanged: async () => { changes += 1; },
+  });
+
+  try {
+    const headers = { authorization: "Bearer vps_owner" };
+    const statusRes = await app.inject({ method: "GET", url: "/api/pro/integrations/mcp", headers });
+    assert.equal(statusRes.statusCode, 200);
+    assert.equal(statusRes.json().servers[0].id, "notes");
+    assert.equal(statusRes.json().servers[0].enabled, true);
+
+    const toggleRes = await app.inject({ method: "POST", url: "/api/pro/integrations/mcp/toggle", headers, payload: { id: "notes", enabled: false } });
+    assert.equal(toggleRes.statusCode, 200);
+    assert.equal(toggleRes.json().servers[0].enabled, false);
+    assert.equal(changes, 1);
+
+    const edit = await app.inject({ method: "POST", url: "/api/pro/integrations/mcp/save", headers,
+      payload: { id: "notes", url: "http://127.0.0.1:7001/mcp", allow: ["note_list", "note_drop"], readOnly: ["note_list"] } });
+    assert.equal(edit.statusCode, 200);
+    const [edited] = await loadMcpHub(tmpDir);
+    assert.equal(edited.enabled, false);
+    assert.deepEqual(edited.deny, ["note_drop"]);
+
+    const reloadRes = await app.inject({ method: "POST", url: "/api/pro/integrations/mcp/reload", headers });
+    assert.equal(reloadRes.statusCode, 200);
+    assert.equal(changes, 3);
+
+    const saveRes = await app.inject({
+      method: "POST",
+      url: "/api/pro/integrations/mcp/save",
+      headers,
+      payload: { id: "docs", url: "https://mcp.example.com/docs", allow: ["doc_read"], readOnly: ["doc_read"] },
+    });
+    assert.equal(saveRes.statusCode, 200);
+    assert.equal(saveRes.json().servers.length, 2);
+
+    const concurrent = await Promise.all(["notes", "docs"].map(id => app.inject({
+      method: "POST", url: "/api/pro/integrations/mcp/toggle", headers, payload: { id, enabled: false },
+    })));
+    assert.deepEqual(concurrent.map(result => result.statusCode), [200, 200]);
+    assert.deepEqual((await loadMcpHub(tmpDir)).map(server => server.enabled), [false, false]);
+
+    const badSave = await app.inject({
+      method: "POST",
+      url: "/api/pro/integrations/mcp/save",
+      headers,
+      payload: { id: "bad", url: "http://evil.example.com/mcp", allow: ["x"] },
+    });
+    assert.equal(badSave.statusCode, 400);
+
+    const removeRes = await app.inject({ method: "POST", url: "/api/pro/integrations/mcp/remove", headers, payload: { id: "docs" } });
+    assert.equal(removeRes.statusCode, 200);
+    assert.equal(removeRes.json().servers.length, 1);
+
+    role = "user";
+    const forbidden = await app.inject({ method: "POST", url: "/api/pro/integrations/mcp/reload", headers });
+    assert.equal(forbidden.statusCode, 403);
+    assert.equal((await app.inject({ method: "GET", url: "/api/pro/integrations/mcp", headers })).statusCode, 403);
+  } finally {
+    await app.close();
+    await rm(tmpDir, { recursive: true, force: true });
+  }
 });

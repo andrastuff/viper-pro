@@ -4,19 +4,44 @@ import type { Message } from "viper-engine";
  * The per-run system message (topics, today, live status, proactive context) changes on EVERY run. Providers render system text before
  * the conversation, so as a system message it sits in front of the whole history and every new user message rewrote the full history to
  * the prompt cache (measured: the first call of each run read only ~10k cached tokens and wrote ~300k). Here it is moved, as text, into
- * the user message that started the run. Everything before that message (all earlier turns) then stays byte-identical between runs; the
- * next run rewrites only from the previous run's prompt onward.
+ * the user message that started the run.
+ *
+ * The text attached to a prompt is REMEMBERED and attached again, byte-identical, in every later request. Without that, the next run
+ * would strip the block from the previous prompt, change an old message, and lose the cache from there (measured on the first version:
+ * still a full rewrite at the start of the next run). Memory is per process and bounded; after a restart the first run rewrites once.
  */
 export const RUN_CONTEXT_ID = "viper-pro-run-context";
 const OPEN = "<viper_run_context>\nInstruksi sistem Viper untuk run ini (bukan pesan pengguna):\n";
 const CLOSE = "\n</viper_run_context>";
+const MAX_REMEMBERED = 5000;
 
 /** Compaction summaries and recall evidence are user-role but are not the run's prompt. */
 function isRunPrompt(message: Message): boolean {
   return message.role === "user" && !String(message.id).startsWith("context-");
 }
 
-export function placeRunContextAtRunStart(messages: readonly Message[]): readonly Message[] {
+export class RunContextMemory {
+  private readonly attached = new Map<string, string>();
+  get(messageId: string): string | undefined { return this.attached.get(messageId); }
+  /** First text wins: a prompt keeps the context it was sent with, so the request prefix never changes afterwards. */
+  remember(messageId: string, text: string): string {
+    const existing = this.attached.get(messageId);
+    if (existing !== undefined) return existing;
+    this.attached.set(messageId, text);
+    while (this.attached.size > MAX_REMEMBERED) this.attached.delete(this.attached.keys().next().value as string);
+    return text;
+  }
+  clear(): void { this.attached.clear(); }
+  get size(): number { return this.attached.size; }
+}
+
+export const sharedRunContextMemory = new RunContextMemory();
+
+function withBlock(message: Message, text: string): Message {
+  return { ...message, content: [{ type: "text", text: `${OPEN}${text}${CLOSE}` }, ...message.content] } as Message;
+}
+
+export function placeRunContextAtRunStart(messages: readonly Message[], memory: RunContextMemory = sharedRunContextMemory): readonly Message[] {
   const contextIndex = messages.findIndex(message => message.id === RUN_CONTEXT_ID && message.role === "system");
   if (contextIndex < 0) return messages;
   let promptIndex = -1;
@@ -26,10 +51,14 @@ export function placeRunContextAtRunStart(messages: readonly Message[]): readonl
   if (promptIndex < 0) return messages; // nothing to attach to: keep the original layout
   const context = messages[contextIndex]!;
   const text = context.content.flatMap(block => (block.type === "text" ? [block.text] : [])).join("\n").trim();
-  if (!text) return messages.filter((_, index) => index !== contextIndex);
-  const prompt = messages[promptIndex]!;
-  const moved = { ...prompt, content: [{ type: "text", text: `${OPEN}${text}${CLOSE}` }, ...prompt.content] } as Message;
-  return messages.flatMap((message, index) => (index === contextIndex ? [] : index === promptIndex ? [moved] : [message]));
+  const currentId = String(messages[promptIndex]!.id);
+  if (text) memory.remember(currentId, text);
+  return messages.flatMap((message, index) => {
+    if (index === contextIndex) return [];
+    if (!isRunPrompt(message)) return [message];
+    const remembered = memory.get(String(message.id));
+    return remembered === undefined ? [message] : [withBlock(message, remembered)];
+  });
 }
 
 /** Off with VIPER_RUN_CONTEXT_PLACEMENT=system (the previous layout), for A/B checks. */

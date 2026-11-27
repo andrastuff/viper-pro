@@ -33,6 +33,7 @@ export const authId = {
   tooMany: (seconds: number) => `Terlalu banyak percobaan. Coba lagi dalam ${Math.ceil(seconds / 60)} menit.`,
   sessionEnded: "Sesi berakhir. Silakan masuk kembali.", serverDown: "Server Viper Pro belum bisa dihubungi. Pastikan launcher berjalan.",
   setupDone: "Viper Pro sudah disiapkan. Silakan masuk.", genericError: "Terjadi kesalahan. Coba lagi.",
+  loopBlocked: "Halaman ini terus mengarahkan ulang. Navigasi dihentikan; muat ulang sekali atau periksa apakah server Viper Pro berjalan.",
 };
 export type AuthLabels = { readonly [K in keyof typeof authId]: (typeof authId)[K] extends string[] ? readonly string[] : (typeof authId)[K] };
 
@@ -70,4 +71,5 @@ export const authEn: AuthLabels = {
   tooMany: (seconds: number) => `Too many attempts. Try again in ${Math.ceil(seconds / 60)} min.`,
   sessionEnded: "Your session ended. Please sign in again.", serverDown: "The Viper Pro server is not reachable. Make sure the launcher is running.",
   setupDone: "Viper Pro is already set up. Please sign in.", genericError: "Something went wrong. Please try again.",
+  loopBlocked: "This page keeps redirecting. Navigation was stopped; reload once or check that the Viper Pro server is running.",
 };

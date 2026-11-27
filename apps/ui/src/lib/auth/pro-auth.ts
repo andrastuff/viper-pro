@@ -4,7 +4,7 @@
  * Sign-in and setup go through the Next server (/api/auth/*), which keeps the session token in an HttpOnly cookie; page
  * scripts only ever see the placeholder "session", which proxy.ts swaps for the real token (see session-cookie.ts).
  */
-import { TOKEN_COOKIES } from "./session";
+import { TOKEN_COOKIES, readBrowserToken } from "./session";
 import { updatePrefs } from "@/lib/prefs";
 import type { ModelProviderId } from "@/lib/viper/types";
 
@@ -64,9 +64,14 @@ async function request<T>(method: string, path: string, token: string | null, bo
   } catch { return { ok: false, code: "UNREACHABLE", message: "" }; }
 }
 
-/** null when core cannot be reached (launcher not running, still starting). */
+/**
+ * null when core cannot be reached (launcher not running, still starting).
+ *
+ * Asks the Next server (/api/setup-status), not core directly: proxy.ts answers the same question from the same module,
+ * so the wizard and the route guard can no longer disagree and bounce the browser between /chat and /setup.
+ */
 export async function fetchSetupStatus(fetcher: typeof fetch = fetch): Promise<SetupStatus | null> {
-  const result = await request<SetupStatus>("GET", "/api/pro/setup/status", null, undefined, fetcher);
+  const result = await request<SetupStatus>("GET", "", null, undefined, fetcher, "/api/setup-status");
   return result.ok ? result.data : null;
 }
 
@@ -92,6 +97,35 @@ export async function signOut(_token?: string | null, fetcher: typeof fetch = fe
   await fetcher("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => undefined);
   if (typeof window !== "undefined") updatePrefs({ approvalMode: "ask" });
   clearSession();
+}
+
+/**
+ * Does the browser still hold a session core accepts?
+ *
+ * `signedOut`: there is no session at all, so nothing was checked. `valid` / `rejected`: core (or its profile endpoint)
+ * answered. Callers use `rejected` to drop the stale cookies and show the sign-in page once instead of navigating to a
+ * chat that will bounce straight back.
+ */
+export type SessionCheck = "valid" | "rejected" | "signedOut";
+
+export async function verifySession(fetcher: typeof fetch = fetch): Promise<SessionCheck> {
+  const token = readBrowserToken();
+  if (!token) return "signedOut";
+  try {
+    const response = await fetcher("/api/me", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    if (response.status === 401) return "rejected";
+    return response.ok ? "valid" : "signedOut";
+  } catch { return "signedOut"; }
+}
+
+/**
+ * The cookies say "signed in" but core refuses the token (revoked, database reset, rotated secret). Drop the stale
+ * cookies so the route guard stops letting /chat through, then the visitor lands on the sign-in page once.
+ */
+export async function discardStaleSession(fetcher: typeof fetch = fetch): Promise<boolean> {
+  if (await verifySession(fetcher) !== "rejected") return false;
+  await signOut(null, fetcher);
+  return true;
 }
 
 export function storeSession(_token: string, _expiresAt: string | null): void {

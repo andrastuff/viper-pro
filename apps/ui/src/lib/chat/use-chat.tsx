@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { authRequiredAction, performAuthAction } from "@/lib/auth/auth-required";
+import { discardStaleSession } from "@/lib/auth/pro-auth";
 import { readBrowserToken } from "@/lib/auth/session";
 import { startEmbedBridge } from "@/lib/embed/bridge";
 import { createViperClient } from "@/lib/viper/client";
@@ -35,8 +36,15 @@ export interface ChatProviderProps {
   readonly children: ReactNode;
 }
 
+/**
+ * Session expired (401). The cookie is dropped first: the route guard only checks that a session cookie exists, so a
+ * token core refuses would let /chat through again and the visitor would bounce /login -> /chat -> /login forever.
+ * Inside the embed panel the host app is told instead (no navigation of the iframe).
+ */
 function defaultAuthRequired(state: ChatState): void {
-  performAuthAction(authRequiredAction({ href: window.location.href, embedded: window.self !== window.top, conversationId: state.conversationId }));
+  const action = authRequiredAction({ href: window.location.href, embedded: window.self !== window.top, conversationId: state.conversationId });
+  if (action.kind !== "redirect") return performAuthAction(action);
+  void discardStaleSession().finally(() => performAuthAction(action));
 }
 
 /** Provide one driver per chat surface (/chat page or /embed panel). Tests can pass their own. */

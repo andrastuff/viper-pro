@@ -5,8 +5,31 @@ import { ChatStore } from "@/lib/chat/store";
 import { EMPTY_CHAT, type ChatDriver, type ChatState } from "@/lib/chat/types";
 import { allowedEmbedOrigins, parentOrigin, postToParent } from "@/lib/embed/origins";
 import { authRequiredAction, performAuthAction } from "./auth-required";
+import type { NavDeps } from "@/lib/nav/safe-navigate";
 
 const config = { launchpadUrl: "http://localhost:3003", accountType: "launchpad_workspace" };
+const ORIGIN = "http://localhost:3100";
+
+/** A window whose navigation is recorded instead of performed. */
+function fakeWindow(assign: (url: string) => void): Window {
+  return {
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    location: { origin: ORIGIN, assign },
+    sessionStorage: { getItem: () => null, setItem: () => undefined },
+  } as unknown as Window;
+}
+
+/** In-memory navigation ledger, so the loop breaker's history is visible to the test. */
+function memoryNav(assign: (url: string) => void = () => undefined): NavDeps {
+  const store = new Map<string, string>();
+  return {
+    read: (key) => store.get(key) ?? null,
+    write: (key, value) => { store.set(key, value); },
+    now: () => Date.now(),
+    assign: (url) => assign(url),
+    origin: ORIGIN,
+  };
+}
 
 describe("session expired (401) action", () => {
   it("full page: launchpad login returning to the current conversation, or to the current page", () => {
@@ -25,12 +48,29 @@ describe("session expired (401) action", () => {
 
   it("redirect happens after a short delay (the session-ended notice stays visible)", () => {
     vi.useFakeTimers();
-    const assign = vi.fn();
-    const win = { setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms), location: { assign } } as unknown as Window;
-    performAuthAction({ kind: "redirect", location: "http://login" }, win, 1500);
-    expect(assign).not.toHaveBeenCalled();
+    const assigned = vi.fn();
+    const win = fakeWindow(assigned);
+    performAuthAction({ kind: "redirect", location: "http://localhost:3100/login?reason=expired" }, win, 1500);
+    expect(assigned).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1500);
-    expect(assign).toHaveBeenCalledWith("http://login");
+    expect(assigned).toHaveBeenCalledWith("/login?reason=expired");
+    vi.useRealTimers();
+  });
+
+  it("drops a repeated redirect instead of reloading the page forever", () => {
+    vi.useFakeTimers();
+    const assigned = vi.fn();
+    const blocked = vi.fn();
+    const win = fakeWindow(assigned);
+    // The ledger carries the navigation: safeNavigate goes through deps, not through the window.
+    const deps = memoryNav(assigned);
+    const action = { kind: "redirect", location: "http://localhost:3100/login?reason=expired&next=%2Fchat" } as const;
+    performAuthAction(action, win, 0, { deps, onBlocked: blocked });
+    performAuthAction(action, win, 0, { deps, onBlocked: blocked });
+    performAuthAction(action, win, 0, { deps, onBlocked: blocked });
+    vi.advanceTimersByTime(10);
+    expect(assigned).toHaveBeenCalledTimes(1); // one real navigation, the other two were refused
+    expect(blocked).toHaveBeenCalledTimes(2); // the chat keeps its own error instead of bouncing
     vi.useRealTimers();
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearSession, completeOnboarding, fetchOnboarding, fetchSetupStatus, safeNext, saveModel, signIn, storeSession, submitSetup,
   takeCodeFromHash, toAuthResult } from "./pro-auth";
-import { resetSetupCheck, setupBounceRecent, setupNeeded, SETUP_REDIRECT_COOKIE } from "./setup-check";
+import { resetSetupCheck, setupBounceRecent, setupNeeded, setupStatus, SETUP_REDIRECT_COOKIE } from "./setup-check";
 import { isAlwaysAllowEnabled, updatePrefs } from "@/lib/prefs";
 
 const reply = (status: number, body: unknown) => vi.fn<typeof fetch>(async () => Response.json(body, { status }));
@@ -68,5 +68,23 @@ describe("viper-pro auth client (PLAN-AUTH-ONBOARDING P2)", () => {
     now += 5_000; expect(await setupNeeded(reply(200, { needsSetup: false }), clock)).toBe(false);
     expect(await setupNeeded(reply(200, { needsSetup: true }), clock)).toBe(false);
     resetSetupCheck(); expect(await setupNeeded(down, clock)).toBeUndefined();
+  });
+
+  it("one shared answer carries the whole status, so the wizard and the guard cannot disagree", async () => {
+    expect(await setupStatus(reply(503, {}), () => 0)).toBeUndefined(); // unknown, never "no setup needed"
+    const status = reply(200, { needsSetup: true, phase: "account", codeRequired: true });
+    expect(await setupStatus(status, () => 0)).toEqual({ needsSetup: true, phase: "account", codeRequired: true });
+    // The same cached object answers the boolean question: that is what removes the /chat <-> /setup ping-pong.
+    expect(await setupNeeded(status, () => 1_000)).toBe(true);
+    expect(status).toHaveBeenCalledTimes(1);
+    // An unknown phase is dropped rather than passed on as a bogus value (fresh answer: the `true` above is cached).
+    resetSetupCheck();
+    expect(await setupStatus(reply(200, { needsSetup: true, phase: "weird" }), () => 0)).toEqual({ needsSetup: true, codeRequired: false });
+  });
+
+  it("the browser asks the Next server, not core, so both sides read the same module", async () => {
+    const fetcher = reply(200, { needsSetup: true, phase: "continue" });
+    expect(await fetchSetupStatus(fetcher)).toEqual({ needsSetup: true, phase: "continue" });
+    expect(fetcher.mock.calls[0]![0]).toBe("/api/setup-status");
   });
 });

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { loginUrl, readBrowserToken, standaloneAuth } from "@/lib/auth/session";
 import { requestClose } from "@/lib/embed/bridge";
 import { useI18n } from "@/lib/i18n";
+import { safeNavigate } from "@/lib/nav/safe-navigate";
 import { ChatScreen } from "./ChatScreen";
 
 type EmbedGate = "loading" | "standalone" | "signed-out" | "ready";
@@ -23,7 +24,8 @@ function gate(): EmbedGate {
 export function EmbedScreen() {
   const state = useSyncExternalStore<EmbedGate>(noSubscription, gate, () => "loading");
   React.useEffect(() => {
-    if (state === "standalone") window.location.replace("/chat");
+    // replace, not assign: opening /embed directly must not leave a redirect entry in the history loop.
+    if (state === "standalone") safeNavigate("/chat", undefined, "replace");
   }, [state]);
   if (state === "loading" || state === "standalone") return null;
   if (state === "signed-out") return <SignedOutPanel />;

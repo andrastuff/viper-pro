@@ -1,4 +1,5 @@
 import { postToParent } from "@/lib/embed/origins";
+import { browserNavDeps, safeNavigate, type NavDeps } from "@/lib/nav/safe-navigate";
 import { launchpadConfig, loginUrl, standaloneAuth, type LaunchpadConfig } from "./session";
 
 export type AuthAction =
@@ -29,12 +30,27 @@ export function authRequiredAction(context: AuthContext, config: LaunchpadConfig
   return { kind: "redirect", location: loginUrl(back.toString(), config) };
 }
 
-/** Browser side effect for an AuthAction. The redirect waits briefly so the "session ended" notice is visible. */
-export function performAuthAction(action: AuthAction, win: Window = window, delayMs = 1500): void {
+/**
+ * Browser side effect for an AuthAction. The redirect waits briefly so the "session ended" notice is visible.
+ *
+ * A 401 that keeps happening (a stale cookie, a second core, a guard that disagrees) used to navigate to /login every
+ * second and a half, and /login handed the visitor straight back: an endless reload the user cannot stop. The
+ * destination is recorded per tab now, so a repeat within the window is dropped and `onBlocked` lets the caller keep
+ * its own error banner instead of the page silently reloading.
+ */
+export function performAuthAction(
+  action: AuthAction,
+  win: Window = window,
+  delayMs = 1500,
+  hooks: { readonly deps?: NavDeps; readonly onBlocked?: () => void } = {},
+): void {
   if (action.kind === "stay") return;
   if (action.kind === "notify-parent") {
     postToParent("auth-required", {}, win);
     return;
   }
-  win.setTimeout(() => win.location.assign(action.location), delayMs);
+  const deps = hooks.deps ?? browserNavDeps(win);
+  win.setTimeout(() => {
+    if (safeNavigate(action.location, deps).kind === "blocked") hooks.onBlocked?.();
+  }, delayMs);
 }

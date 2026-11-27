@@ -24,8 +24,10 @@ const form: SetupForm = { code: "", email: "ardi@duluin.com", password: "long-en
 function core(routes: Record<string, (body: unknown) => [number, unknown]>) {
   const calls: { path: string; body?: unknown; auth: string | null }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    // Sign-in and setup go through the Next routes (/api/auth/*), which forward to core and keep the HttpOnly cookie.
-    const path = url.replace(/^\/viper-api/, "").replace(/^\/api\/auth\/login$/, "/api/pro/auth/login").replace(/^\/api\/auth\/setup$/, "/api/pro/setup"); const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    // Sign-in and setup go through the Next routes (/api/auth/*), which forward to core and keep the HttpOnly cookie. The
+    // setup question comes from /api/setup-status (the same module proxy.ts uses), so it is mapped to core's endpoint here.
+    const path = url.replace(/^\/viper-api/, "").replace(/^\/api\/auth\/login$/, "/api/pro/auth/login").replace(/^\/api\/auth\/setup$/, "/api/pro/setup")
+      .replace(/^\/api\/setup-status$/, "/api/pro/setup/status"); const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ path, body, auth: new Headers(init?.headers).get("authorization") });
     const [status, json] = routes[path]?.(body) ?? [404, {}];
     return Response.json(json, { status });

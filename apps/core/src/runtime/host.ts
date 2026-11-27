@@ -11,7 +11,7 @@ import { modelIdentity, userModelSelection } from "../models/user-selection.js";
 import { bearer } from "../auth/http.js";
 import { registerModelGuard } from "../auth/model-guard.js";
 import { registerModelManagementRoutes } from "../models/routes.js";
-import { registerQuickReplyRoute } from "../models/quick-reply-route.js";
+import { registerGoogleSummaryRoute, registerQuickReplyRoute, registerAgentRunRoute } from "../models/quick-reply-route.js";
 import { PersistentAgentStore } from "../multi-agent/store.js";
 import { agentScheduler } from "../multi-agent/scheduler.js";
 import { registerPersistentAgentRoutes } from "../multi-agent/routes.js";
@@ -32,7 +32,7 @@ export interface ProEngineHostOptions extends EngineHostOptions {
 }
 
 /** Served without a bearer token (engine publicRoutes): liveness and readiness carry no user data. */
-export const PUBLIC_HOST_ROUTES = ["/health/live", "/health/ready", "/api/internal/quick-reply"] as const;
+export const PUBLIC_HOST_ROUTES = ["/health/live", "/health/ready", "/api/internal/quick-reply", "/api/internal/google-summary", "/api/internal/agent-run"] as const;
 
 const selection = z.object({ provider: z.string().max(40).optional(), model: z.string().max(128).optional(),
   addModels: z.array(z.string().trim().min(1).max(128)).max(12).optional(),
@@ -163,6 +163,7 @@ export async function startProEngineHost(pool: ProPool, options: ProEngineHostOp
     model: resolveScheduleModel, queued: scheduler.tick });
   registerPersistentScheduleRoutes(app, { schedules, identify: request => options.http.authenticate(bearer(request) ?? "") });
   registerQuickReplyRoute(app, { auth: authStore, preferences, resolveRunModel: resolve });
+  registerAgentRunRoute(app, { auth: authStore, inbox, resolveModel: resolveScheduleModel, triggerTick: scheduler.tick });
   options.routes?.(app);
 
   const close = createCloser({ app, worker, setDraining: () => { draining = true; }, isWorkerFailed: () => workerFailed,

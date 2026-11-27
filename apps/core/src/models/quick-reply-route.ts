@@ -18,12 +18,14 @@ import {
   type StepId,
 } from "viper-engine";
 import type { AuthStore } from "../auth/store.js";
+import { call, type GoogleToolDeps } from "../integrations/google/tools.js";
+import type { AgentModel, PersistentAgentStore } from "../multi-agent/store.js";
 import type { userModelSelection } from "./user-selection.js";
 
 const bodySchema = z.object({
-  system: z.string().max(2000).optional(),
-  prompt: z.string().min(1).max(2000),
-  maxOutputTokens: z.number().int().min(16).max(512).optional(),
+  system: z.string().max(4000).optional(),
+  prompt: z.string().min(1).max(8000),
+  maxOutputTokens: z.number().int().min(16).max(2048).optional(),
 }).strict();
 
 function readLocalQuickReplyToken(): string | null {
@@ -105,5 +107,278 @@ export function registerQuickReplyRoute(
       .join("\n")
       .trim();
     return reply.code(200).send({ ok: true, provider: selection.provider, model: selection.model, text });
+  });
+}
+
+export function registerGoogleSummaryRoute(
+  app: FastifyInstance,
+  deps: {
+    readonly auth: AuthStore;
+    readonly googleDeps: GoogleToolDeps;
+  },
+) {
+  app.post("/api/internal/google-summary", async (request, reply) => {
+    if (!isLoopback(request.ip)) {
+      return reply.code(403).send({ ok: false, error: "loopback_only" });
+    }
+    const expected = readLocalQuickReplyToken();
+    const provided = request.headers["x-quick-reply-token"];
+    if (!expected || typeof provided !== "string" || provided !== expected) {
+      return reply.code(401).send({ ok: false, error: "unauthorized" });
+    }
+    const owner = await deps.auth.owner();
+    if (!owner) {
+      return reply.code(404).send({ ok: false, error: "owner_not_found" });
+    }
+    const scope = scopeFromAuthenticatedIdentity({
+      actorId: owner.actorId as ActorId,
+      appId: "viper-pro" as AppId,
+    });
+    const emails: Array<{ from: string; subject: string; date: string; snippet: string }> = [];
+    const events: Array<{ summary: string; start: string; end: string }> = [];
+    let gmailError: string | undefined;
+    let calendarError: string | undefined;
+
+    try {
+      const list = await call(
+        deps.googleDeps,
+        scope,
+        "gmail",
+        "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=10&q=" + encodeURIComponent("newer_than:1d"),
+      ) as { messages?: { id: string }[] };
+      for (const item of (list.messages ?? []).slice(0, 10)) {
+        const m = await call(
+          deps.googleDeps,
+          scope,
+          "gmail",
+          `https://gmail.googleapis.com/gmail/v1/users/me/messages/${item.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`,
+        ) as { snippet?: string; payload?: { headers?: { name?: string; value?: string }[] } };
+        const hdr = (name: string) => m.payload?.headers?.find(h => h.name?.toLowerCase() === name.toLowerCase())?.value ?? "";
+        emails.push({ from: hdr("From"), subject: hdr("Subject"), date: hdr("Date"), snippet: m.snippet ?? "" });
+      }
+    } catch (err) {
+      gmailError = err instanceof Error ? err.message : String(err);
+    }
+
+    try {
+      const now = new Date();
+      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+      const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
+      const cal = await call(
+        deps.googleDeps,
+        scope,
+        "calendar",
+        `https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=10&timeMin=${encodeURIComponent(startOfDay)}&timeMax=${encodeURIComponent(endOfDay)}`,
+      ) as { items?: Array<{ summary?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } }> };
+      for (const ev of cal.items ?? []) {
+        events.push({
+          summary: ev.summary ?? "(Tanpa judul)",
+          start: ev.start?.dateTime ?? ev.start?.date ?? "",
+          end: ev.end?.dateTime ?? ev.end?.date ?? "",
+        });
+      }
+    } catch (err) {
+      calendarError = err instanceof Error ? err.message : String(err);
+    }
+
+    return reply.code(200).send({ ok: true, emails, events, gmailError, calendarError });
+  });
+}
+
+const agentRunSchema = z.object({
+  prompt: z.string().min(1).max(8000),
+  history: z.string().max(4000).optional(),
+  mediaPaths: z.array(z.string().max(500)).max(4).optional(),
+  timeoutMs: z.number().int().min(5000).max(120000).optional(),
+}).strict();
+
+const approveSchema = z.object({
+  decision: z.enum(["accept", "reject"]),
+}).strict();
+
+let cachedInternalToken: string | null = null;
+async function getInternalOwnerToken(auth: AuthStore, ownerId: string): Promise<string> {
+  if (cachedInternalToken) return cachedInternalToken;
+  const issued = await auth.issue(ownerId, "api", "wa-internal");
+  cachedInternalToken = issued.token;
+  return issued.token;
+}
+
+async function readRunSnapshot(app: FastifyInstance, auth: AuthStore, ownerId: string, runId: string) {
+  const tok = await getInternalOwnerToken(auth, ownerId);
+  const res = await app.inject({
+    method: "GET",
+    url: `/api/runs/${encodeURIComponent(runId)}`,
+    headers: { authorization: `Bearer ${tok}` },
+  });
+  if (res.statusCode !== 200) return null;
+  return res.json() as {
+    status?: string;
+    inputQuestion?: string;
+    pendingApprovals?: Array<{ approvalId: string; revision: number; status: string; proposal: unknown }>;
+  };
+}
+
+export function registerAgentRunRoute(
+  app: FastifyInstance,
+  deps: {
+    readonly auth: AuthStore;
+    readonly inbox: PersistentAgentStore;
+    readonly resolveModel: (scope: ReturnType<typeof scopeFromAuthenticatedIdentity>) => Promise<AgentModel | undefined>;
+    readonly triggerTick: () => void;
+  },
+) {
+  app.post("/api/internal/agent-run", async (request, reply) => {
+    if (!isLoopback(request.ip)) {
+      return reply.code(403).send({ ok: false, error: "loopback_only" });
+    }
+    const expected = readLocalQuickReplyToken();
+    const provided = request.headers["x-quick-reply-token"];
+    if (!expected || typeof provided !== "string" || provided !== expected) {
+      return reply.code(401).send({ ok: false, error: "unauthorized" });
+    }
+    const parsed = agentRunSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ ok: false, error: "invalid_request" });
+    }
+    const owner = await deps.auth.owner();
+    if (!owner) {
+      return reply.code(404).send({ ok: false, error: "owner_not_found" });
+    }
+    const scope = scopeFromAuthenticatedIdentity({
+      actorId: owner.actorId as ActorId,
+      appId: "viper-pro" as AppId,
+    });
+    const model = await deps.resolveModel(scope);
+    if (!model) {
+      return reply.code(409).send({ ok: false, error: "model_not_configured" });
+    }
+    const agents = await deps.inbox.list(scope);
+    let agent = agents.find(a => a.name === "WhatsApp Mahen Assistant");
+    if (!agent) {
+      agent = await deps.inbox.create(scope, {
+        name: "WhatsApp Mahen Assistant",
+        instructions: "Kamu asisten pribadi Rachmad Mahendra (Mahen) via WhatsApp. Gunakan semua skills dan tools yang tersedia (Gmail, Calendar, Drive, Sheets, Docs, Web Search, Browser, OS, Python) untuk menyelesaikan permintaan Mahen. Jawab singkat, padat, gaya santai-profesional (maks 900 karakter) agar nyaman dibaca di WhatsApp.",
+      });
+    }
+    const promptParts: string[] = [];
+    if (parsed.data.history?.trim()) {
+      promptParts.push(`[Konteks chat WA terakhir]\n${parsed.data.history.trim()}`);
+    }
+    if (parsed.data.mediaPaths?.length) {
+      promptParts.push(`[Lampiran media tersimpan di workspace]\n${parsed.data.mediaPaths.map(p => `- ${p}`).join("\n")}`);
+    }
+    promptParts.push(`[Permintaan Mahen]\n${parsed.data.prompt}`);
+
+    const task = await deps.inbox.submit(scope, agent.id, {
+      requestId: crypto.randomUUID(),
+      prompt: promptParts.join("\n\n"),
+    }, model);
+    deps.triggerTick();
+
+    const deadline = Date.now() + (parsed.data.timeoutMs ?? 90000);
+    while (Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 1500));
+      const res = await deps.inbox.result(scope, task.id);
+      if (res.status === "completed" || res.status === "failed" || res.status === "cancelled") {
+        return reply.code(200).send({
+          ok: res.status === "completed",
+          status: res.status,
+          answer: res.answer ?? "",
+        });
+      }
+      if ((res.status === "waiting_for_approval" || res.status === "waiting_for_input") && res.runId) {
+        const snap = await readRunSnapshot(app, deps.auth, owner.id, res.runId);
+        return reply.code(200).send({
+          ok: false,
+          status: res.status,
+          taskId: task.id,
+          runId: res.runId,
+          approvals: snap?.pendingApprovals ?? [],
+          question: snap?.inputQuestion ?? "",
+        });
+      }
+    }
+    return reply.code(202).send({ ok: false, status: "timeout", taskId: task.id });
+  });
+
+  app.get<{ Params: { taskId: string } }>("/api/internal/agent-run/:taskId", async (request, reply) => {
+    if (!isLoopback(request.ip)) {
+      return reply.code(403).send({ ok: false, error: "loopback_only" });
+    }
+    const expected = readLocalQuickReplyToken();
+    const provided = request.headers["x-quick-reply-token"];
+    if (!expected || typeof provided !== "string" || provided !== expected) {
+      return reply.code(401).send({ ok: false, error: "unauthorized" });
+    }
+    const owner = await deps.auth.owner();
+    if (!owner) {
+      return reply.code(404).send({ ok: false, error: "owner_not_found" });
+    }
+    const scope = scopeFromAuthenticatedIdentity({
+      actorId: owner.actorId as ActorId,
+      appId: "viper-pro" as AppId,
+    });
+    const res = await deps.inbox.result(scope, request.params.taskId);
+    if ((res.status === "waiting_for_approval" || res.status === "waiting_for_input") && res.runId) {
+      const snap = await readRunSnapshot(app, deps.auth, owner.id, res.runId);
+      return reply.code(200).send({
+        ok: false,
+        status: res.status,
+        taskId: request.params.taskId,
+        runId: res.runId,
+        approvals: snap?.pendingApprovals ?? [],
+        question: snap?.inputQuestion ?? "",
+      });
+    }
+    return reply.code(200).send({
+      ok: res.status === "completed",
+      status: res.status,
+      answer: res.answer ?? "",
+    });
+  });
+
+  app.post<{ Params: { taskId: string } }>("/api/internal/agent-run/:taskId/approve", async (request, reply) => {
+    if (!isLoopback(request.ip)) {
+      return reply.code(403).send({ ok: false, error: "loopback_only" });
+    }
+    const expected = readLocalQuickReplyToken();
+    const provided = request.headers["x-quick-reply-token"];
+    if (!expected || typeof provided !== "string" || provided !== expected) {
+      return reply.code(401).send({ ok: false, error: "unauthorized" });
+    }
+    const parsed = approveSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ ok: false, error: "invalid_request" });
+    }
+    const owner = await deps.auth.owner();
+    if (!owner) {
+      return reply.code(404).send({ ok: false, error: "owner_not_found" });
+    }
+    const scope = scopeFromAuthenticatedIdentity({
+      actorId: owner.actorId as ActorId,
+      appId: "viper-pro" as AppId,
+    });
+    const res = await deps.inbox.result(scope, request.params.taskId);
+    if (!res.runId) {
+      return reply.code(409).send({ ok: false, error: "run_not_started" });
+    }
+    const snap = await readRunSnapshot(app, deps.auth, owner.id, res.runId);
+    const pending = (snap?.pendingApprovals ?? []).filter(a => a.status === "pending");
+    if (!pending.length) {
+      return reply.code(200).send({ ok: true, decided: 0 });
+    }
+    const tok = await getInternalOwnerToken(deps.auth, owner.id);
+    let decided = 0;
+    for (const a of pending) {
+      const dRes = await app.inject({
+        method: "POST",
+        url: `/api/approvals/${encodeURIComponent(a.approvalId)}/decide`,
+        headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+        payload: { expectedRevision: a.revision, proposal: a.proposal, decision: parsed.data.decision },
+      });
+      if (dRes.statusCode >= 200 && dRes.statusCode < 300) decided++;
+    }
+    return reply.code(200).send({ ok: true, decided });
   });
 }

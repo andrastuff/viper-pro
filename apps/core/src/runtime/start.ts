@@ -10,6 +10,7 @@ import { prepareAccounts, setupExposed } from "../auth/bootstrap.js";
 import { PUBLIC_AUTH_ROUTES } from "../auth/routes.js";
 import type { AppConfig } from "../config/env.js";
 import { createProEngineAdapters, createProHttpOptions } from "./engine-options.js";
+import { registerGoogleSummaryRoute } from "../models/quick-reply-route.js";
 import { authentication, type Authenticate } from "./authentication.js";
 import { ensureOsConnectionForActor, ensureOsMcpServer, touchConnectionRevision } from "./provisioning.js";
 import { lockProDatabase, openProDatabase } from "./database.js";
@@ -86,6 +87,7 @@ function registerProRoutes(deps: RouteDeps) {
     appId: deps.antigravity.appId, verify: deps.antigravity.service.verify });
   registerCodeGraphRoutes(deps.app, { authenticate: deps.authenticate, resolveRoot: scope => deps.rootFor(scope, "") });
   if (deps.followups) registerFollowupRoutes(deps.app, { store: deps.followups, authenticate: deps.authenticate });
+  if (deps.accountRuntime.google) registerGoogleSummaryRoute(deps.app, { auth: deps.antigravity.accounts, googleDeps: { accounts: deps.antigravity.accounts, google: deps.accountRuntime.google } });
 }
 
 export interface ProDependencies { readonly createModel?: typeof createProModelBinding; readonly authenticate?: Authenticate }

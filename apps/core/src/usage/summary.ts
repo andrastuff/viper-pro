@@ -98,10 +98,13 @@ export interface CallUsageRow {
   readonly gapMs: number | null;
   readonly durationMs: number | null;
   readonly inputTokens: number;
+  readonly outputTokens: number;
   readonly cacheReadTokens: number;
   readonly cacheWriteTokens: number;
   /** cacheWrite / input: ~0 on a healthy step (only the new tail is written), ~1 right after a cache miss. */
   readonly writeShare: number | null;
+  readonly failureCode?: string;
+  readonly failureDetail?: string;
 }
 
 /**
@@ -114,7 +117,7 @@ export async function usageByCall(db: Queryable, scope: TrustedScope, input: { r
   const sqlite = isSqlite(db as Parameters<typeof isSqlite>[0]);
   const started = sqlite ? "started_at_ms" : "(extract(epoch from started_at) * 1000)";
   const ended = sqlite ? "ended_at_ms" : "(extract(epoch from ended_at) * 1000)";
-  const result = await db.query(`SELECT id, outcome, ${started} AS started_ms, ${ended} AS ended_ms, input_tokens, cache_read_tokens, cache_write_tokens
+  const result = await db.query(`SELECT id, outcome, ${started} AS started_ms, ${ended} AS ended_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, failure_code, failure_detail
     FROM viper_engine.model_calls
     WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND run_id = $4
     ORDER BY ${started} ASC LIMIT ${limit}`, [scope.actorId, scope.appId, scope.tenantId ?? "", input.runId]);
@@ -126,11 +129,100 @@ export async function usageByCall(db: Queryable, scope: TrustedScope, input: { r
     const inputTokens = num(row.input_tokens), cacheWriteTokens = num(row.cache_write_tokens);
     const gapMs = previous !== null && start !== null ? Math.max(0, Math.round(start - previous)) : null;
     if (start !== null) previous = start;
+    const failureCode = row.failure_code ? String(row.failure_code) : undefined;
+    const failureDetail = row.failure_detail ? String(row.failure_detail).slice(0, 300) : undefined;
     return { n: index + 1, modelCallId: String(row.id ?? ""), outcome: String(row.outcome), gapMs, durationMs: start !== null && end !== null ? Math.max(0, Math.round(end - start)) : null,
-      inputTokens, cacheReadTokens: num(row.cache_read_tokens), cacheWriteTokens,
-      writeShare: inputTokens > 0 ? Math.round((cacheWriteTokens / inputTokens) * 1000) / 1000 : null };
+      inputTokens, outputTokens: num(row.output_tokens), cacheReadTokens: num(row.cache_read_tokens), cacheWriteTokens,
+      writeShare: inputTokens > 0 ? Math.round((cacheWriteTokens / inputTokens) * 1000) / 1000 : null,
+      ...(failureCode ? { failureCode } : {}), ...(failureDetail ? { failureDetail } : {}) };
   });
   return { runId: input.runId, calls };
+}
+
+export interface RunEventRow {
+  readonly sequence: number;
+  readonly type: string;
+  readonly stepId: string | null;
+  readonly modelCallId: string | null;
+  readonly toolCallId: string | null;
+  readonly payload: unknown;
+}
+
+function parsePayload(value: unknown): unknown {
+  if (typeof value !== "string") return value ?? null;
+  try { return JSON.parse(value); } catch { return value; }
+}
+
+/**
+ * Run status and recent run_events (e.g. run.failed reason) for ONE run, scoped to the caller.
+ * Lets the agent diagnose a failed run in a single tool call instead of ad-hoc DB queries.
+ */
+export async function runDiagnostics(db: Queryable, scope: TrustedScope, input: { runId: string; eventLimit?: number }) {
+  const limit = Math.min(50, Math.max(1, Number.isFinite(input.eventLimit) ? Math.round(input.eventLimit as number) : 20));
+  const params = [scope.actorId, scope.appId, scope.tenantId ?? "", input.runId];
+  const [runRes, evRes] = await Promise.all([
+    db.query(`SELECT id, status, revision FROM viper_engine.runs WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND id = $4 LIMIT 1`, params),
+    db.query(`SELECT sequence, type, step_id, model_call_id, tool_call_id, payload FROM viper_engine.run_events
+      WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND run_id = $4 ORDER BY sequence DESC LIMIT ${limit}`, params),
+  ]);
+  const runRow = runRes.rows[0] as Record<string, unknown> | undefined;
+  const run = runRow ? { id: String(runRow.id), status: String(runRow.status), revision: num(runRow.revision) } : null;
+  const events: RunEventRow[] = [...evRes.rows].reverse().map((value) => {
+    const row = value as Record<string, unknown>;
+    return {
+      sequence: num(row.sequence),
+      type: String(row.type),
+      stepId: row.step_id ? String(row.step_id) : null,
+      modelCallId: row.model_call_id ? String(row.model_call_id) : null,
+      toolCallId: row.tool_call_id ? String(row.tool_call_id) : null,
+      payload: parsePayload(row.payload),
+    };
+  });
+  return { run, events };
+}
+
+export interface RunToolCallRow {
+  readonly id: string;
+  readonly stepId: string | null;
+  readonly toolName: string;
+  readonly status: string;
+  readonly attempts: number;
+  readonly outcomeSummary?: string;
+}
+
+function summarizeOutcome(raw: unknown): string | undefined {
+  const parsed = parsePayload(raw);
+  if (parsed === null || parsed === undefined) return undefined;
+  const text = typeof parsed === "string" ? parsed : JSON.stringify(parsed);
+  return text ? text.slice(0, 300) : undefined;
+}
+
+/**
+ * Recent tool_calls of one run (chronological, bounded, without arguments/evidence) so failed tool calls can be diagnosed in one call.
+ */
+export async function runToolDiagnostics(db: Queryable, scope: TrustedScope, input: { runId: string; limit?: number }) {
+  const limit = Math.min(50, Math.max(1, Number.isFinite(input.limit) ? Math.round(input.limit as number) : 30));
+  const createdCol = isSqlite(db as Parameters<typeof isSqlite>[0]) ? "created_at_ms" : "created_at";
+  const result = await db.query(
+    `SELECT id, step_id, tool_name, status, attempts, outcome
+     FROM viper_engine.tool_calls
+     WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND run_id = $4
+     ORDER BY ${createdCol} DESC, id DESC LIMIT ${limit}`,
+    [scope.actorId, scope.appId, scope.tenantId ?? "", input.runId],
+  );
+  const tools: RunToolCallRow[] = [...result.rows].reverse().map((value) => {
+    const row = value as Record<string, unknown>;
+    const outcomeSummary = summarizeOutcome(row.outcome);
+    return {
+      id: String(row.id),
+      stepId: row.step_id ? String(row.step_id) : null,
+      toolName: String(row.tool_name),
+      status: String(row.status),
+      attempts: num(row.attempts),
+      ...(outcomeSummary ? { outcomeSummary } : {}),
+    };
+  });
+  return { tools };
 }
 
 export interface RunUsageRow {

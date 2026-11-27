@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Check, Cpu, Sparkles, Zap, AlertCircle, Trash2 } from "lucide-react";
+import { Check, Clock, Cpu, Sparkles, Zap, AlertCircle, Trash2 } from "lucide-react";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import type { ModelInfo, ProviderInfo } from "@/lib/viper/types";
 import { cn } from "@/lib/utils";
+import { formatResetIndicator } from "./rate-limit-format";
 
 function ProviderIcon({ provider }: { readonly provider: string }) {
   if (provider === "gemini") return <Zap className="size-3.5 text-amber-500 fill-amber-500/20" />;
@@ -24,17 +25,19 @@ function useOutsideClick(ref: React.RefObject<HTMLDivElement | null>, open: bool
   }, [open, onClose, ref]);
 }
 
-export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
-  const { catalog, selectModel, error } = useModelConfig();
-  const [open, setOpen] = React.useState(false);
-  const [saving, setSaving] = React.useState(false);
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  useOutsideClick(containerRef, open, () => setOpen(false));
+function useLiveNow(active: boolean) {
+  const [nowMs, setNowMs] = React.useState(0);
+  React.useEffect(() => {
+    if (!active) return;
+    const initial = window.setTimeout(() => setNowMs(Date.now()), 0);
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => { window.clearTimeout(initial); window.clearInterval(id); };
+  }, [active]);
+  return { nowMs, refreshNow: () => setNowMs(Date.now()) };
+}
 
-  const activeProvider = catalog.providers.find((p) => p.id === catalog.current.provider);
-  const activeModel = activeProvider?.models.find((m) => m.id === catalog.current.model);
-  const displayModelName = activeModel?.name ?? catalog.current.model;
-  const providerName = providerLabel(activeProvider, catalog.current.provider);
+function usePickerActions(selectModel: ReturnType<typeof useModelConfig>["selectModel"], setOpen: (value: boolean) => void) {
+  const [saving, setSaving] = React.useState(false);
   const choose = async (provider: string, model: string) => {
     setSaving(true);
     try { if ((await selectModel({ provider, model })).ok) setOpen(false); }
@@ -47,33 +50,54 @@ export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
     catch { /* The hook exposes the failure to the panel. */ }
     finally { setSaving(false); }
   };
+  return { saving, choose, removeCustom };
+}
+
+function PickerTrigger({ disabled, open, onToggle, name, provider, reset }: {
+  readonly disabled: boolean; readonly open: boolean; readonly onToggle: () => void;
+  readonly name: string; readonly provider: string; readonly reset: ReturnType<typeof formatResetIndicator>;
+}) {
+  const limited = reset?.tone === "limit";
+  return <button type="button" disabled={disabled} onClick={onToggle} aria-expanded={open} aria-haspopup="true"
+    className={cn("flex h-8 items-center gap-1.5 rounded-full border border-border/80 bg-background/80 px-2.5 text-xs font-medium text-foreground transition outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+      limited && "border-amber-500/60 bg-amber-500/5", open && "border-ring ring-1 ring-ring")}>
+    <span className="max-w-[130px] truncate" title={`${provider} · ${name}${reset ? ` (${reset.title})` : ""}`}>{name}</span>
+  </button>;
+}
+
+function selectedModel(catalog: ReturnType<typeof useModelConfig>["catalog"]) {
+  const provider = catalog.providers.find((p) => p.id === catalog.current.provider);
+  const model = provider?.models.find((m) => m.id === catalog.current.model);
+  return { limit: model?.rateLimit ?? provider?.rateLimit, quota: model?.quota ?? provider?.quota,
+    name: model?.name ?? catalog.current.model, providerName: providerLabel(provider, catalog.current.provider) };
+}
+
+function useSelectedModel(catalog: ReturnType<typeof useModelConfig>["catalog"], open: boolean) {
+  const { limit, quota, name, providerName } = selectedModel(catalog);
+  const { nowMs, refreshNow } = useLiveNow(open || Boolean(limit || quota));
+  return { nowMs, refreshNow, reset: nowMs ? formatResetIndicator(limit, nowMs, quota) : null, name, providerName };
+}
+
+export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
+  const { catalog, selectModel, error } = useModelConfig();
+  const [open, setOpen] = React.useState(false);
+  const { saving, choose, removeCustom } = usePickerActions(selectModel, setOpen);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  useOutsideClick(containerRef, open, () => setOpen(false));
+
+  const { nowMs, refreshNow, reset, name, providerName } = useSelectedModel(catalog, open);
 
   return (
     <div ref={containerRef} className="relative inline-block text-left">
-      <button
-        type="button"
-        disabled={disabled || saving}
-        onClick={() => {
-          if (!open) window.dispatchEvent(new Event("viper:model-changed"));
-          setOpen(!open);
-        }}
-        aria-expanded={open}
-        aria-haspopup="true"
-        className={cn(
-          "flex h-8 items-center gap-1.5 rounded-full border border-border/80 bg-background/80 px-2.5 text-xs font-medium text-foreground transition outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-          open && "border-ring ring-1 ring-ring",
-        )}
-      >
-        <span className="max-w-[130px] truncate" title={`${providerName} · ${displayModelName}`}>
-          {displayModelName}
-        </span>
-      </button>
+      <PickerTrigger disabled={Boolean(disabled || saving)} open={open} name={name} provider={providerName} reset={reset}
+        onToggle={() => { if (!open) { refreshNow(); window.dispatchEvent(new Event("viper:model-changed")); } setOpen(!open); }} />
 
       {open ? (
         <DropdownPanel
           catalog={catalog}
           error={error}
           disabled={saving || Boolean(disabled)}
+          nowMs={nowMs}
           onSelect={(prov, mod) => void choose(prov, mod)}
           onRemove={(prov, mod) => void removeCustom(prov, mod)}
         />
@@ -86,12 +110,14 @@ function DropdownPanel({
   catalog,
   error,
   disabled,
+  nowMs,
   onSelect,
   onRemove,
 }: {
   readonly catalog: ReturnType<typeof useModelConfig>["catalog"];
   readonly error: string | null;
   readonly disabled: boolean;
+  readonly nowMs: number;
   readonly onSelect: (provider: string, model: string) => void;
   readonly onRemove: (provider: string, model: string) => void;
 }) {
@@ -110,6 +136,7 @@ function DropdownPanel({
             activeProvider={catalog.current.provider}
             activeModel={catalog.current.model}
             disabled={disabled}
+            nowMs={nowMs}
             onSelect={onSelect}
             onRemove={onRemove}
           />
@@ -119,11 +146,31 @@ function DropdownPanel({
   );
 }
 
+function StatusPill({ status, compact = false }: { readonly status: ReturnType<typeof formatResetIndicator>; readonly compact?: boolean }) {
+  if (!status) return null;
+  return (
+    <span
+      title={status.title}
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 font-medium",
+        compact ? "gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold" : "rounded px-1.5 py-0.5 text-[10px]",
+        status.tone === "limit"
+          ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+          : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+      )}
+    >
+      <Clock className="size-2.5" />
+      {status.badge}
+    </span>
+  );
+}
+
 function ProviderSection({
   provider,
   activeProvider,
   activeModel,
   disabled,
+  nowMs,
   onSelect,
   onRemove,
 }: {
@@ -131,22 +178,24 @@ function ProviderSection({
   readonly activeProvider: string;
   readonly activeModel: string;
   readonly disabled: boolean;
+  readonly nowMs: number;
   readonly onSelect: (provider: string, model: string) => void;
   readonly onRemove: (provider: string, model: string) => void;
 }) {
+  const status = formatResetIndicator(provider.rateLimit, nowMs, provider.quota);
   return (
     <div className={cn("py-2", !provider.enabled && "opacity-60")}>
-      <div className="flex items-center justify-between px-2.5 pb-1">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 px-2.5 pb-1">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground min-w-0">
           <ProviderIcon provider={provider.id} />
-          <span>{provider.name}</span>
+          <span className="truncate">{provider.name}</span>
         </div>
         {!provider.enabled ? (
-          <span title={provider.disabledReason} className="flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+          <span title={provider.disabledReason} className="flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
             <AlertCircle className="size-2.5" />
             Tidak tersedia
           </span>
-        ) : null}
+        ) : <StatusPill status={status} />}
       </div>
 
       <ul className="space-y-0.5">
@@ -156,6 +205,7 @@ function ProviderSection({
             model={model}
             selected={provider.id === activeProvider && model.id === activeModel}
             disabled={disabled || !provider.enabled}
+            nowMs={nowMs}
             onSelect={() => onSelect(provider.id, model.id)}
             onRemove={() => onRemove(provider.id, model.id)}
           />
@@ -169,15 +219,18 @@ function ModelItem({
   model,
   selected,
   disabled,
+  nowMs,
   onSelect,
   onRemove,
 }: {
   readonly model: ModelInfo;
   readonly selected: boolean;
   readonly disabled: boolean;
+  readonly nowMs: number;
   readonly onSelect: () => void;
   readonly onRemove?: () => void;
 }) {
+  const status = formatResetIndicator(model.rateLimit, nowMs, model.quota);
   return (
     <li className="group relative flex items-center">
       <button
@@ -190,16 +243,10 @@ function ModelItem({
         )}
       >
         <div className="min-w-0 flex-1 space-y-0.5 pr-6">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-xs truncate">{model.name}</span>
-            {model.badge ? (
-              <span className={cn(
-                "rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold shrink-0",
-                model.isCustom ? "bg-amber-500/10 text-amber-600 dark:text-amber-400" : "bg-[var(--brand-viper)]/10 text-[var(--brand-viper)]",
-              )}>
-                {model.badge}
-              </span>
-            ) : null}
+            <ModelBadge model={model} />
+            <StatusPill status={status} compact />
           </div>
           <p className="text-[10.5px] text-muted-foreground line-clamp-1">{model.description}</p>
         </div>
@@ -221,4 +268,10 @@ function ModelItem({
       ) : null}
     </li>
   );
+}
+
+function ModelBadge({ model }: { readonly model: ModelInfo }) {
+  if (!model.badge) return null;
+  return <span className={cn("rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold shrink-0",
+    model.isCustom ? "bg-amber-500/10 text-amber-600 dark:text-amber-400" : "bg-[var(--brand-viper)]/10 text-[var(--brand-viper)]")}>{model.badge}</span>;
 }

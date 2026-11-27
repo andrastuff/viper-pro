@@ -96,6 +96,20 @@ export interface DurableEvent {
 
 export interface ApiErrorBody { readonly error: { readonly code: string; readonly message: string; readonly retryable: boolean } }
 
+export interface RateLimitInfo {
+  readonly limited: boolean;
+  readonly resetAt?: number;
+  readonly retryAfterSec?: number;
+  readonly exactReset?: boolean;
+  readonly remainingPercent?: number;
+  readonly reason?: string;
+}
+
+export interface QuotaStatus {
+  readonly remainingPercent: number;
+  readonly resetAt?: number;
+}
+
 export interface ModelInfo {
   readonly id: string;
   readonly name: string;
@@ -103,9 +117,11 @@ export interface ModelInfo {
   readonly description: string;
   readonly contextWindow?: number;
   readonly isCustom?: boolean;
+  readonly rateLimit?: RateLimitInfo;
+  readonly quota?: QuotaStatus;
 }
 
-export type ModelProviderId = "anthropic" | "gemini" | "openai" | "qwen" | "ollama" | "antigravity";
+export type ModelProviderId = "anthropic" | "gemini" | "openai" | "qwen" | "ollama" | "antigravity" | "chatgpt";
 
 export interface ProviderInfo {
   readonly id: ModelProviderId;
@@ -114,6 +130,8 @@ export interface ProviderInfo {
   readonly disabledReason?: string;
   readonly customModel?: boolean;
   readonly requiresApiKey?: boolean;
+  readonly rateLimit?: RateLimitInfo;
+  readonly quota?: QuotaStatus;
   readonly models: readonly ModelInfo[];
 }
 

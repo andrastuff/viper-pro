@@ -69,6 +69,7 @@ test("resolveModelContextWindow and resolveModelContextBudget adapt dynamically 
   const { resolveModelContextWindow, resolveModelContextBudget } = await import("../src/models/context-window.ts");
   assert.equal(resolveModelContextWindow("gemini", "gemini-4-hydrogen"), 1_000_000);
   assert.equal(resolveModelContextWindow("anthropic", "claude-opus-5-5"), 200_000);
+  assert.equal(resolveModelContextWindow("chatgpt", "gpt-6.1-terra"), 200_000);
   assert.equal(resolveModelContextWindow("qwen", "deepseek-v4.1-flash"), 131_072);
   assert.equal(resolveModelContextWindow("gemini", "gemini-nano-banana-2.1"), 65_536);
 

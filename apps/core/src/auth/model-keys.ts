@@ -24,7 +24,7 @@ export async function loadStoredKeys(store: AuthStore, box: SecretBox, env: Node
 }
 
 export async function storeKey(store: AuthStore, box: SecretBox, provider: Provider, key: string, env: NodeJS.ProcessEnv = process.env) {
-  if (provider === "ollama" || provider === "antigravity") throw new Error("This provider does not use an API key");
+  if (provider === "ollama" || provider === "antigravity" || provider === "chatgpt") throw new Error("This provider does not use an API key");
   await store.saveSetting(settingKey(provider), box.seal(key));
   env[KEY_ENV[provider]] = key; fromDatabase.add(provider);
 }

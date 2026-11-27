@@ -5,13 +5,17 @@ import { gitCommand, gitRoot, gitCheckpoint, gitDiff, gitRollback } from "../too
 import { workspacePath } from "../tools/os/workspace.js";
 import { WorktreeStorage, type WorktreeRecord } from "./storage.js";
 const locks = new Set<string>();
+const createQueues = new Map<string, Promise<unknown>>();
 /** Managed worktrees only: no switch/reset/clean of the source working tree, no auto merge. */
 export class GitWorktrees {
   private constructor(private readonly store: WorktreeStorage) {}
   static async at(cwd: string) { return new GitWorktrees(new WorktreeStorage(await gitRoot(cwd))); }
   async create(options: CreateOptions) {
-    const root = this.store.root; if (locks.has(root)) throw new Error("Worktree operation is busy"); locks.add(root);
-    try { return await this.createLocked(options); } finally { locks.delete(root); }
+    const root = this.store.root;
+    const prev = createQueues.get(root) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(() => this.createLocked(options));
+    createQueues.set(root, next);
+    try { return await next; } finally { if (createQueues.get(root) === next) createQueues.delete(root); }
   }
   private async createLocked(options: CreateOptions) {
     await this.ignoreStorage(); await fs.mkdir(await this.store.directory(), { recursive: true });

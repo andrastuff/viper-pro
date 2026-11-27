@@ -1,8 +1,8 @@
 import path from "node:path";
 import { findProjectRoot, sharedTsPool } from "./language-service.js";
 import { buildRepoMap, type CodeGraph } from "./repo-graph.js";
+import { isSupportedCodeFile } from "./tree-sitter.js";
 
-const CODE_FILE_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/i;
 const MAX_RECENT_TOUCHED = 12;
 
 interface WorkspaceMemoryEntry {
@@ -37,7 +37,7 @@ export async function touchActiveCodeFile(
   allowDir = false,
 ): Promise<void> {
   if (!workspaceRoot) return;
-  const isCodeFile = CODE_FILE_EXT.test(filePath);
+  const isCodeFile = isSupportedCodeFile(filePath);
   if (!isCodeFile && !allowDir) return;
   const abs = resolveAbsTarget(workspaceRoot, filePath, mutated && isCodeFile);
   const projectRoot = await findProjectRoot(abs, workspaceRoot);

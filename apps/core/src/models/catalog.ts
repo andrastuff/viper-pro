@@ -1,6 +1,9 @@
 import { loadModelsConfig, mergeProviderModels } from "./config-store.js";
 import { PROVIDERS, type Provider } from "./providers.js";
+import type { QuotaStatus, RateLimitInfo } from "./rate-limit-tracker.js";
 import STANDARD_MODELS from "./standard-models.json" with { type: "json" };
+
+export type { QuotaStatus, RateLimitInfo };
 
 export interface ModelInfo {
   readonly id: string;
@@ -9,6 +12,8 @@ export interface ModelInfo {
   readonly description: string;
   readonly contextWindow?: number;
   readonly isCustom?: boolean;
+  readonly rateLimit?: RateLimitInfo;
+  readonly quota?: QuotaStatus;
 }
 
 export interface ProviderInfo {
@@ -18,6 +23,8 @@ export interface ProviderInfo {
   readonly disabledReason?: string;
   readonly customModel?: boolean;
   readonly requiresApiKey?: boolean;
+  readonly rateLimit?: RateLimitInfo;
+  readonly quota?: QuotaStatus;
   readonly models: readonly ModelInfo[];
 }
 
@@ -52,6 +59,7 @@ const DEFAULT_MODELS: Record<Exclude<Provider, "ollama">, readonly ModelInfo[]> 
     { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", badge: "Fast", description: "Latensi rendah dan keandalan tinggi" },
   ],
   antigravity: [],
+  chatgpt: [],
   openai: [
     { id: "gpt-4o", name: "GPT-4o", badge: "Flagship", description: "Model serbaguna untuk teks dan penalaran" },
     { id: "gpt-4o-mini", name: "GPT-4o Mini", badge: "Lightweight", description: "Cepat dan hemat biaya untuk tugas standar" },
@@ -86,6 +94,8 @@ function staticProviders(
     },
     { id: "antigravity", name: "Antigravity · Google AI Pro", enabled: false, customModel: true,
       requiresApiKey: false, disabledReason: "Hubungkan akun Antigravity terlebih dahulu", models: [] },
+    { id: "chatgpt", name: "ChatGPT plan", enabled: false, customModel: true,
+      requiresApiKey: false, disabledReason: "Hubungkan akun ChatGPT terlebih dahulu", models: [] },
     {
       id: "openai", name: "OpenAI", enabled: keys.openai, customModel: false,
       ...(!keys.openai ? { disabledReason: "OPENAI_API_KEY belum dikonfigurasi di .env" } : {}),

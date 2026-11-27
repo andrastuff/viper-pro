@@ -22,11 +22,15 @@ async function googleErrorDetail(response: Response): Promise<string> {
   } catch { return ""; }
 }
 
+async function responseFailure(response: Response): Promise<never> {
+  const detail = await googleErrorDetail(response);
+  const retryAfter = response.headers.get("retry-after")?.trim();
+  const retryNote = retryAfter && !/resets? in/i.test(detail) ? ` (Retry-After: ${retryAfter})` : "";
+  throw new Error(`Antigravity request failed (HTTP ${response.status})${detail ? `: ${detail}` : ""}${retryNote}`);
+}
+
 async function limitedJson(response: Response): Promise<ObjectValue> {
-  if (!response.ok) {
-    const detail = await googleErrorDetail(response);
-    throw new Error(`Antigravity request failed (HTTP ${response.status})${detail ? `: ${detail}` : ""}`);
-  }
+  if (!response.ok) return responseFailure(response);
   const reader = response.body?.getReader();
   if (!reader) throw new Error("Empty Antigravity response");
   const chunks: Uint8Array[] = []; let size = 0;
@@ -50,6 +54,37 @@ export interface AntigravityClientOptions {
   readonly clientSecret?: string;
   readonly resolveClient?: () => Promise<{ readonly clientId: string; readonly clientSecret: string }>;
   readonly fetcher?: Fetcher;
+}
+
+export interface AntigravityModelQuota {
+  readonly remainingFraction?: number;
+  readonly resetAt?: number;
+}
+
+export interface AntigravityCatalogResult {
+  readonly ids: readonly string[];
+  readonly quotas: ReadonlyMap<string, AntigravityModelQuota>;
+}
+
+function clampedFraction(val: unknown): number | undefined {
+  return typeof val === "number" && Number.isFinite(val) ? Math.max(0, Math.min(1, val)) : undefined;
+}
+
+function parsedTimestamp(val: unknown): number | undefined {
+  const ts = typeof val === "string" ? Date.parse(val) : Number.NaN;
+  return Number.isFinite(ts) ? ts : undefined;
+}
+
+function parseQuotaEntry(raw: unknown): AntigravityModelQuota | undefined {
+  const qi = raw && typeof raw === "object" ? (raw as { quotaInfo?: { remainingFraction?: unknown; resetTime?: unknown } }).quotaInfo : undefined;
+  if (!qi || typeof qi !== "object") return undefined;
+  const remainingFraction = clampedFraction(qi.remainingFraction);
+  const resetAt = parsedTimestamp(qi.resetTime);
+  if (remainingFraction === undefined && resetAt === undefined) return undefined;
+  return {
+    ...(remainingFraction !== undefined ? { remainingFraction } : {}),
+    ...(resetAt !== undefined ? { resetAt } : {}),
+  };
 }
 
 /** Requests are scoped per user; access tokens stay in memory and are never returned in errors. */
@@ -86,11 +121,21 @@ export class AntigravityClient {
     return { token, project };
   }
 
-  async models(scope: TrustedScope, signal?: AbortSignal): Promise<string[]> {
+  async modelsWithQuota(scope: TrustedScope, signal?: AbortSignal): Promise<AntigravityCatalogResult> {
     const { token, project } = await this.context(scope, signal);
     const result = await this.post("fetchAvailableModels", token, { project }, signal);
     const models = asObject(result.models);
-    return Object.keys(models).filter(name => /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(name)).sort().slice(0, 200);
+    const ids = Object.keys(models).filter(name => /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(name)).sort().slice(0, 200);
+    const quotas = new Map<string, AntigravityModelQuota>();
+    for (const id of ids) {
+      const q = parseQuotaEntry(models[id]);
+      if (q) quotas.set(id, q);
+    }
+    return { ids, quotas };
+  }
+
+  async models(scope: TrustedScope, signal?: AbortSignal): Promise<string[]> {
+    return [...(await this.modelsWithQuota(scope, signal)).ids];
   }
 
   async generate(scope: TrustedScope, model: string, request: ObjectValue, requestId: string, signal?: AbortSignal) {

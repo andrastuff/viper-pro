@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { ClaudeLogo } from "./BrandIcons";
 import { ModelListView, OAuthConnectView } from "./ClaudeProConnectView";
 import { AntigravityPlugin } from "./AntigravityPlugin";
+import { ChatGptPlugin } from "./ChatGptPlugin";
 
 function cardSubtitle(status: ClaudeStatus | null): string {
   if (status?.proConnected && status.activeAuthSource === "api_key") {
@@ -224,6 +225,7 @@ export function ClaudeCodePlugin({ defaultOpen = false }: { readonly defaultOpen
       <ul className="grid gap-2 sm:grid-cols-2">
         <li><ClaudeCard status={status} onOpen={() => setOpen(true)} /></li>
         <li><AntigravityPlugin /></li>
+        <li><ChatGptPlugin /></li>
       </ul>
       <ClaudeCodeModal open={open} onClose={() => setOpen(false)} />
     </div>

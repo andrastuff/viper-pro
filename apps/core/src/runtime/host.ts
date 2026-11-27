@@ -8,7 +8,7 @@ import { z } from "zod";
 import { scopeFromAuthenticatedIdentity } from "viper-engine";
 import { AuthStore } from "../auth/store.js";
 import { modelIdentity, userModelSelection } from "../models/user-selection.js";
-import { bearer } from "../auth/http.js";
+import { bearer, viaNetwork } from "../auth/http.js";
 import { registerModelGuard } from "../auth/model-guard.js";
 import { registerModelManagementRoutes } from "../models/routes.js";
 import { PersistentAgentStore } from "../multi-agent/store.js";
@@ -18,12 +18,14 @@ import { ScheduleStore, type DeliveryPayload } from "../multi-agent/schedules.js
 import { registerPersistentScheduleRoutes } from "../multi-agent/schedule-routes.js";
 import type { ProPool } from "./database.js";
 import type { createAntigravityService } from "../models/antigravity/service.js";
+import type { ChatGptService } from "../models/chatgpt/service.js";
 
 type Pool = Parameters<typeof assertSchemaReady>[0];
 
 export interface ProEngineHostOptions extends EngineHostOptions {
   readonly modelManager: DynamicModelManager;
   readonly antigravity?: ReturnType<typeof createAntigravityService>;
+  readonly chatgpt?: ChatGptService;
   /** Extra Pro HTTP routes (e.g. authenticated artifact downloads). */
   readonly routes?: (app: FastifyInstance) => void;
   /** Optional proactive notification router for recurring persistent agent schedules. */
@@ -45,6 +47,7 @@ function registerRoutes(app: FastifyInstance, options: ProEngineHostOptions, pre
     const actor = await identity(request);
     if (!actor) return true;
     const selection = await preferences.current(scopeFromAuthenticatedIdentity(actor));
+    if (selection.provider === "chatgpt" && (viaNetwork(request) || !bearer(request)?.startsWith("vps_"))) return false;
     if (selection.provider === "ollama") await modelManager.refreshCatalog();
     return preferences.isConfigured(scopeFromAuthenticatedIdentity(actor), selection.provider, selection.model);
   });
@@ -130,13 +133,14 @@ function createReadiness(schemaCheck: () => Promise<unknown>, workerStatus: () =
 
 export async function startProEngineHost(pool: ProPool, options: ProEngineHostOptions) {
   await assertSchemaReady(pool);
-  const preferences = userModelSelection(new AuthStore(pool), options.modelManager, options.antigravity);
+  const preferences = userModelSelection(new AuthStore(pool), options.modelManager, options.antigravity, options.chatgpt);
   const resolve = options.engine.resolveRunModel;
   const inbox = new PersistentAgentStore(pool);
   const schedules = new ScheduleStore(pool);
   const resolveScheduleModel = async (scope: Parameters<typeof inbox.submit>[0]) => {
     if (!resolve) return { provider: engine.model.provider, model: engine.model.model };
     const selection = await preferences.current(scope);
+    if (selection.provider === "chatgpt") return undefined;
     return await preferences.isConfigured(scope, selection.provider, selection.model) ? selection : undefined;
   };
   const periodic = {

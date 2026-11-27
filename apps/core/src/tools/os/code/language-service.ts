@@ -4,7 +4,7 @@ import path from "node:path";
 import ts from "typescript";
 import { normalizeOsPath } from "../paths.js";
 
-const MARKERS = ["tsconfig.json", "package.json", "pyproject.toml", ".git"] as const;
+const MARKERS = ["tsconfig.json", "package.json", "pyproject.toml", "go.mod", "Cargo.toml", "composer.json", "pom.xml", ".git"] as const;
 const IGNORED = new Set(["node_modules", ".git", ".next", ".venv", "venv", "dist", "build", ".viper", ".viper-cache", "coverage"]);
 const CODE_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/i;
 const MAX_PROJECTS = 4;

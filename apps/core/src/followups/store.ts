@@ -126,6 +126,7 @@ export class FollowupStore {
         throw new FollowupError("chain", `This run is itself follow-up ${depth - 1} of a chain; at most ${MAX_CHAIN} follow-ups in a row. Report to the user instead.`);
       }
       const model = caller.runId ? await this.runModel(tx, caller.runId) : undefined;
+      if (model?.provider === "chatgpt") throw new FollowupError("unavailable", "Scheduled follow-ups are unavailable with ChatGPT plan models.");
       const row: Row = { id: randomUUID(), actor_id: scope.actorId, app_id: scope.appId, tenant_key: scope.tenantId ?? "", conversation_id: caller.conversationId,
         source_run_id: caller.runId ?? null, prompt, due_at: stamp(dueAt), chain_depth: depth, provider: model?.provider ?? null, model: model?.model ?? null,
         effort: caller.effort ?? null, status: "pending", run_id: newId("run"), created_at: stamp(at), started_at: null, error: null };
@@ -227,6 +228,7 @@ export class FollowupStore {
         return "skipped";
       }
       if (await accountDisabled(tx, scope)) return fail("account disabled");
+      if (row.provider === "chatgpt") return fail("ChatGPT plan does not support scheduled follow-ups");
       const engine = engineTransactionStores(tx, this.dialect);
       const conversationId = parseId("conversation", row.conversation_id);
       const locked = await engine.control.lockConversation(scope, conversationId);

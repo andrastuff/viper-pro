@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { isUtf8 } from "node:buffer";
 import { boundedRead } from "./read.js";
 import { normalizeOsPath } from "../paths.js";
+import { parseTreeSitterFile, supportsTreeSitter } from "../code/tree-sitter.js";
 
 interface SymbolRow { name: string; kind: string; startLine: number; endLine: number; exported: boolean }
 
@@ -124,17 +125,21 @@ function outlineMarkdown(text: string) {
   return { rows, capped: rows.length >= 1000, syntaxErrors: 0 };
 }
 
-function parseOutline(file: string, ext: string, text: string) {
+async function parseOutline(file: string, ext: string, text: string) {
   if (TS_KINDS[ext] !== undefined) return outlineTs(file, text, TS_KINDS[ext]!);
+  if (supportsTreeSitter(file)) {
+    const ast = await parseTreeSitterFile(file, text).catch(() => undefined);
+    if (ast) return { rows: [...ast.symbols], capped: ast.capped, syntaxErrors: ast.syntaxErrors };
+  }
   if ([".py", ".pyw", ".pyi"].includes(ext)) return outlinePython(text);
   if ([".md", ".mdx"].includes(ext)) return outlineMarkdown(text);
-  throw new Error("Code outline supports TypeScript, JavaScript, Python, and Markdown files");
+  throw new Error("Code outline supports TypeScript, JavaScript, Python, Go, Rust, PHP, Java, C/C++, C#, Ruby, Kotlin, Swift, Dart, and Markdown files");
 }
 
 export async function codeOutline(input: { path: string; query?: string | undefined; limit?: number | undefined }) {
   const file = normalizeOsPath(input.path), ext = path.extname(file).toLowerCase();
   const data = await boundedRead(file); validateSource(data);
-  const parsed = parseOutline(file, ext, data.bytes.toString("utf8"));
+  const parsed = await parseOutline(file, ext, data.bytes.toString("utf8"));
   const query = input.query?.toLowerCase() ?? "";
   const filtered = parsed.rows.filter(row => row.name.toLowerCase().includes(query));
   const limit = Math.min(input.limit ?? 100, 200);

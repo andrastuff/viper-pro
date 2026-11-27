@@ -12,7 +12,8 @@ const FAMILY_WINDOWS: readonly [RegExp, number][] = [
   [/^gemini-/i, 1_000_000],
   [/^claude-/i, 200_000],
   [/^(?:o1|o3|o4)(?:$|-)/i, 200_000],
-  [/^gpt-(?:4o|4\.1|5)/i, 128_000],
+  [/^gpt-(?:4o|4\.1)/i, 128_000],
+  [/^gpt-(?:5|6)/i, 200_000],
   [/^(?:deepseek|qwen3|qwen-plus|qwen-turbo)/i, 131_072],
   [/^qwen-max/i, 65_536],
 ];
@@ -27,10 +28,12 @@ function findCatalogWindow(provider: string, model: string): number | undefined 
 }
 
 export function resolveModelContextWindow(provider: string, model: string): number {
-  const configured = findCatalogWindow(provider.toLowerCase(), model);
+  const normalized = provider.toLowerCase();
+  const configured = findCatalogWindow(normalized, model);
   if (configured !== undefined) return configured;
   const matched = FAMILY_WINDOWS.find(([pattern]) => pattern.test(model));
-  return matched ? matched[1] : DEFAULT_WINDOW;
+  if (matched) return matched[1];
+  return normalized === "chatgpt" ? 200_000 : DEFAULT_WINDOW;
 }
 
 /**

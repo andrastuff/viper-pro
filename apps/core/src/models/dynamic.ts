@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Clock, RunEffortLookup, EngineModel } from "viper-engine";
-import { createProModelBinding, parseProModelConfig } from "./binding.js";
+import { createProModelBinding, parseProModelConfig, withRateLimitTracking } from "./binding.js";
 import { getProviderCatalog, type ModelCatalog, type ModelInfo } from "./catalog.js";
 import { firstExisting } from "../config/app-root.js";
 import { listOllamaModels, matchesOllamaModel } from "./ollama.js";
@@ -60,7 +60,8 @@ export class DynamicModelManager {
   private catalogExpiresAt = 0;
   private pendingWrite = Promise.resolve();
 
-  constructor(clock: Clock, runEffort?: RunEffortLookup | undefined, private readonly antigravity?: EngineModel["gateway"]) {
+  constructor(clock: Clock, runEffort?: RunEffortLookup | undefined, private readonly antigravity?: EngineModel["gateway"],
+    private readonly chatgpt?: EngineModel["gateway"]) {
     this.clock = clock;
     this.runEffort = runEffort;
     this.activeProvider = providerFrom(process.env);
@@ -80,6 +81,10 @@ export class DynamicModelManager {
   }
 
   private instantiateBinding(provider: SupportedProvider, model: string): ModelBinding {
+    if (provider === "chatgpt") {
+      if (!this.chatgpt) throw new Error("ChatGPT plan is not configured");
+      return { provider, model, gateway: this.chatgpt };
+    }
     if (provider === "antigravity") {
       if (!this.antigravity) throw new Error("Antigravity is not configured");
       return { provider, model, gateway: this.antigravity };

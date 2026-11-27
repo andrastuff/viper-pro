@@ -206,6 +206,19 @@ from `.env` (`VIPER_SECRET_KEY`, or `VIPER_CURSOR_SECRET` when a separate key is
 restoring it into a separate directory before replacing production data. Back up workspace files separately when
 they need to be restored alongside chat and account records.
 
+### Use a ChatGPT plan (local preview)
+
+Open **Settings → Plugins → Model Bridge → ChatGPT plan**, choose **Continue with ChatGPT**, and authorize plan use in
+the browser on the machine running Viper. After connecting, choose a model under **ChatGPT plan** in chat. Requests go
+directly to OpenAI's Responses API; Viper controls tool execution and approvals. The ChatGPT connection belongs to the
+signed-in Viper account and its tokens are encrypted at rest. Use **Manage usage** to view plan limits in ChatGPT.
+
+This integration currently permits interactive browser runs on the local machine; scheduled agent jobs are not enabled
+for ChatGPT plan. OpenAI's preview requires streamed, stateless requests and does not support `max_output_tokens`, so
+Viper cannot enforce a hard provider-side output cap before a response completes. Images and structured output are not
+yet supported by this adapter. OpenAI's terms and availability govern plan usage; remotely hosted or paid deployments
+may require separate access. See [OpenAI's integration overview](https://developers.openai.com/siwc/token-sharing-open-source).
+
 ### Antigravity model integration (experimental)
 
 Sign in to the Antigravity IDE on the same machine and OS account that runs Viper. In Viper, sign in as the owner

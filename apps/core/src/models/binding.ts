@@ -1,11 +1,30 @@
-import type { Clock } from "viper-engine";
+import type { Clock, EngineModel } from "viper-engine";
 import { createConfiguredModelBinding, parseConfiguredModelConfig } from "viper-engine";
 import type { ConfiguredModel, RunEffortLookup } from "viper-engine";
 import { GeminiModelGateway } from "./gemini/gateway.js";
 import { parseGeminiModelConfig } from "./gemini/config.js";
 import type { GeminiModelConfig } from "./gemini/types.js";
 import { compatibleBaseUrl, providerFrom, providerModel } from "./providers.js";
+import { sharedRateLimitTracker } from "./rate-limit-tracker.js";
 import { ResilientModelGateway } from "./resilient-gateway.js";
+
+type Gateway = EngineModel["gateway"];
+
+/** Records HTTP 429 cooldowns per provider/model and clears them on success without changing gateway behavior. */
+export function withRateLimitTracking(provider: string, gateway: Gateway): Gateway {
+  return {
+    capabilities: gateway.capabilities,
+    async generate(request, options) {
+      const result = await gateway.generate(request, options);
+      if (result.ok) {
+        sharedRateLimitTracker.clear(provider, request.model);
+      } else if (result.error.code === "rate_limited") {
+        sharedRateLimitTracker.record({ provider, model: request.model, message: result.error.message });
+      }
+      return result;
+    },
+  };
+}
 
 type CompatibleModel = Extract<ConfiguredModel, { provider: "openai" }> & { compatibility: "qwen" | "ollama" };
 export type ProModelConfig = ConfiguredModel | GeminiModelConfig | CompatibleModel;
@@ -32,14 +51,16 @@ export function createProModelBinding(config: ProModelConfig, clock: Clock, runE
   // OpenAI-compatible endpoints (Gemini, Qwen, Ollama, OpenAI) get an idle timeout and retries (resilient-gateway.ts).
   // Anthropic keeps the engine's own gateway, which already has model fallbacks and retries.
   if (config.provider === "gemini") {
-    const gateway = new ResilientModelGateway(new GeminiModelGateway(config, clock), clock);
+    const tracked = withRateLimitTracking("gemini", new GeminiModelGateway(config, clock));
     return Object.freeze({
       provider: "gemini",
       model: config.model,
-      gateway,
+      gateway: new ResilientModelGateway(tracked, clock),
     });
   }
   const binding = createConfiguredModelBinding(config, clock, runEffort);
-  const guarded = config.provider === "anthropic" ? binding : Object.freeze({ ...binding, gateway: new ResilientModelGateway(binding.gateway, clock) });
-  return "compatibility" in config && config.compatibility ? Object.freeze({ ...guarded, provider: config.compatibility }) : guarded;
+  const provider = "compatibility" in config && config.compatibility ? config.compatibility : binding.provider;
+  const tracked = withRateLimitTracking(provider, binding.gateway);
+  const gateway = config.provider === "anthropic" ? tracked : new ResilientModelGateway(tracked, clock);
+  return Object.freeze({ ...binding, provider, gateway });
 }

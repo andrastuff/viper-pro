@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoContinueAllowed, isLimitNotice } from "./auto-continue";
+import { autoContinueAllowed, isLimitNotice, limitNoticeDetails } from "./auto-continue";
 import type { ChatMessage } from "./types";
 
 const LIMIT = "Pekerjaan dihentikan karena mencapai batas token untuk mode ini. Ketik **lanjut** untuk melanjutkan.";
@@ -7,11 +7,19 @@ let seq = 0;
 const user = (text: string): ChatMessage => ({ id: `u${++seq}`, role: "user", text, createdAt: seq, streaming: false, tools: [] });
 const bot = (text: string): ChatMessage => ({ id: `a${++seq}`, role: "assistant", text, createdAt: seq, streaming: false, tools: [] });
 
-describe("isLimitNotice", () => {
-  it("recognises the engine limit notice and ignores normal answers", () => {
+describe("isLimitNotice & limitNoticeDetails", () => {
+  it("recognises the engine limit notice, distinguishes context limit, and ignores normal answers", () => {
     expect(isLimitNotice(LIMIT)).toBe(true);
     expect(isLimitNotice("Selesai, semua test lulus.")).toBe(false);
     expect(isLimitNotice("")).toBe(false);
+
+    const ctx = limitNoticeDetails("Pekerjaan dihentikan karena mencapai batas ukuran konteks untuk mode ini. Ketik **lanjut** untuk melanjutkan.");
+    expect(ctx.label).toBe("Batas konteks tercapai");
+    expect(ctx.retrySafe).toBe(false);
+
+    const steps = limitNoticeDetails("Pekerjaan dihentikan karena mencapai batas langkah.");
+    expect(steps.label).toBe("Batas langkah tercapai");
+    expect(steps.retrySafe).toBe(true);
   });
 });
 

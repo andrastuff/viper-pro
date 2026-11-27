@@ -92,3 +92,72 @@ test('sonnet 5.5 is included in default anthropic catalog and custom models can 
   const deletedModel = anthropicAfter.models.find(m => m.id === 'claude-sonet-5.5');
   assert.equal(deletedModel, undefined, 'deleted custom model is no longer in catalog');
 });
+
+test('rate-limit tracker parses reset delays, auto-expires, clears on success, and enriches catalog', async () => {
+  const { ModelRateLimitTracker, parseResetDelayMs, sharedRateLimitTracker } = await import('../src/models/rate-limit-tracker.ts');
+  const { userModelSelection } = await import('../src/models/user-selection.ts');
+  const { getProviderCatalog } = await import('../src/models/catalog.ts');
+
+  assert.deepEqual(parseResetDelayMs('RESOURCE_EXHAUSTED - Resets in 1h22m30s.'), { ms: (3600 + 22 * 60 + 30) * 1000, exact: true });
+  assert.deepEqual(parseResetDelayMs('Antigravity failed (HTTP 429) (Retry-After: 45)'), { ms: 45_000, exact: true });
+  assert.deepEqual(parseResetDelayMs('429 without timer', 15_000), { ms: 15_000, exact: false });
+
+  let now = 1_000_000;
+  const tracker = new ModelRateLimitTracker(() => now);
+  tracker.record({ provider: 'antigravity', model: 'gemini-4-hydrogen-sonar', message: 'Individual quota reached. Resets in 10m.' });
+  assert.equal(tracker.getProviderLimit('antigravity')?.exactReset, true);
+  assert.equal(tracker.getProviderLimit('antigravity')?.retryAfterSec, 600);
+  assert.equal(tracker.getModelLimit('antigravity', 'gemini-3.8-flash-tiered')?.retryAfterSec, 600);
+
+  now += 600_001;
+  assert.equal(tracker.getProviderLimit('antigravity'), undefined, 'expired cooldown disappears');
+
+  sharedRateLimitTracker.record({ provider: 'gemini', model: 'gemini-3.8-flash', message: 'Resets in 2m.' });
+  try {
+    const emptyStore = { async setting() { return null; }, async settingsWithPrefix() { return []; }, async saveSetting() {}, async deleteSetting() {} };
+    const mgr = { getCatalog: () => getProviderCatalog('gemini', 'gemini-3.8-flash', 'medium') };
+    const cat = await userModelSelection(emptyStore, mgr).catalog({ appId: 'app', actorId: 'user-1' });
+    const gemini = cat.providers.find(p => p.id === 'gemini');
+    assert.equal(gemini?.rateLimit?.limited, true);
+    assert.equal(gemini?.rateLimit?.exactReset, true);
+  } finally {
+    sharedRateLimitTracker.clear('gemini', 'gemini-3.8-flash');
+  }
+});
+
+test('rate-limit tracker persists cooldowns to disk and surfaces Antigravity server quotaInfo', async () => {
+  const { ModelRateLimitTracker } = await import('../src/models/rate-limit-tracker.ts');
+  const { userModelSelection } = await import('../src/models/user-selection.ts');
+  const { getProviderCatalog } = await import('../src/models/catalog.ts');
+
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'viper-rl-'));
+  const stateFile = path.join(tmp, 'rate-limits.json');
+  try {
+    let clock = 10_000;
+    const t1 = new ModelRateLimitTracker(() => clock, stateFile);
+    t1.record({ provider: 'gemini', model: 'gemini-3.8-flash', message: 'Resets in 5m.' });
+    const t2 = new ModelRateLimitTracker(() => clock, stateFile);
+    assert.equal(t2.getModelLimit('gemini', 'gemini-3.8-flash')?.retryAfterSec, 300);
+
+    const resetAt = Date.now() + 30 * 60_000;
+    const emptyStore = { async setting() { return null; }, async settingsWithPrefix() { return []; }, async saveSetting() {}, async deleteSetting() {} };
+    const mgr = { getCatalog: () => getProviderCatalog('antigravity', 'gemini-4-hydrogen-sonar', 'medium') };
+    const agySvc = {
+      tokens: { load: async () => 'tok' },
+      client: {
+        models: async () => ['gemini-4-hydrogen-sonar'],
+        modelsWithQuota: async () => ({
+          ids: ['gemini-4-hydrogen-sonar'],
+          quotas: new Map([['gemini-4-hydrogen-sonar', { remainingFraction: 0.005, resetAt }]]),
+        }),
+      },
+    };
+    const cat = await userModelSelection(emptyStore, mgr, agySvc).catalog({ appId: 'app', actorId: 'u1' });
+    const agy = cat.providers.find(p => p.id === 'antigravity');
+    assert.equal(agy?.quota?.remainingPercent, 1);
+    assert.equal(agy?.rateLimit?.exactReset, true);
+    assert.equal(agy?.models[0]?.rateLimit?.exactReset, true);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});

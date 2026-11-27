@@ -9,7 +9,16 @@ export const AUTO_CONTINUE_DELAY_MS = 4000;
 export function isLimitNotice(text: string): boolean {
   if (!text) return false;
   return /pekerjaan dihentikan karena (mencapai )?batas/i.test(text) ||
-    (/batas (token|waktu|langkah|anggaran|output)/i.test(text) && /ketik\s+(\*\*)?lanjut(\*\*)?/i.test(text));
+    (/batas (token|waktu|langkah|anggaran|output|ukuran konteks|konteks)/i.test(text) && /ketik\s+(\*\*)?lanjut(\*\*)?/i.test(text));
+}
+
+export function limitNoticeDetails(text: string): { readonly label: string; readonly subtitle: string; readonly retrySafe: boolean } {
+  if (/batas (?:ukuran )?konteks/i.test(text)) {
+    return { label: "Batas konteks tercapai", subtitle: "· Pindah ke chat baru atau model berkapasitas lebih besar", retrySafe: false };
+  }
+  if (/batas waktu/i.test(text)) return { label: "Batas waktu tercapai", subtitle: "· Progres tersimpan", retrySafe: true };
+  if (/batas (?:token|anggaran|output)/i.test(text)) return { label: "Batas token tercapai", subtitle: "· Progres tersimpan", retrySafe: true };
+  return { label: "Batas langkah tercapai", subtitle: "· Progres tersimpan", retrySafe: true };
 }
 
 const isContinue = (message: ChatMessage) => message.role === "user" && message.text.trim().toLowerCase() === CONTINUE_TEXT;

@@ -135,7 +135,9 @@ function GraphCanvas({ graph, activeId, onSelect, width, height }: {
       {placed.map(({ node, x, y, w, h }) => {
         const isFocus = node.id === activeId;
         const dimmed = Boolean(highlightId && !connectedSet.has(node.id));
-        const label = node.label.length > 17 ? `${node.label.slice(0, 16)}…` : node.label;
+        // Label harus muat di kotak: ~6.6px per karakter mono 11px, sisakan ruang ikon status (x=22).
+        const maxChars = Math.max(6, Math.floor((w - 30) / 6.6));
+        const label = node.label.length > maxChars ? `${node.label.slice(0, maxChars - 1)}…` : node.label;
         return (
           <g
             key={node.id}

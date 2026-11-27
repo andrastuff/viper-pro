@@ -247,9 +247,9 @@ function PageLayout() {
               </>
             )}
           </div>
-          <ArtifactPanel open={artifactsOpen} onClose={() => setArtifactsOpen(false)} />
         </div>
       </main>
+      <ArtifactPanel open={artifactsOpen} onClose={() => setArtifactsOpen(false)} />
       <SettingsDialog key={target.version} open={settingsOpen} onClose={() => setSettingsOpen(false)}
         initialTab={target.tab} agentId={target.agentId} />
       <SkillsDialog open={skillsOpen} onClose={() => setSkillsOpen(false)} onRunSkill={(prompt) => fillComposer(prompt)} />

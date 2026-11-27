@@ -21,6 +21,18 @@ test("rejects unsigned or incomplete calls instead of executing them", async () 
   await assert.rejects(interpretAntigravityResponse({ response: { candidates: [{ finishReason: 'MAX_TOKENS' }] } }, scope, 'c', store), /incomplete/);
 });
 
+test("usage reports Gemini cachedContentTokenCount as cacheReadTokens (and omits it when absent or invalid)", async () => {
+  const store = { save: async () => {} };
+  const withUsage = usageMetadata => ({ response: { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'hi' }] } }], usageMetadata } });
+  const cached = await interpretAntigravityResponse(withUsage({ promptTokenCount: 1000, candidatesTokenCount: 10, totalTokenCount: 1010, cachedContentTokenCount: 800 }), scope, 'c', store);
+  assert.equal(cached.usage.cacheReadTokens, 800);
+  assert.equal(cached.usage.inputTokens, 1000);
+  const plain = await interpretAntigravityResponse(withUsage({ promptTokenCount: 1000, candidatesTokenCount: 10, totalTokenCount: 1010 }), scope, 'c', store);
+  assert.equal('cacheReadTokens' in plain.usage, false);
+  const bogus = await interpretAntigravityResponse(withUsage({ promptTokenCount: 100, candidatesTokenCount: 10, totalTokenCount: 110, cachedContentTokenCount: 500 }), scope, 'c', store);
+  assert.equal('cacheReadTokens' in bogus.usage, false);
+});
+
 test("parallel tool calls accept unsigned siblings only when the first call carries a signature", async () => {
   const records = [], store = { save: async (...args) => { records.push(args); } };
   const result = await interpretAntigravityResponse(reply([

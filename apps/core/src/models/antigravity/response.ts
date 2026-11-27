@@ -19,7 +19,12 @@ function usage(value: unknown): Usage {
   if (![input, output, total].every(item => typeof item === "number" && Number.isSafeInteger(item) && item >= 0)) return unavailable;
   if ((total as number) < (input as number) + (output as number)) return unavailable;
   // Google totals may also include reasoning tokens; include them in output so run budgets are not understated.
-  return { source: "provider", inputTokens: input as number, outputTokens: (total as number) - (input as number), totalTokens: total as number };
+  // cachedContentTokenCount is the part of the prompt served from Gemini's (implicit) context cache; it was dropped
+  // before, so every Antigravity call showed a 0 % cache hit in viper_usage even when the provider reused the prefix.
+  const cached = row.cachedContentTokenCount;
+  const cacheReadTokens = typeof cached === "number" && Number.isSafeInteger(cached) && cached >= 0 && cached <= (input as number) ? cached : null;
+  return { source: "provider", inputTokens: input as number, outputTokens: (total as number) - (input as number), totalTokens: total as number,
+    ...(cacheReadTokens === null ? {} : { cacheReadTokens }) };
 }
 
 async function toolCall(part: ObjectValue, scope: TrustedScope, conversationId: string,

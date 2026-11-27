@@ -6,7 +6,7 @@ import os from "node:os";
 import { MAX_MCP_RESULT_BYTES, boundMcpResult } from "../src/server/mcp-output.js";
 import { parseAppConfig } from "../src/config/env.js";
 import { CORE_PINNED_TOOLS } from "../src/config/core-tools.js";
-import { findShellPitfall } from "../src/tools/os/shell-guard.js";
+import { findShellPitfall, rewritePowerShellAndChain, splitTopLevelAndChain } from "../src/tools/os/shell-guard.js";
 import { executeShell } from "../src/tools/os/shell.js";
 import { shellHint } from "../src/tools/os/shell-hints.js";
 import { writeFileAtomic, editFilePrecision } from "../src/tools/os/files/write.js";
@@ -54,13 +54,31 @@ test("shell guard blocks unquoted && on powershell.exe while allowing quoted str
   assert.equal(findShellPitfall("win32", "pwsh.exe", "echo a && echo b"), undefined);
   assert.equal(findShellPitfall("linux", "/bin/bash", "echo a && echo b"), undefined);
 
+  assert.deepEqual(splitTopLevelAndChain("git add . && git commit -m 'a && b' && git push"), ["git add .", "git commit -m 'a && b'", "git push"]);
+  assert.equal(splitTopLevelAndChain("a && b || c"), undefined, "mixed || is never guessed");
+  assert.equal(splitTopLevelAndChain("if ($x) { a && b }"), undefined, "&& inside a block is never guessed");
+  assert.equal(splitTopLevelAndChain("echo a"), undefined);
+  const rewritten = rewritePowerShellAndChain("win32", "powershell.exe", "npm run build && npm test");
+  assert.match(rewritten, /^npm run build\nif \(-not \$\?\).*\nnpm test$/s);
+  assert.equal(rewritePowerShellAndChain("win32", "pwsh.exe", "a && b"), undefined);
+  assert.equal(rewritePowerShellAndChain("linux", "/bin/bash", "a && b"), undefined);
+  if (process.platform === "win32") {
+    const chained = await executeShell("node -e \"console.log('one')\" && node -e \"console.log('two')\"");
+    if (chained.shell?.toLowerCase().endsWith("powershell.exe")) {
+      assert.equal(chained.exitCode, 0); assert.match(chained.stdout, /one[\s\S]*two/); assert.match(chained.suggestion ?? "", /stop-on-failure/);
+      const stopped = await executeShell("node -e \"process.exit(3)\" && node -e \"console.log('never')\"");
+      assert.equal(stopped.exitCode, 3); assert.doesNotMatch(stopped.stdout, /never/);
+    }
+  }
+
   assert.match(shellHint("win32", 1, "head : The term 'head' is not recognized") ?? "", /os_file_read/);
 
   const res = await executeShell("node -e \"console.log('ok')\"");
   assert.equal(res.exitCode, 0);
   assert.ok(typeof res.shell === "string" && res.shell.length > 0);
   if (res.shell.toLowerCase().endsWith("powershell.exe")) {
-    const blocked = await executeShell("echo one && echo two");
+    // Plain && chains are now rewritten and run; a mixed && / || chain is still rejected without spawning.
+    const blocked = await executeShell("echo one && echo two || echo three");
     assert.equal(blocked.exitCode, 2);
     assert.equal(blocked.durationMs, 0);
     assert.match(blocked.suggestion ?? "", /LASTEXITCODE/);

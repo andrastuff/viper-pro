@@ -40,6 +40,8 @@ export interface Dictionary {
     /** While a run is busy: the message steers the run (host supports it) or waits in the queue. */
     readonly steerPlaceholder: string;
     readonly queuePlaceholder: string;
+    /** Rotating example prompts shown as the placeholder of an empty, idle message box. */
+    readonly suggestions: readonly string[];
     readonly steerSend: string;
     readonly queueSend: string;
     readonly queuedTitle: string;

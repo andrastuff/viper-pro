@@ -106,6 +106,40 @@ export function moveConversation(conversationId: string, projectId: string | nul
   }));
 }
 
+/** Pseudo project id: the page listing every project (the sidebar "Projects" item). */
+export const PROJECTS_HOME = "__projects__";
+
+/** Window event: open the project page (detail: { id }). ChatScreen resets the chat and shows the page. */
+export const OPEN_PROJECT_EVENT = "viper:open-project";
+
+let openProjectId: string | null = null;
+const openListeners = new Set<() => void>();
+
+/** The project whose page is shown instead of a chat (not persisted; a reload returns to the chat). */
+export function setOpenProject(id: string | null): void {
+  if (openProjectId === id) return;
+  openProjectId = id;
+  openListeners.forEach((listener) => listener());
+}
+
+function subscribeOpen(listener: () => void): () => void {
+  openListeners.add(listener);
+  return () => { openListeners.delete(listener); };
+}
+
+export function useOpenProjectId(): string | null {
+  return useSyncExternalStore(subscribeOpen, () => openProjectId, () => null);
+}
+
+/** A chat started from a project page: once it gets an id, ChatScreen files it into this project. */
+let pendingProjectId: string | null = null;
+export function setPendingProject(id: string | null): void { pendingProjectId = id; }
+export function takePendingProject(): string | null {
+  const id = pendingProjectId;
+  pendingProjectId = null;
+  return id;
+}
+
 export function projectOf(projects: readonly Project[], conversationId: string): Project | undefined {
   return projects.find((project) => project.conversationIds.includes(conversationId));
 }

@@ -3,7 +3,7 @@
 import * as React from "react";
 import { ChevronRight, FolderClosed, FolderOpen, FolderPlus, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { createProject, deleteProject, moveConversation, renameProject, toggleProjectCollapsed, toggleProjectPinned, type Project } from "@/lib/projects";
+import { createProject, deleteProject, moveConversation, renameProject, setOpenProject, useOpenProjectId, toggleProjectCollapsed, toggleProjectPinned, type Project } from "@/lib/projects";
 import type { ConversationSummary } from "@/lib/chat/types";
 import { ConfirmModal } from "@/components/ui/modal";
 import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
@@ -25,6 +25,8 @@ export function ProjectFolder({ project, items, renderRow, forceOpen }: ProjectF
   const [confirming, setConfirming] = React.useState(false);
   const [dropping, setDropping] = React.useState(false);
   const open = forceOpen || !project.collapsed;
+  const active = useOpenProjectId() === project.id;
+  const openPage = () => setOpenProject(project.id);
   const onDrop = (event: React.DragEvent) => {
     const id = event.dataTransfer.getData(DRAG_TYPE);
     setDropping(false);
@@ -37,11 +39,17 @@ export function ProjectFolder({ project, items, renderRow, forceOpen }: ProjectF
   return (
     <li className="list-none" onDragOver={(event) => { if (event.dataTransfer.types.includes(DRAG_TYPE)) { event.preventDefault(); setDropping(true); } }}
       onDragLeave={() => setDropping(false)} onDrop={onDrop}>
-      <div className={cn("group relative flex items-center rounded-[10px] transition-colors hover:bg-foreground/[0.06]", dropping && "bg-[var(--brand-viper)]/10 ring-1 ring-[var(--brand-viper)]/40")}>
+      <div className={cn("group relative flex items-center rounded-[10px] transition-colors hover:bg-foreground/[0.06]",
+        active && "bg-foreground/[0.08]", dropping && "bg-[var(--brand-viper)]/10 ring-1 ring-[var(--brand-viper)]/40")}>
         <button type="button" onClick={() => toggleProjectCollapsed(project.id)} aria-expanded={open}
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] py-[7px] pl-2.5 pr-9 text-left text-[14px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          aria-label={`${open ? t.history.collapse : t.history.expand}: ${project.name}`}
+          className="ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-foreground/[0.08] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+        </button>
+        <button type="button" onClick={openPage} aria-current={active ? "page" : undefined}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-[10px] py-[7px] pl-1 pr-9 text-left text-[14px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {open ? <FolderOpen className="size-[18px] shrink-0 stroke-[1.75] text-muted-foreground" /> : <FolderClosed className="size-[18px] shrink-0 stroke-[1.75] text-muted-foreground" />}
-          <span className="truncate">{project.name}</span>
+          <span className={cn("truncate", active && "font-medium")}>{project.name}</span>
           {items.length > 0 ? <span className="ml-auto text-[12px] tabular-nums text-muted-foreground transition-opacity group-focus-within:opacity-0 group-hover:opacity-0">{items.length}</span> : null}
         </button>
         <FolderMenu project={project} onRename={() => setRenaming(true)} onDelete={() => setConfirming(true)} />

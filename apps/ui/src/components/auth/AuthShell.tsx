@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { AlertCircle, Eye, EyeOff } from "lucide-react";
-import { ViperIcon } from "@/components/ui/viper-icon";
 import { ViperLogo } from "@/components/ui/viper-logo";
 import { cn } from "@/lib/utils";
 
@@ -60,9 +59,6 @@ export function AuthShell({
       {/* Main card */}
       <div className="relative z-10 my-auto w-full max-w-md rounded-2xl border border-border/80 bg-card/90 p-6 shadow-xl shadow-black/5 backdrop-blur-md transition-all sm:p-8 dark:border-border/60 dark:bg-card/85 dark:shadow-2xl dark:shadow-black/50">
         <div className="mb-6 flex items-center gap-3.5">
-          <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-[var(--brand-viper)] to-[var(--brand-viper)]/80 text-white shadow-md shadow-[var(--brand-viper)]/25 ring-1 ring-white/20">
-            <ViperIcon size={20} />
-          </div>
           <div className="min-w-0 flex-1">
             <h1 className="text-xl font-bold tracking-tight text-foreground leading-snug">
               {title}

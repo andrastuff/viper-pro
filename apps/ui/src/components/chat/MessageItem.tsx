@@ -154,6 +154,7 @@ function UserMessage({ message }: { readonly message: ChatMessage }) {
   const { handoff, body } = React.useMemo(() => splitHandoffMessage(message.text), [message.text]);
   const { cleanText, attachments } = React.useMemo(() => extractUserAttachments(body), [body]);
   const mediaItems = React.useMemo(() => {
+    if (message.images?.length) return [...message.images];
     if (message.image) return [message.image];
     return attachments.map((att) => ({ data: att.previewUrl, mimeType: att.mimeType, name: att.name }));
   }, [message.image, attachments]);

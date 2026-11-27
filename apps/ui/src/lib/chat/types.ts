@@ -80,6 +80,8 @@ export interface ChatMessage {
   readonly timeline?: readonly TimelineEntry[];
   readonly activity?: RunActivity;
   readonly image?: { readonly data: string; readonly mimeType: string; readonly name?: string };
+  /** Every attachment of this message (image is the first); set when more than one was sent. */
+  readonly images?: readonly { readonly data: string; readonly mimeType: string; readonly name?: string }[];
 }
 
 /** A write action waiting for the user: show tool, summary and arguments, then Accept/Reject. */
@@ -112,6 +114,8 @@ export interface SendOptions {
   readonly effort?: "low" | "medium" | "high";
   readonly delegation?: "off" | "auto";
   readonly image?: { readonly data: string; readonly mimeType: string; readonly name?: string };
+  /** Several attachments in one message; takes precedence over `image`. */
+  readonly images?: readonly { readonly data: string; readonly mimeType: string; readonly name?: string }[];
 }
 
 export interface ConversationSummary {

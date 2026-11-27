@@ -57,6 +57,7 @@ export const id: Dictionary = {
     disclaimer: "Viper bisa keliru. Periksa kembali informasi penting.",
     steerPlaceholder: "Arahkan Viper selagi bekerja…",
     queuePlaceholder: "Tulis pesan berikutnya, dikirim setelah Viper selesai",
+    suggestions: ["Rangkum file PDF ini menjadi poin-poin penting", "Buatkan grafik penjualan dari file Excel saya", "Cari bug di proyek ini dan perbaiki", "Tulis ulang email ini agar lebih sopan dan singkat", "Jelaskan kode di folder src langkah demi langkah", "Buat rencana belajar 7 hari untuk topik baru", "Bandingkan dua gambar ini dan sebutkan bedanya", "Jadwalkan pengingat untuk rapat besok pagi"],
     steerSend: "Kirim arahan",
     queueSend: "Masukkan antrean",
     queuedTitle: "Antrean",
@@ -107,6 +108,9 @@ export const id: Dictionary = {
     deleteProjectTitle: "Hapus project?",
     deleteProjectDesc: (name) => `Folder “${name}” dihapus. Obrolan di dalamnya tetap ada dan kembali ke Terbaru.`,
     emptyProject: "Seret obrolan ke sini",
+    collapse: "Ciutkan", expand: "Buka", projectPageChats: "Obrolan", projectPageEmpty: "Belum ada obrolan di project ini. Mulai obrolan baru di bawah atau seret obrolan yang ada ke folder.", projectNewChat: "Obrolan baru di project ini", projectPlaceholder: "Mulai obrolan di project ini", projectBack: "Kembali ke obrolan",
+    sortRecent: "Terbaru", sortName: "Nama",
+    projectsHomeSub: "Kelompokkan obrolan yang berkaitan di satu tempat.", projectsSearch: "Cari project", projectsHomeEmpty: "Belum ada project. Buat satu untuk menyimpan obrolan yang berkaitan.", projectsNoMatch: "Tidak ada project yang cocok.", chatsCount: (count) => `${count} obrolan`,
   },
   profile: {
     menu: "Menu akun",

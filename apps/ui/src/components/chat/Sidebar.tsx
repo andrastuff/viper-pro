@@ -4,7 +4,8 @@ import * as React from "react";
 import { ChevronLeft, ChevronRight, Copy, FolderClosed, PanelLeft, Plus, Search, Sparkles } from "lucide-react";
 import { PluginsButton } from "@/components/plugins/PluginsButton";
 import { useI18n } from "@/lib/i18n";
-import { ViperIcon } from "@/components/ui/viper-icon";
+import { PROJECTS_HOME, setOpenProject } from "@/lib/projects";
+import { ViperLogo } from "@/components/ui/viper-logo";
 import { cn } from "@/lib/utils";
 import { isProEdition } from "@/lib/edition";
 import { HistoryList } from "./HistoryList";
@@ -45,7 +46,7 @@ export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings, on
             <span>{t.nav.newChat}</span>
           </button>
           <NavItem icon={<Search />} label={t.nav.search} onClick={() => onOpenSearch?.()} />
-          <NavItem icon={<FolderClosed />} label={t.nav.projects} onClick={() => scrollToSection(t.history.projects)} />
+          <NavItem icon={<FolderClosed />} label={t.nav.projects} onClick={() => { setOpenProject(PROJECTS_HOME); }} />
           {onOpenArtifacts ? <NavItem icon={<Copy />} label={t.nav.artifacts} onClick={onOpenArtifacts} /> : null}
           {onOpenSkills ? <NavItem icon={<Sparkles />} label={t.nav.skills ?? "Skills"} onClick={onOpenSkills} /> : null}
           <PluginsButton />
@@ -69,11 +70,8 @@ function TopBar({ onClose }: { readonly onClose: () => void }) {
       <IconButton label={t.nav.toggleSidebar} onClick={onClose}><PanelLeft /></IconButton>
       <IconButton label={t.nav.back} onClick={() => window.history.back()}><ChevronLeft /></IconButton>
       <IconButton label={t.nav.forward} onClick={() => window.history.forward()} className="text-muted-foreground/60"><ChevronRight /></IconButton>
-      <span className="ml-auto flex items-center gap-2 rounded-[10px] border border-border/60 bg-background/60 py-1 pl-1 pr-2.5 shadow-2xs">
-        <span aria-hidden className="flex size-6 items-center justify-center rounded-[7px] brand-gradient gloss text-white">
-          <ViperIcon size={13} />
-        </span>
-        <span className="text-[12.5px] font-semibold tracking-tight">{isProEdition() ? "Viper Pro" : "Ask Viper"}</span>
+      <span className="ml-auto flex items-center pl-2 pr-1">
+        <ViperLogo size="xs" text={isProEdition() ? "Viper Pro" : "Ask Viper"} />
       </span>
     </div>
   );

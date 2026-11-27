@@ -57,6 +57,7 @@ export const en: Dictionary = {
     disclaimer: "Viper can make mistakes. Check important information.",
     steerPlaceholder: "Steer Viper while it works…",
     queuePlaceholder: "Write your next message, sent when Viper is done",
+    suggestions: ["Summarize this PDF into key points", "Make a sales chart from my Excel file", "Find the bug in this project and fix it", "Rewrite this email to be shorter and more polite", "Explain the code in src step by step", "Plan a 7-day study schedule for a new topic", "Compare these two images and list the differences", "Remind me about tomorrow morning's meeting"],
     steerSend: "Send guidance",
     queueSend: "Add to queue",
     queuedTitle: "Queue",
@@ -107,6 +108,9 @@ export const en: Dictionary = {
     deleteProjectTitle: "Delete project?",
     deleteProjectDesc: (name) => `The “${name}” folder is removed. Its chats stay and return to Recents.`,
     emptyProject: "Drag chats here",
+    collapse: "Collapse", expand: "Expand", projectPageChats: "Chats", projectPageEmpty: "No chats in this project yet. Start a new chat below or drag existing chats into the folder.", projectNewChat: "New chat in this project", projectPlaceholder: "Start a chat in this project", projectBack: "Back to chats",
+    sortRecent: "Recent", sortName: "Name",
+    projectsHomeSub: "Group related chats in one place.", projectsSearch: "Search projects", projectsHomeEmpty: "No projects yet. Create one to keep related chats together.", projectsNoMatch: "No project matches your search.", chatsCount: (count) => `${count} ${count === 1 ? "chat" : "chats"}`,
   },
   profile: {
     menu: "Account menu",

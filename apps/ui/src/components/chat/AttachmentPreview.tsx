@@ -47,15 +47,14 @@ function AttachmentThumbnail({ attachment, onOpen }: { readonly attachment: Atta
   );
 }
 
-/** Compact preview chip for an attached image, video, or document above the composer textarea. */
-export function AttachmentPreview({ attachment, onRemove }: { readonly attachment: AttachedImage; readonly onRemove: () => void }) {
+function AttachmentChip({ attachment, onRemove }: { readonly attachment: AttachedImage; readonly onRemove: () => void }) {
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
   const isVideo = Boolean(attachment.isVideo || attachment.mimeType.startsWith("video/"));
   const canLightbox = !isVideo && !attachment.isDocument;
 
   return (
     <>
-      <div className="mb-2 flex max-w-xs items-center gap-2 rounded-xl border border-border/80 bg-muted/60 p-1.5 pr-2.5">
+      <div className="flex max-w-xs items-center gap-2 rounded-xl border border-border/80 bg-muted/60 p-1.5 pr-2.5">
         <AttachmentThumbnail attachment={attachment} onOpen={canLightbox ? () => setLightboxOpen(true) : undefined} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-medium text-foreground">{attachment.name}</p>
@@ -75,5 +74,18 @@ export function AttachmentPreview({ attachment, onRemove }: { readonly attachmen
         />
       ) : null}
     </>
+  );
+}
+
+/** Preview chips for the attached images, videos and documents above the composer textarea (several allowed). */
+export function AttachmentPreview({ attachments, onRemove }: {
+  readonly attachments: readonly AttachedImage[]; readonly onRemove: (index: number) => void;
+}) {
+  return (
+    <div className="mb-2 flex flex-wrap gap-2">
+      {attachments.map((attachment, index) => (
+        <AttachmentChip key={`${index}-${attachment.previewUrl}`} attachment={attachment} onRemove={() => onRemove(index)} />
+      ))}
+    </div>
   );
 }

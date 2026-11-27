@@ -109,9 +109,13 @@ describe("Composer", () => {
     expect(await screen.findByText("photo.png")).toBeTruthy();
     expect(createUrlSpy).toHaveBeenCalledWith(imageFile);
 
-    fireEvent.click(screen.getByRole("button", { name: "Hapus lampiran" }));
+    // Attachments accumulate: the document and the photo are both listed.
+    expect(screen.getAllByRole("button", { name: "Hapus lampiran" })).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("button", { name: "Hapus lampiran" })[1]!);
     expect(screen.queryByText("photo.png")).toBeNull();
     expect(revokeUrlSpy).toHaveBeenCalledWith("blob:preview-1");
+    fireEvent.click(screen.getByRole("button", { name: "Hapus lampiran" }));
+    expect(screen.queryByText("notes.txt")).toBeNull();
 
     fireEvent.change(fileInput, { target: { files: [imageFile] } });
     expect(await screen.findByText("photo.png")).toBeTruthy();
@@ -127,6 +131,33 @@ describe("Composer", () => {
         image: { data: expect.stringMatching(/^data:image\/png;base64,/), mimeType: "image/png", name: "photo.png" },
       },
     });
+  });
+
+  it("sends several attached images in one message", async () => {
+    vi.spyOn(URL, "createObjectURL").mockImplementation((file) => `blob:${(file as File).name}`);
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+      const file = (init?.body as FormData | undefined)?.get?.("file") as File | null | undefined;
+      return new Response(JSON.stringify({ relativePath: `input/saved_${file?.name ?? "x"}` }), { status: 200 });
+    });
+
+    const driver = new FakeDriver();
+    mount(driver, <Composer />);
+    const fileInput = screen.getByLabelText("Pilih file media") as HTMLInputElement;
+    expect(fileInput.multiple).toBe(true);
+    fireEvent.change(fileInput, { target: { files: [new File(["a"], "a.png", { type: "image/png" }), new File(["b"], "b.png", { type: "image/png" })] } });
+    expect(await screen.findByText("a.png")).toBeTruthy();
+    expect(await screen.findByText("b.png")).toBeTruthy();
+
+    const box = screen.getByLabelText("Tanya Viper");
+    fireEvent.change(box, { target: { value: "Bandingkan" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+
+    await waitFor(() => expect(driver.sent).toHaveLength(1));
+    const options = driver.sent[0]!.options as { images?: { name?: string }[] };
+    expect(options.images?.map((item) => item.name)).toEqual(["a.png", "b.png"]);
+    expect(driver.sent[0]!.text).toContain("input/saved_a.png");
+    expect(driver.sent[0]!.text).toContain("input/saved_b.png");
   });
 
   it("exposes ApprovalModePicker outside and puts agent/sub-agent settings into gear menu and slash commands", async () => {

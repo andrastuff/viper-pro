@@ -32,8 +32,12 @@ export function readLocalIdeRefreshToken(): string {
 export async function readLocalOAuthClient() {
   const configured = process.env.VIPER_ANTIGRAVITY_BINARY?.trim();
   const local = process.env.LOCALAPPDATA;
+  const macApps = process.platform === "darwin"
+    ? ["Antigravity IDE", "Antigravity"].flatMap(name => ["/Applications", path.join(os.homedir(), "Applications")]
+      .map(dir => path.join(dir, `${name}.app`, "Contents", "Resources", "app", "out", "main.js")))
+    : [];
   const candidates = [configured, local ? path.join(local, "Programs", "antigravity", "resources", "bin", "language_server.exe") : undefined,
-    local ? path.join(local, "agy", "bin", "agy.exe") : undefined].filter((item): item is string => Boolean(item));
+    local ? path.join(local, "agy", "bin", "agy.exe") : undefined, ...macApps].filter((item): item is string => Boolean(item));
   for (const file of candidates) {
     if (!existsSync(file)) continue;
     const info = await stat(file);

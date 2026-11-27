@@ -8,6 +8,20 @@ export interface ProjectLabels {
   readonly moveTo: string;
   readonly removeFromProject: string;
   readonly emptyProject: string;
+  readonly collapse: string;
+  readonly expand: string;
+  readonly projectPageChats: string;
+  readonly projectPageEmpty: string;
+  readonly projectNewChat: string;
+  readonly projectPlaceholder: string;
+  readonly projectBack: string;
+  readonly projectsHomeSub: string;
+  readonly sortRecent: string;
+  readonly sortName: string;
+  readonly projectsSearch: string;
+  readonly projectsHomeEmpty: string;
+  readonly projectsNoMatch: string;
+  readonly chatsCount: (count: number) => string;
   readonly deleteProjectTitle: string;
   readonly deleteProjectDesc: (name: string) => string;
 }

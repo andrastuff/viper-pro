@@ -26,6 +26,9 @@ import { SkillsDialog } from "./SkillsDialog";
 import { SystemStatusDialog } from "./SystemStatusDialog";
 import { ContextReminderBanner } from "./ContextReminderBanner";
 import { ChatHeader } from "./ChatHeader";
+import { ProjectPage } from "./ProjectPage";
+import { ProjectsHome } from "./ProjectsHome";
+import { moveConversation, PROJECTS_HOME, setOpenProject, setPendingProject, takePendingProject, useOpenProjectId, useProjects } from "@/lib/projects";
 
 export interface ChatScreenProps {
   /** `page` = full page (/chat), `embed` = narrow panel inside another app (/embed). */
@@ -60,7 +63,7 @@ function useSuggestion(compact = false) {
 function Dock({ compact }: { readonly compact: boolean }) {
   return (
     <div className={cn("mx-auto flex w-full shrink-0 flex-col gap-2", compact
-      ? "px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "max-w-3xl px-6 pb-5")}>
+      ? "px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "max-w-4xl px-5 pb-5")}>
       <ChatErrorBanner />
       <ContextReminderBanner />
       <ApprovalCard />
@@ -180,8 +183,20 @@ function PageLayout() {
   const isMobile = () => !isDesktop();
 
   useChatKeyboardShortcuts(state.status, driver, openSearch);
+  const projects = useProjects();
+  const openId = useOpenProjectId();
+  const projectsHome = openId === PROJECTS_HOME;
+  const openProject = projects.find((project) => project.id === openId) ?? null;
+
+  // A chat started from a project page is filed into that project as soon as it has an id.
+  React.useEffect(() => {
+    if (!state.conversationId) return;
+    const pending = takePendingProject();
+    if (pending) moveConversation(state.conversationId, pending);
+  }, [state.conversationId]);
 
   const newChat = () => {
+    setOpenProject(null);
     try { localStorage.removeItem("viper:last_conversation_id"); } catch {}
     driver.reset();
     router.push("/chat");
@@ -189,6 +204,8 @@ function PageLayout() {
   };
   usePageSlashEvents(newChat, setSkillsOpen, setStatusOpen);
   const select = (id: string) => {
+    setPendingProject(null);
+    setOpenProject(null);
     router.push(`/chat/${encodeURIComponent(id)}`); // OpenFromUrl opens it (once)
     if (isMobile()) setSidebarOpen(false);
   };
@@ -208,8 +225,17 @@ function PageLayout() {
           artifactsOpen={artifactsOpen} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)} />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <div className="flex flex-1 flex-col min-w-0">
-            <Thread onSuggestion={onSuggestion} />
-            <Dock compact={false} />
+            {projectsHome ? (
+              <ProjectsHome />
+            ) : openProject ? (
+              <ProjectPage project={openProject} onSelect={select}
+                onNewChat={() => { const id = openProject.id; newChat(); setPendingProject(id); }} />
+            ) : (
+              <>
+                <Thread onSuggestion={onSuggestion} />
+                <Dock compact={false} />
+              </>
+            )}
           </div>
           <ArtifactPanel open={artifactsOpen} onClose={() => setArtifactsOpen(false)} />
         </div>

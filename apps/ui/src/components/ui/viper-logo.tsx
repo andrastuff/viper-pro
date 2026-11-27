@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
-export type ViperLogoSize = "sm" | "md" | "lg";
+export type ViperLogoSize = "xs" | "sm" | "md" | "lg";
 
 export interface ViperLogoProps {
   /** Optional target path. When undefined or omitted, renders as a non-interactive element to prevent accidental navigation. */
@@ -20,6 +20,7 @@ export interface ViperLogoProps {
 }
 
 const SIZE_STYLES: Record<ViperLogoSize, { img: string; gap: string }> = {
+  xs: { img: "h-3", gap: "gap-2" },
   sm: { img: "h-4", gap: "gap-2" },
   md: { img: "h-5", gap: "gap-2.5" },
   lg: { img: "h-7", gap: "gap-3" },

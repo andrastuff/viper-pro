@@ -19,16 +19,17 @@ export interface AttachedImage {
   readonly isDocument?: boolean;
 }
 
-function extractPastedMedia(event: React.ClipboardEvent): File | null {
+function extractPastedMedia(event: React.ClipboardEvent): File[] {
   const items = event.clipboardData?.items;
-  if (!items) return null;
+  if (!items) return [];
+  const files: File[] = [];
   for (let i = 0; i < items.length; i++) {
     if (items[i].kind === "file") {
       const file = items[i].getAsFile();
-      if (file) return file;
+      if (file) files.push(file);
     }
   }
-  return null;
+  return files;
 }
 
 function extractVideoThumbnail(file: File): Promise<string> {
@@ -182,62 +183,87 @@ export async function prepareAttachment(attachment: AttachedImage) {
   return { payload, note };
 }
 
+export const MAX_ATTACHMENTS = 10;
+
 function useAttachmentState() {
-  const [attachment, setAttachment] = React.useState<AttachedImage | null>(null);
+  const [attachments, setAttachments] = React.useState<readonly AttachedImage[]>([]);
   const [error, setError] = React.useState<string | null>(null);
-  const previewUrlRef = React.useRef<string | null>(null);
-  const selectionSeqRef = React.useRef(0);
+  const urlsRef = React.useRef<Set<string>>(new Set());
+  const countRef = React.useRef(0);
+  const generationRef = React.useRef(0);
 
-  const replaceAttachment = React.useCallback((next: AttachedImage | null) => {
-    const prev = previewUrlRef.current;
-    if (prev && prev !== next?.previewUrl) URL.revokeObjectURL(prev);
-    previewUrlRef.current = next?.previewUrl ?? null;
-    setAttachment(next);
+  const track = (items: readonly AttachedImage[]) => {
+    countRef.current = items.length;
+    return items;
+  };
+
+  React.useEffect(() => {
+    const urls = urlsRef.current;
+    return () => { urls.forEach((url) => URL.revokeObjectURL(url)); urls.clear(); };
   }, []);
 
-  React.useEffect(() => () => {
-    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+  const loadFiles = React.useCallback((files: readonly File[]) => {
+    const accepted: { file: File; kind: { isVideo: boolean; isDocument: boolean } }[] = [];
+    let problem: string | null = null;
+    for (const file of files) {
+      const check = validateMediaFile(file);
+      if ("error" in check) problem = check.error;
+      else accepted.push({ file, kind: check });
+    }
+    const room = Math.max(0, MAX_ATTACHMENTS - countRef.current);
+    if (accepted.length > room) problem = `Maksimal ${MAX_ATTACHMENTS} lampiran sekali kirim.`;
+    setError(problem);
+    const batch = accepted.slice(0, room);
+    countRef.current += batch.length;
+    const generation = generationRef.current;
+    for (const { file, kind } of batch) {
+      void buildAttachment(file, kind).then((next) => {
+        if (generation !== generationRef.current) { URL.revokeObjectURL(next.previewUrl); return; }
+        urlsRef.current.add(next.previewUrl);
+        setAttachments((prev) => track([...prev, next]));
+      }).catch(() => {
+        countRef.current = Math.max(0, countRef.current - 1);
+        setError("Gagal memproses file lampiran.");
+      });
+    }
   }, []);
 
-  const loadFile = React.useCallback((file: File) => {
-    const check = validateMediaFile(file);
-    if ("error" in check) { setError(check.error); return; }
+  const removeAt = React.useCallback((index: number) => {
     setError(null);
-    const seq = ++selectionSeqRef.current;
-    void buildAttachment(file, check).then((next) => {
-      if (seq !== selectionSeqRef.current) { URL.revokeObjectURL(next.previewUrl); return; }
-      replaceAttachment(next);
-    }).catch(() => {
-      if (seq === selectionSeqRef.current) setError("Gagal memproses file lampiran.");
+    setAttachments((prev) => {
+      const gone = prev[index];
+      if (gone) { URL.revokeObjectURL(gone.previewUrl); urlsRef.current.delete(gone.previewUrl); }
+      return track(prev.filter((_, i) => i !== index));
     });
-  }, [replaceAttachment]);
+  }, []);
 
-  const clearAttachment = React.useCallback(() => {
-    selectionSeqRef.current += 1;
+  /** Empties the draft without revoking previews: sent messages still use them while they upload. */
+  const clearAll = React.useCallback(() => {
+    generationRef.current += 1;
     setError(null);
-    replaceAttachment(null);
-  }, [replaceAttachment]);
+    setAttachments(track([]));
+  }, []);
 
-  return { attachment, error, loadFile, clearAttachment };
+  return { attachments, error, loadFiles, removeAt, clearAll };
 }
 
 export function useImageAttachment(disabled = false) {
-  const { attachment, error, loadFile, clearAttachment } = useAttachmentState();
+  const { attachments, error, loadFiles, removeAt, clearAll } = useAttachmentState();
   const [isDragging, setIsDragging] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const handlePaste = React.useCallback((event: React.ClipboardEvent) => {
     if (disabled) return;
-    const file = extractPastedMedia(event);
-    if (file) loadFile(file);
-  }, [disabled, loadFile]);
+    const files = extractPastedMedia(event);
+    if (files.length > 0) loadFiles(files);
+  }, [disabled, loadFiles]);
 
   const handleDrop = React.useCallback((event: React.DragEvent) => {
     event.preventDefault();
     setIsDragging(false);
-    const file = disabled ? undefined : event.dataTransfer?.files?.[0];
-    if (file) loadFile(file);
-  }, [disabled, loadFile]);
+    const files = disabled ? [] : Array.from(event.dataTransfer?.files ?? []);
+    if (files.length > 0) loadFiles(files);
+  }, [disabled, loadFiles]);
 
   const handleDragOver = React.useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -249,23 +275,29 @@ export function useImageAttachment(disabled = false) {
     setIsDragging(false);
   }, []);
 
-  const removeAttachment = React.useCallback(() => {
-    clearAttachment();
+  const removeAttachment = React.useCallback((index: number) => {
+    removeAt(index);
     if (fileInputRef.current) fileInputRef.current.value = "";
-  }, [clearAttachment]);
+  }, [removeAt]);
+
+  const clearAttachments = React.useCallback(() => {
+    clearAll();
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }, [clearAll]);
 
   const openFilePicker = React.useCallback(() => {
     if (!disabled) fileInputRef.current?.click();
   }, [disabled]);
 
   const onFileInputChange = React.useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) loadFile(file);
-  }, [loadFile]);
+    const files = Array.from(e.target.files ?? []);
+    if (files.length > 0) loadFiles(files);
+    e.target.value = "";
+  }, [loadFiles]);
 
   return {
-    attachment, error, isDragging, fileInputRef,
+    attachments, error, isDragging, fileInputRef,
     handlePaste, handleDrop, handleDragOver, handleDragLeave,
-    removeAttachment, openFilePicker, onFileInputChange,
+    removeAttachment, clearAttachments, openFilePicker, onFileInputChange,
   };
 }

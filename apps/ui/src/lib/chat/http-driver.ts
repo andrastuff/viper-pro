@@ -68,11 +68,11 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   async send(text: string, options: SendOptions = {}): Promise<void> {
     this.lastOptions = options;
-    if (BUSY_STATUSES.includes(this.getState().status) || (text.trim() === "" && !options.image)) return;
+    if (BUSY_STATUSES.includes(this.getState().status) || (text.trim() === "" && !options.image && !options.images?.length)) return;
     this.cancelRecovery();
     this.autoResumedKey = null;
     this.set({ error: null, status: "running", connection: "online" });
-    this.appendUser(text, options.image);
+    this.appendUser(text, options.image, options.images);
     try {
       await this.startRun(text, options);
     } catch (error) {
@@ -236,13 +236,14 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.history.remember(conversationId, text, Date.now(), existing === null);
     const accepted = await withReconnect(() => this.api.startRun(conversationId, text, key, this.getContext(),
       { ...(options.effort ? { effort: options.effort } : {}), ...(options.delegation ? { delegation: options.delegation } : {}), clientTools: this.clientTools?.names ?? [],
-        ...(options.image ? { image: options.image } : {}) }), on);
+        ...(options.image ? { image: options.image } : {}), ...(options.images ? { images: options.images } : {}) }), on);
     this.beginAssistant();
     this.follow(accepted.runId, accepted.revision);
   }
 
-  private appendUser(text: string, image?: { data: string; mimeType: string; name?: string }): void {
-    this.appendMessage({ id: `local-${this.newId()}`, role: "user", text, streaming: false, tools: [], createdAt: Date.now(), ...(image ? { image } : {}) });
+  private appendUser(text: string, image?: { data: string; mimeType: string; name?: string }, images?: readonly { data: string; mimeType: string; name?: string }[]): void {
+    const first = image ?? images?.[0];
+    this.appendMessage({ id: `local-${this.newId()}`, role: "user", text, streaming: false, tools: [], createdAt: Date.now(), ...(first ? { image: first } : {}), ...(images && images.length > 1 ? { images } : {}) });
   }
 
   /** Steering accepted shows as "sent" until the run reads it (AssistantStream.userTurn); refused = false (queue it). */

@@ -103,7 +103,7 @@ function DropdownPanel({
       </div>
 
       <div className="divide-y divide-border/40 py-1">
-        {catalog.providers.map((provider) => (
+        {catalog.providers.filter((provider) => provider.enabled || provider.id === catalog.current.provider).map((provider) => (
           <ProviderSection
             key={provider.id}
             provider={provider}

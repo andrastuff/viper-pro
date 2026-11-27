@@ -6,6 +6,7 @@ import {
   buildHandoffSummary,
   clearPendingHandoff,
   setPendingHandoff,
+  handoffConversationTitle,
   splitHandoffMessage,
 } from "@/lib/chat/context-handoff";
 import { EMPTY_CHAT, type ChatDriver, type ChatMessage, type ChatState, type ConversationSummary, type SendOptions } from "@/lib/chat/types";
@@ -209,5 +210,15 @@ describe("UserMessage handoff presentation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Tutup/i }));
     expect(screen.queryByText(/Sesi sebelumnya: conv-42/)).toBeNull();
+  });
+
+  it("derives clean conversation titles without [KONTEKS LANJUTAN] for new and legacy truncated titles", () => {
+    expect(handoffConversationTitle("[KONTEKS LANJUTAN]\nSesi sebelumnya: c1\n[/KONTEKS LANJUTAN]\n\nPerbaiki sidebar")).toBe("Perbaiki sidebar");
+    expect(handoffConversationTitle(
+      "[KONTEKS LANJUTAN]\nSesi sebelumnya: c1\nPermintaan terakhir pengguna:\n- Audit infinite reload\n[/KONTEKS LANJUTAN]\n\nLanjutkan pekerjaan/pembahasan terakhir berdasarkan konteks di atas.",
+    )).toBe("Audit infinite reload");
+    expect(handoffConversationTitle("[KONTEKS LANJUTAN] Sesi sebelumnya: conv-123")).toBe("Lanjutan percakapan");
+    expect(handoffConversationTitle("[KONTEKS LANJUTAN] Sumber sesi: conv-123")).toBe("Lanjutan percakapan");
+    expect(handoffConversationTitle("Judul biasa")).toBe("Judul biasa");
   });
 });

@@ -199,8 +199,10 @@ export function splitToNewChat(input: {
   }
 }
 
+const DEFAULT_HANDOFF_BODY = "Lanjutkan pekerjaan/pembahasan terakhir berdasarkan konteks di atas.";
+
 export function mergeHandoffPrompt(handoff: PendingHandoff, userText: string): string {
-  const body = userText.trim() || "Lanjutkan pekerjaan/pembahasan terakhir berdasarkan konteks di atas.";
+  const body = userText.trim() || DEFAULT_HANDOFF_BODY;
   return `[KONTEKS LANJUTAN]\n${handoff.summary.trim()}\n[/KONTEKS LANJUTAN]\n\n${body}`;
 }
 
@@ -214,4 +216,33 @@ export function splitHandoffMessage(rawText: string): { readonly handoff: string
     handoff: match[1]?.trim() || null,
     body: (match[2] ?? "").trim(),
   };
+}
+
+/** Derives a clean conversation title from a prompt or stored title, stripping any [KONTEKS LANJUTAN] wrapper. */
+export function handoffConversationTitle(rawText: string): string {
+  const trimmed = rawText.trim();
+  if (!/^\[KONTEKS LANJUTAN\]/i.test(trimmed)) return rawText;
+  const { handoff, body } = splitHandoffMessage(trimmed);
+  if (handoff !== null) {
+    if (body && body !== DEFAULT_HANDOFF_BODY) return body;
+    const topic = extractHandoffTopic(handoff);
+    return topic || "Lanjutan percakapan";
+  }
+  const stripped = trimmed.replace(/^\[KONTEKS LANJUTAN\]\s*/i, "").trim();
+  if (!stripped || /^(?:Sesi sebelumnya|Sumber sesi|Ringkasan sesi sebelumnya)\b/i.test(stripped)) {
+    return "Lanjutan percakapan";
+  }
+  return stripped;
+}
+
+function extractHandoffTopic(handoff: string): string {
+  const lines = handoff.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const finalTopic = lines.find((line) => /^Topik final:/i.test(line));
+  if (finalTopic) return finalTopic.replace(/^Topik final:\s*/i, "").trim();
+  const reqIdx = lines.findIndex((line) => /^Permintaan terakhir pengguna:/i.test(line));
+  if (reqIdx >= 0) {
+    const bullet = lines.slice(reqIdx + 1).find((line) => line.startsWith("- "));
+    if (bullet) return bullet.slice(2).trim();
+  }
+  return "";
 }

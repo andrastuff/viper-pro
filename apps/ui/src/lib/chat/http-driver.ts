@@ -1,5 +1,6 @@
 import { isViperApiError, type EventStreamItem, type ViperClient } from "@/lib/viper/client";
 import type { ApprovalView, ConversationSnapshot, DurableEvent, RunSnapshot } from "@/lib/viper/types";
+import { handoffConversationTitle } from "./context-handoff";
 import { approvalFrom, chatError, endError, isTerminalStatus, messagesFromHistory, resolveStreamDelay, TerminalAnswer } from "./http-mapping";
 import type { HttpDriverOptions } from "./http-driver-options";
 import { ClientToolRunner, withClientActivity } from "./client-tool-runner";
@@ -142,7 +143,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.replace({ ...EMPTY_CHAT, conversationId, queued: this.queue.load(conversationId) });
     try {
       const snapshot = await this.api.conversation(conversationId);
-      this.history.remember(conversationId, snapshot.title ?? "Percakapan", snapshot.updatedAt);
+      this.history.remember(conversationId, handoffConversationTitle(snapshot.title ?? "Percakapan"), snapshot.updatedAt);
       const messages = messagesFromHistory(snapshot.messages);
       // The active run's own steps are replayed from its events (with timings), so they are not shown twice.
       this.set({ messages: snapshot.activeRun ? beforeActiveTurn(messages, snapshot.activeRun.firstMessageId) : messages });
@@ -236,10 +237,11 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   /** Rides out a backend restart/outage: retries keep one idempotency key, so a run is never started twice. */
   private async startRun(text: string, options: SendOptions): Promise<void> {
     const existing = this.getState().conversationId; const key = `run-${this.newId()}`; const on = this.connectionHook;
-    const conversationId = existing ?? (await withReconnect(() => this.api.createConversation(text), on)).conversationId;
+    const title = handoffConversationTitle(text);
+    const conversationId = existing ?? (await withReconnect(() => this.api.createConversation(title), on)).conversationId;
     this.set({ conversationId });
     this.queue.adopt(conversationId);
-    this.history.remember(conversationId, text, Date.now(), existing === null);
+    this.history.remember(conversationId, title, Date.now(), existing === null);
     const accepted = await withReconnect(() => this.api.startRun(conversationId, text, key, this.getContext(),
       { ...(options.effort ? { effort: options.effort } : {}), ...(options.delegation ? { delegation: options.delegation } : {}), clientTools: this.clientTools?.names ?? [],
         ...(options.image ? { image: options.image } : {}) }), on);

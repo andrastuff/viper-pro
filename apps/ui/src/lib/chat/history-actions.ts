@@ -1,4 +1,5 @@
 import { isViperApiError, type ViperClient } from "@/lib/viper/client";
+import { handoffConversationTitle } from "./context-handoff";
 import { chatError } from "./http-mapping";
 import type { ChatError, ConversationSummary } from "./types";
 
@@ -45,7 +46,7 @@ export async function deleteAllOnHost(api: ViperClient): Promise<{ deleted: stri
 export async function listOnHost(api: ViperClient, fallback: () => ConversationSummary[]): Promise<readonly ConversationSummary[]> {
   try {
     const page = await api.conversations();
-    return page.items.map((item) => ({ id: item.conversationId, title: item.title ?? "Percakapan", updatedAt: item.updatedAt }));
+    return page.items.map((item) => ({ id: item.conversationId, title: handoffConversationTitle(item.title ?? "Percakapan"), updatedAt: item.updatedAt }));
   } catch (error) {
     if (isViperApiError(error) && error.status === 401) throw error;
     return fallback().sort((a, b) => b.updatedAt - a.updatedAt);

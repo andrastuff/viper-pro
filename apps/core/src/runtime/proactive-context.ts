@@ -1,5 +1,6 @@
 import type { TrustedScope } from "viper-engine";
 import { pitfallCandidates, reliability, type LedgerRow } from "../learning/candidates.js";
+import { behaviorHintLine, type BehaviorReport } from "../learning/behavior.js";
 import type { ProjectMemoryStore } from "../memory/store.js";
 import type { ProcedureBank } from "../procedures/bank.js";
 import { searchRelevantSkills } from "../skills/search.js";
@@ -13,6 +14,7 @@ export interface ProactiveSources {
   readonly listSkills?: () => Promise<readonly SkillSummary[]>;
   readonly readLedger?: (days: number) => Promise<LedgerRow[]>;
   readonly readCodeMap?: () => string | undefined;
+  readonly readBehavior?: () => Promise<BehaviorReport>;
 }
 
 interface HistoryTextMessage {
@@ -82,6 +84,20 @@ function settled<T>(promise: Promise<T>): Promise<T | []> {
   return promise.catch(() => [] as unknown as T);
 }
 
+const PREFERENCE_QUERY = /\b(preferensi|kebiasaan|behavior|ingat|pelajari|memori|memory)\b/i;
+
+/**
+ * The preference hint appears only on the first user message of a chat or when the user talks about preferences,
+ * so it does not repeat every turn; the report itself is cached for 30 minutes per user.
+ */
+async function behaviorLines(readBehavior: NonNullable<ProactiveSources["readBehavior"]>, history: readonly HistoryTextMessage[],
+  query: string): Promise<string[]> {
+  const firstTurn = history.filter(message => message.role === "user").length <= 1;
+  if (!firstTurn && !PREFERENCE_QUERY.test(query)) return [];
+  const line = behaviorHintLine(await readBehavior());
+  return line ? [line] : [];
+}
+
 function codeMapLines(readCodeMap: ProactiveSources["readCodeMap"], query: string): string[] {
   const line = readCodeMap && CODE_QUERY.test(query) ? readCodeMap() : undefined;
   return line ? [line] : [];
@@ -98,14 +114,15 @@ export async function buildProactiveContext(
 ): Promise<string | undefined> {
   const query = extractPromptQuery(history);
   if (!query) return undefined;
-  const [tasks, memories, procs, skills, ledger] = await Promise.all([
+  const [tasks, memories, procs, skills, ledger, behavior] = await Promise.all([
     sources.progress ? settled(taskLines(sources.progress)) : Promise.resolve([]),
     sources.memory ? settled(memoryLines(sources.memory, query)) : Promise.resolve([]),
     sources.procedures ? settled(procedureLines(sources.procedures, scope, query)) : Promise.resolve([]),
     sources.listSkills ? settled(skillLines(sources.listSkills, query)) : Promise.resolve([]),
     sources.readLedger ? settled(ledgerLines(sources.readLedger)) : Promise.resolve([]),
+    sources.readBehavior ? settled(behaviorLines(sources.readBehavior, history, query)) : Promise.resolve([]),
   ]);
-  const lines = [...tasks, ...memories, ...procs, ...skills, ...ledger, ...codeMapLines(sources.readCodeMap, query)];
+  const lines = [...tasks, ...memories, ...procs, ...skills, ...ledger, ...behavior, ...codeMapLines(sources.readCodeMap, query)];
   if (!lines.length) return undefined;
   const header = "KONTEKS PROAKTIF (catatan workspace — verifikasi ulang sebelum bertindak):";
   const body = `${header}\n${lines.join("\n")}`;

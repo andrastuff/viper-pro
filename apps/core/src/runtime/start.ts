@@ -46,6 +46,7 @@ import { createScheduleNotifier } from "../channels/notify.js";
 import { createAntigravityService } from "../models/antigravity/service.js";
 import { registerAntigravityRoutes } from "../models/antigravity/routes.js";
 import { buildProactiveContext, recordRecoveredPitfall } from "./proactive-context.js";
+import { cachedBehaviorReport } from "../learning/behavior-source.js";
 import { wrapSmartModel, type SmartGatewayHooks } from "./smart-gateway.js";
 import { readLedger } from "../learning/ledger.js";
 import { ProjectMemoryStore } from "../memory/store.js";
@@ -123,7 +124,8 @@ function createProactiveHelpers(
     const memory = userMemory ? new ProjectMemoryStore(pool, ctx.workspace.id) : undefined;
     return buildProactiveContext({ progress: ctx.progress, ...(memory ? { memory } : {}), ...(procedures ? { procedures } : {}),
       listSkills: () => ctx.skills.listSkills(), readLedger: days => readLedger(pool, scope, days),
-      readCodeMap: () => peekActiveRepoMapSummary(ctx.workspaceRoot) }, scope, history);
+      readCodeMap: () => peekActiveRepoMapSummary(ctx.workspaceRoot),
+      ...(userMemory ? { readBehavior: () => cachedBehaviorReport(pool, scope) } : {}) }, scope, history);
   };
   const onPitfallRecovered: SmartGatewayHooks["onPitfallRecovered"] = async (scope, pitfall) => {
     if (!userMemory) return;

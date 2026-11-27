@@ -226,11 +226,11 @@ export function handoffConversationTitle(rawText: string): string {
   if (handoff !== null) {
     if (body && body !== DEFAULT_HANDOFF_BODY) return body;
     const topic = extractHandoffTopic(handoff);
-    return topic || "Lanjutan percakapan";
+    return topic || "Percakapan";
   }
   const stripped = trimmed.replace(/^\[KONTEKS LANJUTAN\]\s*/i, "").trim();
   if (!stripped || /^(?:Sesi sebelumnya|Sumber sesi|Ringkasan sesi sebelumnya)\b/i.test(stripped)) {
-    return "Lanjutan percakapan";
+    return "Percakapan";
   }
   return stripped;
 }

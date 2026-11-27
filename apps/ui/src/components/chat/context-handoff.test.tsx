@@ -217,8 +217,8 @@ describe("UserMessage handoff presentation", () => {
     expect(handoffConversationTitle(
       "[KONTEKS LANJUTAN]\nSesi sebelumnya: c1\nPermintaan terakhir pengguna:\n- Audit infinite reload\n[/KONTEKS LANJUTAN]\n\nLanjutkan pekerjaan/pembahasan terakhir berdasarkan konteks di atas.",
     )).toBe("Audit infinite reload");
-    expect(handoffConversationTitle("[KONTEKS LANJUTAN] Sesi sebelumnya: conv-123")).toBe("Lanjutan percakapan");
-    expect(handoffConversationTitle("[KONTEKS LANJUTAN] Sumber sesi: conv-123")).toBe("Lanjutan percakapan");
+    expect(handoffConversationTitle("[KONTEKS LANJUTAN] Sesi sebelumnya: conv-123")).toBe("Percakapan");
+    expect(handoffConversationTitle("[KONTEKS LANJUTAN] Sumber sesi: conv-123")).toBe("Percakapan");
     expect(handoffConversationTitle("Judul biasa")).toBe("Judul biasa");
   });
 });

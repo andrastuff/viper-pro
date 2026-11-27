@@ -21,6 +21,7 @@ type ActiveRun = NonNullable<ConversationSnapshot["activeRun"]>;
 export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private run: { id: string; revision: number; cursor: string | undefined; lastSequence: number } | null = null;
   private watcher: AbortController | null = null;
+  private openGeneration = 0;
   private recoveryWatcher: AbortController | null = null;
   private autoResumedKey: string | null = null;
   private readonly readyPollMs: number;
@@ -140,9 +141,11 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   async open(conversationId: string): Promise<void> {
     this.detach();
+    const generation = this.openGeneration;
     this.replace({ ...EMPTY_CHAT, conversationId, queued: this.queue.load(conversationId) });
     try {
       const snapshot = await this.api.conversation(conversationId);
+      if (generation !== this.openGeneration) return;
       this.history.remember(conversationId, handoffConversationTitle(snapshot.title ?? "Percakapan"), snapshot.updatedAt);
       const messages = messagesFromHistory(snapshot.messages);
       // The active run's own steps are replayed from its events (with timings), so they are not shown twice.
@@ -150,6 +153,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
       this.seenMessages = snapshot.activeRun ? undefined : snapshot.messages.length;
       if (snapshot.activeRun) this.attach(snapshot.activeRun);
     } catch (error) {
+      if (generation !== this.openGeneration) return;
       this.set({ error: chatError(error) });
     }
     this.ensureIdleWatch();
@@ -426,6 +430,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     setTimeout(() => void this.send(text, this.lastOptions), 0);
   }
   private detach(): void {
+    this.openGeneration += 1;
     this.cancelRecovery();
     this.idleWatcher?.abort(); this.idleWatcher = null; this.seenMessages = undefined; this.followupsSupported = true;
     this.typewriter.cancel(); this.live.reset(); this.watcher?.abort();

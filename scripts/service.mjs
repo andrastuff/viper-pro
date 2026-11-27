@@ -14,6 +14,7 @@ import { databaseDriver, migrateDatabase, requireDatabaseDriver } from "./lib/da
 import { WINDOWS, alive, commandLine, inContainer, listeners, sleep, stopTree } from "./lib/service-process.mjs";
 import { PRODUCTION_PROCESS, ensureBuild, productionCommand } from "./lib/production.mjs";
 import { appMatches } from "./lib/process-match.mjs";
+import { devCommand } from "./lib/dev-command.mjs";
 import { requestRestart, runningSupervisor } from "./lib/supervisor-control.mjs";
 import { listModelsCli, setModelCli, showModelStatus } from "./lib/model-cli.mjs";
 
@@ -146,21 +147,13 @@ async function stop(plan) {
   }
 }
 
-/** Same commands as each app's `npm run dev`, without the npm/cmd wrappers (fewer processes, no shell). */
-function devCommand(app) {
-  const cwd = path.join(ROOT, "apps", app);
-  const args = app === "core" ? ["--env-file-if-exists=../../.env", "--import", "tsx", path.join(cwd, "src", "main.ts")]
-    : [path.join(cwd, "scripts", "next.mjs"), "dev"];
-  return { cmd: process.execPath, args, cwd, env };
-}
-
 /**
  * Dev servers or the production build (`npm start` mode, scripts/lib/production.mjs), detached so they outlive a
  * restart worker. On Windows through hidden-console.mjs: a detached process has no console, and every console program
  * below it would otherwise open its own visible window (and write there instead of the log).
  */
 function spawnApp(app, production, out) {
-  const spec = production ? productionCommand(app, env) : devCommand(app);
+  const spec = production ? productionCommand(app, env) : devCommand(app, env);
   const options = { cwd: spec.cwd, env: spec.env, detached: true, windowsHide: true, stdio: ["ignore", out, out] };
   if (!WINDOWS) return spawn(spec.cmd, spec.args, options);
   return spawn(process.execPath, [path.join(ROOT, "scripts", "lib", "hidden-console.mjs"), spec.cmd, ...spec.args], options);
@@ -249,7 +242,7 @@ async function worker() {
     if (!dryRun) verifyRestarted(before);
     log(`restart ${target}: done`);
   } catch (error) {
-    log(`restart ${target}: failed (${error.message}); Viper Pro is not running. Fix the cause, then run "viper start".`);
+    log(`restart ${target}: failed (${error.message}); run "viper status" to check the services.`);
     throw error;
   } finally {
     if (!dryRun) fs.rmSync(RESTART_MARKER, { force: true }); // a failed restart must not hide a later real crash

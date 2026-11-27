@@ -3,6 +3,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { inContainer, parseLsof, parseNetstat, parseSs } from "./lib/service-process.mjs";
 import { appMatches } from "./lib/process-match.mjs";
+import { devCommand } from "./lib/dev-command.mjs";
+import { ROOT as repoRoot } from "./lib/launch.mjs";
+
+test("development launcher and restart use verifiable app entry points", () => {
+  for (const app of ["core", "ui"]) {
+    const spec = devCommand(app);
+    const commandLine = [spec.cmd, ...spec.args].map((arg) => `"${arg}"`).join(" ");
+    assert.equal(appMatches(repoRoot, app, commandLine), true);
+  }
+  assert.equal(appMatches(repoRoot, "core", "node --env-file-if-exists=../../.env --import tsx src/main.ts"), false);
+});
 
 test("parseNetstat finds LISTENING pids on the exact port (IPv4 and IPv6), ignores other ports and states", () => {
   const text = [

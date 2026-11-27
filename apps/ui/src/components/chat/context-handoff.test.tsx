@@ -112,12 +112,39 @@ describe("ContextWindowBadge & ContextReminderBanner", () => {
     expect(onNewChat).toHaveBeenCalledTimes(1);
   });
 
-  it("allows dismissing the reminder banner for the current conversation", () => {
+  it("allows dismissing the reminder banner for the current conversation and persists across remount", () => {
+    window.localStorage.clear();
     const driver = new FakeDriver();
     driver.setState({ conversationId: "conv-d1", messages: [makeMsg("m1", "user", "y".repeat(820_000))] });
-    mount(driver, <ContextReminderBanner />);
+    const view = mount(driver, <ContextReminderBanner />);
     fireEvent.click(screen.getByRole("button", { name: "Tutup pengingat konteks" }));
     expect(screen.queryByRole("status")).toBeNull();
+
+    view.unmount();
+    mount(driver, <ContextReminderBanner />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("auto-dismisses the reminder banner after 25 seconds and stays hidden on remount", () => {
+    window.localStorage.clear();
+    vi.useFakeTimers();
+    try {
+      const driver = new FakeDriver();
+      driver.setState({ conversationId: "conv-auto-hide", messages: [makeMsg("m1", "user", "z".repeat(820_000))] });
+      const view = mount(driver, <ContextReminderBanner />);
+      expect(screen.getByRole("status")).toBeTruthy();
+
+      act(() => {
+        vi.advanceTimersByTime(25_000);
+      });
+      expect(screen.queryByRole("status")).toBeNull();
+
+      view.unmount();
+      mount(driver, <ContextReminderBanner />);
+      expect(screen.queryByRole("status")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("opens interactive popover when header ContextWindowBadge is clicked", () => {

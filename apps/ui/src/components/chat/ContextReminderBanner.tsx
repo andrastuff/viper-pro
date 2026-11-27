@@ -12,16 +12,51 @@ import {
 } from "@/lib/chat/context-handoff";
 import { cn } from "@/lib/utils";
 
+const DISMISSED_STORAGE_KEY = "viper:context-reminder-dismissed";
+const AUTO_DISMISS_MS = 25_000;
+
+function readDismissedKeys(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(DISMISSED_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.filter((x): x is string => typeof x === "string")) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function persistDismissedKey(key: string): void {
+  try {
+    const next = [...readDismissedKeys()].filter((k) => k !== key);
+    next.push(key);
+    window.localStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify(next.slice(-100)));
+  } catch {
+    // Ignore storage quota / SSR errors
+  }
+}
+
 /**
  * Dismissible, actionable reminder banner above Composer when context approaches/exceeds model window.
+ * Auto-dismisses after 25s and persists dismissal per conversation across page refreshes.
  * Also handles `/split` / `/handoff` / `/compact` events anywhere in chat or embed mode.
  */
 export function ContextReminderBanner() {
   const { state } = useChat();
   const { catalog } = useModelConfig();
   const handoff = usePendingHandoff();
-  const [dismissedFor, setDismissedFor] = React.useState<string | null>(null);
+  const [dismissedKeys, setDismissedKeys] = React.useState<Set<string>>(() => readDismissedKeys());
   const convKey = state.conversationId ?? "__draft__";
+
+  const dismiss = React.useCallback((key: string) => {
+    persistDismissedKey(key);
+    setDismissedKeys((prev) => {
+      if (prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+  }, []);
 
   const stateRef = React.useRef({ conversationId: state.conversationId, messages: state.messages });
   React.useEffect(() => {
@@ -37,9 +72,18 @@ export function ContextReminderBanner() {
     return () => window.removeEventListener("viper:split-chat", onSplit);
   }, []);
 
-  if (state.messages.length === 0 || handoff !== null || dismissedFor === convKey) return null;
-  const usage = computeContextUsage(state.messages, catalog.current.provider, catalog.current.model, catalog);
-  if (usage.pct < 80) return null;
+  const usage = state.messages.length > 0
+    ? computeContextUsage(state.messages, catalog.current.provider, catalog.current.model, catalog)
+    : null;
+  const visible = state.messages.length > 0 && handoff === null && !dismissedKeys.has(convKey) && usage !== null && usage.pct >= 80;
+
+  React.useEffect(() => {
+    if (!visible) return;
+    const timer = window.setTimeout(() => dismiss(convKey), AUTO_DISMISS_MS);
+    return () => window.clearTimeout(timer);
+  }, [visible, convKey, dismiss]);
+
+  if (!visible || !usage) return null;
 
   return (
     <BannerCard
@@ -48,7 +92,7 @@ export function ContextReminderBanner() {
       critical={usage.usedTokens >= usage.windowTokens}
       onSplit={() => splitToNewChat({ conversationId: state.conversationId, messages: state.messages })}
       onNewBlank={() => window.dispatchEvent(new CustomEvent("viper:new-chat"))}
-      onDismiss={() => setDismissedFor(convKey)}
+      onDismiss={() => dismiss(convKey)}
     />
   );
 }

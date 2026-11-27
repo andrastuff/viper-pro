@@ -7,7 +7,7 @@ import { compatibleBaseUrl, type Provider } from "../models/providers.js";
  * and loaded into the process at start. A key already in the environment (.env, Docker, CI) always wins and is
  * never overwritten, so existing installs keep working unchanged.
  */
-export const KEY_ENV = { anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY", qwen: "DASHSCOPE_API_KEY" } as const;
+export const KEY_ENV = { anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY", qwen: "DASHSCOPE_API_KEY", deepseek: "DEEPSEEK_API_KEY" } as const;
 type KeyProvider = keyof typeof KEY_ENV;
 const keyProviders = Object.keys(KEY_ENV) as KeyProvider[];
 const settingKey = (provider: Provider) => `model.key.${provider}`;
@@ -35,7 +35,7 @@ export function keyStatus(env: NodeJS.ProcessEnv = process.env) {
     env[KEY_ENV[provider]]?.trim() ? (fromDatabase.has(provider) ? "saved" : "environment") : "missing"]), ["ollama", "not_required"]]);
 }
 
-const ENDPOINTS: Record<Exclude<KeyProvider, "qwen">, (env: NodeJS.ProcessEnv) => { url: string; headers: (key: string) => Record<string, string> }> = {
+const ENDPOINTS: Record<Exclude<KeyProvider, "qwen" | "deepseek">, (env: NodeJS.ProcessEnv) => { url: string; headers: (key: string) => Record<string, string> }> = {
   anthropic: () => ({ url: "https://api.anthropic.com/v1/models?limit=1", headers: key => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }) }),
   gemini: env => ({ url: `${(env.GEMINI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com/v1beta/openai/").replace(/\/?$/, "/")}models`,
     headers: key => ({ authorization: `Bearer ${key}` }) }),
@@ -45,6 +45,7 @@ const ENDPOINTS: Record<Exclude<KeyProvider, "qwen">, (env: NodeJS.ProcessEnv) =
 /** Checks the provider. Qwen uses a one-token request to verify the selected model as well as the key. */
 export async function verifyKey(provider: KeyProvider, key: string, env: NodeJS.ProcessEnv = process.env, fetcher: typeof fetch = fetch, model = "qwen3.8-flash") {
   try {
+    if (provider === "deepseek") return await verifyDeepSeek(key, env, fetcher);
     const response = provider === "qwen" ? await probeQwen(key, model, env, fetcher) : await probeCatalog(provider, key, env, fetcher);
     if (response.ok && provider === "qwen") return await verifyQwenStream(response);
     await discardResponse(response);
@@ -85,7 +86,15 @@ async function verifyQwenStream(response: Response) {
   } finally { await reader.cancel().catch(() => undefined); }
 }
 
-function probeCatalog(provider: Exclude<KeyProvider, "qwen">, key: string, env: NodeJS.ProcessEnv, fetcher: typeof fetch) {
+async function verifyDeepSeek(key: string, env: NodeJS.ProcessEnv, fetcher: typeof fetch) {
+  const response = await fetcher(`${compatibleBaseUrl("deepseek", env)}/models`, {
+    headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000), redirect: "error",
+  });
+  await discardResponse(response);
+  return response.ok ? { ok: true as const } : rejectedResponse(response.status);
+}
+
+function probeCatalog(provider: Exclude<KeyProvider, "qwen" | "deepseek">, key: string, env: NodeJS.ProcessEnv, fetcher: typeof fetch) {
   const endpoint = ENDPOINTS[provider](env);
   return fetcher(endpoint.url, { headers: endpoint.headers(key), signal: AbortSignal.timeout(10_000), redirect: "error" });
 }

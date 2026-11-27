@@ -77,6 +77,10 @@
       "description": "Penalaran STEM dan coding berkecepatan tinggi"
     }
   ],
+  "deepseek": [
+    { "id": "deepseek-chat", "name": "DeepSeek Chat", "description": "Model DeepSeek serbaguna untuk chat, coding, dan tool calling", "contextWindow": 131072 },
+    { "id": "deepseek-reasoner", "name": "DeepSeek Reasoner", "description": "Model DeepSeek untuk penalaran mendalam", "contextWindow": 131072 }
+  ],
   "qwen": [
     { "id": "qwen3.8-flash", "name": "Qwen 3.8 Flash", "description": "Model Qwen terbaru: cepat, hemat, dengan tool calling", "contextWindow": 131072 },
     { "id": "qwen3.7-flash", "name": "Qwen 3.7 Flash", "description": "Model Qwen cepat dan efisien untuk tugas terarah", "contextWindow": 131072 },

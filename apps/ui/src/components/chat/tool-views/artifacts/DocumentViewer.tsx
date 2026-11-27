@@ -70,7 +70,7 @@ function DocErrorView({ message, onDownload }: { readonly message: string; reado
 
 function DocxView({ fileName, html }: { readonly fileName: string; readonly html: string }) {
   return (
-    <div className="size-full max-h-[82vh] max-w-4xl overflow-y-auto rounded-xl border border-border/80 bg-card p-8 shadow-xl">
+    <div className="size-full overflow-y-auto rounded-xl border border-border/80 bg-card p-8 shadow-xl">
       <div className="mb-4 flex items-center gap-2 border-b border-border/60 pb-3">
         <FileText className="size-5 text-blue-500" />
         <h2 className="text-sm font-semibold text-foreground">{fileName}</h2>
@@ -88,8 +88,8 @@ function PdfView({ fileName, url, onDownload }: { readonly fileName: string; rea
   }, [url]);
 
   return (
-    <div className="size-full max-h-[85vh] max-w-5xl overflow-hidden rounded-xl border border-border/80 bg-card shadow-2xl">
-      <iframe src={viewerUrl} className="size-full min-h-[75vh] border-0" title={fileName}>
+    <div className="flex size-full min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/80 bg-card shadow-2xl">
+      <iframe src={viewerUrl} className="h-full w-full flex-1 border-0" title={fileName}>
         <div className="flex h-96 flex-col items-center justify-center gap-3 p-6 text-center">
           <p className="text-sm font-medium text-foreground">Browser tidak dapat menampilkan PDF secara langsung.</p>
           {onDownload ? (
@@ -196,7 +196,7 @@ function DocStateRenderer({
   if (state.status === "pdf") return <PdfView fileName={fileName} url={state.url} onDownload={onDownload} />;
   if (state.status === "text") {
     return (
-      <div className="size-full max-h-[82vh] max-w-4xl overflow-y-auto rounded-xl border border-border/80 bg-card p-6 shadow-xl">
+      <div className="size-full overflow-y-auto rounded-xl border border-border/80 bg-card p-6 shadow-xl">
         {state.isMarkdown ? <MarkdownRenderer content={state.text} /> : <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-foreground">{state.text}</pre>}
       </div>
     );

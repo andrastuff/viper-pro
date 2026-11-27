@@ -57,6 +57,7 @@ const DEFAULT_MODELS: Record<Exclude<Provider, "ollama">, readonly ModelInfo[]> 
     { id: "gpt-4o-mini", name: "GPT-4o Mini", badge: "Lightweight", description: "Cepat dan hemat biaya untuk tugas standar" },
     { id: "o1", name: "o1", badge: "Reasoning", description: "Penalaran matematika dan logika mendalam" },
   ],
+  deepseek: [],
   qwen: [
     { id: "qwen-plus", name: "Qwen Plus", description: "Model Qwen serbaguna dengan tool calling" },
     { id: "qwen-flash", name: "Qwen Flash", description: "Model Qwen untuk respons cepat" },
@@ -70,7 +71,7 @@ function providerModels(id: Exclude<Provider, "ollama">, dynamic: Partial<Record
 }
 
 function staticProviders(
-  keys: { readonly anthropic: boolean; readonly gemini: boolean; readonly openai: boolean; readonly qwen: boolean },
+  keys: { readonly anthropic: boolean; readonly gemini: boolean; readonly openai: boolean; readonly qwen: boolean; readonly deepseek: boolean },
   dynamic: Partial<Record<Provider, readonly ModelInfo[]>> = {},
 ): ProviderInfo[] {
   return [
@@ -90,6 +91,11 @@ function staticProviders(
       id: "openai", name: "OpenAI", enabled: keys.openai, customModel: false,
       ...(!keys.openai ? { disabledReason: "OPENAI_API_KEY belum dikonfigurasi di .env" } : {}),
       models: STANDARD_MODELS.openai,
+    },
+    {
+      id: "deepseek", name: "DeepSeek", enabled: keys.deepseek, customModel: true,
+      ...(!keys.deepseek ? { disabledReason: "DEEPSEEK_API_KEY belum dikonfigurasi di .env" } : {}),
+      models: STANDARD_MODELS.deepseek ?? [],
     },
     {
       id: "qwen", name: "Qwen · DashScope", enabled: keys.qwen, customModel: false,
@@ -131,6 +137,7 @@ export function getProviderCatalog(
     gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
     openai: Boolean(process.env.OPENAI_API_KEY?.trim()),
     qwen: Boolean(process.env.DASHSCOPE_API_KEY?.trim()),
+    deepseek: Boolean(process.env.DEEPSEEK_API_KEY?.trim()),
   };
   const config = loadModelsConfig();
   // Ollama models arrive either as a plain list or inside the per-provider map.

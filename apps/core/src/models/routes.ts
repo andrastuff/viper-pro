@@ -48,7 +48,7 @@ async function runSync(provider?: string) {
   if (provider && isProvider(provider)) {
     return syncProviderModels(provider);
   }
-  const providers: Provider[] = ["anthropic", "gemini", "openai", "qwen"];
+  const providers: Provider[] = ["anthropic", "gemini", "openai", "qwen", "deepseek"];
   let totalCount = 0;
   const allModels: import("./config-store.js").CustomModelItem[] = [];
   for (const prov of providers) {

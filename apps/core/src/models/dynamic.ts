@@ -115,7 +115,7 @@ export class DynamicModelManager {
   }
 
   private async doRefreshCatalog(): Promise<void> {
-    const providers: SupportedProvider[] = ["anthropic", "gemini", "openai", "qwen", "ollama"];
+    const providers: SupportedProvider[] = ["anthropic", "gemini", "openai", "qwen", "deepseek", "ollama"];
     const results = await Promise.allSettled(providers.map(async (p) => {
       if (p === "ollama") {
         const ollama = await listOllamaModels();

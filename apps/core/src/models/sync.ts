@@ -1,7 +1,7 @@
 import { loadModelsConfig, saveModelsConfig, type CustomModelItem } from "./config-store.js";
 import STANDARD_MODELS from "./standard-models.json" with { type: "json" };
 import { listOllamaModels } from "./ollama.js";
-import { type Provider, PROVIDERS } from "./providers.js";
+import { type Provider, PROVIDERS, compatibleBaseUrl, validModelId } from "./providers.js";
 
 function pickTopGemini(rawModels: Array<{ name?: string }>): CustomModelItem[] {
   const ids = rawModels.map((m) => (m.name ?? "").replace(/^models\//, ""));
@@ -116,6 +116,16 @@ async function fetchModelsForProvider(provider: Provider, apiKey?: string): Prom
   }
   if (provider === "qwen") {
     return fetchQwenModels(apiKey);
+  }
+  if (provider === "deepseek") {
+    if (!apiKey) throw new Error("DEEPSEEK_API_KEY belum dikonfigurasi.");
+    const baseUrl = compatibleBaseUrl("deepseek", process.env);
+    const res = await fetch(`${baseUrl}/models`, { headers: { authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(6000), redirect: "error" });
+    if (!res.ok) throw new Error(`DeepSeek menjawab ${res.status}`);
+    const body = (await res.json()) as { data?: readonly { id?: unknown }[] };
+    return (body.data ?? [])
+      .filter((m): m is { id: string } => typeof m?.id === "string" && validModelId(m.id))
+      .map(m => ({ id: m.id, name: m.id, description: "Model DeepSeek" }));
   }
   if (provider === "ollama") {
     const local = await listOllamaModels();

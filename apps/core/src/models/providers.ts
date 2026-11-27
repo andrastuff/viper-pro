@@ -6,6 +6,7 @@ export const PROVIDERS = {
   // OpenAI-compatible endpoints and DashScope serve many model names beyond the curated list: keep them open.
   openai: { modelEnv: "VIPER_OPENAI_MODEL", keyEnv: "OPENAI_API_KEY", defaultModel: "gpt-4o", customModel: true },
   qwen: { modelEnv: "VIPER_QWEN_MODEL", keyEnv: "DASHSCOPE_API_KEY", defaultModel: "qwen3.8-flash", customModel: true },
+  deepseek: { modelEnv: "VIPER_DEEPSEEK_MODEL", keyEnv: "DEEPSEEK_API_KEY", defaultModel: "deepseek-chat", customModel: true },
   ollama: { modelEnv: "VIPER_OLLAMA_MODEL", keyEnv: null, defaultModel: "qwen3:8b", customModel: true },
 } as const;
 
@@ -32,9 +33,9 @@ function isAllowedUrl(url: URL): boolean {
   return url.protocol === "http:" && local;
 }
 
-export function compatibleBaseUrl(provider: "qwen" | "ollama", env: ModelEnvironment): string {
-  const configured = provider === "qwen" ? env.DASHSCOPE_BASE_URL : env.OLLAMA_BASE_URL;
-  const fallback = provider === "qwen" ? "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" : "http://127.0.0.1:11434/v1";
+export function compatibleBaseUrl(provider: "qwen" | "ollama" | "deepseek", env: ModelEnvironment): string {
+  const configured = provider === "qwen" ? env.DASHSCOPE_BASE_URL : provider === "deepseek" ? env.DEEPSEEK_BASE_URL : env.OLLAMA_BASE_URL;
+  const fallback = provider === "qwen" ? "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" : provider === "deepseek" ? "https://api.deepseek.com/v1" : "http://127.0.0.1:11434/v1";
   const url = new URL(configured?.trim() || fallback);
   if (!isAllowedUrl(url)) {
     throw new Error("Model endpoint must be HTTPS or loopback HTTP, without credentials, query or fragment");

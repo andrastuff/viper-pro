@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { Loader2 } from "lucide-react";
-import { ViperIcon } from "@/components/ui/viper-icon";
 import type { AuthLabels } from "@/lib/auth/labels";
 import type { WorkspaceProvider } from "@/lib/auth/pro-auth";
 
@@ -29,11 +28,8 @@ function MicrosoftMark() {
 }
 
 function DuluinMark() {
-  return (
-    <span aria-hidden className="flex size-4 shrink-0 items-center justify-center rounded-[5px] brand-gradient text-white">
-      <ViperIcon size={11} />
-    </span>
-  );
+  // eslint-disable-next-line @next/next/no-img-element -- tiny static brand asset
+  return <img src="/brand/duluin.png" alt="" aria-hidden="true" draggable={false} className="size-4 shrink-0" />;
 }
 
 export function WorkspaceLoginOptions({

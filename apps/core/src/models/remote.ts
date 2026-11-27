@@ -14,6 +14,7 @@ export async function fetchRemoteModels(
   if (provider === "gemini") return fetchGeminiModels(env, fetcher);
   if (provider === "openai") return fetchOpenAiModels(env, fetcher);
   if (provider === "qwen") return fetchQwenModels(env, fetcher);
+  if (provider === "deepseek") return fetchDeepSeekModels(env, fetcher);
   return null;
 }
 
@@ -95,6 +96,26 @@ async function fetchOpenAiModels(env: ModelEnvironment, fetcher: typeof fetch): 
     const items = body.data
       .filter((m): m is { id: string } => typeof m?.id === "string" && validModelId(m.id) && !excluded.test(m.id))
       .map(m => ({ id: m.id, name: m.id, description: "Model OpenAI" }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    return items.length > 0 ? items : null;
+  } catch { return null; }
+}
+
+async function fetchDeepSeekModels(env: ModelEnvironment, fetcher: typeof fetch): Promise<readonly ModelInfo[] | null> {
+  const key = env.DEEPSEEK_API_KEY?.trim();
+  if (!key) return null;
+  try {
+    const baseUrl = compatibleBaseUrl("deepseek", env);
+    const res = await fetcher(`${baseUrl}/models`, {
+      headers: { authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(4000), redirect: "error",
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { data?: readonly OpenAiItem[] };
+    if (!Array.isArray(body?.data)) return null;
+    const items = body.data
+      .filter((m): m is { id: string } => typeof m?.id === "string" && validModelId(m.id))
+      .map(m => ({ id: m.id, name: m.id, description: "Model DeepSeek" }))
       .sort((a, b) => a.id.localeCompare(b.id));
     return items.length > 0 ? items : null;
   } catch { return null; }

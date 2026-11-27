@@ -4,11 +4,10 @@ import * as React from "react";
 import { Puzzle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmModal } from "@/components/ui/modal";
-import { ViperIcon } from "@/components/ui/viper-icon";
 import { SettingsCard } from "@/components/settings/settings-ui";
 import { googleApi, type GoogleStatus } from "@/lib/plugins/google-api";
 import { useI18n } from "@/lib/i18n";
-import { GoogleLogo, MicrosoftLogo } from "./BrandIcons";
+import { DuluinLogo, GoogleLogo, MicrosoftLogo } from "./BrandIcons";
 import { GoogleDialog } from "./GoogleDialog";
 import { pluginLabels } from "./plugin-labels";
 import { TelegramPlugin } from "./TelegramPlugin";
@@ -17,14 +16,6 @@ import { ClaudeCodePlugin } from "./ClaudeCodePlugin";
 import { McpHubPlugin } from "./McpHubPlugin";
 import { ConnectorPlugins } from "./ConnectorPlugins";
 import { PluginGroup, PluginList, PluginRow } from "./plugin-ui";
-
-function DuluinLogo() {
-  return (
-    <span aria-hidden className="flex size-7 items-center justify-center rounded-[7px] brand-gradient text-white">
-      <ViperIcon size={16} />
-    </span>
-  );
-}
 
 function GoogleRowActions({ connected, l, onOpen, onDisconnect }: {
   readonly connected: boolean;

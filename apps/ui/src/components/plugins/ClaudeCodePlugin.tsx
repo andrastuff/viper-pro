@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 import { ClaudeLogo } from "./BrandIcons";
 import { ModelListView, OAuthConnectView } from "./ClaudeProConnectView";
 import { AntigravityPlugin } from "./AntigravityPlugin";
+import { ChatGPTPlugin, DeepSeekPlugin } from "./DeepSeekPlugin";
+import { accountApi } from "@/lib/auth/account-api";
 import { PluginGroup, PluginList, PluginRow, type PluginState } from "./plugin-ui";
 
 function cardSubtitle(status: ClaudeStatus | null): string {
@@ -181,10 +183,19 @@ export function ClaudeCodeModal({ open, onClose }: { readonly open: boolean; rea
 export function ClaudeCodePlugin({ defaultOpen = false }: { readonly defaultOpen?: boolean } = {}) {
   const [status, setStatus] = React.useState<ClaudeStatus | null>(null);
   const [open, setOpen] = React.useState(defaultOpen);
+  const [deepseekReady, setDeepseekReady] = React.useState(false);
+  const [openaiReady, setOpenaiReady] = React.useState(false);
 
   React.useEffect(() => {
     let live = true;
     void claudeApi.status().then((res) => { if (live && res.ok) setStatus(res.data); });
+    void accountApi.load().then((res) => {
+      if (!live || !res.ok) return;
+      const state = res.data.model.keys.deepseek;
+      setDeepseekReady(state === "environment" || state === "saved");
+      const openai = res.data.model.keys.openai;
+      setOpenaiReady(openai === "environment" || openai === "saved");
+    });
     return () => { live = false; };
   }, [open]);
 
@@ -193,6 +204,8 @@ export function ClaudeCodePlugin({ defaultOpen = false }: { readonly defaultOpen
       <PluginList>
         <ClaudeCard status={status} onOpen={() => setOpen(true)} />
         <AntigravityPlugin />
+        <ChatGPTPlugin configured={openaiReady} />
+        <DeepSeekPlugin configured={deepseekReady} />
       </PluginList>
       <ClaudeCodeModal open={open} onClose={() => setOpen(false)} />
     </PluginGroup>

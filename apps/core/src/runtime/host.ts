@@ -11,6 +11,7 @@ import { modelIdentity, userModelSelection } from "../models/user-selection.js";
 import { bearer } from "../auth/http.js";
 import { registerModelGuard } from "../auth/model-guard.js";
 import { registerModelManagementRoutes } from "../models/routes.js";
+import { registerQuickReplyRoute } from "../models/quick-reply-route.js";
 import { PersistentAgentStore } from "../multi-agent/store.js";
 import { agentScheduler } from "../multi-agent/scheduler.js";
 import { registerPersistentAgentRoutes } from "../multi-agent/routes.js";
@@ -130,7 +131,8 @@ function createReadiness(schemaCheck: () => Promise<unknown>, workerStatus: () =
 
 export async function startProEngineHost(pool: ProPool, options: ProEngineHostOptions) {
   await assertSchemaReady(pool);
-  const preferences = userModelSelection(new AuthStore(pool), options.modelManager, options.antigravity);
+  const authStore = new AuthStore(pool);
+  const preferences = userModelSelection(authStore, options.modelManager, options.antigravity);
   const resolve = options.engine.resolveRunModel;
   const inbox = new PersistentAgentStore(pool);
   const schedules = new ScheduleStore(pool);
@@ -160,6 +162,7 @@ export async function startProEngineHost(pool: ProPool, options: ProEngineHostOp
   registerPersistentAgentRoutes(app, { store: inbox, identify: request => options.http.authenticate(bearer(request) ?? ""),
     model: resolveScheduleModel, queued: scheduler.tick });
   registerPersistentScheduleRoutes(app, { schedules, identify: request => options.http.authenticate(bearer(request) ?? "") });
+  registerQuickReplyRoute(app, { auth: authStore, preferences, resolveRunModel: resolve });
   options.routes?.(app);
 
   const close = createCloser({ app, worker, setDraining: () => { draining = true; }, isWorkerFailed: () => workerFailed,

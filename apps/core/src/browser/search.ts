@@ -17,7 +17,7 @@ export interface WebSearchResult {
 export interface WebSearchOptions {
   query: string;
   maxResults?: number | undefined;
-  engine?: "auto" | "bing" | "duckduckgo" | undefined;
+  engine?: "auto" | "bing" | "duckduckgo" | "wikipedia" | undefined;
   site?: string | undefined;
   timeoutMs?: number | undefined;
   signal?: AbortSignal | undefined;
@@ -74,7 +74,38 @@ function parseDuckDuckGoHtml(html: string): SearchResultItem[] {
   dom.window.close(); return results;
 }
 
-async function searchWithEngine(engine: "bing" | "duckduckgo", query: string, timeoutMs: number, signal?: AbortSignal): Promise<SearchResultItem[]> {
+export function parseWikipediaJson(jsonText: string): SearchResultItem[] {
+  const parsed = JSON.parse(jsonText) as { query?: { search?: Array<{ title?: string; snippet?: string; pageid?: number }> } };
+  const rows = parsed?.query?.search;
+  if (!Array.isArray(rows)) return [];
+  const results: SearchResultItem[] = [];
+  for (const row of rows) {
+    const title = typeof row.title === "string" ? row.title.trim() : "";
+    if (!title) continue;
+    const rawSnippet = typeof row.snippet === "string" ? row.snippet : "";
+    const snippet = rawSnippet
+      .replace(/<[^>]+>/g, "")
+      .replace(/&quot;/g, "\"")
+      .replace(/&#039;/g, "'")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .trim();
+    const url = `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`;
+    results.push({ title, url, snippet });
+  }
+  return results;
+}
+
+type SearchEngine = "bing" | "duckduckgo" | "wikipedia";
+
+async function searchWithEngine(engine: SearchEngine, query: string, maxResults: number, timeoutMs: number, signal?: AbortSignal): Promise<SearchResultItem[]> {
+  if (engine === "wikipedia") {
+    const cleanQuery = query.replace(/site:\S+/g, " ").trim() || query;
+    const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&format=json&srlimit=${maxResults}`;
+    const page = await readHttp(searchUrl, { timeoutMs, signal });
+    return parseWikipediaJson(page.text);
+  }
   const searchUrl = engine === "bing"
     ? `https://www.bing.com/search?q=${encodeURIComponent(query)}&form=QBLH&cc=US`
     : `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
@@ -104,16 +135,16 @@ export function relevanceScore(query: string, items: readonly SearchResultItem[]
 
 const MIN_RELEVANCE = 0.3;
 
-interface ScoredResult { engine: "bing" | "duckduckgo"; items: SearchResultItem[]; score: number }
+interface ScoredResult { engine: SearchEngine; items: SearchResultItem[]; score: number }
 
-function resolveEngines(engine?: "auto" | "bing" | "duckduckgo"): Array<"bing" | "duckduckgo"> {
+function resolveEngines(engine?: "auto" | SearchEngine, site?: string): SearchEngine[] {
   if (engine && engine !== "auto") return [engine];
-  return ["bing", "duckduckgo"];
+  return site ? ["bing", "duckduckgo"] : ["bing", "duckduckgo", "wikipedia"];
 }
 
-async function tryEngine(engine: "bing" | "duckduckgo", query: string, userQuery: string, maxResults: number, timeoutMs: number, signal?: AbortSignal): Promise<{ ok: true; scored: ScoredResult } | { ok: false; warning: string }> {
+async function tryEngine(engine: SearchEngine, query: string, userQuery: string, maxResults: number, timeoutMs: number, signal?: AbortSignal): Promise<{ ok: true; scored: ScoredResult } | { ok: false; warning: string }> {
   try {
-    const raw = await searchWithEngine(engine, query, timeoutMs, signal);
+    const raw = await searchWithEngine(engine, query, maxResults, timeoutMs, signal);
     const items = raw.slice(0, maxResults);
     if (!items.length) return { ok: false, warning: `Engine ${engine} returned 0 results` };
     return { ok: true, scored: { engine, items, score: relevanceScore(userQuery, items) } };
@@ -131,10 +162,15 @@ export async function webSearch(options: WebSearchOptions): Promise<WebSearchRes
   const warnings: string[] = [];
 
   let best: ScoredResult | null = null;
-  for (const engine of resolveEngines(options.engine)) {
+  for (const engine of resolveEngines(options.engine, options.site)) {
     const res = await tryEngine(engine, query, options.query, maxResults, timeoutMs, options.signal);
     if (!res.ok) { warnings.push(res.warning); continue; }
-    if (res.scored.score >= MIN_RELEVANCE) return { query: options.query, engine: res.scored.engine, results: res.scored.items, warnings };
+    if (res.scored.score >= MIN_RELEVANCE) {
+      if (engine === "wikipedia" && (!options.engine || options.engine === "auto")) {
+        warnings.push("Fallback to Wikipedia search because primary web engines failed or returned unrelated results.");
+      }
+      return { query: options.query, engine: res.scored.engine, results: res.scored.items, warnings };
+    }
     warnings.push(`Engine ${engine} results look unrelated to the query (relevance ${res.scored.score.toFixed(2)})`);
     if (!best || res.scored.score > best.score) best = res.scored;
   }

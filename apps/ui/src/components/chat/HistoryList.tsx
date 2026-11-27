@@ -1,15 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { togglePinned, usePrefs } from "@/lib/prefs";
+import { moveConversation, projectOf, useProjects, type Project } from "@/lib/projects";
 import type { ConversationSummary } from "@/lib/chat/types";
 import { ConfirmModal } from "@/components/ui/modal";
-import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
-import { cn } from "@/lib/utils";
-import { groupConversations, refreshHistory, useConversations } from "./use-conversations";
+import { refreshHistory, useConversations } from "./use-conversations";
+import { HistoryRow } from "./HistoryRow";
+import { NewProjectButton, ProjectFolder, SectionHeader } from "./ProjectFolders";
 
 export interface HistoryListProps {
   readonly onSelect: (id: string) => void;
@@ -18,51 +18,42 @@ export interface HistoryListProps {
   readonly enabled?: boolean;
 }
 
-/** Search box + conversation history grouped by recency, pinned on top. Row: title; options on hover/focus. */
+type SectionKey = "pinned" | "projects" | "recents";
+
+/**
+ * Claude-style sidebar tree: Pinned (pinned folders + pinned chats), Projects (folders with their chats),
+ * Recents (everything else, newest first). Search filters every section; chats can be dragged onto a folder.
+ */
 export function HistoryList({ onSelect, onActiveDeleted, enabled = true }: HistoryListProps) {
   const { state, driver } = useChat();
   const { t } = useI18n();
   const { pinned } = usePrefs();
+  const projects = useProjects();
   const list = useConversations(driver, state.conversationId, state.status, enabled);
   const [deleting, setDeleting] = React.useState<ConversationSummary | null>(null);
-  const [query, setQuery] = React.useState("");
 
   const confirmDelete = async () => {
     if (!deleting) return;
     const wasActive = deleting.id === state.conversationId;
     await driver.deleteConversation(deleting.id);
     if (pinned.includes(deleting.id)) togglePinned(deleting.id);
+    moveConversation(deleting.id, null);
     refreshHistory();
     if (wasActive && driver.getState().conversationId === null) onActiveDeleted?.();
   };
 
   if (list === null) return <HistorySkeleton />;
-  if (list.length === 0) return <p className="px-3 py-2 text-xs text-muted-foreground">{t.history.empty}</p>;
-
-  const needle = query.trim().toLocaleLowerCase();
-  const shown = needle === "" ? list : list.filter((item) => item.title.toLocaleLowerCase().includes(needle));
-  const labels = { pinned: t.history.pinned, today: t.history.today, week: t.history.week, older: t.history.older };
+  const shown = list;
+  const renderRow = (item: ConversationSummary) => (
+    <HistoryRow key={item.id} item={item} active={item.id === state.conversationId} pinned={pinned.includes(item.id)}
+      projects={projects} projectId={projectOf(projects, item.id)?.id ?? null}
+      onSelect={() => onSelect(item.id)} onDelete={() => setDeleting(item)}
+      onRename={(title) => void driver.renameConversation(item.id, title)} />
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="px-1 pb-2 shrink-0">
-        <SearchBox value={query} onChange={setQuery} />
-      </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-        <nav aria-label={t.history.title} className="flex flex-col gap-3.5">
-          {shown.length === 0 ? <p className="px-3 text-xs text-muted-foreground">{t.history.noResults}</p> : null}
-          {groupConversations(shown, pinned).map((group) => (
-            <section key={group.key} aria-label={labels[group.key]}>
-              <h3 className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground/75 uppercase">{labels[group.key]}</h3>
-              <ul className="flex flex-col gap-0.5">
-                {group.items.map((item) => (
-                  <HistoryRow key={item.id} item={item} active={item.id === state.conversationId} pinned={pinned.includes(item.id)}
-                    onSelect={() => onSelect(item.id)} onDelete={() => setDeleting(item)}
-                    onRename={(title) => void driver.renameConversation(item.id, title)} />
-                ))}
-              </ul>
-            </section>
-          ))}
-        </nav>
+        <Tree list={list} shown={shown} pinned={pinned} projects={projects} searching={false} renderRow={renderRow} />
       </div>
       <ConfirmModal open={deleting !== null} onClose={() => setDeleting(null)} onConfirm={() => void confirmDelete()}
         title={t.history.deleteTitle} description={t.history.deleteDesc(deleting?.title ?? "")}
@@ -71,118 +62,85 @@ export function HistoryList({ onSelect, onActiveDeleted, enabled = true }: Histo
   );
 }
 
-function SearchBox({ value, onChange }: { readonly value: string; readonly onChange: (value: string) => void }) {
+interface TreeProps {
+  readonly list: readonly ConversationSummary[];
+  readonly shown: readonly ConversationSummary[];
+  readonly pinned: readonly string[];
+  readonly projects: readonly Project[];
+  readonly searching: boolean;
+  readonly renderRow: (item: ConversationSummary) => React.ReactNode;
+}
+
+function Tree({ list, shown, pinned, projects, searching, renderRow }: TreeProps) {
   const { t } = useI18n();
-  const inputRef = React.useRef<HTMLInputElement>(null);
-
-  React.useEffect(() => {
-    const handler = () => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    };
-    window.addEventListener("viper:focus-search", handler);
-    return () => window.removeEventListener("viper:focus-search", handler);
-  }, []);
-
+  const [closed, setClosed] = React.useState<ReadonlySet<SectionKey>>(new Set());
+  const toggle = (key: SectionKey) => setClosed((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
+  const tree = buildTree(shown, pinned, projects, searching);
+  const folder = (project: Project) => (
+    <ProjectFolder key={project.id} project={project} items={tree.chatsOf(project)} renderRow={renderRow} forceOpen={searching} />
+  );
+  const pinnedCount = tree.pinnedProjects.length + tree.pinnedChats.length;
   return (
-    <form
-      role="search"
-      onSubmit={(event) => event.preventDefault()}
-      autoComplete="off"
-      className="flex items-center gap-2 rounded-xl border border-border/70 bg-background/70 px-2.5 shadow-2xs transition-all focus-within:border-[var(--brand-viper)]/60 focus-within:bg-background focus-within:ring-2 focus-within:ring-[var(--brand-viper)]/15"
-    >
-      <Search className="size-3.5 shrink-0 text-muted-foreground" />
-      <label htmlFor="history-search-input" className="sr-only">{t.history.search}</label>
-      <input
-        ref={inputRef}
-        id="history-search-input"
-        type="search"
-        name="q"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={t.history.search}
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        data-1p-ignore="true"
-        data-lpignore="true"
-        data-form-type="other"
-        onKeyDown={(event) => { if (event.key === "Escape" && value !== "") { event.preventDefault(); event.stopPropagation(); onChange(""); } }}
-        className="h-8 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
-      />
-    </form>
+    <nav aria-label={t.history.title} className="flex flex-col gap-4">
+      {list.length === 0 ? <p className="px-3 text-xs text-muted-foreground">{t.history.empty}</p> : null}
+      {list.length > 0 && shown.length === 0 && searching ? <p className="px-3 text-xs text-muted-foreground">{t.history.noResults}</p> : null}
+      {pinnedCount > 0 ? (
+        <Section label={t.history.pinned} open={!closed.has("pinned")} onToggle={() => toggle("pinned")}>
+          {tree.pinnedProjects.map(folder)}
+          {tree.pinnedChats.map(renderRow)}
+        </Section>
+      ) : null}
+      {tree.otherProjects.length > 0 || !searching ? (
+        <Section label={t.history.projects} open={!closed.has("projects")} onToggle={() => toggle("projects")} action={<NewProjectButton />}>
+          {tree.otherProjects.map(folder)}
+        </Section>
+      ) : null}
+      {tree.recents.length > 0 ? (
+        <Section label={t.history.recents} open={!closed.has("recents")} onToggle={() => toggle("recents")}>
+          {tree.recents.map(renderRow)}
+        </Section>
+      ) : null}
+    </nav>
   );
 }
 
-// Literal class strings (Tailwind only generates classes it can read in the source).
-const FADE_ACTIVE = "[mask-image:linear-gradient(to_right,#000_calc(100%-3rem),transparent_calc(100%-1.25rem))]";
-const FADE_IDLE = "[mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)] "
-  + "group-hover:[mask-image:linear-gradient(to_right,#000_calc(100%-3rem),transparent_calc(100%-1.25rem))] "
-  + "group-focus-within:[mask-image:linear-gradient(to_right,#000_calc(100%-3rem),transparent_calc(100%-1.25rem))]";
-
-function HistoryRow({ item, active, pinned, onSelect, onDelete, onRename }: {
-  readonly item: ConversationSummary;
-  readonly active: boolean;
-  readonly pinned: boolean;
-  readonly onSelect: () => void;
-  readonly onDelete: () => void;
-  readonly onRename: (title: string) => void;
+function Section({ label, open, onToggle, action, children }: {
+  readonly label: string; readonly open: boolean; readonly onToggle: () => void;
+  readonly action?: React.ReactNode; readonly children: React.ReactNode;
 }) {
-  const { t } = useI18n();
-  const [editing, setEditing] = React.useState(false);
-  if (editing) {
-    return <RenameRow title={item.title} onDone={(title) => { setEditing(false); if (title && title !== item.title) onRename(title); }} />;
-  }
   return (
-    <li className={cn("group relative flex items-center rounded-xl transition-colors",
-      active ? "bg-accent/90 text-accent-foreground font-medium shadow-2xs before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-1 before:rounded-full before:bg-[var(--brand-viper)]" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground")}>
-      <button type="button" onClick={onSelect} aria-current={active ? "page" : undefined}
-        className={cn("min-w-0 flex-1 overflow-hidden rounded-xl py-1.5 pr-2 text-left text-[13.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? "pl-4" : "pl-3")}>
-        <span className={cn("block whitespace-nowrap", active ? FADE_ACTIVE : FADE_IDLE)}>
-          {item.title}
-        </span>
-      </button>
-      <Menu align="end" wrapperClassName="absolute right-1"
-        trigger={({ toggle, open, ref, ...aria }) => (
-          <button ref={ref} type="button" onClick={toggle} aria-label={`${t.history.options}: ${item.title}`} {...aria}
-            className={cn("flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground hover:shadow-xs",
-              "focus-visible:opacity-100 group-hover:opacity-100", open || active ? "opacity-100" : "opacity-0")}>
-            <MoreHorizontal className="size-3.5" />
-          </button>
-        )}>
-        <MenuItem icon={<Pencil />} onSelect={() => setEditing(true)}>{t.history.rename}</MenuItem>
-        <MenuItem icon={pinned ? <PinOff /> : <Pin />} onSelect={() => togglePinned(item.id)}>{pinned ? t.history.unpin : t.history.pin}</MenuItem>
-        <MenuSeparator />
-        <MenuItem icon={<Trash2 />} destructive onSelect={onDelete}>{t.history.delete}</MenuItem>
-      </Menu>
-    </li>
+    <section aria-label={label} className="relative">
+      <SectionHeader label={label} open={open} onToggle={onToggle} action={action} />
+      {open ? <ul className="flex flex-col gap-0.5">{children}</ul> : null}
+    </section>
   );
 }
 
-/** Inline rename: Enter or leaving the field saves, Escape cancels (and does not close the panel). */
-function RenameRow({ title, onDone }: { readonly title: string; readonly onDone: (title: string | null) => void }) {
-  const { t } = useI18n();
-  const [value, setValue] = React.useState(title);
-  const done = React.useRef(false);
-  const finish = (result: string | null) => {
-    if (done.current) return;
-    done.current = true;
-    onDone(result === null ? null : result.trim());
+/**
+ * Splits the (filtered) chats: pinned chats keep pin order; a chat inside a folder shows only in that folder;
+ * while searching, folders without a match are hidden. Recents are newest first.
+ */
+export function buildTree(shown: readonly ConversationSummary[], pinned: readonly string[], projects: readonly Project[], searching: boolean) {
+  const byId = new Map(shown.map((item) => [item.id, item]));
+  const inFolder = new Set(projects.flatMap((project) => project.conversationIds));
+  const chatsOf = (project: Project) => project.conversationIds
+    .map((id) => byId.get(id)).filter((item): item is ConversationSummary => item !== undefined);
+  const visible = (project: Project) => !searching || chatsOf(project).length > 0;
+  const pinnedChats = pinned.map((id) => byId.get(id))
+    .filter((item): item is ConversationSummary => item !== undefined && !inFolder.has(item.id));
+  const recents = [...shown].filter((item) => !pinned.includes(item.id) && !inFolder.has(item.id))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  return {
+    chatsOf,
+    pinnedProjects: projects.filter((project) => project.pinned && visible(project)),
+    otherProjects: projects.filter((project) => !project.pinned && visible(project)),
+    pinnedChats,
+    recents,
   };
-  return (
-    <li className="rounded-xl bg-accent px-1.5 py-1">
-      <input autoFocus value={value} maxLength={200} aria-label={t.history.rename}
-        onChange={(event) => setValue(event.target.value)}
-        onFocus={(event) => event.currentTarget.select()}
-        onBlur={() => finish(value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") { event.preventDefault(); finish(value); }
-          if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finish(null); }
-        }}
-        className="h-7.5 w-full rounded-lg border border-ring/60 bg-background px-2 text-xs outline-none" />
-    </li>
-  );
 }
 
 function HistorySkeleton() {

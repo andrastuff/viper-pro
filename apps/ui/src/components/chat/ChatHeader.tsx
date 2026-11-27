@@ -1,0 +1,77 @@
+"use client";
+
+import * as React from "react";
+import { ChevronRight, FolderClosed, Layers, PanelLeftOpen, Pin, SquarePen } from "lucide-react";
+import { useChat } from "@/lib/chat/use-chat";
+import { useI18n } from "@/lib/i18n";
+import { usePrefs } from "@/lib/prefs";
+import { projectOf, useProjects } from "@/lib/projects";
+import { cn } from "@/lib/utils";
+import { ContextWindowBadge } from "./ContextWindowBadge";
+import { IconButton } from "./Sidebar";
+import { useConversations } from "./use-conversations";
+
+export interface ChatHeaderProps {
+  readonly sidebarOpen: boolean;
+  readonly onOpenSidebar: () => void;
+  readonly onNewChat: () => void;
+  readonly artifactsOpen: boolean;
+  readonly onToggleArtifacts: () => void;
+}
+
+/**
+ * Top bar of /chat (Claude-style): sidebar controls when the sidebar is hidden, a breadcrumb
+ * "Project › Chat title" in the middle, and the context meter + artifacts toggle grouped on the right.
+ */
+export function ChatHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpen, onToggleArtifacts }: ChatHeaderProps) {
+  const { t } = useI18n();
+  return (
+    <header className="sticky top-0 z-10 grid h-12 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 border-b border-border/40 px-3 glass-bar">
+      <div className="flex items-center gap-0.5">
+        {!sidebarOpen ? (
+          <>
+            <IconButton label={t.nav.toggleSidebar} onClick={onOpenSidebar}><PanelLeftOpen /></IconButton>
+            <IconButton label={t.nav.newChat} onClick={onNewChat}><SquarePen /></IconButton>
+          </>
+        ) : null}
+      </div>
+      <Breadcrumb />
+      <div className="flex items-center gap-1.5">
+        <ContextWindowBadge />
+        <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts}
+          className={cn(artifactsOpen && "bg-[var(--brand-viper)]/12 text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/18 hover:text-[var(--brand-viper)]")}>
+          <Layers />
+        </IconButton>
+      </div>
+    </header>
+  );
+}
+
+/** "FINANCE › Laporan Keuangan" for the open chat; nothing on a new chat. */
+function Breadcrumb() {
+  const { state, driver } = useChat();
+  const projects = useProjects();
+  const { pinned } = usePrefs();
+  const list = useConversations(driver, state.conversationId, state.status, state.conversationId !== null);
+  const id = state.conversationId;
+  const title = id ? list?.find((item) => item.id === id)?.title : undefined;
+  if (!id || !title) return <div />;
+  const project = projectOf(projects, id);
+  return (
+    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center justify-center gap-1.5 text-[13px]">
+      {project ? (
+        <>
+          <span className="flex min-w-0 shrink items-center gap-1.5 text-muted-foreground">
+            <FolderClosed className="size-3.5 shrink-0 text-[var(--brand-viper)]" />
+            <span className="truncate max-w-40">{project.name}</span>
+          </span>
+          <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" />
+        </>
+      ) : null}
+      <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground" aria-current="page">
+        {pinned.includes(id) ? <Pin aria-hidden className="size-3 shrink-0 rotate-45 text-muted-foreground" /> : null}
+        <span className="truncate">{title}</span>
+      </span>
+    </nav>
+  );
+}

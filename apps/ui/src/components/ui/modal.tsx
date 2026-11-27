@@ -60,7 +60,7 @@ export function Modal({ open, onClose, title, description, children, footer, cla
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-in fade-in-0 duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 dark:bg-black/65 backdrop-blur-[2px] p-4 animate-in fade-in-0 duration-150"
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
       <div
@@ -68,7 +68,7 @@ export function Modal({ open, onClose, title, description, children, footer, cla
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={cn("relative flex w-full max-w-md flex-col gap-4 rounded-2xl border border-border bg-popover p-5 text-popover-foreground shadow-2xl", className)}
+        className={cn("relative flex w-full max-w-md flex-col gap-4 rounded-[22px] border surface p-5 text-popover-foreground", className)}
       >
         {bare ? <h2 id={titleId} className="sr-only">{title}</h2> : <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1">

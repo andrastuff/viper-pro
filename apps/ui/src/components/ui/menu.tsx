@@ -71,7 +71,7 @@ export function Menu({ trigger, children, side = "bottom", align = "start", clas
             ref={listRef}
             role="menu"
             className={cn(
-              "absolute z-50 min-w-48 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg",
+              "absolute z-50 min-w-48 rounded-2xl border surface p-1.5 text-popover-foreground",
               "animate-in fade-in-0 zoom-in-95 duration-100",
               side === "top" ? "bottom-full mb-1.5" : "top-full mt-1.5",
               align === "end" ? "right-0" : "left-0",

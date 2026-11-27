@@ -1,11 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Loader2, Mail, Send, Settings2 } from "lucide-react";
+import { Loader2, Mail, Send } from "lucide-react";
+import { PluginGroup, PluginList, PluginRow, StateLabel } from "./plugin-ui";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { emailApi, type EmailStatus } from "@/lib/plugins/email-api";
-import { cn } from "@/lib/utils";
 
 const PRESETS = [
   { label: "Gmail (App Password)", host: "smtp.gmail.com", port: 465, secure: true },
@@ -27,15 +27,9 @@ export function EmailPlugin() {
   }, []);
 
   return (
-    <div className="mt-6">
-      <div className="mb-3">
-        <div className="text-sm font-semibold">Notifikasi &amp; Kirim Email (SMTP)</div>
-        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-          Hubungkan akun email SMTP agar Viper bisa mengirim laporan otomatis atau membalas tugas lewat email.
-        </p>
-      </div>
-      {status === null ? <div className="h-16 animate-pulse rounded-2xl bg-muted/50" /> : null}
-      {status === "failed" ? <p className="rounded-2xl border border-border p-4 text-xs text-muted-foreground">Gagal memuat status Email SMTP.</p> : null}
+    <PluginGroup title="Email (SMTP)" description="Kirim laporan otomatis dan balas tugas lewat email.">
+      {status === null ? <div className="h-16 animate-pulse rounded-xl bg-muted/60" /> : null}
+      {status === "failed" ? <p className="rounded-xl border border-border p-4 text-xs text-muted-foreground">Gagal memuat status Email SMTP.</p> : null}
       {status && status !== "failed" ? <EmailCard status={status} onOpen={() => setOpen(true)} /> : null}
       {status && status !== "failed" ? (
         <Modal open={open} onClose={() => setOpen(false)} title="Pengaturan Email SMTP"
@@ -44,37 +38,23 @@ export function EmailPlugin() {
           <EmailForm status={status} onUpdated={setStatus} onDone={() => setOpen(false)} />
         </Modal>
       ) : null}
-    </div>
+    </PluginGroup>
   );
 }
 
 function EmailCard({ status, onOpen }: { readonly status: EmailStatus; readonly onOpen: () => void }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 p-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted/60 text-foreground">
-          <Mail className="size-5" />
-        </span>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold">Email SMTP</span>
-            <span className={cn("rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase",
-              status.connected
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                : "border-border bg-muted text-muted-foreground")}>
-              {status.connected ? "Aktif" : "Belum Terhubung"}
-            </span>
-          </div>
-          <p className="truncate text-xs text-muted-foreground">
-            {status.connected ? `${status.from} (${status.host}:${status.port})` : "Atur host SMTP atau Gmail App Password"}
-          </p>
-        </div>
-      </div>
-      <Button type="button" size="sm" variant="outline" onClick={onOpen} className="shrink-0 gap-1.5 text-xs">
-        <Settings2 className="size-3.5" />
-        <span>{status.connected ? "Kelola" : "Hubungkan"}</span>
-      </Button>
-    </div>
+    <PluginList>
+      <PluginRow logo={<span className="flex size-7 items-center justify-center rounded-[7px] bg-gradient-to-b from-sky-400 to-blue-600 text-white"><Mail className="size-4" /></span>}
+        name="Email SMTP" detail={status.connected ? `${status.from} (${status.host}:${status.port})` : "Host SMTP atau Gmail App Password"}
+        state={status.connected ? "connected" : "off"} stateLabel=""
+        trailing={
+          <span className="flex shrink-0 items-center gap-3">
+            {status.connected ? <StateLabel state="connected" text="Aktif" /> : null}
+            <Button type="button" size="sm" variant="outline" onClick={onOpen} className="h-8 text-xs">{status.connected ? "Kelola" : "Hubungkan"}</Button>
+          </span>
+        } />
+    </PluginList>
   );
 }
 

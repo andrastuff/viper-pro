@@ -1,3 +1,4 @@
+import type { ArtifactLabels, NavLabels, ProjectLabels } from "./project-labels";
 export type Locale = "id" | "en";
 
 export interface Suggestion {
@@ -17,7 +18,7 @@ export interface Dictionary {
     readonly close: string;
     readonly closePanel: string;
     readonly skills?: string;
-  };
+  } & NavLabels;
   readonly brand: {
     readonly title: string;
   };
@@ -79,7 +80,7 @@ export interface Dictionary {
     readonly delete: string;
     readonly deleteTitle: string;
     readonly deleteDesc: (title: string) => string;
-  };
+  } & ProjectLabels;
   readonly profile: {
     readonly menu: string;
     readonly settings: string;
@@ -295,5 +296,5 @@ export interface Dictionary {
     readonly jobs: string;
     readonly toggle: string;
     readonly close: string;
-  };
+  } & ArtifactLabels;
 }

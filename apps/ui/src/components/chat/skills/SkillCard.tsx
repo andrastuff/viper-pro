@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowRight, Code, FileText, Sparkles, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { SkillSummary } from "@/lib/skills/types";
 
@@ -12,113 +12,54 @@ interface SkillCardProps {
   readonly onDelete?: (skill: SkillSummary) => void;
 }
 
-function CardBadge({ isBuiltin, version }: { readonly isBuiltin: boolean; readonly version?: string | undefined }) {
-  const badgeStyle = isBuiltin
-    ? "border-border/60 bg-muted/60 text-muted-foreground"
-    : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400";
+/** First letter tile, tinted per skill so the list is scannable without decorative icons. */
+const TINTS = ["bg-sky-500", "bg-violet-500", "bg-emerald-500", "bg-amber-500", "bg-rose-500", "bg-indigo-500", "bg-teal-500"];
+
+function Monogram({ name }: { readonly name: string }) {
+  const tint = TINTS[[...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % TINTS.length];
   return (
-    <div className="flex items-center gap-1.5 shrink-0">
-      {version ? (
-        <span className="rounded px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground/80 bg-muted/40">
-          v{version}
-        </span>
-      ) : null}
-      <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${badgeStyle}`}>
-        {isBuiltin ? "Bawaan" : "Kustom"}
-      </span>
-    </div>
+    <span aria-hidden className={`flex size-8 shrink-0 items-center justify-center rounded-lg text-[13px] font-semibold uppercase text-white ${tint}`}>
+      {name.replace(/[^a-z0-9]/gi, "").charAt(0) || "S"}
+    </span>
   );
 }
 
-function TagsRow({ tags }: { readonly tags?: readonly string[] | undefined }) {
-  if (!tags || tags.length === 0) return null;
-  const displayTags = tags.slice(0, 3);
-  const remaining = tags.length - 3;
+function Meta({ skill, isBuiltin }: { readonly skill: SkillSummary; readonly isBuiltin: boolean }) {
+  const parts = [skill.scriptCount > 0 ? `${skill.scriptCount} skrip` : "SOP", skill.version ? `v${skill.version}` : null,
+    ...(skill.tags ?? []).slice(0, 2).map((tag) => `#${tag}`)].filter(Boolean);
   return (
-    <div className="mt-2.5 flex flex-wrap items-center gap-1">
-      {displayTags.map((tag) => (
-        <span
-          key={tag}
-          className="rounded-md border border-border/50 bg-muted/30 px-1.5 py-0.5 text-[10px] text-muted-foreground transition hover:bg-muted/60"
-        >
-          #{tag}
-        </span>
-      ))}
-      {remaining > 0 ? (
-        <span className="text-[10px] text-muted-foreground/70">+{remaining}</span>
-      ) : null}
-    </div>
+    <span className="mt-0.5 flex items-center gap-1.5 truncate text-[11.5px] text-muted-foreground/80">
+      <span className={isBuiltin ? "" : "text-emerald-700 dark:text-emerald-400"}>{isBuiltin ? "Bawaan" : "Kustom"}</span>
+      {parts.map((part) => <React.Fragment key={part}><span aria-hidden>·</span><span>{part}</span></React.Fragment>)}
+    </span>
   );
 }
 
-function CardActions({
-  skill,
-  isBuiltin,
-  onSelect,
-  onRun,
-  onDelete,
-}: {
-  readonly skill: SkillSummary;
-  readonly isBuiltin: boolean;
-  readonly onSelect: (s: SkillSummary) => void;
-  readonly onRun: (s: SkillSummary) => void;
-  readonly onDelete?: (s: SkillSummary) => void;
-}) {
-  return (
-    <div className="flex items-center gap-1">
-      {!isBuiltin && onDelete ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={() => onDelete(skill)}
-          aria-label={`Hapus ${skill.name}`}
-          className="size-7 text-muted-foreground hover:text-rose-500"
-        >
-          <Trash2 className="size-3.5" />
-        </Button>
-      ) : null}
-      <Button type="button" variant="ghost" size="sm" onClick={() => onSelect(skill)} className="h-7 px-2 text-xs">
-        <FileText className="mr-1 size-3" /> SOP
-      </Button>
-      <Button type="button" variant="default" size="sm" onClick={() => onRun(skill)} className="h-7 px-2 text-xs gap-1">
-        Gunakan <ArrowRight className="size-3" />
-      </Button>
-    </div>
-  );
-}
-
+/** One skill as a list row (same language as the Plugins list): monogram, name, description, meta, actions. */
 export function SkillCard({ skill, onSelect, onRun, onDelete }: SkillCardProps) {
   const isBuiltin = Boolean(skill.isBuiltin);
   return (
-    <div className="group flex flex-col justify-between rounded-xl border border-border/80 bg-card/60 p-4 shadow-2xs backdrop-blur-xs transition-all duration-150 hover:border-border hover:bg-card/95 hover:shadow-xs">
-      <div>
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-[var(--brand-viper)]/10 text-[var(--brand-viper)] transition group-hover:bg-[var(--brand-viper)]/20">
-              <Sparkles className="size-3.5" />
-            </span>
-            <h4 className="text-sm font-semibold text-foreground group-hover:text-[var(--brand-viper)] transition-colors">
-              {skill.name}
-            </h4>
-          </div>
-          <CardBadge isBuiltin={isBuiltin} version={skill.version} />
-        </div>
-        <p className="mt-2 text-xs leading-relaxed text-muted-foreground line-clamp-2">
-          {skill.description || "Tidak ada deskripsi"}
-        </p>
-        <TagsRow tags={skill.tags} />
+    <li className="group flex items-center gap-3 px-3.5 py-3 transition-colors hover:bg-foreground/[0.025]">
+      <Monogram name={skill.name} />
+      <div className="min-w-0 flex-1">
+        <h4 className="truncate text-[14px] font-medium text-foreground">{skill.name}</h4>
+        <p className="truncate text-[12.5px] text-muted-foreground">{skill.description || "Tidak ada deskripsi"}</p>
+        <Meta skill={skill} isBuiltin={isBuiltin} />
       </div>
-
-      <div className="mt-4 border-t border-border/50 pt-3">
-        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1 font-mono text-[10px]">
-            <Code className="size-3 text-muted-foreground/70" />
-            {skill.scriptCount > 0 ? `${skill.scriptCount} skrip` : "SOP"}
-          </span>
-          <CardActions skill={skill} isBuiltin={isBuiltin} onSelect={onSelect} onRun={onRun} onDelete={onDelete} />
-        </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {!isBuiltin && onDelete ? (
+          <Button type="button" variant="ghost" size="icon" onClick={() => onDelete(skill)} aria-label={`Hapus ${skill.name}`}
+            className="size-8 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100">
+            <Trash2 className="size-3.5" />
+          </Button>
+        ) : null}
+        <Button type="button" variant="ghost" size="sm" onClick={() => onSelect(skill)} className="h-8 px-2.5 text-xs text-muted-foreground">
+          SOP
+        </Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => onRun(skill)} className="h-8 px-3 text-xs">
+          Gunakan
+        </Button>
       </div>
-    </div>
+    </li>
   );
 }

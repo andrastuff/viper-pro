@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { cn } from "@/lib/utils";
+import { PluginGroup, PluginList, PluginRow } from "./plugin-ui";
 import { CredentialVaultIcon, DiscordLogo, GitHubLogo, NotionLogo, PostgreSqlLogo, SpotifyLogo } from "./BrandIcons";
 
 export interface ConnectorPluginConfig {
@@ -30,46 +30,18 @@ export function ConnectorPlugins() {
   }, []);
 
   return (
-    <div className="mt-6">
-      <div className="mb-3">
-        <div className="text-sm font-semibold text-foreground">Konektor Bawaan (Segera Hadir)</div>
-        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-          Konektor bawaan ini sedang disiapkan agar terhubung aman ke backend. Untuk sekarang, gunakan <strong>External MCP Servers</strong> di atas untuk menghubungkan layanan tambahan.
-        </p>
-      </div>
-      <ul className="grid gap-2 sm:grid-cols-2">
+    <PluginGroup title="Konektor Bawaan (Segera Hadir)"
+      description="Sedang disiapkan. Untuk sekarang, hubungkan layanan lain lewat Server MCP di atas.">
+      <PluginList>
         {PLUGINS.map((plugin) => (
           <RoadmapCard key={plugin.id} plugin={plugin} />
         ))}
-      </ul>
-    </div>
+      </PluginList>
+    </PluginGroup>
   );
 }
 
 function RoadmapCard({ plugin }: { readonly plugin: ConnectorPluginConfig }) {
   const Icon = plugin.icon;
-  return (
-    <li
-      aria-label={`${plugin.name} (Segera Hadir)`}
-      className={cn(
-        "flex w-full items-center gap-3 rounded-2xl border border-border/60 bg-muted/20 p-3 text-left opacity-80",
-      )}
-    >
-      <span
-        aria-hidden
-        className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-background shadow-xs ring-1 ring-border/60"
-      >
-        <Icon className="size-5 shrink-0" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="block truncate text-sm font-semibold text-foreground">{plugin.name}</span>
-          <span className="shrink-0 rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            Segera Hadir
-          </span>
-        </span>
-        <span className="block truncate text-xs text-muted-foreground">{plugin.desc}</span>
-      </span>
-    </li>
-  );
+  return <PluginRow logo={<Icon />} name={plugin.name} detail={plugin.desc} state="soon" stateLabel="Segera Hadir" />;
 }

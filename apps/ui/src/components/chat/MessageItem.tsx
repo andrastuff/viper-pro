@@ -165,7 +165,7 @@ function UserMessage({ message }: { readonly message: ChatMessage }) {
       ))}
       {handoff ? <UserHandoffBadge summary={handoff} /> : null}
       {cleanText ? (
-        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-muted px-4 py-2.5 text-[15px] leading-6 text-foreground">
+        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[22px] rounded-br-md brand-gradient gloss px-4 py-2.5 text-[15px] leading-6 text-white">
           {cleanText}
         </div>
       ) : null}

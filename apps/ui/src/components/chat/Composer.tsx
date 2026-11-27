@@ -149,7 +149,7 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
   const handoff = usePendingHandoff();
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
   const { answering, busy, queueOnly } = composerStatus(state);
-  const mediaDisabled = busy || answering;
+  const mediaDisabled = answering;
   const openAgentDialog = React.useCallback(() => setAgentDraft(text.startsWith("/") ? "" : text), [text]);
   const slash = useSlashCommands({ text, setText, includeStandalone: standaloneAuth() && !compact, onSendToAgent: openAgentDialog });
   const {
@@ -209,13 +209,13 @@ function composerStatus(state: ReturnType<typeof useChat>["state"]) {
 function formClass(dragging: boolean, busy: boolean, compact: boolean) {
   const borderClass = dragging
     ? "border-dashed border-[var(--brand-viper)] bg-[var(--brand-viper)]/5"
-    : busy ? "border-[var(--brand-viper)]/35" : "border-border";
-  return cn("flex w-full flex-col rounded-3xl border bg-background shadow-sm transition-colors focus-within:border-ring/60",
-    borderClass, compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3");
+    : busy ? "border-[var(--brand-viper)]/35" : "";
+  return cn("glass flex w-full flex-col rounded-[26px] border transition-all focus-within:ring-4 focus-within:ring-[var(--brand-viper)]/15 focus-within:border-[var(--brand-viper)]/40",
+    borderClass, compact ? "px-3 pb-2 pt-2.5" : "px-4 pb-3 pt-3.5");
 }
 
 function textareaClass(compact: boolean) {
-  return cn("w-full resize-none bg-transparent px-1.5 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60",
+  return cn("w-full resize-none bg-transparent px-1 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60",
     compact ? "text-sm leading-6" : "text-[15px] leading-6");
 }
 
@@ -229,12 +229,12 @@ function placeholderFor(answering: boolean, busy: boolean, queueOnly: boolean, l
 function SendOrStop({ canSend, queueOnly }: { readonly canSend: boolean; readonly queueOnly: boolean }) {
   const { state, driver } = useChat();
   const { t } = useI18n();
-  const round = "flex size-9 shrink-0 items-center justify-center rounded-full outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring";
+  const round = "flex size-9 shrink-0 items-center justify-center rounded-full outline-none transition-all hover:brightness-110 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring";
   const working = state.status === "running" || state.status === "queued" || state.status === "waiting_for_approval";
   const sendLabel = working ? (queueOnly ? t.composer.queueSend : t.composer.steerSend) : t.composer.send;
   const send = (
     <button type="submit" disabled={!canSend} aria-label={sendLabel} title={sendLabel}
-      className={cn(round, working ? "bg-muted text-foreground" : "bg-primary text-primary-foreground", "disabled:bg-muted disabled:text-muted-foreground disabled:opacity-60")}>
+      className={cn(round, working ? "bg-muted text-foreground" : "gloss brand-gradient text-white", "disabled:bg-muted disabled:text-muted-foreground disabled:opacity-60")}>
       <ArrowUp aria-hidden strokeWidth={2.5} className="size-5" />
     </button>
   );
@@ -243,7 +243,7 @@ function SendOrStop({ canSend, queueOnly }: { readonly canSend: boolean; readonl
     <div className="flex items-center gap-1.5">
       {canSend ? send : null}
       <button type="button" onClick={() => void driver.stop()} aria-label={t.composer.stop} title={t.composer.stop}
-        className={cn(round, "bg-primary text-primary-foreground")}>
+        className={cn(round, "gloss brand-gradient text-white")}>
         <Square aria-hidden fill="currentColor" className="size-3.5" />
       </button>
     </div>

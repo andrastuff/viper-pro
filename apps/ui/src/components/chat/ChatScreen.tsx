@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Suspense, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { History, Layers, PanelLeftOpen, SquarePen, X } from "lucide-react";
+import { History, SquarePen, X } from "lucide-react";
 import { ChatProvider, useChat } from "@/lib/chat/use-chat";
 import { I18nProvider, useI18n } from "@/lib/i18n";
 import { useSendOptions } from "@/lib/chat/use-send-options";
@@ -15,6 +15,7 @@ import { ChatErrorBanner } from "./ChatErrorBanner";
 import { ClarificationBox } from "./ClarificationBox";
 import { Composer, fillComposer } from "./Composer";
 import { HistoryList } from "./HistoryList";
+import { SearchDialog } from "./SearchDialog";
 import { SettingsDialog } from "./SettingsDialog";
 import { OPEN_SETTINGS_EVENT, openSettingsTab, type SettingsTab } from "@/lib/settings/navigation";
 import { RiskAcknowledgementGate } from "./RiskAcknowledgement";
@@ -24,7 +25,7 @@ import { ArtifactPanel } from "./ArtifactPanel";
 import { SkillsDialog } from "./SkillsDialog";
 import { SystemStatusDialog } from "./SystemStatusDialog";
 import { ContextReminderBanner } from "./ContextReminderBanner";
-import { ContextWindowBadge } from "./ContextWindowBadge";
+import { ChatHeader } from "./ChatHeader";
 
 export interface ChatScreenProps {
   /** `page` = full page (/chat), `embed` = narrow panel inside another app (/embed). */
@@ -58,8 +59,8 @@ function useSuggestion(compact = false) {
 
 function Dock({ compact }: { readonly compact: boolean }) {
   return (
-    <div className={cn("mx-auto flex w-full shrink-0 flex-col gap-2 bg-background", compact
-      ? "px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "max-w-3xl px-4 pb-4")}>
+    <div className={cn("mx-auto flex w-full shrink-0 flex-col gap-2", compact
+      ? "px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "max-w-3xl px-6 pb-5")}>
       <ChatErrorBanner />
       <ContextReminderBanner />
       <ApprovalCard />
@@ -102,7 +103,7 @@ function OpenFromUrl() {
 function useChatKeyboardShortcuts(
   status: string,
   driver: { readonly stop: () => Promise<void> },
-  setSidebarOpen: React.Dispatch<React.SetStateAction<boolean | null>>,
+  openSearch: () => void,
 ) {
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -115,13 +116,12 @@ function useChatKeyboardShortcuts(
         }
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setSidebarOpen(true);
-        setTimeout(() => window.dispatchEvent(new CustomEvent("viper:focus-search")), 50);
+        openSearch();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [status, driver, setSidebarOpen]);
+  }, [status, driver, openSearch]);
 }
 
 function useSettingsState() {
@@ -164,31 +164,8 @@ function usePageSlashEvents(
   }, [setSkillsOpen, setStatusOpen]);
 }
 
-function PageHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpen, onToggleArtifacts, t }: {
-  readonly sidebarOpen: boolean; readonly onOpenSidebar: () => void; readonly onNewChat: () => void;
-  readonly artifactsOpen: boolean; readonly onToggleArtifacts: () => void; readonly t: ReturnType<typeof useI18n>["t"];
-}) {
-  return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-1 px-2">
-      <div className="flex items-center gap-1">
-        {!sidebarOpen ? (
-          <>
-            <IconButton label={t.nav.toggleSidebar} onClick={onOpenSidebar}><PanelLeftOpen /></IconButton>
-            <IconButton label={t.nav.newChat} onClick={onNewChat}><SquarePen /></IconButton>
-          </>
-        ) : null}
-      </div>
-      <div className="flex items-center gap-1.5">
-        <ContextWindowBadge />
-        <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts} className={artifactsOpen ? "bg-accent text-foreground" : undefined}><Layers /></IconButton>
-      </div>
-    </header>
-  );
-}
-
 function PageLayout() {
   const { state, driver } = useChat();
-  const { t } = useI18n();
   const router = useRouter();
   const onSuggestion = useSuggestion();
   const desktop = React.useSyncExternalStore(subscribeDesktop, isDesktop, () => true);
@@ -198,9 +175,11 @@ function PageLayout() {
   const { settingsOpen, setSettingsOpen, target } = useSettingsState();
   const [skillsOpen, setSkillsOpen] = React.useState(false);
   const [statusOpen, setStatusOpen] = React.useState(false);
+  const [searchOpen, setSearchOpen] = React.useState(false);
+  const openSearch = React.useCallback(() => setSearchOpen(true), []);
   const isMobile = () => !isDesktop();
 
-  useChatKeyboardShortcuts(state.status, driver, setSidebarOpen);
+  useChatKeyboardShortcuts(state.status, driver, openSearch);
 
   const newChat = () => {
     try { localStorage.removeItem("viper:last_conversation_id"); } catch {}
@@ -215,14 +194,18 @@ function PageLayout() {
   };
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+    <div className="flex h-dvh overflow-hidden text-foreground">
       <Suspense fallback={null}><OpenFromUrl /></Suspense>
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} onNewChat={newChat} onSelect={select}
         onOpenSettings={() => { setSettingsOpen(true); if (isMobile()) setSidebarOpen(false); }}
-        onOpenSkills={() => { setSkillsOpen(true); if (isMobile()) setSidebarOpen(false); }} />
+        onOpenSkills={() => { setSkillsOpen(true); if (isMobile()) setSidebarOpen(false); }}
+        onOpenArtifacts={() => { setArtifactsOpen(true); if (isMobile()) setSidebarOpen(false); }}
+        onOpenSearch={() => { openSearch(); if (isMobile()) setSidebarOpen(false); }} />
+      <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} onSelect={select} onNewChat={newChat}
+        onOpenSkills={() => setSkillsOpen(true)} onOpenArtifacts={() => setArtifactsOpen(true)} onOpenSettings={() => setSettingsOpen(true)} />
       <main className="flex min-w-0 flex-1 flex-col">
-        <PageHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={newChat}
-          artifactsOpen={artifactsOpen} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)} t={t} />
+        <ChatHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={newChat}
+          artifactsOpen={artifactsOpen} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)} />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <div className="flex flex-1 flex-col min-w-0">
             <Thread onSuggestion={onSuggestion} />
@@ -267,10 +250,10 @@ function EmbedLayout() {
   }, [newChat]);
 
   return (
-    <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
-      <header className="flex h-14 shrink-0 items-center gap-0.5 border-b border-border px-2">
+    <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-foreground">
+      <header className="flex h-14 shrink-0 items-center gap-0.5 border-b border-border/50 px-2 glass-bar">
         <div className="flex min-w-0 flex-1 items-center gap-2 px-1.5">
-          <span aria-hidden className="flex size-6 items-center justify-center rounded-md bg-[var(--brand-viper)] text-white">
+          <span aria-hidden className="flex size-6 items-center justify-center rounded-[7px] brand-gradient gloss text-white">
             <ViperIcon size={13} />
           </span>
           <span className="truncate text-sm font-semibold">Ask Viper</span>
@@ -282,7 +265,7 @@ function EmbedLayout() {
         <IconButton label={t.nav.closePanel} onClick={() => requestClose()}><X /></IconButton>
       </header>
       {historyOpen ? (
-        <div role="dialog" aria-label={t.history.title} className="absolute inset-x-0 bottom-0 top-14 z-20 flex flex-col bg-background">
+        <div role="dialog" aria-label={t.history.title} className="absolute inset-x-0 bottom-0 top-14 z-20 flex flex-col glass-strong">
           <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2">
             <h2 className="text-sm font-medium">{t.history.title}</h2>
             <IconButton label={t.nav.close} onClick={() => setHistoryOpen(false)}><X /></IconButton>

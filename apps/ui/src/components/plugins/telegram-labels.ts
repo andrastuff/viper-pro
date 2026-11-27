@@ -3,6 +3,7 @@ import type { BotState } from "@/lib/plugins/telegram-api";
 const id = {
   group: "Saluran chat", groupDesc: "Ajak Viper bekerja dari aplikasi chat. Setiap pengguna memakai bot miliknya sendiri.",
   name: "Telegram", desc: "Beri tugas & setujui aksi dari HP",
+  connectedShort: "Terhubung", needsAttention: "Perlu dicek", connect: "Hubungkan",
   connectedTo: (bot: string) => `Terhubung ke @${bot}`, notPaired: "Bot siap, chat belum dihubungkan", paused: "Dijeda",
   title: "Hubungkan Telegram", subtitle: "Sekali saja, sekitar 2 menit. Hubungkan bot Telegram Anda agar bisa memberi tugas dan menerima notifikasi dari HP.",
   manageTitle: "Telegram", manageSubtitle: "Kelola bot Telegram dan chat yang terhubung ke server Viper ini.",
@@ -28,6 +29,7 @@ export type TelegramLabels = typeof id;
 const en: TelegramLabels = {
   group: "Chat channels", groupDesc: "Work with Viper from chat apps. Every user brings their own bot.",
   name: "Telegram", desc: "Give tasks & approve actions from your phone",
+  connectedShort: "Connected", needsAttention: "Needs attention", connect: "Connect",
   connectedTo: (bot) => `Connected to @${bot}`, notPaired: "Bot ready, chat not linked yet", paused: "Paused",
   title: "Connect Telegram", subtitle: "Once, about 2 minutes. Connect your Telegram bot to assign tasks and receive notifications from your phone.",
   manageTitle: "Telegram", manageSubtitle: "Manage the Telegram bot and chat connected to this Viper server.",

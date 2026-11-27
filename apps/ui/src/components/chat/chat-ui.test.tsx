@@ -13,6 +13,7 @@ import { ChatErrorBanner } from "./ChatErrorBanner";
 import { ContextWindowBadge } from "./ContextWindowBadge";
 import { Composer, fillComposer } from "./Composer";
 import { HistoryList } from "./HistoryList";
+import { SearchDialog } from "./SearchDialog";
 import { MessageItem } from "./MessageItem";
 import { SettingsDialog } from "./SettingsDialog";
 import { extractUserAttachments } from "@/lib/chat/attachment-display";
@@ -207,15 +208,13 @@ describe("History", () => {
   });
 });
 
-describe("History search and rename", () => {
-  it("search filters titles; rename saves on Enter and Escape cancels", async () => {
+describe("History rename", () => {
+  it("rename saves on Enter and Escape cancels", async () => {
     const driver = new FakeDriver();
     driver.list = [{ id: "a", title: "Absensi November", updatedAt: Date.now() }, { id: "b", title: "Profil Ardi", updatedAt: Date.now() }];
     mount(driver, <HistoryList onSelect={() => undefined} />);
     await screen.findByRole("button", { name: "Profil Ardi" });
-    fireEvent.change(screen.getByPlaceholderText("Cari obrolan"), { target: { value: "absen" } });
-    expect(screen.queryByRole("button", { name: "Profil Ardi" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Absensi November" })).toBeTruthy();
+    expect(screen.queryByPlaceholderText("Cari obrolan")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Opsi obrolan: Absensi November" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Ganti nama" }));
     const field = screen.getByLabelText("Ganti nama");
@@ -226,6 +225,50 @@ describe("History search and rename", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Ganti nama" }));
     fireEvent.keyDown(screen.getByLabelText("Ganti nama"), { key: "Escape" });
     expect(driver.renameConversation).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Global search dialog", () => {
+  const actions = { onNewChat: vi.fn(), onOpenSettings: vi.fn() };
+  const open = (driver: FakeDriver, onSelect = vi.fn(), onClose = vi.fn()) => {
+    mount(driver, <SearchDialog open onClose={onClose} onSelect={onSelect} {...actions} />);
+    return { onSelect, onClose };
+  };
+
+  it("filters chats by title, Enter opens the highlighted one and closes", async () => {
+    const driver = new FakeDriver();
+    driver.list = [{ id: "a", title: "Absensi November", updatedAt: 2 }, { id: "b", title: "Profil Ardi", updatedAt: 1 }];
+    const { onSelect, onClose } = open(driver);
+    await screen.findByRole("option", { name: /Profil Ardi/ });
+    const box = screen.getByRole("combobox");
+    fireEvent.change(box, { target: { value: "profil" } });
+    expect(screen.queryByRole("option", { name: /Absensi November/ })).toBeNull();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledWith("b");
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("arrow keys move the selection and quick actions are searchable", async () => {
+    const driver = new FakeDriver();
+    driver.list = [{ id: "a", title: "Satu", updatedAt: 2 }];
+    open(driver);
+    await screen.findByRole("option", { name: /Satu/ });
+    const box = screen.getByRole("combobox");
+    expect(screen.getAllByRole("option")[0]?.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option")[1]?.getAttribute("aria-selected")).toBe("true");
+    fireEvent.change(box, { target: { value: "pengaturan" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(actions.onOpenSettings).toHaveBeenCalled();
+  });
+
+  it("shows an empty state when nothing matches", async () => {
+    const driver = new FakeDriver();
+    driver.list = [{ id: "a", title: "Satu", updatedAt: 2 }];
+    open(driver);
+    await screen.findByRole("option", { name: /Satu/ });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "zzzz" } });
+    expect(screen.getByText("Tidak ada hasil")).toBeTruthy();
   });
 });
 

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ExternalLink, Loader2, Pause, Play, Plus, Send, Settings2 } from "lucide-react";
+import { ExternalLink, Loader2, Pause, Play, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmModal, Modal } from "@/components/ui/modal";
 import { BusyLabel, StatusText, failureText, useStatus } from "@/components/settings/settings-ui";
@@ -10,6 +10,7 @@ import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { telegramLabels, type TelegramLabels } from "./telegram-labels";
 import { TelegramLogo } from "./BrandIcons";
+import { PluginGroup, PluginList, PluginRow } from "./plugin-ui";
 
 type Connected = Extract<TelegramStatus, { connected: true }>;
 
@@ -25,17 +26,11 @@ export function TelegramPlugin() {
     return () => { live = false; };
   }, []);
   return (
-    <div className="mt-6">
-      <div className="mb-3">
-        <div className="text-sm font-semibold">{l.group}</div>
-        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{l.groupDesc}</p>
-      </div>
-      {status === null ? <div className="h-16 animate-pulse rounded-2xl bg-muted/50" aria-label={l.loading} /> : null}
-      {status === "failed" ? <p className="rounded-2xl border border-border p-4 text-sm text-muted-foreground">{l.failed}</p> : null}
+    <PluginGroup title={l.group} description={l.groupDesc}>
+      {status === null ? <div className="h-16 animate-pulse rounded-xl bg-muted/60" aria-label={l.loading} /> : null}
+      {status === "failed" ? <p className="rounded-xl border border-border p-4 text-sm text-muted-foreground">{l.failed}</p> : null}
       {status && status !== "failed" ? (
-        <ul className="grid gap-2 sm:grid-cols-2">
-          <li><TelegramCard status={status} l={l} onOpen={() => setOpen(true)} /></li>
-        </ul>
+        <PluginList><TelegramCard status={status} l={l} onOpen={() => setOpen(true)} /></PluginList>
       ) : null}
       {status && status !== "failed" ? (
         <Modal open={open} onClose={() => setOpen(false)} title={status.connected ? l.manageTitle : l.title}
@@ -44,7 +39,7 @@ export function TelegramPlugin() {
           <TelegramWizard status={status} l={l} onChange={setStatus} />
         </Modal>
       ) : null}
-    </div>
+    </PluginGroup>
   );
 }
 
@@ -57,21 +52,11 @@ function cardLine(status: TelegramStatus, l: TelegramLabels) {
 
 function TelegramCard({ status, l, onOpen }: { readonly status: TelegramStatus; readonly l: TelegramLabels; readonly onOpen: () => void }) {
   const healthy = status.connected && status.chat !== null && !status.paused && status.state === "running";
+  const state = healthy ? "connected" : status.connected ? "attention" : "off";
+  const text = healthy ? l.connectedShort : status.connected ? l.needsAttention : l.connect;
   return (
-    <button type="button" onClick={onOpen} disabled={!status.connected && !status.enabled} aria-label={`${l.name}: ${cardLine(status, l)}`}
-      className="group flex w-full items-center gap-3 rounded-2xl border border-border/70 p-3 text-left transition-colors hover:border-input hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15 disabled:opacity-60">
-      <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-background shadow-xs ring-1 ring-border/60">
-        <TelegramLogo className="size-7" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">{l.name}</span>
-        <span className="block truncate text-xs text-muted-foreground">{cardLine(status, l)}</span>
-      </span>
-      <span aria-hidden className={cn("flex size-8 shrink-0 items-center justify-center rounded-full transition-colors",
-        healthy ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground group-hover:bg-background group-hover:text-foreground")}>
-        {status.connected ? <Settings2 className="size-4" /> : <Plus className="size-5" />}
-      </span>
-    </button>
+    <PluginRow logo={<TelegramLogo />} name={l.name} detail={cardLine(status, l)} onClick={onOpen} disabled={!status.connected && !status.enabled}
+      label={`${l.name}: ${cardLine(status, l)}`} state={state} stateLabel={text} />
   );
 }
 

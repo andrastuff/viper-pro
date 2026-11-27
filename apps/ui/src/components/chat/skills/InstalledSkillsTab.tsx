@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Filter, Loader2, RefreshCw, Search, X } from "lucide-react";
+import { Loader2, RefreshCw, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { SkillSummary } from "@/lib/skills/types";
 import { SkillCard } from "./SkillCard";
+import { ClaudeLogo } from "@/components/plugins/BrandIcons";
 
 interface InstalledSkillsTabProps {
   readonly skills: readonly SkillSummary[];
@@ -68,8 +69,8 @@ function SearchControls({
           type="text"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Cari skill berdasarkan nama, tag, atau deskripsi..."
-          className="h-8 w-full rounded-lg border border-border/70 bg-background pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          placeholder="Cari skill…"
+          className="h-9 w-full rounded-lg border border-border/80 bg-background pl-8 pr-7 text-[13px] text-foreground placeholder:text-muted-foreground outline-none transition-shadow focus-visible:border-[var(--brand-viper)]/50 focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/10"
         />
         {search ? (
           <button
@@ -83,11 +84,11 @@ function SearchControls({
       </div>
       <Button
         type="button"
-        variant="outline"
+        variant="ghost"
         size="icon"
         onClick={onRefresh}
         aria-label="Refresh katalog skill"
-        className="size-8 shrink-0"
+        className="size-9 shrink-0 text-muted-foreground"
       >
         <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
       </Button>
@@ -112,26 +113,23 @@ function FilterPillsBar({
 }) {
   return (
     <>
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px] no-scrollbar">
-        <span className="flex items-center gap-1 text-muted-foreground text-[10px] uppercase font-semibold tracking-wider pr-1 shrink-0">
-          <Filter className="size-3" /> Filter:
-        </span>
+      <div className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 no-scrollbar">
         {FILTER_PILLS.map((pill) => (
           <button
             key={pill.id}
             type="button"
             onClick={() => onSelect(pill.id)}
-            className={`rounded-full px-2.5 py-0.5 font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[12.5px] transition-colors ${
               selected === pill.id
-                ? "bg-[var(--brand-viper)] text-white shadow-2xs font-semibold"
-                : "border border-border/60 bg-muted/30 text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                ? "bg-foreground text-background"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground"
             }`}
           >
             {pill.label}
           </button>
         ))}
       </div>
-      <div className="flex items-center justify-between px-0.5 text-[11px] text-muted-foreground">
+      <div className="flex items-center justify-between px-1 text-[12px] text-muted-foreground">
         <span>
           Menampilkan <strong className="font-semibold text-foreground">{count}</strong> dari {total} skill
         </span>
@@ -188,34 +186,23 @@ function SkillsGrid({
   readonly onDelete: (skill: SkillSummary) => void;
 }) {
   return (
-    <div className="grid gap-3 max-h-[460px] overflow-y-auto sm:grid-cols-2 pr-1">
+    <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">
       {items.map((skill) => (
         <SkillCard key={skill.name} skill={skill} onSelect={onSelect} onRun={onRun} onDelete={onDelete} />
       ))}
-    </div>
+    </ul>
   );
 }
 
 function ClaudeCodeBanner({ onOpen }: { readonly onOpen?: () => void }) {
   if (!onOpen) return null;
   return (
-    <div className="flex items-center justify-between rounded-xl border border-[var(--brand-viper)]/25 bg-[var(--brand-viper)]/[0.04] p-2.5 text-xs">
-      <div className="flex items-center gap-2">
-        <span className="flex size-6 items-center justify-center rounded-lg bg-[var(--brand-viper)]/15 text-[var(--brand-viper)] font-bold text-xs">⚡</span>
-        <div>
-          <p className="font-semibold text-foreground">Langganan Claude Pro (OAuth Bridge Proxy)</p>
-          <p className="text-[11px] text-muted-foreground">Gunakan kuota Claude Pro langsung di Viper Pro melalui OAuth Bridge Proxy lokal.</p>
-        </div>
-      </div>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        onClick={onOpen}
-        className="h-7 text-xs font-semibold border-[var(--brand-viper)]/40 hover:bg-[var(--brand-viper)]/10 text-[var(--brand-viper)] shrink-0 ml-2"
-      >
-        Atur OAuth Bridge
-      </Button>
+    <div className="flex items-center gap-3 rounded-xl border border-border/80 bg-card px-3.5 py-2.5">
+      <ClaudeLogo className="size-7 shrink-0" />
+      <p className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
+        <span className="font-medium text-foreground">Claude Pro</span> · pakai kuota langganan Anda langsung di Viper
+      </p>
+      <Button type="button" size="sm" variant="outline" onClick={onOpen} className="h-8 shrink-0 text-xs">Atur OAuth Bridge</Button>
     </div>
   );
 }
@@ -247,7 +234,7 @@ export function InstalledSkillsTab({
   const handleReset = () => { setSearch(""); setFilterCat("all"); };
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
       <ClaudeCodeBanner onOpen={onOpenClaudeCode} />
       <SearchControls search={search} onSearchChange={setSearch} loading={loading} onRefresh={onRefresh} />
       <FilterPillsBar

@@ -1,12 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { antigravityApi, type AntigravityStatus } from "@/lib/plugins/antigravity-api";
 import { useI18n } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
+import { AntigravityLogo } from "./BrandIcons";
+import { PluginRow } from "./plugin-ui";
 
 function connectError(code: string, id: boolean) {
   if (code === "LOCAL_ONLY") return id ? "Hubungkan dari browser pada mesin server Viper." : "Connect from a browser on the Viper server machine.";
@@ -50,20 +50,9 @@ export function AntigravityPlugin() {
   const connected = Boolean(status?.credentialSaved);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} aria-label="Antigravity Google AI Integration"
-        className="group flex w-full items-center gap-3 rounded-2xl border border-border/70 p-3 text-left transition-colors hover:border-input hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15">
-        <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-background shadow-xs ring-1 ring-border/60">
-          <Sparkles className="size-6 text-violet-500" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold">Antigravity · Google AI</span>
-          <span className="block truncate text-xs text-muted-foreground">{connected ? labels.connected : labels.subtitle}</span>
-        </span>
-        <span aria-hidden className={cn("rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
-          connected ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "border-border/60 bg-muted/60 text-muted-foreground group-hover:bg-background")}>
-          {connected ? labels.active : labels.connect}
-        </span>
-      </button>
+      <PluginRow logo={<AntigravityLogo />} name="Antigravity · Google AI" detail={connected ? labels.connected : labels.subtitle}
+        onClick={() => setOpen(true)} label="Antigravity Google AI Integration"
+        state={connected ? "connected" : "off"} stateLabel={connected ? labels.active : labels.connect} />
       <Modal open={open} onClose={() => setOpen(false)} title="Antigravity · Google AI" description={labels.description}
         closeLabel={labels.close} className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
         <p className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-xs leading-5 text-amber-800 dark:text-amber-300">{labels.warning}</p>

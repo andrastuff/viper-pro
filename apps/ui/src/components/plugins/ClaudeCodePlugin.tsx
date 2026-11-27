@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { ClaudeLogo } from "./BrandIcons";
 import { ModelListView, OAuthConnectView } from "./ClaudeProConnectView";
 import { AntigravityPlugin } from "./AntigravityPlugin";
+import { PluginGroup, PluginList, PluginRow, type PluginState } from "./plugin-ui";
 
 function cardSubtitle(status: ClaudeStatus | null): string {
   if (status?.proConnected && status.activeAuthSource === "api_key") {
@@ -17,17 +18,11 @@ function cardSubtitle(status: ClaudeStatus | null): string {
   return "Gunakan Claude Pro via OAuth Bridge Proxy";
 }
 
-function cardBadge(status: ClaudeStatus | null) {
-  if (status?.proConnected && status.activeAuthSource === "api_key") {
-    return { text: "API Key", className: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300" };
-  }
-  if (status?.proConnected) {
-    return { text: "Aktif", className: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" };
-  }
-  if (status?.detected) {
-    return { text: "Terdeteksi", className: "border-[var(--brand-viper)]/40 bg-[var(--brand-viper)]/10 text-[var(--brand-viper)] font-medium" };
-  }
-  return { text: "Hubungkan", className: "border-border/60 bg-muted/60 text-muted-foreground group-hover:bg-background" };
+function cardBadge(status: ClaudeStatus | null): { text: string; state: PluginState } {
+  if (status?.proConnected && status.activeAuthSource === "api_key") return { text: "API key", state: "attention" };
+  if (status?.proConnected) return { text: "Terhubung", state: "connected" };
+  if (status?.detected) return { text: "Terdeteksi", state: "attention" };
+  return { text: "Hubungkan", state: "off" };
 }
 
 function ClaudeCard({
@@ -39,28 +34,8 @@ function ClaudeCard({
 }) {
   const badge = cardBadge(status);
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label="Claude Pro Integration"
-      className="group flex w-full items-center gap-3 rounded-2xl border border-border/70 p-3 text-left transition-colors hover:border-input hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15"
-    >
-      <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-background shadow-xs ring-1 ring-border/60">
-        <ClaudeLogo className="size-6 shrink-0" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">Claude Pro</span>
-        <span className="block truncate text-xs text-muted-foreground">
-          {cardSubtitle(status)}
-        </span>
-      </span>
-      <span
-        aria-hidden
-        className={cn("rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider", badge.className)}
-      >
-        {badge.text}
-      </span>
-    </button>
+    <PluginRow logo={<ClaudeLogo />} name="Claude Pro" detail={cardSubtitle(status)} onClick={onOpen} label="Claude Pro Integration"
+      state={badge.state} stateLabel={badge.text} />
   );
 }
 
@@ -214,18 +189,12 @@ export function ClaudeCodePlugin({ defaultOpen = false }: { readonly defaultOpen
   }, [open]);
 
   return (
-    <div className="mt-6">
-      <div className="mb-3">
-        <div className="text-sm font-semibold">Model Bridge (OAuth)</div>
-        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-          Hubungkan akun model untuk digunakan langsung oleh Viper.
-        </p>
-      </div>
-      <ul className="grid gap-2 sm:grid-cols-2">
-        <li><ClaudeCard status={status} onOpen={() => setOpen(true)} /></li>
-        <li><AntigravityPlugin /></li>
-      </ul>
+    <PluginGroup title="Akun model AI" description="Pakai langganan model Anda sendiri langsung dari Viper.">
+      <PluginList>
+        <ClaudeCard status={status} onOpen={() => setOpen(true)} />
+        <AntigravityPlugin />
+      </PluginList>
       <ClaudeCodeModal open={open} onClose={() => setOpen(false)} />
-    </div>
+    </PluginGroup>
   );
 }

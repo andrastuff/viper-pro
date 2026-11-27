@@ -1,9 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Sparkles, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/modal";
+import { Plus } from "lucide-react";
+import { PanelDialog, Segmented } from "@/components/ui/panel-dialog";
 import { browserSkills } from "@/lib/skills/service";
 import type { SkillDetail, SkillSummary } from "@/lib/skills/types";
 import { InstalledSkillsTab } from "./skills/InstalledSkillsTab";
@@ -17,51 +16,16 @@ interface SkillsDialogProps {
   readonly onRunSkill: (prompt: string) => void;
 }
 
-function SkillsHeader({
-  count,
-  tab,
-  onTabChange,
-  onClose,
-}: {
-  readonly count: number;
-  readonly tab: "installed" | "upload";
-  readonly onTabChange: (t: "installed" | "upload") => void;
-  readonly onClose: () => void;
+type SkillsTab = "installed" | "upload";
+
+function SkillsTabs({ count, tab, onTabChange }: {
+  readonly count: number; readonly tab: SkillsTab; readonly onTabChange: (t: SkillsTab) => void;
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border/60 pb-3">
-      <div>
-        <h2 className="flex items-center gap-2 text-base font-bold tracking-tight text-foreground">
-          <Sparkles className="size-4 text-[var(--brand-viper)]" /> Katalog Skill
-        </h2>
-        <p className="text-xs text-muted-foreground">Ekstensi kapabilitas mandiri untuk agen otonom Viper Pro.</p>
-      </div>
-      <div className="flex items-center gap-2">
-        <div className="flex items-center gap-1.5 rounded-lg border border-border/70 bg-muted/40 p-1">
-          <button
-            type="button"
-            onClick={() => onTabChange("installed")}
-            className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-              tab === "installed" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Terpasang ({count})
-          </button>
-          <button
-            type="button"
-            onClick={() => onTabChange("upload")}
-            className={`flex items-center gap-1 rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-              tab === "upload" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Plus className="size-3" /> Tambah Skill
-          </button>
-        </div>
-        <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="Tutup" className="size-8">
-          <X className="size-4" />
-        </Button>
-      </div>
-    </div>
+    <Segmented value={tab} onChange={onTabChange} options={[
+      { id: "installed", label: <>Terpasang <span className="tabular-nums text-muted-foreground">{count}</span></> },
+      { id: "upload", label: <><Plus className="size-3.5" /> Tambah Skill</> },
+    ]} />
   );
 }
 
@@ -128,9 +92,9 @@ export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
 
   return (
     <>
-      <Modal open={open} onClose={onClose} title="Katalog Skill" closeLabel="Tutup" bare className="max-w-3xl p-5">
+      <PanelDialog open={open} onClose={onClose} title="Katalog Skill" subtitle="Kemampuan tambahan yang bisa dipakai Viper."
+        controls={<SkillsTabs count={skills.length} tab={tab} onTabChange={setTab} />}>
         <div className="flex flex-col gap-4">
-          <SkillsHeader count={skills.length} tab={tab} onTabChange={setTab} onClose={onClose} />
           {tab === "installed" ? (
             <InstalledSkillsTab
               skills={skills}
@@ -145,7 +109,7 @@ export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
             <SkillUploadTab onUpload={handleUpload} uploading={uploading} error={uploadError} success={uploadSuccess} />
           )}
         </div>
-      </Modal>
+      </PanelDialog>
       <SkillDetailModal skill={selectedSkill} onClose={() => setSelectedSkill(null)} onRun={(name) => { onRunSkill(`Gunakan skill ${name} untuk: `); onClose(); }} />
       <ClaudeCodeModal open={claudeOpen} onClose={() => setClaudeOpen(false)} />
     </>

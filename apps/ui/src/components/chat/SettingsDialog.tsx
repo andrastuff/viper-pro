@@ -42,7 +42,7 @@ export function SettingsDialog({ open, onClose, initialTab, agentId }: {
   return (
     <Modal open={open} onClose={onClose} title={t.account.title} closeLabel={t.nav.close} bare
       className="h-[min(780px,calc(100dvh-2rem))] max-w-5xl gap-0 overflow-hidden p-0 sm:flex-row">
-      <aside className="flex shrink-0 flex-col gap-4 border-b border-border/70 bg-muted/40 p-3 sm:w-64 sm:border-b-0 sm:border-r sm:p-4">
+      <aside className="flex shrink-0 flex-col gap-4 border-b border-border/70 bg-popover p-3 sm:w-64 sm:border-b-0 sm:border-r sm:p-4">
         <div className="flex items-center gap-2.5 px-1">
           <span className="flex size-8 items-center justify-center rounded-xl bg-gradient-to-tr from-[var(--brand-viper)] to-[var(--brand-viper)]/75 text-white shadow-md shadow-[var(--brand-viper)]/25">
             <ViperIcon size={15} />
@@ -61,7 +61,7 @@ export function SettingsDialog({ open, onClose, initialTab, agentId }: {
           </div>
           <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label={t.nav.close} className="size-8 text-muted-foreground"><X /></Button>
         </div>
-        <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto bg-gradient-to-b from-background to-muted/20 p-4 sm:p-6">
+        <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto bg-popover p-4 sm:p-6">
           <div className="mx-auto max-w-2xl">
             <Panel tab={tab} account={account} setAccount={setAccount} reload={reload} agentId={agentId} />
           </div>

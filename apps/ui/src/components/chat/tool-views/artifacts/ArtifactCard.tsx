@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n";
 import { canPreview, fileTypeLabel, formatBytes, isExpired, type DownloadItem } from "@/lib/chat/downloads";
 import { DownloadError, fetchArtifact, saveBlob, type DownloadFailure } from "@/lib/viper/download";
 import { ArtifactLightbox, useBlobPreview } from "./ArtifactLightbox";
+import { openRightPreview } from "@/lib/chat/preview-event";
 import { getArtifactCategory, type ArtifactCategoryMeta } from "./types";
 import { cn } from "@/lib/utils";
 
@@ -136,6 +137,7 @@ export function ArtifactCard({ item }: { readonly item: DownloadItem }) {
   const thumb = useImageThumbnail(item.downloadUrl, isImage && item.bytes <= MAX_THUMBNAIL_BYTES, expired);
 
   const handleAction = async (wantPreview: boolean) => {
+    openRightPreview({ name: item.name, url: item.downloadUrl, mime: item.mime, bytes: item.bytes });
     if (wantPreview && thumb) {
       openBlob(thumb.blob);
       return;
@@ -143,7 +145,7 @@ export function ArtifactCard({ item }: { readonly item: DownloadItem }) {
     setBusy(true);
     setError(null);
     try {
-      const blob = thumb?.blob ?? await fetchArtifact(item.downloadUrl);
+      const blob = thumb?.blob ?? (await fetchArtifact(item.downloadUrl));
       if (wantPreview) openBlob(blob);
       else saveBlob(blob, item.name);
     } catch (failure) {

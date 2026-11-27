@@ -195,6 +195,16 @@ function PageLayout() {
     if (pending) moveConversation(state.conversationId, pending);
   }, [state.conversationId]);
 
+  React.useEffect(() => {
+    const onOpen = () => setArtifactsOpen(true);
+    window.addEventListener("viper:open-preview", onOpen);
+    window.addEventListener("viper:open-artifacts", onOpen);
+    return () => {
+      window.removeEventListener("viper:open-preview", onOpen);
+      window.removeEventListener("viper:open-artifacts", onOpen);
+    };
+  }, []);
+
   const newChat = () => {
     setOpenProject(null);
     try { localStorage.removeItem("viper:last_conversation_id"); } catch {}

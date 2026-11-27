@@ -1,0 +1,103 @@
+{
+  "title": "Executive Summary & Strategic Insights",
+  "subtitle": "Analisis Portofolio Keuangan Pribadi & Kepatuhan Pajak (2020–2026)",
+  "kicker": "[Personal] CASH Logbook & Coretax Audit Trail",
+  "meta": "Disusun untuk: pranamhn@gmail.com · Tanggal: 27 November 2026 · Sumber: Google Sheets [Personal] CASH Logbook",
+  "theme": "duluin",
+  "template": "memo",
+  "disclaimer": "Laporan ini merupakan ikhtisar analitis berdasarkan data pembukuan internal pada spreadsheet [Personal] CASH Logbook dan bukan merupakan nasihat perpajakan formal atau hukum.",
+  "footer": "Personal Financial & Tax Review · Coretax Format",
+  "blocks": [
+    {
+      "type": "kpis",
+      "items": [
+        { "value": "Rp5,18 M", "label": "Total Harta 2026 (Perolehan)" },
+        { "value": "Rp1,63 M", "label": "Harta Bersih (Net Worth)" },
+        { "value": "43x", "label": "Pertumbuhan Harta (2020-2026)" },
+        { "value": "57,7%", "label": "Rasio Leverage (Debt-to-Asset)" }
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "1. Ikhtisar & Transformasi Profil Finansial"
+    },
+    {
+      "type": "paragraph",
+      "text": "Dalam kurun waktu 2020 hingga 2026, profil keuangan mengalami transformasi struktural yang sangat signifikan, bertransisi dari **karyawan profesional murni** (PT Astra Sedaya Finance dan PT GoTo Gojek Tokopedia) menuju profil kombinasi **Eksekutif, Pengusaha, dan Investor Korporasi** (PT Duluin Digital Investama, CV Twin Digital Investama, PT Stellar Trade Ventures, PT Transgo Group Mobility, dan unit fleet Polytron EV)."
+    },
+    {
+      "type": "table",
+      "caption": "Tabel 1: Lintasan Pertumbuhan Harta, Utang, dan Harta Bersih (2020–2026 dalam Juta Rupiah)",
+      "rows": [
+        ["Komponen (Juta Rp)", "2020", "2021", "2022", "2023", "2024", "2025", "2026 (P)"],
+        ["Total Harta (Perolehan)", "120,0", "525,0", "525,0", "525,0", "630,0", "1.607,5", "5.178,3"],
+        ["Total Utang Akhir Tahun", "40,0", "371,0", "291,0", "264,0", "280,0", "1.040,8", "3.552,4"],
+        ["Harta Bersih (Net Worth)", "80,0", "154,0", "234,0", "261,0", "350,0", "566,7", "1.625,9"],
+        ["Kenaikan Harta Bersih / Thn", "-", "+74,0", "+80,0", "+27,0", "+89,0", "+216,7", "+1.059,2"],
+        ["Penghasilan Setelah Pajak", "101,8", "114,8", "155,9", "230,4", "327,4", "450,7", "1.391,2"]
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "2. Struktur Aset dan Manajemen Leverage"
+    },
+    {
+      "type": "paragraph",
+      "text": "Lompatan total aset pada periode 2025–2026 didominasi oleh perolehan aset riil (properti residensial dan armada komersial) yang didanai secara terukur melalui fasilitas pembiayaan perbankan jangka panjang dan menengah. Hal ini menciptakan struktur neraca dengan rasio utang terhadap nilai pasar aset sebesar 57,7%."
+    },
+    {
+      "type": "table",
+      "caption": "Tabel 2: Portofolio Aset Kunci dan Kewajiban Pembiayaan (Proyeksi 2026)",
+      "rows": [
+        ["Kategori Aset / Investasi", "Nilai Pasar / Aset (Rp)", "Fasilitas Utang Terkait", "Saldo Utang (Rp)"],
+        ["Rumah Vanya Park BSD", "1.485.000.000", "BCA KPR Vanya Park", "1.108.234.025"],
+        ["Rumah Kota Bali Residence", "1.107.000.000", "BNI Wirausaha KBR", "918.943.299"],
+        ["Armada 60 Unit Polytron EV", "1.033.000.000", "Penyertaan & Operasional", "-"],
+        ["Kendaraan BMW 218 Gran Coupe", "730.000.000", "Kredit Kendaraan BMW", "586.968.035"],
+        ["Penyertaan Modal Bisnis (PT/CV)", "1.071.562.500", "Pinjaman Afiliasi CV Twin", "200.000.000"],
+        ["Fasilitas Likuiditas / Konsumtif", "-", "BRI Briguna & Kartu Kredit", "738.299.379"],
+        ["Kas, Tabungan, & Saham Publik", "208.268.000", "-", "-"]
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "3. Audit Trail Perpajakan (Format Coretax PER-11/2025)"
+    },
+    {
+      "type": "callout",
+      "variant": "good",
+      "label": "Kepatuhan Pajak (Tax Audit Trail)",
+      "text": "Pengujian kewajaran perolehan harta terhadap arus kas masuk (Penghasilan setelah pajak − Kenaikan harta = Sisa biaya hidup) berada dalam status **Wajar** untuk tahun 2022 s.d. 2026. Rekonsiliasi defisit semu pada 2021 telah terjustifikasi oleh kontribusi penghasilan istri."
+    },
+    {
+      "type": "paragraph",
+      "text": "Ditinjau dari perspektif pengawasan kepatuhan Ditjen Pajak (DJP), titik kritis pelaporan adalah membuktikan bahwa kenaikan harta bersih didukung oleh sumber dana yang sah dan telah dikenakan pajak sesuai ketentuan:"
+    },
+    {
+      "type": "bullets",
+      "items": [
+        "**Tahun Pajak 2021:** Sisa dana untuk biaya hidup tercatat Rp3,39 Jt/bulan (di bawah standar Rp5 Jt/bulan). Catatan pembukuan telah mendokumentasikan pemenuhan kebutuhan keluarga didukung oleh penghasilan istri.",
+        "**Tahun Pajak 2025:** Lonjakan harta bersih sebesar Rp216,7 Juta didukung oleh pencairan pesangon dan JHT GoTo (Rp79,2 Juta, PPh Final) serta pencairan kredit BRI Briguna (Rp691,7 Juta).",
+        "**Tahun Pajak 2026:** Kenaikan harta bersih sebesar Rp1,06 Miliar ditopang oleh akumulasi laba usaha NIB pribadi (Rp494,5 Juta) dan penarikan bagian laba / prive CV Twin Digital Investama (Rp738,9 Juta) yang merupakan bukan objek pajak PPh Orang Pribadi."
+      ]
+    },
+    {
+      "type": "heading",
+      "level": 2,
+      "text": "4. Rekomendasi Tindakan Strategis"
+    },
+    {
+      "type": "numbered",
+      "items": [
+        "**Rekonsiliasi Harta SPT 2025:** Pada baris 48 sheet Coretax terdapat selisih pencatatan harta sebesar Rp466,45 Juta antara kertas kerja perencanaan dan arsip SPT yang telah dilaporkan. Segera lakukan penyesuaian/pembetulan SPT tahun pajak 2025 sebelum masa daluwarsa.",
+        "**Koreksi Administratif Kreditur SPT:** Memperbaiki identitas kreditur pinjaman BRI Briguna di arsip SPT (dari nama pribadi menjadi nama resmi perbankan PT Bank Rakyat Indonesia Persero Tbk).",
+        "**Monitoring Ambang Batas Omzet NIB Pribadi:** Proyeksi omzet NIB tahun 2026 sebesar Rp494,5 Juta mendekati pagu Rp500 Juta fasilitas bebas PPh UMKM (PP 55/2022). Pastikan pembukuan arus kas memantau batas ini secara bulanan; omzet di atas Rp500 Juta wajib menyetor PPh Final 0,5%.",
+        "**Dokumentasi Prive CV Twin Digital:** Menjaga tertib administrasi pembukuan dan bukti setor PPh Final 0,5% tingkat CV agar penarikan prive sekutu sebesar Rp738,9 Juta terlindungi secara sah dari koreksi pemeriksa pajak.",
+        "**Pertanggungjawaban Biaya Cash Entertain:** Memastikan bukti pengeluaran dan daftar nominatif entertain Duluin terdokumentasi lengkap agar tidak dianggap sebagai tunjangan natura/penghasilan pribadi yang dapat diuji kembali."
+      ]
+    }
+  ]
+}

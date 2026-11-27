@@ -1,0 +1,263 @@
+"use client";
+
+import * as React from "react";
+import { Copy, Check, Search, FileSpreadsheet, Layers } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+export interface SheetData {
+  readonly name: string;
+  readonly rowCount: number;
+  readonly colCount: number;
+  readonly data: readonly (readonly (string | number | boolean | null)[])[];
+}
+
+interface SpreadsheetViewerProps {
+  readonly sheets: readonly SheetData[];
+  readonly initialSheetIndex?: number;
+}
+
+function getColumnLetter(colIndex: number): string {
+  let letter = "";
+  let temp = colIndex;
+  while (temp >= 0) {
+    letter = String.fromCharCode((temp % 26) + 65) + letter;
+    temp = Math.floor(temp / 26) - 1;
+  }
+  return letter;
+}
+
+function formatCellValue(val: unknown): string {
+  if (val === null || val === undefined || val === "") return "";
+  if (typeof val === "number") {
+    if (Number.isInteger(val) && Math.abs(val) >= 1000) return val.toLocaleString("id-ID");
+    return String(val);
+  }
+  if (val instanceof Date) return val.toISOString().slice(0, 10);
+  return String(val);
+}
+
+function isNumericValue(val: unknown): boolean {
+  if (typeof val === "number") return true;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (!trimmed) return false;
+    return !Number.isNaN(Number(trimmed.replace(/[Rp.,\s]/g, "")));
+  }
+  return false;
+}
+
+function SheetToolbar({
+  sheetName,
+  rowCount,
+  colCount,
+  searchQuery,
+  onSearchChange,
+  onCopyTsv,
+  copied,
+}: {
+  readonly sheetName: string;
+  readonly rowCount: number;
+  readonly colCount: number;
+  readonly searchQuery: string;
+  readonly onSearchChange: (q: string) => void;
+  readonly onCopyTsv: () => void;
+  readonly copied: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-muted/30 px-4 py-2.5">
+      <div className="flex items-center gap-2">
+        <FileSpreadsheet className="size-4 text-emerald-500" />
+        <span className="text-xs font-semibold text-foreground">{sheetName}</span>
+        <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+          {rowCount.toLocaleString()} baris × {colCount} kolom
+        </span>
+      </div>
+      <div className="flex items-center gap-2">
+        <div className="relative flex items-center">
+          <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Cari di sheet ini..."
+            className="h-8 w-44 rounded-lg border border-border bg-background pl-8 pr-3 text-xs outline-none transition-all placeholder:text-muted-foreground focus:w-60 focus:border-[var(--brand-viper)]"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={onCopyTsv}
+          className="flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+        >
+          {copied ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5 text-muted-foreground" />}
+          <span>{copied ? "Tersalin" : "Salin Tabel"}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SheetGridThead({ headers }: { readonly headers: readonly string[] }) {
+  return (
+    <thead className="sticky top-0 z-20 bg-muted/90 backdrop-blur-xs shadow-xs">
+      <tr className="border-b border-border text-[11px] font-mono text-muted-foreground">
+        <th className="sticky left-0 z-30 w-12 border-b border-r border-border bg-muted/95 p-1 text-center font-normal">#</th>
+        {headers.map((_, idx) => (
+          <th key={`cl-${idx}`} className="border-b border-r border-border/60 bg-muted/95 px-2 py-1 text-center font-semibold text-muted-foreground/80">
+            {getColumnLetter(idx)}
+          </th>
+        ))}
+      </tr>
+      <tr className="border-b border-border font-medium text-foreground">
+        <th className="sticky left-0 z-30 border-b border-r border-border bg-card p-1 text-center font-mono text-[10px] text-muted-foreground">1</th>
+        {headers.map((h, idx) => (
+          <th key={`hd-${idx}`} className="min-w-[120px] max-w-[260px] truncate border-b border-r border-border/80 bg-card px-3 py-2 text-left font-semibold text-foreground/90">
+            {h}
+          </th>
+        ))}
+      </tr>
+    </thead>
+  );
+}
+
+function SheetGridRow({
+  row,
+  rowNum,
+  headersCount,
+  isOdd,
+}: {
+  readonly row: readonly (string | number | boolean | null)[];
+  readonly rowNum: number;
+  readonly headersCount: number;
+  readonly isOdd: boolean;
+}) {
+  return (
+    <tr className={cn("group border-b border-border/40 transition-colors hover:bg-accent/40", isOdd ? "bg-muted/15" : "bg-card")}>
+      <td className="sticky left-0 z-10 w-12 border-b border-r border-border/70 bg-card p-1 text-center font-mono text-[10px] text-muted-foreground group-hover:bg-accent">
+        {rowNum}
+      </td>
+      {Array.from({ length: headersCount }, (_, colIdx) => {
+        const val = row ? row[colIdx] : undefined;
+        const formatted = formatCellValue(val);
+        const isNum = isNumericValue(val);
+        return (
+          <td
+            key={`c-${rowNum}-${colIdx}`}
+            className={cn("max-w-[280px] truncate border-b border-r border-border/50 px-3 py-1.5 tabular-nums text-foreground/90", isNum ? "text-right font-mono" : "text-left")}
+            title={formatted}
+          >
+            {formatted || <span className="text-muted-foreground/30">-</span>}
+          </td>
+        );
+      })}
+    </tr>
+  );
+}
+
+function SheetTabs({
+  sheets,
+  activeIdx,
+  onSelect,
+}: {
+  readonly sheets: readonly SheetData[];
+  readonly activeIdx: number;
+  readonly onSelect: (idx: number) => void;
+}) {
+  if (sheets.length <= 1) return null;
+  return (
+    <div className="flex h-10 shrink-0 items-center gap-1 overflow-x-auto border-t border-border/80 bg-muted/50 px-2 py-1">
+      <div className="flex items-center gap-1.5 px-2 text-xs font-medium text-muted-foreground">
+        <Layers className="size-3.5" />
+        <span>Sheets:</span>
+      </div>
+      {sheets.map((s, idx) => (
+        <button
+          key={s.name}
+          type="button"
+          onClick={() => onSelect(idx)}
+          className={cn(
+            "flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-all",
+            activeIdx === idx ? "border border-border bg-background text-[var(--brand-viper)] shadow-xs" : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
+          )}
+        >
+          <span>{s.name}</span>
+          <span className="text-[10px] text-muted-foreground">({s.rowCount})</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function useSheetData(currentSheet: SheetData | undefined, searchQuery: string) {
+  const { headers, rows, colCount } = React.useMemo(() => {
+    if (!currentSheet?.data?.length) return { headers: [] as string[], rows: [], colCount: 0 };
+    const firstRow = currentSheet.data[0] || [];
+    const maxCols = Math.max(firstRow.length, ...currentSheet.data.slice(0, 20).map((r) => r?.length || 0), 1);
+    const sheetHeaders = Array.from({ length: maxCols }, (_, idx) => {
+      const val = firstRow[idx];
+      return val !== null && val !== undefined && val !== "" ? String(val) : getColumnLetter(idx);
+    });
+    return { headers: sheetHeaders, rows: currentSheet.data.slice(1), colCount: maxCols };
+  }, [currentSheet]);
+
+  const filteredRows = React.useMemo(() => {
+    if (!searchQuery.trim()) return rows;
+    const q = searchQuery.toLowerCase();
+    return rows.filter((r) => r.some((c) => c !== null && c !== undefined && String(c).toLowerCase().includes(q)));
+  }, [rows, searchQuery]);
+
+  return { headers, filteredRows, colCount };
+}
+
+export function SpreadsheetViewer({ sheets, initialSheetIndex = 0 }: SpreadsheetViewerProps) {
+  const [activeSheetIndex, setActiveSheetIndex] = React.useState(initialSheetIndex);
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [copied, setCopied] = React.useState(false);
+
+  const currentSheet = sheets[activeSheetIndex] ?? sheets[0];
+  const { headers, filteredRows, colCount } = useSheetData(currentSheet, searchQuery);
+
+  const handleCopyTsv = React.useCallback(async () => {
+    if (!currentSheet?.data) return;
+    const tsv = currentSheet.data.map((r) => r.map((c) => (c == null ? "" : String(c))).join("\t")).join("\n");
+    await navigator.clipboard.writeText(tsv).catch(() => undefined);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }, [currentSheet]);
+
+  if (!currentSheet) {
+    return <div className="flex h-64 items-center justify-center text-sm text-muted-foreground">Tidak ada data.</div>;
+  }
+
+  return (
+    <div className="flex size-full flex-col overflow-hidden rounded-xl border border-border/80 bg-card shadow-xl">
+      <SheetToolbar
+        sheetName={currentSheet.name}
+        rowCount={filteredRows.length}
+        colCount={colCount}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onCopyTsv={handleCopyTsv}
+        copied={copied}
+      />
+      <div className="relative flex-1 overflow-auto bg-background">
+        <table className="w-full border-separate border-spacing-0 text-left text-xs">
+          <SheetGridThead headers={headers} />
+          <tbody>
+            {filteredRows.length === 0 ? (
+              <tr>
+                <td colSpan={headers.length + 1} className="py-12 text-center text-sm text-muted-foreground">
+                  Tidak ada data yang cocok dengan pencarian &quot;{searchQuery}&quot;.
+                </td>
+              </tr>
+            ) : (
+              filteredRows.map((row, idx) => (
+                <SheetGridRow key={`r-${idx + 2}`} row={row} rowNum={idx + 2} headersCount={headers.length} isOdd={idx % 2 === 1} />
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+      <SheetTabs sheets={sheets} activeIdx={activeSheetIndex} onSelect={(idx) => { setActiveSheetIndex(idx); setSearchQuery(""); }} />
+    </div>
+  );
+}

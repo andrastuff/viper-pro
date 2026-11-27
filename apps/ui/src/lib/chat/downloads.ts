@@ -13,7 +13,26 @@ export interface DownloadItem {
 }
 
 const DOWNLOAD_URL = /^\/files\/[A-Za-z0-9_.%-]{1,96}\/[A-Za-z0-9_-]{27}\/[^?#\s]+$/;
-const PREVIEW_MIMES = new Set(["application/pdf", "image/png", "image/jpeg", "image/webp", "audio/mpeg", "audio/wav", "video/mp4"]);
+const PREVIEW_MIMES = new Set([
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/svg+xml",
+  "image/gif",
+  "audio/mpeg",
+  "audio/wav",
+  "video/mp4",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "text/csv",
+  "text/tab-separated-values",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/msword",
+  "text/plain",
+  "text/markdown",
+  "application/json",
+]);
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -65,7 +84,24 @@ export function extractMessageDownloads(tools: readonly ToolActivity[]): readonl
 }
 
 export function canPreview(item: DownloadItem): boolean {
-  return PREVIEW_MIMES.has(item.mime);
+  if (PREVIEW_MIMES.has(item.mime)) return true;
+  return /\.(pdf|png|jpe?g|webp|svg|gif|mp4|webm|mov|xlsx?|csv|tsv|docx?|txt|md|json)$/i.test(item.name);
+}
+
+export function isSpreadsheet(name: string, mime?: string): boolean {
+  return /\.(xlsx?|csv|tsv)$/i.test(name) || Boolean(mime && /spreadsheet|csv|excel/i.test(mime));
+}
+
+export function isWordDoc(name: string, mime?: string): boolean {
+  return /\.(docx?)$/i.test(name) || Boolean(mime && /wordprocessing|msword/i.test(mime));
+}
+
+export function isPdf(name: string, mime?: string): boolean {
+  return /\.pdf$/i.test(name) || mime === "application/pdf";
+}
+
+export function isTextDoc(name: string, mime?: string): boolean {
+  return /\.(txt|md|json|log|yaml|yml|py|ts|js|sh)$/i.test(name) || Boolean(mime && /text\/|json/i.test(mime));
 }
 
 export function isExpired(item: DownloadItem, now = Date.now()): boolean {

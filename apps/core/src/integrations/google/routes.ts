@@ -95,7 +95,7 @@ async function status(google: GoogleCredentials, account: Account) {
   const client = await google.client();
   const connection = await google.connection(account.id);
   return {
-    client: client ? { configured: true, type: client.type, clientId: maskId(client.clientId), shared: google.shared() !== null } : { configured: false },
+    client: client ? { configured: true, type: client.type, clientId: maskId(client.clientId), rawClientId: client.clientId, shared: google.shared() !== null } : { configured: false },
     connection: connection ? { connected: true, email: connection.email, services: servicesIn(connection.scopes), connectedAt: connection.connectedAt }
       : { connected: false, services: [] },
     callbackPath: CALLBACK_PATH,

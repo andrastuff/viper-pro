@@ -4,6 +4,7 @@ import * as React from "react";
 import { FileText, Video, X } from "lucide-react";
 import { saveBlob } from "@/lib/viper/download";
 import { ArtifactLightbox } from "./tool-views/artifacts/ArtifactLightbox";
+import { openRightPreview } from "@/lib/chat/preview-event";
 import type { AttachedImage } from "./use-image-attachment";
 
 function formatAttachmentSize(size: number): string {
@@ -15,9 +16,15 @@ function AttachmentThumbnail({ attachment, onOpen }: { readonly attachment: Atta
   const isVideo = attachment.isVideo || attachment.mimeType.startsWith("video/");
   if (attachment.isDocument) {
     return (
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-background text-primary ring-1 ring-border/50">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={`Lihat pratinjau ${attachment.name}`}
+        title="Klik untuk melihat pratinjau dokumen"
+        className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-background text-primary ring-1 ring-border/50 transition-colors hover:bg-accent hover:text-[var(--brand-viper)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
         <FileText className="size-4" />
-      </div>
+      </button>
     );
   }
   if (isVideo) {
@@ -50,12 +57,20 @@ function AttachmentThumbnail({ attachment, onOpen }: { readonly attachment: Atta
 function AttachmentChip({ attachment, onRemove }: { readonly attachment: AttachedImage; readonly onRemove: () => void }) {
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
   const isVideo = Boolean(attachment.isVideo || attachment.mimeType.startsWith("video/"));
-  const canLightbox = !isVideo && !attachment.isDocument;
+  const canLightbox = !isVideo;
+
+  const handleOpen = () => {
+    if (attachment.isDocument) {
+      openRightPreview({ name: attachment.name, url: attachment.previewUrl, mime: attachment.mimeType, bytes: attachment.size });
+      return;
+    }
+    setLightboxOpen(true);
+  };
 
   return (
     <>
       <div className="flex max-w-xs items-center gap-2 rounded-xl border border-border/80 bg-muted/60 p-1.5 pr-2.5">
-        <AttachmentThumbnail attachment={attachment} onOpen={canLightbox ? () => setLightboxOpen(true) : undefined} />
+        <AttachmentThumbnail attachment={attachment} onOpen={canLightbox ? handleOpen : undefined} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-medium text-foreground">{attachment.name}</p>
           <p className="text-[11px] text-muted-foreground">{formatAttachmentSize(attachment.size)}</p>

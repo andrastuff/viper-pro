@@ -59,6 +59,7 @@ function ServicePicker({ status, onChange }: { readonly status: GoogleStatus; re
       <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border/80">
         {GOOGLE_SERVICES.map((service) => (
           <ServiceToggle key={service} service={service} on={selected.includes(service)} granted={granted.includes(service)}
+            clientId={status.client.rawClientId ?? status.client.clientId}
             onToggle={(on) => setSelected(on ? [...selected, service] : selected.filter((item) => item !== service))} />
         ))}
       </ul>
@@ -79,7 +80,34 @@ function ServicePicker({ status, onChange }: { readonly status: GoogleStatus; re
   );
 }
 
-function ServiceToggle({ service, on, granted, onToggle }: { readonly service: GoogleService; readonly on: boolean; readonly granted: boolean; readonly onToggle: (on: boolean) => void }) {
+const API_NAMES: Record<GoogleService, string> = {
+  gmail: "gmail.googleapis.com",
+  calendar: "calendar-json.googleapis.com",
+  contacts: "people.googleapis.com",
+  drive: "drive.googleapis.com",
+  sheets: "sheets.googleapis.com",
+  docs: "docs.googleapis.com",
+};
+
+function enableUrl(service: GoogleService, clientId?: string): string {
+  const project = clientId ? clientId.split("-")[0] : "";
+  const base = `https://console.developers.google.com/apis/api/${API_NAMES[service]}/overview`;
+  return project ? `${base}?project=${project}` : base;
+}
+
+function ServiceToggle({
+  service,
+  on,
+  granted,
+  clientId,
+  onToggle,
+}: {
+  readonly service: GoogleService;
+  readonly on: boolean;
+  readonly granted: boolean;
+  readonly clientId?: string;
+  readonly onToggle: (on: boolean) => void;
+}) {
   const { locale } = useI18n();
   const l = pluginLabels(locale);
   const [name, description] = l.services[service];
@@ -88,7 +116,20 @@ function ServiceToggle({ service, on, granted, onToggle }: { readonly service: G
     <li className="flex items-center gap-3 px-4 py-3">
       <span aria-hidden className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", tint)}><Icon className="size-5" /></span>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 text-sm font-medium">{name}{granted ? <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-700 dark:text-emerald-400">{l.connected}</span> : null}</div>
+        <div className="flex items-center gap-2 text-sm font-medium">
+          {name}
+          {granted ? <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-700 dark:text-emerald-400">{l.connected}</span> : null}
+          <a
+            href={enableUrl(service, clientId)}
+            target="_blank"
+            rel="noreferrer noopener"
+            title={l.enableInGoogle}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground transition-colors hover:bg-muted hover:text-[var(--brand-viper)]"
+          >
+            <span>{l.enableInGoogle}</span>
+            <ExternalLink className="size-3 opacity-70" />
+          </a>
+        </div>
         <p className="truncate text-xs text-muted-foreground">{description}</p>
       </div>
       <button type="button" role="switch" aria-checked={on} aria-label={name} onClick={() => onToggle(!on)}

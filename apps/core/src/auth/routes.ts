@@ -6,6 +6,7 @@ import { ONBOARDING_ROUTES, registerOnboardingRoutes } from "./onboarding-routes
 import { registerAccountRoutes } from "./account-routes.js";
 import { clientAddress, deviceLabel } from "./client.js";
 import { registerGoogleRoutes } from "../integrations/google/routes.js";
+import { PUBLIC_SSO_ROUTES, registerSsoRoutes } from "./sso-routes.js";
 import { EMAIL, OwnerExistsError, type Account } from "./store.js";
 
 export type { AuthRouteDeps } from "./http.js";
@@ -14,7 +15,7 @@ export type { AuthRouteDeps } from "./http.js";
  * Served without a bearer token (engine `publicRoutes`). Onboarding and logout check the session themselves: an
  * account that has not finished onboarding is refused by every other route, including the chat API.
  */
-export const PUBLIC_AUTH_ROUTES = ["/api/pro/setup/status", "/api/pro/setup", "/api/pro/auth/login", "/api/pro/auth/logout", ...ONBOARDING_ROUTES] as const;
+export const PUBLIC_AUTH_ROUTES = ["/api/pro/setup/status", "/api/pro/setup", "/api/pro/auth/login", "/api/pro/auth/logout", ...ONBOARDING_ROUTES, ...PUBLIC_SSO_ROUTES] as const;
 
 const email = z.string().trim().toLowerCase().max(254).regex(EMAIL, "a valid email address");
 const setupBody = z.object({ code: z.string().max(20).optional(), email, password: z.string().min(8, "at least 8 characters").max(200) }).strict();
@@ -36,6 +37,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps) {
   registerOnboardingRoutes(app, deps);
   registerAccountRoutes(app, deps);
   registerGoogleRoutes(app, deps);
+  registerSsoRoutes(app, deps);
 }
 
 /** needsSetup stays true until the owner finished onboarding. phase: "account" = create the owner, "continue" = sign in. */

@@ -48,7 +48,7 @@ test('redirect: own callback for web clients and local Viper; paste step for hos
 test('connect: PKCE URL, state bound to the account, sealed refresh token, cached and refreshed access, revoke on disconnect', async () => {
   let now = 1_000_000;
   const store = memoryStore(); const google = fakeGoogle();
-  const credentials = new GoogleCredentials(store, new SecretBox('a'.repeat(64)), google.fetcher, () => now);
+  const credentials = new GoogleCredentials(store, new SecretBox('a'.repeat(64)), google.fetcher, () => now, {});
   await assert.rejects(credentials.begin('acc-1', ['gmail'], 'http://localhost:3100/cb'), /client first/);
   await credentials.saveClient(parseClient({ clientId: CLIENT_ID, clientSecret: 'GOCSPX-secret-value' }));
   assert.ok(!store.map.get('google.client').includes('GOCSPX'), 'client secret is sealed');
@@ -79,7 +79,7 @@ test('connect: PKCE URL, state bound to the account, sealed refresh token, cache
 
 test('a sign-in expires after 10 minutes', async () => {
   let now = 0;
-  const credentials = new GoogleCredentials(memoryStore(), new SecretBox('b'.repeat(64)), fakeGoogle().fetcher, () => now);
+  const credentials = new GoogleCredentials(memoryStore(), new SecretBox('b'.repeat(64)), fakeGoogle().fetcher, () => now, {});
   await credentials.saveClient(parseClient({ clientId: CLIENT_ID, clientSecret: 'GOCSPX-secret-value' }));
   const state = new URL(await credentials.begin('acc', ['drive'], 'http://localhost:3100/cb')).searchParams.get('state');
   now += 11 * 60_000;

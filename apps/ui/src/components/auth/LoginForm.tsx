@@ -5,8 +5,9 @@ import { ArrowRight, Info, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import type { AuthLabels } from "@/lib/auth/labels";
-import { fetchSetupStatus, safeNext, signIn, storeSession, type Failure, type SetupStatus } from "@/lib/auth/pro-auth";
+import { fetchSetupStatus, safeNext, signIn, startWorkspaceSso, storeSession, type Failure, type SetupStatus, type WorkspaceProvider } from "@/lib/auth/pro-auth";
 import { AuthShell, Field, FormError } from "./AuthShell";
+import { WorkspaceLoginOptions } from "./WorkspaceLoginOptions";
 
 const go = (path: string) => window.location.assign(new URL(path, window.location.origin).toString());
 
@@ -65,6 +66,29 @@ function LoginButton({
   );
 }
 
+function takeSsoError(): string | null {
+  if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  const ssoError = params.get("sso_error");
+  if (!ssoError) return null;
+  params.delete("sso_error");
+  const qs = params.toString();
+  window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
+  return ssoError;
+}
+
+function useLoginNotice(t: AuthLabels): string | null {
+  const [notice, setNotice] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const reason = new URLSearchParams(window.location.search).get("reason");
+    void fetchSetupStatus().then((status) => {
+      if (status?.phase === "account") return go("/setup");
+      setNotice(noticeFor(status, reason, t));
+    });
+  }, [t]);
+  return notice;
+}
+
 /**
  * /login: email + password. A fresh install goes to /setup; an owner whose onboarding is unfinished continues it
  * there after signing in; everyone else goes to ?next= (default /chat).
@@ -74,16 +98,9 @@ export function LoginForm() {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  const [notice, setNotice] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    const reason = new URLSearchParams(window.location.search).get("reason");
-    void fetchSetupStatus().then((status) => {
-      if (status?.phase === "account") return go("/setup");
-      setNotice(noticeFor(status, reason, t.auth));
-    });
-  }, [t]);
+  const [ssoBusy, setSsoBusy] = React.useState<WorkspaceProvider | null>(null);
+  const [error, setError] = React.useState<string | null>(() => takeSsoError());
+  const notice = useLoginNotice(t.auth);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -97,6 +114,13 @@ export function LoginForm() {
     storeSession(result.token, result.expiresAt);
     const next = safeNext(new URLSearchParams(window.location.search).get("next"));
     go(result.account?.onboarded === false ? "/setup" : next);
+  };
+
+  const startSso = async (provider: WorkspaceProvider) => {
+    setSsoBusy(provider); setError(null);
+    const result = await startWorkspaceSso(provider, new URLSearchParams(window.location.search).get("next"));
+    if (!result.ok) { setSsoBusy(null); return setError(loginError(result, t.auth)); }
+    window.location.assign(result.authUrl);
   };
 
   return (
@@ -124,7 +148,8 @@ export function LoginForm() {
           required
         />
         <FormError message={error} />
-        <LoginButton busy={busy} disabled={busy || !email || !password} label={t.auth.loginSubmit} workingLabel={t.auth.working} />
+        <LoginButton busy={busy} disabled={busy || ssoBusy !== null || !email || !password} label={t.auth.loginSubmit} workingLabel={t.auth.working} />
+        <WorkspaceLoginOptions t={t.auth} busyProvider={ssoBusy} disabled={busy || ssoBusy !== null} onSelect={(p) => void startSso(p)} />
       </form>
     </AuthShell>
   );

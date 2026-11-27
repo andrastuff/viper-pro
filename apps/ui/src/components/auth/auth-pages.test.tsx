@@ -129,4 +129,21 @@ describe("pages", () => {
     fireEvent.click(screen.getByRole("button", { name: authId.loginSubmit }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(authId.loginFailed));
   });
+
+  it("/login renders Workspace Google, Microsoft, and Duluin options and shows SSO errors", async () => {
+    window.history.replaceState(null, "", "/login?sso_error=Akses%20dibatalkan");
+    core({
+      "/api/pro/setup/status": () => [200, { needsSetup: false }],
+      "/api/auth/sso/microsoft": () => [400, { error: { code: "SSO_NOT_CONFIGURED", message: "Workspace Microsoft belum dikonfigurasi." } }],
+    });
+    render(<LoginForm />);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe("Akses dibatalkan");
+    expect(screen.getByRole("button", { name: authId.workspaceGoogle })).toBeTruthy();
+    expect(screen.getByRole("button", { name: authId.workspaceMicrosoft })).toBeTruthy();
+    expect(screen.getByRole("button", { name: authId.workspaceDuluin })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: authId.workspaceMicrosoft }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Workspace Microsoft belum dikonfigurasi."));
+  });
 });

@@ -84,7 +84,7 @@ export function authorizationUrl(client: GoogleClient, redirectUri: string, serv
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   for (const [key, value] of Object.entries({
     client_id: client.clientId, redirect_uri: redirectUri, response_type: "code", scope: scopesFor(services).join(" "),
-    state, code_challenge: challenge, code_challenge_method: "S256", access_type: "offline", prompt: "consent",
+    state, code_challenge: challenge, code_challenge_method: "S256", access_type: "offline", prompt: "select_account consent",
     include_granted_scopes: "true",
   })) url.searchParams.set(key, value);
   return url.toString();

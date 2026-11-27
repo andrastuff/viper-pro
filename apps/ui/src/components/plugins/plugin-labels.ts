@@ -4,6 +4,12 @@ import { GmailIcon, GoogleCalendarIcon, GoogleContactsIcon, GoogleDocsIcon, Goog
 /** Texts of Settings → Plugins (kept here, not in the shared dictionaries, while that area is still moving). */
 const id = {
   title: "Plugin", subtitle: "Hubungkan layanan agar Viper bisa bekerja dengan alat Anda.",
+  workspaceGroup: "Workspace", workspaceGroupDesc: "Hubungkan ekosistem kerja agar agen Viper dapat mengelola data Anda.",
+  workspaceGoogle: "Google Workspace", workspaceMicrosoft: "Microsoft 365", workspaceDuluin: "Duluin Workspace",
+  workspaceGoogleDesc: "Gmail, Google Kalender, Kontak, Drive, Sheets, dan Dokumen.",
+  workspaceMicrosoftDesc: "Outlook, Kalender Teams, OneDrive, Excel, dan Word.",
+  workspaceDuluinDesc: "HRIS, Absensi & Presensi, Manajemen Cuti, dan Slip Gaji.",
+  soon: "Segera Hadir",
   googleGroup: "Google Workspace", googleGroupDesc: "Masuk dengan akun Google Anda. Token hanya disimpan terenkripsi di server Viper ini.",
   connected: "Terhubung", add: "Hubungkan", manage: "Kelola", disconnect: "Putuskan", loading: "Memuat…", failed: "Status plugin tidak bisa dimuat.",
   services: {
@@ -12,6 +18,8 @@ const id = {
     sheets: ["Google Sheets", "Baca dan ubah spreadsheet"], docs: ["Google Dokumen", "Baca dan tulis dokumen"],
   } as Record<GoogleService, [string, string]>,
   pickTitle: "Pilih layanan Google", pickDesc: "Bisa diubah kapan saja. Tindakan seperti mengirim email tetap meminta persetujuan Anda.",
+  enableApiHint: "Jika layanan belum aktif di project Google Cloud Anda, aktifkan langsung:",
+  enableInGoogle: "Aktifkan di Console",
   connectGoogle: "Hubungkan ke Google", reconnect: "Perbarui akses Google", waiting: "Menunggu persetujuan di jendela Google…",
   cancelWait: "Batal", popupBlocked: "Popup diblokir browser; melanjutkan di tab ini…", connectedAs: (email: string) => `Terhubung sebagai ${email}`,
   done: "Google terhubung.", pickOne: "Pilih minimal satu layanan.",
@@ -36,6 +44,12 @@ export type PluginLabels = typeof id;
 const en: PluginLabels = {
   ...id,
   title: "Plugins", subtitle: "Connect services so Viper can work with your tools.",
+  workspaceGroup: "Workspace", workspaceGroupDesc: "Connect workspace ecosystems so Viper agents can manage your data.",
+  workspaceGoogle: "Google Workspace", workspaceMicrosoft: "Microsoft 365", workspaceDuluin: "Duluin Workspace",
+  workspaceGoogleDesc: "Gmail, Google Calendar, Contacts, Drive, Sheets, and Docs.",
+  workspaceMicrosoftDesc: "Outlook, Teams Calendar, OneDrive, Excel, and Word.",
+  workspaceDuluinDesc: "HRIS, Attendance, Leave Management, and Payroll.",
+  soon: "Coming Soon",
   googleGroupDesc: "Sign in with your Google account. Tokens are stored encrypted on this Viper server only.",
   connected: "Connected", add: "Connect", manage: "Manage", disconnect: "Disconnect", loading: "Loading…", failed: "Plugin status could not be loaded.",
   services: {
@@ -44,6 +58,8 @@ const en: PluginLabels = {
     sheets: ["Google Sheets", "Read and edit spreadsheets"], docs: ["Google Docs", "Read and write documents"],
   },
   pickTitle: "Choose Google services", pickDesc: "You can change this any time. Actions such as sending email still ask for your approval.",
+  enableApiHint: "If a service is not enabled in your Google Cloud project yet, enable it directly:",
+  enableInGoogle: "Enable in Console",
   connectGoogle: "Connect to Google", reconnect: "Update Google access", waiting: "Waiting for approval in the Google window…",
   cancelWait: "Cancel", popupBlocked: "The browser blocked the popup; continuing in this tab…", connectedAs: (email: string) => `Connected as ${email}`,
   done: "Google connected.", pickOne: "Choose at least one service.",

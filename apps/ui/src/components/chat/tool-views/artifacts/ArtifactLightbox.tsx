@@ -6,6 +6,7 @@ import { Download, ExternalLink, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-re
 import { formatBytes, type DownloadItem } from "@/lib/chat/downloads";
 import { fileTypeLabel } from "@/lib/chat/downloads";
 import { getArtifactCategory } from "./types";
+import { DocumentViewer } from "./DocumentViewer";
 import { cn } from "@/lib/utils";
 
 interface LightboxProps {
@@ -76,8 +77,8 @@ function LightboxHeader({ item, blobUrl, isImage, zoom, onZoom, onReset, onClose
   );
 }
 
-function LightboxBody({ item, blobUrl, isImage, isVideo, zoom, onClose }: {
-  readonly item: DownloadItem; readonly blobUrl: string; readonly isImage: boolean; readonly isVideo: boolean; readonly zoom: number; readonly onClose: () => void;
+function LightboxBody({ item, blobUrl, isImage, isVideo, zoom, onClose, onDownload }: {
+  readonly item: DownloadItem; readonly blobUrl: string; readonly isImage: boolean; readonly isVideo: boolean; readonly zoom: number; readonly onClose: () => void; readonly onDownload?: () => void;
 }) {
   return (
     <div onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
@@ -90,7 +91,7 @@ function LightboxBody({ item, blobUrl, isImage, isVideo, zoom, onClose }: {
       ) : isVideo ? (
         <video controls autoPlay src={blobUrl} className="max-h-[82vh] max-w-[90vw] rounded-xl border border-border bg-black shadow-2xl" />
       ) : (
-        <iframe src={blobUrl} title={item.name} className="size-full max-h-[82vh] max-w-5xl rounded-xl border border-border bg-card shadow-2xl" />
+        <DocumentViewer fileName={item.name} fileUrl={blobUrl} mimeType={item.mime} onDownload={onDownload} />
       )}
     </div>
   );
@@ -116,7 +117,7 @@ export function ArtifactLightbox({ item, blobUrl, onClose, onDownload }: Lightbo
   const modal = (
     <div role="dialog" aria-modal="true" aria-label={`Preview ${item.name}`} className="fixed inset-0 z-50 flex flex-col bg-background/90 backdrop-blur-md animate-in fade-in duration-200">
       <LightboxHeader item={item} blobUrl={blobUrl} isImage={isImage} zoom={zoom} onZoom={adjustZoom} onReset={() => setZoom(1)} onClose={onClose} onDownload={onDownload} />
-      <LightboxBody item={item} blobUrl={blobUrl} isImage={isImage} isVideo={isVideo} zoom={zoom} onClose={onClose} />
+      <LightboxBody item={item} blobUrl={blobUrl} isImage={isImage} isVideo={isVideo} zoom={zoom} onClose={onClose} onDownload={onDownload} />
     </div>
   );
   return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;

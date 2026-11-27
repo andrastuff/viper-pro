@@ -50,22 +50,47 @@ export function PluginRow({ logo, name, detail, state, stateLabel, onClick, labe
   readonly trailing?: React.ReactNode;
   readonly disabled?: boolean;
 }) {
-  const body = (
+  const content = (
     <>
       <span aria-hidden className="flex size-8 shrink-0 items-center justify-center [&>img]:size-7 [&>svg]:size-6">{logo}</span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-medium text-foreground">{name}</span>
         {detail ? <span className="block truncate text-[12.5px] text-muted-foreground">{detail}</span> : null}
       </span>
-      {trailing ?? (
-        <>
-          <StateLabel state={state} text={stateLabel} />
-          {onClick ? <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5" /> : null}
-        </>
-      )}
     </>
   );
+
   const rowClass = "group flex w-full items-center gap-3 px-3.5 py-3 text-left";
+
+  if (trailing) {
+    return (
+      <li className={cn(rowClass, state === "soon" && "opacity-70")}>
+        {onClick ? (
+          <button
+            type="button"
+            onClick={onClick}
+            disabled={disabled}
+            aria-label={label ?? name}
+            className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none transition-colors hover:opacity-80 focus-visible:opacity-80 disabled:opacity-60"
+          >
+            {content}
+          </button>
+        ) : (
+          content
+        )}
+        {trailing}
+      </li>
+    );
+  }
+
+  const body = (
+    <>
+      {content}
+      <StateLabel state={state} text={stateLabel} />
+      {onClick ? <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5" /> : null}
+    </>
+  );
+
   if (!onClick) return <li className={cn(rowClass, state === "soon" && "opacity-70")}>{body}</li>;
   return (
     <li>

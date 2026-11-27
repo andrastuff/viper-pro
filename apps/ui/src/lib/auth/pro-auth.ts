@@ -111,6 +111,19 @@ export function takeCodeFromHash(win: Window = window): string {
   return match?.[1] ?? "";
 }
 
+export type WorkspaceProvider = "google" | "microsoft" | "duluin";
+
+export async function startWorkspaceSso(
+  provider: WorkspaceProvider,
+  next: string | null,
+  fetcher: typeof fetch = fetch,
+): Promise<{ readonly ok: true; readonly authUrl: string } | Failure> {
+  const result = await request<{ authUrl?: string }>("POST", "", null, { next: safeNext(next) }, fetcher, `/api/auth/sso/${provider}`);
+  if (!result.ok) return result;
+  if (!result.data.authUrl) return { ok: false, code: "INVALID_RESPONSE", message: "" };
+  return { ok: true, authUrl: result.data.authUrl };
+}
+
 /** Only same-origin relative paths are allowed as a post-login destination. */
 export function safeNext(next: string | null): string {
   return next && /^\/(?!\/)[\w\-/?=&%.]*$/.test(next) ? next : "/chat";

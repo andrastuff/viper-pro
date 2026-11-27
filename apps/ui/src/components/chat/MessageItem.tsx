@@ -2,7 +2,8 @@
 
 import { SubAgentApprovals } from "./SubAgentApprovals";
 import * as React from "react";
-import { Bot, Check, ChevronDown, ChevronUp, Copy, FileImage, FileText, GitFork, Maximize2, Play } from "lucide-react";
+import { Bot, Check, ChevronDown, ChevronUp, Copy, Download, Eye, FileImage, FileSpreadsheet, FileText, GitFork, Maximize2, Play } from "lucide-react";
+import { openRightPreview } from "@/lib/chat/preview-event";
 import { splitHandoffMessage } from "@/lib/chat/context-handoff";
 import { extractUserAttachments } from "@/lib/chat/attachment-display";
 import { saveBlob } from "@/lib/viper/download";
@@ -47,6 +48,56 @@ function triggerAttachmentDownload(src: string, name: string) {
     });
 }
 
+function UserDocumentAttachment({ name, src, mimeType }: { readonly name: string; readonly src: string; readonly mimeType?: string }) {
+  const [lightboxOpen, setLightboxOpen] = React.useState(false);
+  const isXls = /\.(xlsx?|csv|tsv)$/i.test(name);
+  const item = {
+    toolId: "user-attachment",
+    name,
+    path: name,
+    mime: mimeType || (isXls ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/octet-stream"),
+    bytes: 0,
+    downloadUrl: src,
+  };
+
+  return (
+    <>
+      <div className="inline-flex max-w-sm items-center gap-2.5 rounded-2xl border border-border/80 bg-muted/60 p-2 pr-3 text-xs font-medium text-foreground shadow-xs">
+        <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-background shadow-xs ring-1 ring-border/60">
+          {isXls ? <FileSpreadsheet className="size-4 text-emerald-500" /> : <FileText className="size-4 text-[var(--brand-viper)]" />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-semibold text-foreground">{name}</p>
+          <p className="text-[11px] text-muted-foreground">{isXls ? "Spreadsheet" : "Dokumen"}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => openRightPreview({ name, url: src, mime: mimeType })}
+          className="flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent hover:text-[var(--brand-viper)]"
+          title="Lihat pratinjau dokumen di panel kanan"
+        >
+          <Eye className="size-3 text-muted-foreground" />
+          <span>Lihat</span>
+        </button>
+        <a
+          href={src}
+          download={name}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={name}
+          title={`Unduh ${name}`}
+          className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <Download className="size-3.5" />
+        </a>
+      </div>
+      {lightboxOpen ? (
+        <ArtifactLightbox item={item} blobUrl={src} onClose={() => setLightboxOpen(false)} onDownload={() => triggerAttachmentDownload(src, name)} />
+      ) : null}
+    </>
+  );
+}
+
 function UserAttachment({ image }: { readonly image: NonNullable<ChatMessage["image"]> }) {
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
@@ -73,15 +124,8 @@ function UserAttachment({ image }: { readonly image: NonNullable<ChatMessage["im
     );
   }
 
-  const isDocument = !image.mimeType.startsWith("image/");
-  if (isDocument) {
-    return (
-      <a href={src} download={name} target="_blank" rel="noopener noreferrer"
-        className="inline-flex max-w-xs items-center gap-2 rounded-2xl border border-border/70 bg-muted/60 px-3 py-2 text-xs font-medium text-foreground hover:border-[var(--brand-viper)] hover:bg-muted">
-        <FileText className="size-4 shrink-0 text-[var(--brand-viper)]" />
-        <span className="truncate">{name}</span>
-      </a>
-    );
+  if (!image.mimeType.startsWith("image/")) {
+    return <UserDocumentAttachment name={name} src={src} mimeType={image.mimeType} />;
   }
 
   const lightboxItem = {

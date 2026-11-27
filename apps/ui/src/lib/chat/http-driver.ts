@@ -206,7 +206,11 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     }
     // A short run that started and ended between two checks: show what it added.
     if (!active && this.seenMessages !== undefined && snapshot.messages.length !== this.seenMessages) {
-      this.set({ messages: messagesFromHistory(snapshot.messages) });
+      this.set({
+        messages: messagesFromHistory(snapshot.messages),
+        error: null,
+        ...(this.getState().status === "failed" ? { status: "idle" } : {}),
+      });
     }
     if (!active) this.seenMessages = snapshot.messages.length;
   }

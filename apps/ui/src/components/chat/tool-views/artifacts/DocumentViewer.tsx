@@ -21,7 +21,10 @@ type DocState =
   | { status: "spreadsheet"; sheets: SheetData[] }
   | { status: "docx"; html: string }
   | { status: "text"; text: string; isMarkdown: boolean }
-  | { status: "pdf"; url: string };
+  | { status: "pdf"; url: string }
+  | { status: "image"; url: string };
+
+const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif"]);
 
 function parseWorkbookBuffer(arrayBuffer: ArrayBuffer): SheetData[] {
   const wb = XLSX.read(arrayBuffer, { type: "array", cellDates: true });
@@ -119,12 +122,15 @@ async function loadDocxFromBlob(blob: Blob, fileName: string): Promise<DocState>
   return { status: "docx", html: json.html || "<p>Dokumen kosong.</p>" };
 }
 
-async function processFileContent(blob: Blob, fileName: string, ext: string): Promise<DocState> {
+async function processFileContent(blob: Blob, fileName: string, ext: string, mimeType?: string): Promise<DocState> {
   if ([".xlsx", ".xls", ".csv", ".tsv"].includes(ext)) {
     return loadSpreadsheetFromBlob(blob);
   }
   if (ext === ".pdf") {
     return { status: "pdf", url: URL.createObjectURL(blob) };
+  }
+  if (IMAGE_EXTS.has(ext) || mimeType?.startsWith("image/") || blob.type.startsWith("image/")) {
+    return { status: "image", url: URL.createObjectURL(blob) };
   }
   if (ext === ".docx") {
     return loadDocxFromBlob(blob, fileName);
@@ -145,8 +151,8 @@ function useDocumentLoader(fileUrl: string, fileName: string, mimeType?: string)
       try {
         const blob = await obtainFileBlob(fileUrl);
         if (cancelled) return;
-        const res = await processFileContent(blob, fileName, ext);
-        if (res.status === "pdf" && res.url.startsWith("blob:")) objectUrlRef.current = res.url;
+        const res = await processFileContent(blob, fileName, ext, mimeType);
+        if ((res.status === "pdf" || res.status === "image") && res.url.startsWith("blob:")) objectUrlRef.current = res.url;
         if (!cancelled) setState(res);
       } catch (err) {
         if (!cancelled) setState({ status: "error", message: err instanceof Error ? err.message : "Gagal memuat pratinjau dokumen." });
@@ -194,6 +200,19 @@ function DocStateRenderer({
   }
   if (state.status === "docx") return <DocxView fileName={fileName} html={state.html} />;
   if (state.status === "pdf") return <PdfView fileName={fileName} url={state.url} onDownload={onDownload} />;
+  if (state.status === "image") {
+    return (
+      <div className="flex size-full min-h-0 flex-1 items-center justify-center overflow-auto rounded-xl border border-border/80 bg-card p-4 shadow-xl">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={state.url}
+          alt={fileName}
+          className="max-h-full max-w-full rounded-lg object-contain transition-transform duration-150"
+          style={{ transform: zoom !== 1 ? `scale(${zoom})` : undefined, transformOrigin: "center center" }}
+        />
+      </div>
+    );
+  }
   if (state.status === "text") {
     return (
       <div className="size-full overflow-y-auto rounded-xl border border-border/80 bg-card p-6 shadow-xl">

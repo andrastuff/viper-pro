@@ -5,6 +5,7 @@ import { ChatStore } from "@/lib/chat/store";
 import {
   buildHandoffSummary,
   clearPendingHandoff,
+  displayTitle,
   setPendingHandoff,
   splitHandoffMessage,
 } from "@/lib/chat/context-handoff";
@@ -75,6 +76,14 @@ describe("buildHandoffSummary", () => {
     expect(summary.length).toBeLessThanOrEqual(3200);
   });
 
+  it("never shows the handoff brief as a chat title", () => {
+    expect(displayTitle("Laporan Keuangan")).toBe("Laporan Keuangan");
+    // Title cut off inside the brief (no closing tag): plain label.
+    expect(displayTitle("[KONTEKS LANJUTAN] Sesi sebelumnya: conversation-42f (44 pesan; conversation_read tersedia")).toBe("Obrolan lanjutan");
+    // Closed brief followed by the user's request: the request is the title.
+    expect(displayTitle("[KONTEKS LANJUTAN]\nSesi sebelumnya: x\n[/KONTEKS LANJUTAN]\n\nLanjutkan perbaikan UI")).toBe("Lanjutkan perbaikan UI");
+  });
+
   it("drops nested [KONTEKS LANJUTAN] wrappers and stale initial topic on topic shifts", () => {
     const msgs: ChatMessage[] = [
       makeMsg("1", "user", "[KONTEKS LANJUTAN]\nSesi sebelumnya: conv-old\n[/KONTEKS LANJUTAN]\nTopik awal video"),
@@ -103,11 +112,11 @@ describe("ContextWindowBadge & ContextReminderBanner", () => {
         messages: [makeMsg("m1", "user", "x".repeat(700_000))],
       });
     });
-    expect(screen.getByText(/Konteks mulai penuh|Riwayat melewati jendela model/i)).toBeTruthy();
+    expect(screen.getByText(/Riwayat mulai panjang|Riwayat sangat panjang/i)).toBeTruthy();
 
     const onNewChat = vi.fn();
     window.addEventListener("viper:new-chat", onNewChat);
-    fireEvent.click(screen.getByRole("button", { name: /Pindah ke Chat Baru \(\+ Konteks\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Obrolan baru dengan ringkasan/i }));
     window.removeEventListener("viper:new-chat", onNewChat);
     expect(onNewChat).toHaveBeenCalledTimes(1);
   });

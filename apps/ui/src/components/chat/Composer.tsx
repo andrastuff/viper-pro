@@ -4,6 +4,7 @@ import * as React from "react";
 import { ArrowUp, Paperclip, Square } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
+import { followUpSuggestions } from "@/lib/chat/follow-ups";
 import { standaloneAuth } from "@/lib/auth/session";
 import { BUSY_STATUSES, type SendOptions } from "@/lib/chat/types";
 import { useSendOptions } from "@/lib/chat/use-send-options";
@@ -145,7 +146,7 @@ function canSubmitDraft(text: string, attachments: readonly AttachedImage[], han
  */
 export function Composer({ compact = false }: { readonly compact?: boolean }) {
   const { state, driver } = useChat();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const options = useSendOptions(compact);
   const [text, setText] = React.useState("");
   const [agentDraft, setAgentDraft] = React.useState<string | null>(null);
@@ -165,7 +166,9 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
   useAutosize(inputRef, text);
 
   const placeholder = placeholderFor(answering, busy, queueOnly, t.composer);
-  const suggestion = useRotatingPlaceholder(t.composer.suggestions, !answering && !busy && text === "" && !compact);
+  // After a reply the suggestions follow it (answer its question, pick its options); a new chat gets generic examples.
+  const followUps = React.useMemo(() => (compact ? [] : followUpSuggestions(state.messages, locale)), [state.messages, compact, locale]);
+  const suggestion = useRotatingPlaceholder(followUps.length > 0 ? followUps : t.composer.suggestions, !answering && !busy && text === "" && !compact);
   const submit = () => {
     if (slash.tryExecuteExact(text)) return;
     submitMessage(driver, text, setText, { answering, busy }, options, attachments, clearAttachments, handoff);
@@ -237,11 +240,14 @@ function textareaClass(compact: boolean) {
 /** Idle and empty: the placeholder cycles through example prompts (the accessible label stays `labels.placeholder`). */
 function useRotatingPlaceholder(suggestions: readonly string[], active: boolean): string | null {
   const [index, setIndex] = React.useState(0);
+  const key = suggestions.join("\n");
+  // A new set of suggestions (a new reply) starts from its first, best one.
+  React.useEffect(() => { setIndex(0); }, [key]);
   React.useEffect(() => {
     if (!active || suggestions.length < 2) return;
-    const timer = window.setInterval(() => setIndex((value) => (value + 1) % suggestions.length), 4500);
+    const timer = window.setInterval(() => setIndex((value) => (value + 1) % suggestions.length), 5000);
     return () => window.clearInterval(timer);
-  }, [active, suggestions.length]);
+  }, [active, suggestions.length, key]);
   return active && suggestions.length > 0 ? suggestions[index % suggestions.length]! : null;
 }
 

@@ -39,11 +39,11 @@ export function ContextWindowBadge() {
   const { usedTokens, windowTokens, pct, severity } = computeContextUsage(
     state.messages, catalog.current.provider, catalog.current.model, catalog,
   );
-  const barTone = severity === "critical" ? "bg-destructive" : severity === "warning" ? "bg-amber-500" : "bg-emerald-500";
+  const barTone = severity === "critical" ? "bg-amber-500" : severity === "warning" ? "bg-sky-500" : "bg-emerald-500";
   const textTone = severity === "critical"
-    ? "text-destructive border-destructive/30 bg-destructive/10 hover:bg-destructive/15"
+    ? "text-amber-700 border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/15 dark:text-amber-400"
     : "text-muted-foreground border-border/70 bg-muted/40 hover:bg-accent";
-  const title = `Perkiraan teks riwayat: ~${usedTokens.toLocaleString()} dari ${windowTokens.toLocaleString()} token. Klik untuk opsi pecah chat.`;
+  const title = `Perkiraan teks riwayat: ~${usedTokens.toLocaleString()} dari ${windowTokens.toLocaleString()} token (hitungan kasar dari teks di layar; riwayat lama dipadatkan otomatis). Klik untuk detail.`;
 
   return (
     <div ref={boxRef} className="relative">
@@ -72,17 +72,18 @@ function ContextActionMenu({ usedTokens, windowTokens, onSplit, onNewBlank }: {
       className="absolute right-0 top-full z-30 mt-2 w-72 rounded-2xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-lg">
       <p className="font-semibold">Pengelolaan Konteks</p>
       <p className="mt-1 leading-relaxed text-muted-foreground">
-        Estimasi riwayat di layar: <strong>~{usedTokens.toLocaleString()}</strong> / {windowTokens.toLocaleString()} token.
-        Backend otomatis memadatkan giliran lama, namun memecah ke chat baru menjaga fokus &amp; menghemat kuota.
+        Perkiraan teks di layar: <strong>~{usedTokens.toLocaleString()}</strong> / {windowTokens.toLocaleString()} token. Ini hitungan kasar,
+        bukan ukuran yang dikirim ke model. Saat riwayat melewati batas, server memadatkan giliran lama secara otomatis dan kamu tetap di obrolan ini.
       </p>
       <div className="mt-2.5 flex flex-col gap-1.5">
+        <p className="text-[11px] font-medium text-muted-foreground">Opsional</p>
         <button type="button" onClick={onSplit}
-          className="flex w-full items-center gap-2 rounded-xl bg-foreground px-3 py-2 text-left font-medium text-background hover:opacity-90">
+          className="flex w-full items-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-left font-medium text-foreground hover:bg-accent">
           <GitFork className="size-3.5 shrink-0" />
-          <span>Pindah ke Chat Baru (+ Konteks)</span>
+          <span>Obrolan baru dengan ringkasan</span>
         </button>
         <button type="button" onClick={onNewBlank}
-          className="flex w-full items-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-left font-medium text-foreground hover:bg-accent">
+          className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-muted-foreground hover:bg-accent hover:text-foreground">
           <SquarePen className="size-3.5 shrink-0" />
           <span>Chat Baru Kosong</span>
         </button>

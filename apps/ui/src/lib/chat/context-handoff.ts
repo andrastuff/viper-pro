@@ -206,6 +206,20 @@ export function mergeHandoffPrompt(handoff: PendingHandoff, userText: string): s
 
 const HANDOFF_BLOCK_RE = /^\[KONTEKS LANJUTAN\]\r?\n([\s\S]*?)\r?\n\[\/KONTEKS LANJUTAN\](?:\r?\n+([\s\S]*))?$/;
 
+const HANDOFF_TITLE_RE = /^\[KONTEKS LANJUTAN\]\s*(?:[\s\S]*?\[\/KONTEKS LANJUTAN\]\s*)?/i;
+
+/**
+ * Chat titles come from the first prompt. A chat continued from another one starts with the handoff brief, which
+ * must not become its title: show the user's own request, or a plain label when the title only holds the brief
+ * (cut off before its closing tag).
+ */
+export function displayTitle(title: string, fallback = "Obrolan lanjutan"): string {
+  if (!/^\[KONTEKS LANJUTAN\]/i.test(title)) return title;
+  const closed = /\[\/KONTEKS LANJUTAN\]/i.test(title);
+  const rest = closed ? title.replace(HANDOFF_TITLE_RE, "").trim() : "";
+  return rest || fallback;
+}
+
 /** Splits a user message carried from split-chat into a collapsible handoff brief and the visible user prompt. */
 export function splitHandoffMessage(rawText: string): { readonly handoff: string | null; readonly body: string } {
   const match = HANDOFF_BLOCK_RE.exec(rawText);

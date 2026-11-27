@@ -6,7 +6,7 @@ export interface ViperIconProps extends React.SVGProps<SVGSVGElement> {
 
 /**
  * Modern minimalist Ask Viper emblem.
- * Features an aerodynamic geometric 'V' with inner venom fangs and central core.
+ * A single bold geometric 'V': stays crisp and centred down to 12px.
  */
 export const ViperIcon = React.forwardRef<SVGSVGElement, ViperIconProps>(function ViperIcon(
   { size = 24, className, ...props },
@@ -23,25 +23,13 @@ export const ViperIcon = React.forwardRef<SVGSVGElement, ViperIconProps>(functio
       className={className}
       {...props}
     >
+      {/* One bold V, optically centred in the 24px box (spans y 5.5-18.5, x 4.5-19.5). */}
       <path
-        d="M3 4.5L12 21L21 4.5"
+        d="M4.5 5.5L12 18.5L19.5 5.5"
         stroke="currentColor"
-        strokeWidth="2.5"
+        strokeWidth="3"
         strokeLinecap="round"
         strokeLinejoin="round"
-      />
-      <path
-        d="M7.5 9.5L12 16L16.5 9.5"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 3.5V6.5"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        strokeLinecap="round"
       />
     </svg>
   );

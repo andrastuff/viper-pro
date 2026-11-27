@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { displayTitle } from "@/lib/chat/context-handoff";
 import { BUSY_STATUSES, type ChatDriver, type ConversationSummary, type RunStatus } from "@/lib/chat/types";
 import { historyVersion, subscribeHistory } from "@/lib/chat/history-events";
 
@@ -20,7 +21,11 @@ export function useConversations(driver: ChatDriver, conversationId: string | nu
     driver.listConversations().then((items) => { if (active) setList(items); }, () => undefined);
     return () => { active = false; };
   }, [driver, conversationId, settled, enabled, revision]);
-  return list;
+  // A continued chat's first prompt is the handoff brief: never show that as its title.
+  return useMemo(() => list?.map((item) => {
+    const title = displayTitle(item.title);
+    return title === item.title ? item : { ...item, title };
+  }) ?? null, [list]);
 }
 
 export interface HistoryGroup {

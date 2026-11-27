@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, GitFork, SquarePen, X } from "lucide-react";
+import { GitFork, Info, SquarePen, X } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import {
@@ -65,17 +65,17 @@ function BannerCard({ usedTokens, windowTokens, critical, onSplit, onNewBlank, o
   const limit = formatCompactTokens(windowTokens);
   return (
     <div role="status" className={cn("overflow-hidden rounded-2xl border bg-card px-3.5 py-2.5 text-xs shadow-xs",
-      critical ? "border-destructive/35 bg-destructive/5" : "border-amber-500/35 bg-amber-500/5")}>
+      critical ? "border-amber-500/35 bg-amber-500/5" : "border-sky-500/25 bg-sky-500/5")}>
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2">
-          <AlertTriangle aria-hidden className={cn("mt-0.5 size-4 shrink-0",
-            critical ? "text-destructive" : "text-amber-600 dark:text-amber-400")} />
+          <Info aria-hidden className={cn("mt-0.5 size-4 shrink-0",
+            critical ? "text-amber-600 dark:text-amber-400" : "text-sky-600 dark:text-sky-400")} />
           <div className="min-w-0">
             <p className="font-semibold text-foreground">
-              {critical ? `Riwayat melewati jendela model (~${used} / ${limit})` : `Konteks mulai penuh (~${used} / ${limit})`}
+              {critical ? `Riwayat sangat panjang (perkiraan ~${used} / ${limit})` : `Riwayat mulai panjang (perkiraan ~${used} / ${limit})`}
             </p>
             <p className="mt-0.5 text-muted-foreground">
-              Pindah ke chat baru sambil membawa ringkasan konteks terakhir agar tetap fokus &amp; hemat kuota.
+              Tidak perlu pindah: riwayat lama dipadatkan otomatis dan kamu tetap di obrolan ini. Angka ini hanya perkiraan dari teks di layar.
             </p>
           </div>
         </div>
@@ -85,13 +85,14 @@ function BannerCard({ usedTokens, windowTokens, critical, onSplit, onNewBlank, o
         </button>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 pl-6">
+        <span className="text-muted-foreground">Opsional:</span>
         <button type="button" onClick={onSplit}
-          className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-foreground px-2.5 text-xs font-medium text-background hover:opacity-90">
+          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-accent">
           <GitFork className="size-3.5" />
-          <span>Pindah ke Chat Baru (+ Konteks)</span>
+          <span>Obrolan baru dengan ringkasan</span>
         </button>
         <button type="button" onClick={onNewBlank}
-          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-accent">
+          className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground">
           <SquarePen className="size-3.5" />
           <span>Chat Baru Kosong</span>
         </button>

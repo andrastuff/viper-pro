@@ -68,9 +68,9 @@ function Breadcrumb() {
           <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" />
         </>
       ) : null}
-      <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground" aria-current="page">
+      <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground" aria-current="page" title={title}>
         {pinned.includes(id) ? <Pin aria-hidden className="size-3 shrink-0 rotate-45 text-muted-foreground" /> : null}
-        <span className="truncate">{title}</span>
+        <span className="max-w-[min(32rem,100%)] truncate">{title}</span>
       </span>
     </nav>
   );

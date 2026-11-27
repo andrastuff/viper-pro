@@ -29,3 +29,24 @@ async function askCore(url: string, fetcher: typeof fetch): Promise<boolean | un
 
 /** Tests only: forget the cached answer. */
 export function resetSetupCheck(): void { doneForGood = false; lastTrue = 0; }
+
+/**
+ * Loop breaker for /chat <-> /setup.
+ *
+ * The proxy decides from core's server-side answer, while /setup decides from the browser's answer. When those two
+ * disagree (two cores, a reset database, a cached answer, a restart in between) each page sends the visitor to the
+ * other one, forever. The bounce is allowed once per window; after that the request is served so the page can show
+ * the real problem instead of reloading indefinitely.
+ */
+export const SETUP_REDIRECT_COOKIE = "viper_setup_bounce";
+const SETUP_BOUNCE_WINDOW_MS = 10_000;
+
+/** True when a /setup bounce already happened moments ago, so another redirect would restart the loop. */
+export function setupBounceRecent(cookieValue: string | undefined, now: number = Date.now()): boolean {
+  if (!cookieValue) return false;
+  const at = Number(cookieValue);
+  if (!Number.isFinite(at) || at <= 0) return false;
+  const age = now - at;
+  // A stamp from the future (clock skew, tampering) is not trusted as a recent bounce.
+  return age >= -1000 && age < SETUP_BOUNCE_WINDOW_MS;
+}

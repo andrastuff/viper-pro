@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { guardChatRequest } from "@/lib/auth/guard";
 import { launchpadConfig, standaloneAuth } from "@/lib/auth/session";
 import { remoteVisitor, sameOrigin, sessionToken } from "@/lib/auth/session-cookie";
-import { setupNeeded } from "@/lib/auth/setup-check";
+import { SETUP_REDIRECT_COOKIE, setupBounceRecent, setupNeeded } from "@/lib/auth/setup-check";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** Sign-in and setup only through /api/auth/* (which sets the HttpOnly cookie and tells core who the visitor is). */
@@ -13,12 +13,27 @@ export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   if (path.startsWith("/viper-api/") || path === "/api/me") return standaloneAuth() ? withSession(request, path) : NextResponse.next();
   // Viper Pro first run: nothing else is usable before the owner exists, even with an old token cookie.
-  if (standaloneAuth() && (await setupNeeded())) return NextResponse.redirect(new URL("/setup", request.url));
+  if (standaloneAuth() && (await setupNeeded())) return setupRedirect(request);
   const decision = guardChatRequest(
     { url: request.url, hasCookie: (name) => Boolean(request.cookies.get(name)?.value) },
     launchpadConfig(),
   );
   return decision.kind === "redirect" ? NextResponse.redirect(decision.location) : NextResponse.next();
+}
+
+/**
+ * Send a visitor to /setup, but only once per window: /setup asks core the same question from the browser, and when the
+ * two answers disagree (restart or a second core in between) an unconditional redirect loops forever. The second time
+ * the page is served, so it shows its own state instead of reloading the browser indefinitely.
+ */
+function setupRedirect(request: NextRequest) {
+  const bouncedAt = request.cookies.get(SETUP_REDIRECT_COOKIE)?.value;
+  if (setupBounceRecent(bouncedAt)) return NextResponse.next();
+  const response = NextResponse.redirect(new URL("/setup", request.url));
+  response.cookies.set(SETUP_REDIRECT_COOKIE, String(Date.now()), {
+    path: "/", httpOnly: true, sameSite: "lax", maxAge: 60, secure: request.nextUrl.protocol === "https:",
+  });
+  return response;
 }
 
 /**

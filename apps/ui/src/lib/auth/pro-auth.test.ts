@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearSession, completeOnboarding, fetchOnboarding, fetchSetupStatus, safeNext, saveModel, signIn, storeSession, submitSetup,
   takeCodeFromHash, toAuthResult } from "./pro-auth";
-import { resetSetupCheck, setupNeeded } from "./setup-check";
+import { resetSetupCheck, setupBounceRecent, setupNeeded, SETUP_REDIRECT_COOKIE } from "./setup-check";
 import { isAlwaysAllowEnabled, updatePrefs } from "@/lib/prefs";
 
 const reply = (status: number, body: unknown) => vi.fn<typeof fetch>(async () => Response.json(body, { status }));
@@ -47,6 +47,17 @@ describe("viper-pro auth client (PLAN-AUTH-ONBOARDING P2)", () => {
     updatePrefs({ approvalMode: "always_allow" });
     expect(await signIn("member@example.test", "x", reply(200, { token: "session", expiresAt: null }))).toMatchObject({ ok: true });
     expect(isAlwaysAllowEnabled()).toBe(false);
+  });
+
+  it("a /chat -> /setup bounce is allowed once per window, so disagreeing servers cannot loop the browser", () => {
+    const now = Date.now();
+    expect(setupBounceRecent(undefined, now)).toBe(false);
+    expect(setupBounceRecent(String(now - 2_000), now)).toBe(true);
+    // Outside the window the visitor gets a fresh redirect (a real first run still reaches the wizard).
+    expect(setupBounceRecent(String(now - 11_000), now)).toBe(false);
+    // Garbage, empty and clock-skewed stamps never suppress the redirect.
+    for (const value of ["", "abc", "0", "-5", String(now + 60_000)]) expect(setupBounceRecent(value, now)).toBe(false);
+    expect(SETUP_REDIRECT_COOKIE).toBe("viper_setup_bounce");
   });
 
   it("server-side setup check: caches 'done' for good, re-asks while setup is needed, unknown when core is down", async () => {

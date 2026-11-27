@@ -14,7 +14,7 @@ export function isLimitNotice(text: string): boolean {
 
 export function limitNoticeDetails(text: string): { readonly label: string; readonly subtitle: string; readonly retrySafe: boolean } {
   if (/batas (?:ukuran )?konteks/i.test(text)) {
-    return { label: "Batas konteks tercapai", subtitle: "· Pindah ke chat baru atau model berkapasitas lebih besar", retrySafe: false };
+    return { label: "Batas konteks tercapai", subtitle: "· Progres tersimpan", retrySafe: true };
   }
   if (/batas waktu/i.test(text)) return { label: "Batas waktu tercapai", subtitle: "· Progres tersimpan", retrySafe: true };
   if (/batas (?:token|anggaran|output)/i.test(text)) return { label: "Batas token tercapai", subtitle: "· Progres tersimpan", retrySafe: true };

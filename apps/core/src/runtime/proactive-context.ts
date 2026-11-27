@@ -12,6 +12,7 @@ export interface ProactiveSources {
   readonly procedures?: Pick<ProcedureBank, "search">;
   readonly listSkills?: () => Promise<readonly SkillSummary[]>;
   readonly readLedger?: (days: number) => Promise<LedgerRow[]>;
+  readonly readCodeMap?: () => string | undefined;
 }
 
 interface HistoryTextMessage {
@@ -21,6 +22,7 @@ interface HistoryTextMessage {
 
 const MAX_CONTEXT_CHARS = 1500;
 const GREETING = /^(hi|hai|halo|hello|hey|ok|oke|sip|test|tes|makasih|thanks|lanjut)$/i;
+const CODE_QUERY = /\b(?:kode|code|bug|error|fix|perbaiki|refactor|edit|ubah|ts|tsx|js|jsx|fungsi|function|file|import|modul|class|type|interface|build|test|referensi|definisi|dependensi|compile|typecheck)\b/i;
 
 const clip = (text: string, limit = 140) => {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -98,7 +100,8 @@ export async function buildProactiveContext(
     sources.listSkills ? settled(skillLines(sources.listSkills, query)) : Promise.resolve([]),
     sources.readLedger ? settled(ledgerLines(sources.readLedger)) : Promise.resolve([]),
   ]);
-  const lines = [...tasks, ...memories, ...procs, ...skills, ...ledger];
+  const codeMapLine = CODE_QUERY.test(query) ? sources.readCodeMap?.() : undefined;
+  const lines = [...tasks, ...memories, ...procs, ...skills, ...ledger, ...(codeMapLine ? [codeMapLine] : [])];
   if (!lines.length) return undefined;
   const header = "KONTEKS PROAKTIF (catatan workspace — verifikasi ulang sebelum bertindak):";
   const body = `${header}\n${lines.join("\n")}`;

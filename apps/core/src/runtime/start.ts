@@ -40,6 +40,7 @@ import { loadMcpHub } from "../integrations/mcp/config.js";
 import { McpHub } from "../integrations/mcp/hub.js";
 import { registerMcpRoutes } from "../integrations/mcp/routes.js";
 import { registerProjectMemoryRoutes } from "../memory/routes.js";
+import { peekActiveRepoMapSummary } from "../tools/os/code/memory-graph-store.js";
 import { registerCodeGraphRoutes } from "../tools/os/code/routes.js";
 import { createScheduleNotifier } from "../channels/notify.js";
 import { createAntigravityService } from "../models/antigravity/service.js";
@@ -121,7 +122,8 @@ function createProactiveHelpers(
     if (!ctx) return undefined;
     const memory = userMemory ? new ProjectMemoryStore(pool, ctx.workspace.id) : undefined;
     return buildProactiveContext({ progress: ctx.progress, ...(memory ? { memory } : {}), ...(procedures ? { procedures } : {}),
-      listSkills: () => ctx.skills.listSkills(), readLedger: days => readLedger(pool, scope, days) }, scope, history);
+      listSkills: () => ctx.skills.listSkills(), readLedger: days => readLedger(pool, scope, days),
+      readCodeMap: () => peekActiveRepoMapSummary(ctx.workspaceRoot) }, scope, history);
   };
   const onPitfallRecovered: SmartGatewayHooks["onPitfallRecovered"] = async (scope, pitfall) => {
     if (!userMemory) return;

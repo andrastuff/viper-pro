@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { NAV_LOOP_WINDOW_MS, clearNavLedger, recentlyNavigatedTo, safeNavigate, type NavDeps } from "./safe-navigate";
+import { POST as reportHealth } from "@/app/api/health/route";
+import { NAV_BURST_THRESHOLD, NAV_LOOP_WINDOW_MS, clearNavLedger, recentlyNavigatedTo, safeNavigate, type NavDeps, type NavLoopEvent } from "./safe-navigate";
 
 /** In-memory stand-in for sessionStorage + location, so the ledger logic is testable without a browser. */
 function deps(now: { at: number }, origin = "http://localhost:3100") {
@@ -84,5 +85,39 @@ describe("navigation loop breaker", () => {
     store.set("viper:nav-ledger", JSON.stringify([{ to: "/chat", at: 9_999_999 }]));
     now.at += NAV_LOOP_WINDOW_MS;
     expect(safeNavigate("/chat", nav).kind).toBe("navigated");
+  });
+
+  it("reports a blocked loop or >5 hops/min once per window without leaking query params", () => {
+    const now = { at: 1_000 };
+    const reports: NavLoopEvent[] = [];
+    const { deps: base } = deps(now);
+    const nav: NavDeps = { ...base, pathname: "/chat", report: (event) => reports.push(event) };
+
+    safeNavigate("/login?reason=expired", nav, "assign", "HTTP_401");
+    safeNavigate("/login?reason=expired", nav, "assign", "HTTP_401");
+    safeNavigate("/login?reason=expired", nav, "assign", "HTTP_401");
+    expect(reports).toEqual([{ kind: "blocked", from: "/chat", to: "/login?reason=expired", count: 1, code: "HTTP_401" }]);
+
+    // Burst (>5 hops in 60s) also reports once after the cooldown window.
+    now.at += 70_000;
+    for (let i = 0; i <= NAV_BURST_THRESHOLD; i += 1) {
+      now.at += 100;
+      safeNavigate(`/step-${i}`, nav);
+    }
+    expect(reports).toHaveLength(2);
+    expect(reports[1]).toMatchObject({ kind: "burst", from: "/chat", to: `/step-${NAV_BURST_THRESHOLD}` });
+  });
+
+  it("health POST strips query strings and rejects malformed loop reports", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const ok = await reportHealth(new Request("http://localhost:3100/api/health", {
+      method: "POST",
+      body: JSON.stringify({ kind: "blocked", from: "/chat?token=secret", to: "/login?next=%2Fchat", count: 3, code: "401" }),
+    }));
+    expect(ok.status).toBe(204);
+    expect(warn).toHaveBeenCalledWith("[viper-ui:nav-loop]", JSON.stringify({ kind: "blocked", from: "/chat", to: "/login", count: 3, code: "401" }));
+    const bad = await reportHealth(new Request("http://localhost:3100/api/health", { method: "POST", body: JSON.stringify({ kind: "other", to: "https://evil" }) }));
+    expect(bad.status).toBe(400);
+    warn.mockRestore();
   });
 });

@@ -11,7 +11,10 @@
  * reload or a deliberate second visit after the window still works.
  */
 export const NAV_LEDGER_KEY = "viper:nav-ledger";
+export const NAV_REPORT_KEY = "viper:nav-loop-reported";
 export const NAV_LOOP_WINDOW_MS = 10_000;
+export const NAV_BURST_WINDOW_MS = 60_000;
+export const NAV_BURST_THRESHOLD = 5;
 const LEDGER_MAX = 20;
 
 export type NavMode = "assign" | "replace";
@@ -25,6 +28,14 @@ export type NavOutcome =
 
 interface LedgerEntry { readonly to: string; readonly at: number }
 
+export interface NavLoopEvent {
+  readonly kind: "blocked" | "burst";
+  readonly from: string;
+  readonly to: string;
+  readonly count: number;
+  readonly code?: string;
+}
+
 export interface NavDeps {
   /** sessionStorage-like store; a failing store (private mode) must not break navigation. */
   readonly read: (key: string) => string | null;
@@ -32,6 +43,8 @@ export interface NavDeps {
   readonly now: () => number;
   readonly assign: (url: string, mode: NavMode) => void;
   readonly origin: string;
+  readonly pathname?: string;
+  readonly report?: (event: NavLoopEvent) => void;
 }
 
 export function browserNavDeps(win: Window = window): NavDeps {
@@ -41,22 +54,59 @@ export function browserNavDeps(win: Window = window): NavDeps {
     now: () => Date.now(),
     assign: (url, mode) => { if (mode === "replace") win.location.replace(url); else win.location.assign(url); },
     origin: win.location.origin,
+    pathname: win.location.pathname,
+    report: sendLoopReport,
   };
+}
+
+function sendLoopReport(event: NavLoopEvent): void {
+  const body = JSON.stringify(event);
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      if (navigator.sendBeacon("/api/health", new Blob([body], { type: "application/json" }))) return;
+    }
+    if (typeof fetch === "function") {
+      void fetch("/api/health", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => undefined);
+    }
+  } catch { /* telemetry must never break navigation */ }
 }
 
 /**
  * Send the browser to `target`, unless that destination was already opened within the window.
  * `target` must be a same-origin path (`/chat`, `/login?next=%2Fchat`); absolute URLs are refused.
  */
-export function safeNavigate(target: string, deps: NavDeps = browserNavDeps(), mode: NavMode = "assign"): NavOutcome {
+export function safeNavigate(target: string, deps: NavDeps = browserNavDeps(), mode: NavMode = "assign", code?: string): NavOutcome {
   const resolved = resolveSameOrigin(target, deps.origin);
   if (resolved === null) return { kind: "invalid" };
   const at = deps.now();
   const ledger = readLedger(deps);
-  if (isRecentLoop(ledger, resolved, at)) return { kind: "blocked", to: resolved };
-  deps.write(NAV_LEDGER_KEY, JSON.stringify([...ledger, { to: resolved, at }].slice(-LEDGER_MAX)));
+  const recentCount = countRecent(ledger, at);
+  if (isRecentLoop(ledger, resolved, at)) {
+    maybeReport({ kind: "blocked", from: deps.pathname ?? "", to: resolved, count: recentCount, ...(code ? { code } : {}) }, at, deps);
+    return { kind: "blocked", to: resolved };
+  }
+  const next = [...ledger, { to: resolved, at }].slice(-LEDGER_MAX);
+  deps.write(NAV_LEDGER_KEY, JSON.stringify(next));
+  if (recentCount + 1 > NAV_BURST_THRESHOLD) {
+    maybeReport({ kind: "burst", from: deps.pathname ?? "", to: resolved, count: recentCount + 1, ...(code ? { code } : {}) }, at, deps);
+  }
   deps.assign(resolved, mode);
   return { kind: "navigated", to: resolved };
+}
+
+function countRecent(ledger: readonly LedgerEntry[], now: number): number {
+  return ledger.filter((entry) => {
+    const age = now - entry.at;
+    return age >= -1_000 && age < NAV_BURST_WINDOW_MS;
+  }).length;
+}
+
+function maybeReport(event: NavLoopEvent, now: number, deps: NavDeps): void {
+  if (!deps.report) return;
+  const last = Number(deps.read(NAV_REPORT_KEY) ?? "0");
+  if (Number.isFinite(last) && last > 0 && now - last >= -1_000 && now - last < NAV_BURST_WINDOW_MS) return;
+  deps.write(NAV_REPORT_KEY, String(now));
+  deps.report(event);
 }
 
 /** Forget the ledger: after a successful sign-in the visitor is expected to land on /chat again. */

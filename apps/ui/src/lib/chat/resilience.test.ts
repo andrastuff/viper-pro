@@ -149,4 +149,31 @@ describe("ViperClient SSE network drops & Core-ready auto-resume", () => {
     await driver.stop();
     expect(driver.getState().connection).toBe("online");
   });
+
+  it("clears a stuck network retry error automatically once idle polling reconnects to the backend", async () => {
+    vi.useFakeTimers();
+    let convCalls = 0;
+    const api = {
+      ready: vi.fn(async () => false),
+      createConversation: vi.fn(),
+      startRun: vi.fn(),
+      titleConversation: vi.fn(),
+      run: vi.fn(),
+      conversation: vi.fn(async () => {
+        convCalls += 1;
+        if (convCalls === 1) throw down();
+        return { conversationId: "c-stuck", revision: 1, updatedAt: 1, messages: [] };
+      }),
+      events: vi.fn(),
+    } as unknown as ViperClient;
+
+    const driver = new HttpChatDriver(api, { reconnectDelaysMs: [0], idlePollMs: 50, streamDelayMs: 0 });
+    await driver.open("c-stuck");
+    expect(driver.getState().error?.kind).toBe("network");
+
+    await vi.advanceTimersByTimeAsync(60);
+    expect(convCalls).toBeGreaterThanOrEqual(2);
+    expect(driver.getState().error).toBeNull();
+    driver.reset();
+  });
 });

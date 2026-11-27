@@ -173,6 +173,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     try {
       const { followups } = await list(id);
       if (this.getState().conversationId !== id) return;
+      this.clearNetworkError();
       const before = this.getState().followups ?? [];
       const same = before.length === followups.length && before.every((item, index) => item.id === followups[index]?.id && item.phase === followups[index]?.phase);
       if (!same) this.set({ followups });
@@ -195,6 +196,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     if (id === null || !idle()) return;
     const snapshot = await this.api.conversation(id);
     if (signal.aborted || this.getState().conversationId !== id || !idle()) return; // the user acted meanwhile: their run wins
+    this.clearNetworkError();
     const active = snapshot.activeRun;
     if (active && active.id !== this.run?.id) {
       this.seenMessages = undefined;
@@ -392,7 +394,15 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
       if (BUSY_STATUSES.includes(this.getState().status)) return;
       if (await this.attachToActiveRun()) return;
       if (this.getState().status === "failed") await this.retry();
+      else this.clearNetworkError();
     });
+  }
+
+  private clearNetworkError(): void {
+    const { error, status } = this.getState();
+    if (error?.kind === "network") {
+      this.set({ error: null, ...(status === "failed" ? { status: "idle" } : {}) });
+    }
   }
 
   /** Steering the run never read (cancelled or failed first) is not lost: it waits in the queue. */

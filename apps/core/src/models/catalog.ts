@@ -1,4 +1,5 @@
 import { loadModelsConfig, mergeProviderModels } from "./config-store.js";
+import { resolveModelContextBudget, resolveModelContextWindow } from "./context-window.js";
 import { PROVIDERS, type Provider } from "./providers.js";
 import type { QuotaStatus, RateLimitInfo } from "./rate-limit-tracker.js";
 import STANDARD_MODELS from "./standard-models.json" with { type: "json" };
@@ -39,6 +40,8 @@ export interface ModelCatalog {
     readonly provider: Provider;
     readonly model: string;
     readonly effort: "low" | "medium" | "high";
+    readonly contextWindow?: number;
+    readonly targetWindow?: number;
   };
   readonly providers: readonly ProviderInfo[];
   readonly efforts: readonly EffortInfo[];
@@ -149,14 +152,24 @@ export function getProviderCatalog(
   const rawProviders = [...staticProviders(keys), ollamaProvider(ollama)];
   const providers = rawProviders.map((provider) => {
     const customModels = config.providers?.[provider.id];
+    const models = mergeProviderModels(provider.models, customModels).map((model) => ({
+      ...model,
+      contextWindow: model.contextWindow ?? resolveModelContextWindow(provider.id, model.id),
+    }));
     return {
       ...provider,
       customModel: PROVIDERS[provider.id].customModel,
-      models: mergeProviderModels(provider.models, customModels),
+      models,
     };
   });
   return {
-    current: { provider: currentProvider, model: currentModel, effort: currentEffort },
+    current: {
+      provider: currentProvider,
+      model: currentModel,
+      effort: currentEffort,
+      contextWindow: resolveModelContextWindow(currentProvider, currentModel),
+      targetWindow: resolveModelContextBudget(currentProvider, currentModel).windowTokens,
+    },
     providers,
     efforts: EFFORTS,
   };

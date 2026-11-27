@@ -146,6 +146,8 @@ export interface ModelCatalogResponse {
     readonly provider: ModelProviderId;
     readonly model: string;
     readonly effort: "low" | "medium" | "high";
+    readonly contextWindow?: number;
+    readonly targetWindow?: number;
   };
   readonly providers: readonly ProviderInfo[];
   readonly efforts: readonly EffortInfo[];

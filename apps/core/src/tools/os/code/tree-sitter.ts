@@ -201,9 +201,10 @@ function walkAst(root: Parser.SyntaxNode, lang: string): AstFileInfo {
     if (mappedKind) {
       const name = symbolName(node).slice(0, 200);
       if (name) {
+        const startNode = lang === "python" && node.parent?.type === "decorated_definition" ? node.parent : node;
         symbols.push({
           name, kind: mappedKind,
-          startLine: node.startPosition.row + 1,
+          startLine: startNode.startPosition.row + 1,
           endLine: node.endPosition.row + 1,
           exported: isExportedSymbol(lang, name, node),
         });

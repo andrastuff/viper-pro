@@ -12,7 +12,21 @@ const PROVIDER_DEFAULT_WINDOWS: Readonly<Record<string, number>> = {
   gemini: 1_000_000,
   qwen: 131_072,
   openai: 128_000,
+  chatgpt: 200_000,
 };
+
+const FAMILY_WINDOWS: readonly [RegExp, number][] = [
+  [/image|nano-banana/i, 65_536],
+  [/^gemini-/i, 1_000_000],
+  [/^claude-/i, 200_000],
+  [/^(?:o1|o3|o4)(?:$|-)/i, 200_000],
+  [/^gpt-(?:4o|4\.1)/i, 128_000],
+  [/^gpt-(?:5|6)/i, 200_000],
+  [/^(?:deepseek|qwen3|qwen-plus|qwen-turbo)/i, 131_072],
+  [/^qwen-max/i, 65_536],
+];
+
+const DEFAULT_WINDOW = 65_536;
 
 export interface ContextUsageStats {
   readonly usedTokens: number;
@@ -28,9 +42,10 @@ export interface PendingHandoff {
 }
 
 function fallbackWindow(provider: string, model: string): number {
-  const m = model.toLowerCase();
-  if (m.includes("image") || m.includes("nano-banana")) return 65_536;
-  return PROVIDER_DEFAULT_WINDOWS[provider] ?? 128_000;
+  const normalized = provider.trim().toLowerCase();
+  const matched = FAMILY_WINDOWS.find(([pattern]) => pattern.test(model));
+  if (matched) return matched[1];
+  return PROVIDER_DEFAULT_WINDOWS[normalized] ?? DEFAULT_WINDOW;
 }
 
 export function resolveModelWindow(
@@ -38,8 +53,13 @@ export function resolveModelWindow(
   model: string,
   catalog: ModelCatalogResponse,
 ): number {
-  const activeInfo = catalog.providers.find((p) => p.id === provider)?.models.find((m) => m.id === model);
-  return activeInfo?.contextWindow ?? fallbackWindow(provider, model);
+  const normalized = provider.trim().toLowerCase();
+  const activeInfo = catalog.providers.find((p) => p.id.toLowerCase() === normalized)?.models.find((m) => m.id === model);
+  if (activeInfo?.contextWindow !== undefined) return activeInfo.contextWindow;
+  if (catalog.current.provider.toLowerCase() === normalized && catalog.current.model === model && catalog.current.contextWindow !== undefined) {
+    return catalog.current.contextWindow;
+  }
+  return fallbackWindow(normalized, model);
 }
 
 export function estimateThreadTokens(messages: readonly ChatMessage[]): number {

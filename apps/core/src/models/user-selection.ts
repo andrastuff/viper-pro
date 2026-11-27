@@ -10,6 +10,7 @@ import { curateAntigravityModels } from "./antigravity/catalog.js";
 import type { ChatGptService } from "./chatgpt/service.js";
 import type { QuotaStatus } from "./rate-limit-tracker.js";
 import { sharedRateLimitTracker } from "./rate-limit-tracker.js";
+import { resolveModelContextBudget, resolveModelContextWindow } from "./context-window.js";
 
 type AntigravityClientWithQuota = Pick<AntigravityClient, "models"> & Partial<Pick<AntigravityClient, "modelsWithQuota">>;
 type AntigravitySelection = { readonly tokens: Pick<AntigravityTokenStore, "load">; readonly client: AntigravityClientWithQuota };
@@ -106,11 +107,15 @@ function mergeCatalogProvider(provider: ReturnType<DynamicModelManager["getCatal
       models.set(entry.model, { id: entry.model, name: entry.model, description: "Model kustom", badge: "Kustom", isCustom: true });
     }
   }
+  const enriched = [...models.values()].map(model => ({
+    ...model,
+    contextWindow: model.contextWindow ?? resolveModelContextWindow(provider.id, model.id),
+  }));
   if (isScopedProvider(provider.id) && scopedModels.length) {
     const { disabledReason: _reason, ...connected } = provider;
-    return attachRateLimits({ ...connected, enabled: true, models: [...models.values()] });
+    return attachRateLimits({ ...connected, enabled: true, models: enriched });
   }
-  return attachRateLimits({ ...provider, models: [...models.values()] });
+  return attachRateLimits({ ...provider, models: enriched });
 }
 
 function isScopedProvider(provider: string) { return provider === "antigravity" || provider === "chatgpt"; }
@@ -221,7 +226,12 @@ export function userModelSelection(store: AuthStore, manager: DynamicModelManage
       const selected = savedSelection.provider === "antigravity" && agyModels.length > 0 && !agyModels.some(m => m.id === savedSelection.model)
         ? { ...savedSelection, model: agyModels[0]!.id }
         : savedSelection;
-      return { ...base, current: selected, providers: base.providers.map(provider => mergeCatalogProvider(provider, [...saved, selected],
+      const currentWithWindow = {
+        ...selected,
+        contextWindow: resolveModelContextWindow(selected.provider, selected.model),
+        targetWindow: resolveModelContextBudget(selected.provider, selected.model).windowTokens,
+      };
+      return { ...base, current: currentWithWindow, providers: base.providers.map(provider => mergeCatalogProvider(provider, [...saved, selected],
         provider.id === "chatgpt" ? chatgptCatalog : agyModels)) };
     },
     async select(scope: TrustedScope, input: SelectionInput) {

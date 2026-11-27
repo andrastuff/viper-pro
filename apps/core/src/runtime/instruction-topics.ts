@@ -52,7 +52,7 @@ Riwayat obrolan lain: conversation_recent atau conversation_search lalu conversa
     text: `EVOLUTION: self-improvement hanya lewat evolution_propose/prepare/evaluate/review bila tersedia untuk operator. Kandidat harus lolos evaluasi dan approval; approved bukan berarti deployed. Jangan hot-patch, merge, atau restart layanan otomatis.` },
   { id: "service", tools: [],
     words: /restart|mulai ulang|service|layanan|matikan viper|hidupkan|status viper|\.env\b|repack/i,
-    text: `LAYANAN: restart Viper hanya bila diminta pengguna: "node scripts/service.mjs restart --dry-run" dari root repo, lalu "node scripts/service.mjs restart" sebagai aksi TERAKHIR (jawab dulu; koneksi sesi terputus dan percakapan bisa dilanjutkan). Status: "node scripts/service.mjs status". Di container, start/stop dikelola Docker.
+    text: `LAYANAN: restart Viper hanya bila diminta pengguna: "node scripts/service.mjs restart --dry-run" dari root repo, lalu "node scripts/service.mjs restart" sebagai aksi TERAKHIR (jangan panggil tool lain sesudahnya; langsung kirim jawaban akhir sebelum jeda 10 detik habis; bila ingin otomatis lanjut setelah restart, panggil schedule_followup delayMinutes=0 sebelum restart). Status: "node scripts/service.mjs status". Di container, start/stop dikelola Docker.
 Koordinasi agen: sebelum restart Pro, repack engine, edit .env, atau perubahan banyak file di repo bersama, panggil work_claims lalu work_claim (area "pro-restart"/"engine-repack"/"env" atau files); jika ada conflicts beri tahu pengguna dan jangan lanjut. Lepas klaim setelah selesai.` },
   { id: "database", tools: [],
     words: /postgres|psql|\bsql\b|database|basis data|tabel/i,

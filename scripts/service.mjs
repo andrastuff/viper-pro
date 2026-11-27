@@ -3,7 +3,7 @@
 //   start             start what is not running, in the background (logs: .viper/logs/<app>.log)
 //   stop              stop core/UI (only processes verified to be Viper: launcher state or matching command line)
 //   restart           safe for Viper itself to call: a detached worker outside Viper's process tree waits
-//                     --delay seconds (default 5, so the agent can finish its reply), stops, starts, waits for health
+//                     --delay seconds (default 10, so the agent can finish its reply), stops, starts, waits for health
 //   --dry-run         show what would be stopped/started, change nothing
 // In a container the host cannot be managed from inside; see containerRestart() for what happens there.
 import { spawn } from "node:child_process";
@@ -35,7 +35,7 @@ const target = ["core", "ui", "all"].includes(targetArg) ? targetArg : "all";
 const dryRun = args.includes("--dry-run");
 // `--delay abc` used to become NaN: the restart then fired immediately (before the agent's reply was sent).
 const delayOption = option("--delay");
-const delay = delayOption === undefined ? 5 : Number(delayOption);
+const delay = delayOption === undefined ? 10 : Number(delayOption);
 const delayValid = Number.isFinite(delay) && delay >= 0 && delay <= 3600;
 const apps = target === "all" ? ["core", "ui"] : [target];
 

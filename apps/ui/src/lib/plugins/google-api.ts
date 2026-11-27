@@ -6,10 +6,12 @@ import { failureOf } from "@/lib/auth/pro-auth";
 import type { Result } from "@/lib/auth/account-api";
 import { readBrowserToken } from "@/lib/auth/session";
 
-export const GOOGLE_SERVICES = ["gmail", "calendar", "contacts", "drive"] as const;
+export const GOOGLE_SERVICES = ["gmail", "calendar", "contacts", "drive", "sheets", "docs"] as const;
 export type GoogleService = (typeof GOOGLE_SERVICES)[number];
 export interface GoogleStatus {
-  readonly client: { readonly configured: boolean; readonly type?: "desktop" | "web"; readonly clientId?: string };
+  readonly client: { readonly configured: boolean; readonly type?: "desktop" | "web"; readonly clientId?: string;
+    /** Set by the administrator in the server environment: nothing to set up, and it cannot be removed here. */
+    readonly shared?: boolean };
   readonly connection: { readonly connected: boolean; readonly email?: string | null; readonly services: readonly GoogleService[]; readonly connectedAt?: string };
   readonly callbackPath: string;
 }

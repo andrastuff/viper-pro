@@ -1,14 +1,15 @@
 import type { GoogleService } from "@/lib/plugins/google-api";
-import { GmailIcon, GoogleCalendarIcon, GoogleContactsIcon, GoogleDriveIcon } from "./BrandIcons";
+import { GmailIcon, GoogleCalendarIcon, GoogleContactsIcon, GoogleDocsIcon, GoogleDriveIcon, GoogleSheetsIcon } from "./BrandIcons";
 
 /** Texts of Settings → Plugins (kept here, not in the shared dictionaries, while that area is still moving). */
 const id = {
   title: "Plugin", subtitle: "Hubungkan layanan agar Viper bisa bekerja dengan alat Anda.",
-  googleGroup: "Google Workspace", googleGroupDesc: "Memakai OAuth client Google milik Anda sendiri: token hanya disimpan di server Viper ini.",
+  googleGroup: "Google Workspace", googleGroupDesc: "Masuk dengan akun Google Anda. Token hanya disimpan terenkripsi di server Viper ini.",
   connected: "Terhubung", add: "Hubungkan", manage: "Kelola", disconnect: "Putuskan", loading: "Memuat…", failed: "Status plugin tidak bisa dimuat.",
   services: {
     gmail: ["Gmail", "Cari, baca, buat draf, dan kirim email"], calendar: ["Google Kalender", "Lihat dan buat acara"],
     contacts: ["Google Kontak", "Cari kontak"], drive: ["Google Drive", "Cari, baca, dan unggah file"],
+    sheets: ["Google Sheets", "Baca dan ubah spreadsheet"], docs: ["Google Dokumen", "Baca dan tulis dokumen"],
   } as Record<GoogleService, [string, string]>,
   pickTitle: "Pilih layanan Google", pickDesc: "Bisa diubah kapan saja. Tindakan seperti mengirim email tetap meminta persetujuan Anda.",
   connectGoogle: "Hubungkan ke Google", reconnect: "Perbarui akses Google", waiting: "Menunggu persetujuan di jendela Google…",
@@ -19,7 +20,7 @@ const id = {
   setupTitle: "Siapkan OAuth client Google", setupDesc: "Sekali saja, sekitar 5 menit. Viper memakai client milik Anda sendiri, seperti agent open-source lain (workspace-mcp).",
   steps: [
     ["Buat project", "Buka Google Cloud Console dan buat (atau pilih) project."],
-    ["Aktifkan API", "Aktifkan Gmail API, Google Calendar API, People API, dan Google Drive API."],
+    ["Aktifkan API", "Aktifkan Gmail API, Google Calendar API, People API, Google Drive API, Google Sheets API, dan Google Docs API."],
     ["Layar persetujuan", "Di Google Auth Platform → Branding/Audience: isi nama aplikasi, tambahkan email Anda sebagai test user. Lalu Publish app (In production) agar login tidak kedaluwarsa tiap 7 hari; peringatan \"belum diverifikasi\" boleh dilewati untuk pemakaian sendiri."],
     ["Buat client", "Clients → Create client → tipe Desktop app (paling mudah) atau Web application, lalu unduh JSON-nya."],
   ] as [string, string][],
@@ -35,11 +36,12 @@ export type PluginLabels = typeof id;
 const en: PluginLabels = {
   ...id,
   title: "Plugins", subtitle: "Connect services so Viper can work with your tools.",
-  googleGroupDesc: "Uses your own Google OAuth client: tokens are stored only on this Viper server.",
+  googleGroupDesc: "Sign in with your Google account. Tokens are stored encrypted on this Viper server only.",
   connected: "Connected", add: "Connect", manage: "Manage", disconnect: "Disconnect", loading: "Loading…", failed: "Plugin status could not be loaded.",
   services: {
     gmail: ["Gmail", "Search, read, draft and send email"], calendar: ["Google Calendar", "View and create events"],
     contacts: ["Google Contacts", "Search contacts"], drive: ["Google Drive", "Search, read and upload files"],
+    sheets: ["Google Sheets", "Read and edit spreadsheets"], docs: ["Google Docs", "Read and write documents"],
   },
   pickTitle: "Choose Google services", pickDesc: "You can change this any time. Actions such as sending email still ask for your approval.",
   connectGoogle: "Connect to Google", reconnect: "Update Google access", waiting: "Waiting for approval in the Google window…",
@@ -50,7 +52,7 @@ const en: PluginLabels = {
   setupTitle: "Set up your Google OAuth client", setupDesc: "Once, about 5 minutes. Viper uses your own client, like other open-source agents (workspace-mcp).",
   steps: [
     ["Create a project", "Open Google Cloud Console and create (or pick) a project."],
-    ["Enable APIs", "Enable the Gmail API, Google Calendar API, People API and Google Drive API."],
+    ["Enable APIs", "Enable the Gmail API, Google Calendar API, People API, Google Drive API, Google Sheets API and Google Docs API."],
     ["Consent screen", "In Google Auth Platform → Branding/Audience: set an app name and add your email as a test user. Then Publish app (In production) so sign-in does not expire every 7 days; the \"unverified app\" warning is fine for your own use."],
     ["Create the client", "Clients → Create client → Desktop app (simplest) or Web application, then download its JSON."],
   ],
@@ -67,4 +69,6 @@ export const SERVICE_ICONS: Record<GoogleService, { icon: React.ComponentType<{ 
   calendar: { icon: GoogleCalendarIcon, tint: "bg-background ring-1 ring-border/60 shadow-xs" },
   contacts: { icon: GoogleContactsIcon, tint: "bg-background ring-1 ring-border/60 shadow-xs" },
   drive: { icon: GoogleDriveIcon, tint: "bg-background ring-1 ring-border/60 shadow-xs" },
+  sheets: { icon: GoogleSheetsIcon, tint: "bg-background ring-1 ring-border/60 shadow-xs" },
+  docs: { icon: GoogleDocsIcon, tint: "bg-background ring-1 ring-border/60 shadow-xs" },
 };

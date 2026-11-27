@@ -27,6 +27,14 @@ export function GoogleDriveIcon({ className }: LogoProps) {
   return <BrandImage src="/brand/drive.png" className={className} />;
 }
 
+export function GoogleSheetsIcon({ className }: LogoProps) {
+  return <BrandImage src="/brand/sheets.png" className={className} />;
+}
+
+export function GoogleDocsIcon({ className }: LogoProps) {
+  return <BrandImage src="/brand/docs.png" className={className} />;
+}
+
 export function ClaudeLogo({ className }: LogoProps) {
   return <BrandImage src="/brand/claude.png" className={className} />;
 }

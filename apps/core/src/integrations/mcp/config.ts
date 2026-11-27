@@ -14,7 +14,7 @@ const server = z.object({
   readOnly: z.array(tool).max(1000).default([]),
   auth: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("none") }).strict(),
-    z.object({ kind: z.literal("google"), services: z.array(z.enum(GOOGLE_SERVICES)).min(1).max(4) }).strict(),
+    z.object({ kind: z.literal("google"), services: z.array(z.enum(GOOGLE_SERVICES)).min(1).max(GOOGLE_SERVICES.length) }).strict(),
   ]).default({ kind: "none" }),
 }).strict();
 export type ExternalMcpServer = z.output<typeof server>;

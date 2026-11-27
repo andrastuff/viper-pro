@@ -21,7 +21,7 @@ const saveBody = z.object({
   readOnly: z.array(z.string().min(1).max(256)).max(1000).default([]),
   roles: z.array(z.enum(["owner", "user"])).min(1).max(2).default(["owner"]),
   authKind: z.enum(["none", "google"]).default("none"),
-  authServices: z.array(z.enum(GOOGLE_SERVICES)).max(4).default([]),
+  authServices: z.array(z.enum(GOOGLE_SERVICES)).max(GOOGLE_SERVICES.length).default([]),
 }).strict();
 
 export interface McpRouteDeps {

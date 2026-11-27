@@ -54,6 +54,8 @@ export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoo
   readonly followups?: FollowupStore;
   readonly telegram?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   readonly email?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
+  /** Google Sheets/Docs tools of the signed-in account (needs its Google connection). */
+  readonly google?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
 function withImage(result: Awaited<ReturnType<typeof formatted>>, image: AttachedImage) {
   if (!image.blocks.length && !image.note) return result;
@@ -144,6 +146,7 @@ function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions)
   if (options.workspaceContext?.operator !== false) {
     options.telegram?.registerMcp(server, scope);
     options.email?.registerMcp(server, scope);
+    options.google?.registerMcp(server, scope);
   }
   registerEvolution(server, options);
   registerStatus(server, options);

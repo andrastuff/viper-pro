@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
  * Google OAuth for Viper Pro with the owner's own OAuth client (bring your own, like
  * google_workspace_mcp): no shared Viper client, no relay; tokens go only between this server and Google.
  */
-export const GOOGLE_SERVICES = ["gmail", "calendar", "contacts", "drive"] as const;
+export const GOOGLE_SERVICES = ["gmail", "calendar", "contacts", "drive", "sheets", "docs"] as const;
 export type GoogleService = (typeof GOOGLE_SERVICES)[number];
 
 export const SERVICE_SCOPES: Readonly<Record<GoogleService, readonly string[]>> = {
@@ -12,6 +12,8 @@ export const SERVICE_SCOPES: Readonly<Record<GoogleService, readonly string[]>> 
   calendar: ["https://www.googleapis.com/auth/calendar.events"],
   contacts: ["https://www.googleapis.com/auth/contacts.readonly"],
   drive: ["https://www.googleapis.com/auth/drive"],
+  sheets: ["https://www.googleapis.com/auth/spreadsheets"],
+  docs: ["https://www.googleapis.com/auth/documents"],
 };
 const IDENTITY_SCOPES = ["openid", "email"];
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -24,6 +26,23 @@ export interface GoogleClient { readonly clientId: string; readonly clientSecret
 export class GoogleOAuthError extends Error { constructor(readonly code: string, message: string) { super(message); } }
 
 const CLIENT_ID = /^[\w.-]{10,200}\.apps\.googleusercontent\.com$/;
+
+/**
+ * A client shared by every account of this server, set by the admin in the environment (GOOGLE_OAUTH_CLIENT_ID +
+ * GOOGLE_OAUTH_CLIENT_SECRET, optional GOOGLE_OAUTH_CLIENT_TYPE=web|desktop, default web). Users then only see Google's
+ * consent screen. Null when unset; an invalid value is reported instead of silently ignored.
+ */
+export function clientFromEnv(env: NodeJS.ProcessEnv = process.env): GoogleClient | null {
+  const clientId = env.GOOGLE_OAUTH_CLIENT_ID?.trim() ?? "";
+  const clientSecret = env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() ?? "";
+  if (!clientId && !clientSecret) return null;
+  const type = env.GOOGLE_OAUTH_CLIENT_TYPE?.trim().toLowerCase() === "desktop" ? "desktop" : "web";
+  try { return checked({ clientId, clientSecret, type }); }
+  catch (error) {
+    console.error(JSON.stringify({ event: "viper_pro_google_env_client_invalid", reason: error instanceof Error ? error.message : String(error) }));
+    return null;
+  }
+}
 
 /** From the JSON downloaded in Google Cloud Console ({"installed": …} or {"web": …}) or pasted ID + secret. */
 export type ClientInput = { readonly json: string } | { readonly clientId: string; readonly clientSecret: string; readonly type?: "desktop" | "web" | undefined };

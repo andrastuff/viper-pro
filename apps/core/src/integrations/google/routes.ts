@@ -13,7 +13,7 @@ const clientBody = z.union([
   z.object({ json: z.string().min(20).max(10_000) }).strict(),
   z.object({ clientId: z.string().max(220), clientSecret: z.string().max(220), type: z.enum(["desktop", "web"]).optional() }).strict(),
 ]);
-const authorizeBody = z.object({ services: z.array(z.enum(GOOGLE_SERVICES)).min(1).max(4), origin: z.string().url().max(300) }).strict();
+const authorizeBody = z.object({ services: z.array(z.enum(GOOGLE_SERVICES)).min(1).max(GOOGLE_SERVICES.length), origin: z.string().url().max(300) }).strict();
 const callbackBody = z.union([
   z.object({ code: z.string().min(4).max(2000), state: z.string().min(8).max(200) }).strict(),
   z.object({ redirected: z.string().min(10).max(4000) }).strict(),
@@ -95,7 +95,7 @@ async function status(google: GoogleCredentials, account: Account) {
   const client = await google.client();
   const connection = await google.connection(account.id);
   return {
-    client: client ? { configured: true, type: client.type, clientId: maskId(client.clientId) } : { configured: false },
+    client: client ? { configured: true, type: client.type, clientId: maskId(client.clientId), shared: google.shared() !== null } : { configured: false },
     connection: connection ? { connected: true, email: connection.email, services: servicesIn(connection.scopes), connectedAt: connection.connectedAt }
       : { connected: false, services: [] },
     callbackPath: CALLBACK_PATH,

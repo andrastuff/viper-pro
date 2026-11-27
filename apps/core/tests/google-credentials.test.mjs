@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SecretBox } from '../src/auth/crypto.ts';
 import { GoogleCredentials } from '../src/integrations/google/credentials.ts';
-import { codeFromRedirect, parseClient, scopesFor } from '../src/integrations/google/oauth.ts';
+import { codeFromRedirect, parseClient, scopesFor, servicesIn } from '../src/integrations/google/oauth.ts';
 import { redirectFor } from '../src/integrations/google/routes.ts';
 
 const CLIENT_ID = '1234567890-abcdefghij.apps.googleusercontent.com';
@@ -84,4 +84,29 @@ test('a sign-in expires after 10 minutes', async () => {
   const state = new URL(await credentials.begin('acc', ['drive'], 'http://localhost:3100/cb')).searchParams.get('state');
   now += 11 * 60_000;
   await assert.rejects(credentials.complete('acc', 'good-code', state), /expired/);
+});
+
+test('shared client from the environment: used for everyone, cannot be replaced or removed, invalid values ignored', async () => {
+  const env = { GOOGLE_OAUTH_CLIENT_ID: CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET: 'GOCSPX-shared-secret' };
+  const store = memoryStore();
+  const credentials = new GoogleCredentials(store, new SecretBox('c'.repeat(64)), fakeGoogle().fetcher, Date.now, env);
+  assert.deepEqual(credentials.shared(), { clientId: CLIENT_ID, clientSecret: 'GOCSPX-shared-secret', type: 'web' });
+  assert.equal((await credentials.client()).clientId, CLIENT_ID, 'no per-user setup needed');
+  const url = new URL(await credentials.begin('acc-1', ['gmail', 'sheets'], 'https://viper.example.com/cb'));
+  assert.equal(url.searchParams.get('client_id'), CLIENT_ID);
+  assert.match(url.searchParams.get('scope'), /gmail\.modify .*spreadsheets/);
+  await assert.rejects(credentials.saveClient(parseClient({ clientId: CLIENT_ID, clientSecret: 'GOCSPX-other-secret' })), /shared Google client/);
+  await assert.rejects(credentials.removeClient('acc-1'), /shared Google client/);
+  assert.equal(store.map.size, 0, 'nothing is stored for a shared client');
+
+  const desktop = new GoogleCredentials(memoryStore(), new SecretBox('d'.repeat(64)), fakeGoogle().fetcher, Date.now, { ...env, GOOGLE_OAUTH_CLIENT_TYPE: 'Desktop' });
+  assert.equal(desktop.shared().type, 'desktop');
+  const bad = new GoogleCredentials(memoryStore(), new SecretBox('e'.repeat(64)), fakeGoogle().fetcher, Date.now, { GOOGLE_OAUTH_CLIENT_ID: 'nope', GOOGLE_OAUTH_CLIENT_SECRET: 'x' });
+  assert.equal(bad.shared(), null, 'an invalid environment client is not used');
+  assert.equal(await bad.client(), null);
+});
+
+test('sheets and docs scopes are requested and recognised when granted', () => {
+  assert.deepEqual(scopesFor(['sheets', 'docs']), ['openid', 'email', 'https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/documents']);
+  assert.deepEqual(servicesIn(['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive']), ['drive', 'sheets']);
 });

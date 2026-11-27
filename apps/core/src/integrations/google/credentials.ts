@@ -1,7 +1,7 @@
 import type { SecretBox } from "../../auth/crypto.js";
 import type { AuthStore } from "../../auth/store.js";
 import {
-  authorizationUrl, exchangeCode, GoogleOAuthError, newState, newVerifier, refreshAccess, revoke, servicesIn,
+  authorizationUrl, clientFromEnv, exchangeCode, GoogleOAuthError, newState, newVerifier, refreshAccess, revoke, servicesIn,
   type GoogleClient, type GoogleService, type PendingAuthorization,
 } from "./oauth.js";
 
@@ -21,14 +21,22 @@ export class GoogleCredentials {
   private readonly access = new Map<string, { token: string; expiresAt: number }>();
 
   constructor(private readonly store: Pick<AuthStore, "setting" | "saveSetting">, private readonly box: SecretBox,
-    private readonly fetcher: Fetch = fetch, private readonly now: () => number = Date.now) {}
+    private readonly fetcher: Fetch = fetch, private readonly now: () => number = Date.now,
+    private readonly env: NodeJS.ProcessEnv = process.env) {}
 
-  async client(): Promise<GoogleClient | null> { return this.read<GoogleClient>(CLIENT_KEY); }
+  /** The server-wide client from the environment, when the admin set one (users never see or change it). */
+  shared(): GoogleClient | null { return clientFromEnv(this.env); }
 
-  async saveClient(client: GoogleClient): Promise<void> { await this.store.saveSetting(CLIENT_KEY, this.box.seal(JSON.stringify(client))); }
+  async client(): Promise<GoogleClient | null> { return this.shared() ?? this.read<GoogleClient>(CLIENT_KEY); }
+
+  async saveClient(client: GoogleClient): Promise<void> {
+    if (this.shared()) throw new GoogleOAuthError("CLIENT_MANAGED", "This server uses a shared Google client set by the administrator.");
+    await this.store.saveSetting(CLIENT_KEY, this.box.seal(JSON.stringify(client)));
+  }
 
   /** Removing the client also ends the connection: its refresh token only works with that client. */
   async removeClient(accountId: string): Promise<void> {
+    if (this.shared()) throw new GoogleOAuthError("CLIENT_MANAGED", "This server uses a shared Google client set by the administrator.");
     await this.disconnect(accountId);
     await this.store.saveSetting(CLIENT_KEY, "");
   }

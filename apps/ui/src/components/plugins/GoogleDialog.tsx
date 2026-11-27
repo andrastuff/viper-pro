@@ -74,7 +74,7 @@ function ServicePicker({ status, onChange }: { readonly status: GoogleStatus; re
         </Button>
       )}
       <StatusText status={result} />
-      <ClientFooter status={status} onChange={onChange} />
+      {status.client.shared ? null : <ClientFooter status={status} onChange={onChange} />}
     </div>
   );
 }

@@ -32,7 +32,7 @@ export interface ProEngineHostOptions extends EngineHostOptions {
 }
 
 /** Served without a bearer token (engine publicRoutes): liveness and readiness carry no user data. */
-export const PUBLIC_HOST_ROUTES = ["/health/live", "/health/ready"] as const;
+export const PUBLIC_HOST_ROUTES = ["/health/live", "/health/ready", "/api/internal/quick-reply"] as const;
 
 const selection = z.object({ provider: z.string().max(40).optional(), model: z.string().max(128).optional(),
   addModels: z.array(z.string().trim().min(1).max(128)).max(12).optional(),

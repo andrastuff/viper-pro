@@ -13,7 +13,7 @@ export const browserTools = [
       query: z.string().min(1).max(500),
       maxResults: z.number().int().min(1).max(20).optional(),
       site: z.string().max(200).optional(),
-      engine: z.enum(["auto", "bing", "duckduckgo", "wikipedia"]).optional(),
+      engine: z.enum(["auto", "bing", "duckduckgo", "wikipedia", "brave", "tavily", "searxng"]).optional(),
       timeoutMs: z.number().int().min(1000).max(120000).optional(),
     },
     true,

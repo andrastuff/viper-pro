@@ -17,7 +17,7 @@ export interface WebSearchResult {
 export interface WebSearchOptions {
   query: string;
   maxResults?: number | undefined;
-  engine?: "auto" | "bing" | "duckduckgo" | "wikipedia" | undefined;
+  engine?: "auto" | "bing" | "duckduckgo" | "wikipedia" | "brave" | "tavily" | "searxng" | undefined;
   site?: string | undefined;
   timeoutMs?: number | undefined;
   signal?: AbortSignal | undefined;
@@ -97,9 +97,69 @@ export function parseWikipediaJson(jsonText: string): SearchResultItem[] {
   return results;
 }
 
-type SearchEngine = "bing" | "duckduckgo" | "wikipedia";
+export function parseBraveJson(jsonText: string): SearchResultItem[] {
+  const parsed = JSON.parse(jsonText) as { web?: { results?: Array<{ title?: string; url?: string; description?: string }> } };
+  const rows = parsed?.web?.results;
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((r) => typeof r.title === "string" && typeof r.url === "string" && r.url.startsWith("http"))
+    .map((r) => ({ title: r.title!.trim(), url: r.url!.trim(), snippet: typeof r.description === "string" ? r.description.trim() : "" }));
+}
+
+export function parseTavilyJson(jsonText: string): SearchResultItem[] {
+  const parsed = JSON.parse(jsonText) as { results?: Array<{ title?: string; url?: string; content?: string }> };
+  const rows = parsed?.results;
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((r) => typeof r.title === "string" && typeof r.url === "string" && r.url.startsWith("http"))
+    .map((r) => ({ title: r.title!.trim(), url: r.url!.trim(), snippet: typeof r.content === "string" ? r.content.trim() : "" }));
+}
+
+export function parseSearxngJson(jsonText: string): SearchResultItem[] {
+  const parsed = JSON.parse(jsonText) as { results?: Array<{ title?: string; url?: string; content?: string }> };
+  const rows = parsed?.results;
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((r) => typeof r.title === "string" && typeof r.url === "string" && r.url.startsWith("http"))
+    .map((r) => ({ title: r.title!.trim(), url: r.url!.trim(), snippet: typeof r.content === "string" ? r.content.trim() : "" }));
+}
+
+type SearchEngine = "bing" | "duckduckgo" | "wikipedia" | "brave" | "tavily" | "searxng";
 
 async function searchWithEngine(engine: SearchEngine, query: string, maxResults: number, timeoutMs: number, signal?: AbortSignal): Promise<SearchResultItem[]> {
+  const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+  if (engine === "brave") {
+    const key = process.env.VIPER_BRAVE_SEARCH_API_KEY?.trim();
+    if (!key) throw new Error("VIPER_BRAVE_SEARCH_API_KEY is not configured");
+    const res = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=${maxResults}`, {
+      headers: { Accept: "application/json", "X-Subscription-Token": key },
+      signal: deadline,
+    });
+    if (!res.ok) throw new Error(`Brave API HTTP ${res.status}`);
+    return parseBraveJson(await res.text());
+  }
+  if (engine === "tavily") {
+    const key = process.env.VIPER_TAVILY_API_KEY?.trim();
+    if (!key) throw new Error("VIPER_TAVILY_API_KEY is not configured");
+    const res = await fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key: key, query, max_results: maxResults }),
+      signal: deadline,
+    });
+    if (!res.ok) throw new Error(`Tavily API HTTP ${res.status}`);
+    return parseTavilyJson(await res.text());
+  }
+  if (engine === "searxng") {
+    const base = process.env.VIPER_SEARXNG_URL?.trim().replace(/\/+$/, "");
+    if (!base) throw new Error("VIPER_SEARXNG_URL is not configured");
+    const res = await fetch(`${base}/search?q=${encodeURIComponent(query)}&format=json`, {
+      headers: { Accept: "application/json" },
+      signal: deadline,
+    });
+    if (!res.ok) throw new Error(`SearXNG HTTP ${res.status}`);
+    return parseSearxngJson(await res.text());
+  }
   if (engine === "wikipedia") {
     const cleanQuery = query.replace(/site:\S+/g, " ").trim() || query;
     const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&format=json&srlimit=${maxResults}`;
@@ -139,7 +199,11 @@ interface ScoredResult { engine: SearchEngine; items: SearchResultItem[]; score:
 
 function resolveEngines(engine?: "auto" | SearchEngine, site?: string): SearchEngine[] {
   if (engine && engine !== "auto") return [engine];
-  return site ? ["bing", "duckduckgo"] : ["bing", "duckduckgo", "wikipedia"];
+  const apiEngines: SearchEngine[] = [];
+  if (process.env.VIPER_BRAVE_SEARCH_API_KEY?.trim()) apiEngines.push("brave");
+  if (process.env.VIPER_TAVILY_API_KEY?.trim()) apiEngines.push("tavily");
+  if (process.env.VIPER_SEARXNG_URL?.trim()) apiEngines.push("searxng");
+  return site ? [...apiEngines, "bing", "duckduckgo"] : [...apiEngines, "bing", "duckduckgo", "wikipedia"];
 }
 
 async function tryEngine(engine: SearchEngine, query: string, userQuery: string, maxResults: number, timeoutMs: number, signal?: AbortSignal): Promise<{ ok: true; scored: ScoredResult } | { ok: false; warning: string }> {

@@ -61,3 +61,16 @@ test('parseWikipediaJson extracts clean titles, URLs, and decoded snippets', asy
     },
   ]);
 });
+
+test('parseBraveJson, parseTavilyJson, and parseSearxngJson extract valid HTTP results', async () => {
+  const { parseBraveJson, parseTavilyJson, parseSearxngJson } = await import('../src/browser/search.ts');
+  assert.deepEqual(parseBraveJson(JSON.stringify({
+    web: { results: [{ title: 'Brave Hit', url: 'https://example.com/b', description: 'desc' }, { title: 'Bad', url: 'ftp://x' }] },
+  })), [{ title: 'Brave Hit', url: 'https://example.com/b', snippet: 'desc' }]);
+  assert.deepEqual(parseTavilyJson(JSON.stringify({
+    results: [{ title: 'Tavily Hit', url: 'https://example.com/t', content: 'body' }],
+  })), [{ title: 'Tavily Hit', url: 'https://example.com/t', snippet: 'body' }]);
+  assert.deepEqual(parseSearxngJson(JSON.stringify({
+    results: [{ title: 'SearXNG Hit', url: 'https://example.com/s', content: 'info' }],
+  })), [{ title: 'SearXNG Hit', url: 'https://example.com/s', snippet: 'info' }]);
+});

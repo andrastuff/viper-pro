@@ -30,7 +30,7 @@ function failureCode(error: unknown, message: string) {
 
 /** Direct model adapter; Viper remains responsible for tool authorization and execution. */
 export class AntigravityGateway implements Gateway {
-  readonly capabilities: Gateway["capabilities"] = { toolCalling: true, streaming: false, structuredOutput: false, contentTypes: ["text", "json"] };
+  readonly capabilities: Gateway["capabilities"] = { toolCalling: true, streaming: false, structuredOutput: false, contentTypes: ["text", "json", "image", "audio"] };
   constructor(private readonly client: Pick<AntigravityClient, "generate">,
     private readonly signatures: Pick<AntigravitySignatureStore, "load" | "save">) {}
 

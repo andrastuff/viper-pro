@@ -3,7 +3,7 @@ import type { AntigravityTokenStore } from "./token-store.js";
 
 const OAUTH_URL = "https://oauth2.googleapis.com/token";
 const API_ROOT = "https://daily-cloudcode-pa.googleapis.com/v1internal:";
-const MAX_BYTES = 2 * 1024 * 1024;
+const MAX_BYTES = 16 * 1024 * 1024;
 type ObjectValue = Record<string, unknown>;
 type Fetcher = typeof fetch;
 

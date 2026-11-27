@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useSyncExternalStore } from "react";
 import { X } from "lucide-react";
-import { ViperIcon } from "@/components/ui/viper-icon";
+import { ViperBadge } from "@/components/ui/viper-icon";
 import { Button } from "@/components/ui/button";
 import { loginUrl, readBrowserToken, standaloneAuth } from "@/lib/auth/session";
 import { requestClose } from "@/lib/embed/bridge";
@@ -40,7 +40,7 @@ function SignedOutPanel() {
     <div className="flex h-dvh flex-col bg-background text-foreground">
       <header className="flex h-12 items-center justify-between border-b border-border px-3">
         <div className="flex items-center gap-2">
-          <span aria-hidden className="flex size-6 items-center justify-center rounded-md bg-[var(--brand-viper)] text-white"><ViperIcon size={13} /></span>
+          <ViperBadge aria-hidden size={24} />
           <span className="text-sm font-semibold">Ask Viper</span>
         </div>
         <button type="button" onClick={() => requestClose()} aria-label={t.nav.closePanel}

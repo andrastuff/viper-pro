@@ -8,7 +8,7 @@ import { extractUserAttachments } from "@/lib/chat/attachment-display";
 import { saveBlob } from "@/lib/viper/download";
 import { ArtifactLightbox } from "./tool-views/artifacts/ArtifactLightbox";
 import { SendToAgentDialog } from "./SendToAgentDialog";
-import { ViperIcon } from "@/components/ui/viper-icon";
+import { ViperBadge } from "@/components/ui/viper-icon";
 import { useChat } from "@/lib/chat/use-chat";
 import { standaloneAuth } from "@/lib/auth/session";
 import { useSendOptions } from "@/lib/chat/use-send-options";
@@ -215,9 +215,7 @@ function AssistantMessage({ message, compact }: { readonly message: ChatMessage;
   const isLimit = isLimitNotice(message.text);
   return (
     <div className="group flex gap-3">
-      <span aria-hidden className={cn("mt-0.5 flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--brand-viper)] to-[var(--brand-viper)]/80 text-white shadow-xs ring-1 ring-inset ring-white/15", compact ? "size-6" : "size-7")}>
-        <ViperIcon size={compact ? 12 : 14} />
-      </span>
+      <ViperBadge aria-hidden size={compact ? 24 : 28} className="mt-0.5" />
       <div className="min-w-0 flex-1 space-y-2">
         <PlanChecklist message={message} />
         <ActivityTimeline message={message} compact={compact} />

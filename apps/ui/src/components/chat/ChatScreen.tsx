@@ -8,7 +8,7 @@ import { ChatProvider, useChat } from "@/lib/chat/use-chat";
 import { I18nProvider, useI18n } from "@/lib/i18n";
 import { useSendOptions } from "@/lib/chat/use-send-options";
 import { requestClose } from "@/lib/embed/bridge";
-import { ViperIcon } from "@/components/ui/viper-icon";
+import { ViperBadge } from "@/components/ui/viper-icon";
 import { cn } from "@/lib/utils";
 import { ApprovalCard } from "./ApprovalCard";
 import { ChatErrorBanner } from "./ChatErrorBanner";
@@ -279,9 +279,7 @@ function EmbedLayout() {
     <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden text-foreground">
       <header className="flex h-14 shrink-0 items-center gap-0.5 border-b border-border/50 px-2 glass-bar">
         <div className="flex min-w-0 flex-1 items-center gap-2 px-1.5">
-          <span aria-hidden className="flex size-6 items-center justify-center rounded-[7px] brand-gradient gloss text-white">
-            <ViperIcon size={13} />
-          </span>
+          <ViperBadge aria-hidden size={24} />
           <span className="truncate text-sm font-semibold">Ask Viper</span>
         </div>
         <IconButton label={t.nav.history} onClick={() => setHistoryOpen((value) => !value)}

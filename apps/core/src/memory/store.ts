@@ -4,10 +4,13 @@ import type { TrustedScope } from "viper-engine";
 import { isSqlite, proTransaction, type ProPool } from "../runtime/database.js";
 import { projectId } from "../python/paths.js";
 import { MEMORY_KINDS } from "./schema.js";
-import { normalize, rank, type MemoryCandidate } from "./search.js";
+import { buildDocs, normalize, rankIndexed, type IndexedDoc, type MemoryCandidate } from "./search.js";
 
 export const MAX_MEMORIES_PER_WORKSPACE = 1000;
 const CANDIDATES = 1000;
+const INDEX_TTL_MS = 60_000;
+const MAX_CACHED_WORKSPACES = 32;
+const poolIndexCache = new WeakMap<ProPool, Map<string, { readonly sig: string; readonly docs: readonly IndexedDoc[]; readonly at: number }>>();
 const SECRET = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|xox[bp]|vps)_[A-Za-z0-9]{16,}/i;
 
 export const memoryInput = z.object({
@@ -67,6 +70,20 @@ async function updateOrInsert(
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$10,$11)`, [id, workspaceId, project, key, ...fields, expiry ?? null]);
 }
 
+function invalidateIndex(pool: ProPool, workspaceId: string) {
+  poolIndexCache.get(pool)?.delete(workspaceId);
+}
+
+function cacheWorkspaceIndex(pool: ProPool, workspaceId: string, sig: string, docs: readonly IndexedDoc[]) {
+  let map = poolIndexCache.get(pool);
+  if (!map) { map = new Map(); poolIndexCache.set(pool, map); }
+  if (map.size >= MAX_CACHED_WORKSPACES && !map.has(workspaceId)) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(workspaceId, { sig, docs, at: Date.now() });
+}
+
 export class ProjectMemoryStore {
   constructor(private readonly pool: ProPool, private readonly workspaceId: string) {}
 
@@ -76,7 +93,7 @@ export class ProjectMemoryStore {
     if (SECRET.test([value.title, value.body, ...value.tags].join("\n"))) throw new Error("Project memory must not contain secrets or credentials");
     const tags = [...new Set(value.tags.map(tag => tag.toLowerCase()))], now = new Date().toISOString(), key = titleKey(value.title);
     const expiry = checkedExpiry(value.expiresAt, now);
-    return proTransaction(this.pool, async tx => {
+    const saved = await proTransaction(this.pool, async tx => {
       if (!isSqlite(this.pool)) await tx.query("SELECT id FROM viper_pro.workspaces WHERE id=$1 FOR UPDATE", [this.workspaceId]);
       const matches = await tx.query("SELECT id,revision,expires_at FROM viper_pro.project_memory WHERE workspace_id=$1 AND project_id=$2 AND title_key=$3", [this.workspaceId, value.project, key]);
       const existing = matches.rows[0] as Record<string, unknown> | undefined;
@@ -86,16 +103,44 @@ export class ProjectMemoryStore {
       await updateOrInsert(tx, this.workspaceId, existing, id, fields, expiry, value.project, key);
       return { id, revision: revision + 1, updated: Boolean(existing), project: value.project, kind: value.kind, title: value.title };
     });
+    invalidateIndex(this.pool, this.workspaceId);
+    return saved;
+  }
+
+  private async workspaceSignature(): Promise<string> {
+    const res = await this.pool.query(
+      "SELECT count(*) AS n, max(revision) AS max_rev, max(updated_at) AS latest, min(expires_at) AS min_exp FROM viper_pro.project_memory WHERE workspace_id=$1",
+      [this.workspaceId],
+    );
+    const row = (res.rows[0] ?? {}) as Record<string, unknown>;
+    return `${row.n ?? 0}|${row.max_rev ?? 0}|${iso(row.latest ?? "")}|${row.min_exp == null ? "" : iso(row.min_exp)}`;
+  }
+
+  private async workspaceDocs(nowIso: string): Promise<readonly IndexedDoc[]> {
+    const sig = await this.workspaceSignature();
+    const cached = poolIndexCache.get(this.pool)?.get(this.workspaceId);
+    if (cached && cached.sig === sig && Date.now() - cached.at < INDEX_TTL_MS) return cached.docs;
+    const result = await this.pool.query(
+      `SELECT * FROM viper_pro.project_memory WHERE workspace_id=$1 AND (expires_at IS NULL OR expires_at > $2) ORDER BY updated_at DESC LIMIT ${CANDIDATES}`,
+      [this.workspaceId, nowIso],
+    );
+    const docs = buildDocs(result.rows.map(row => toCandidate(row as Record<string, unknown>)));
+    cacheWorkspaceIndex(this.pool, this.workspaceId, sig, docs);
+    return docs;
   }
 
   async search(query: string, options: { project?: string | undefined; kind?: string | undefined; limit?: number | undefined } = {}) {
-    const params: unknown[] = [this.workspaceId, new Date().toISOString()]; let filter = " AND (expires_at IS NULL OR expires_at > $2)";
-    if (options.project) { params.push(projectId(options.project)); filter += ` AND project_id=$${params.length}`; }
-    if (options.kind) { params.push(z.enum(MEMORY_KINDS).parse(options.kind)); filter += ` AND kind=$${params.length}`; }
-    const result = await this.pool.query(`SELECT * FROM viper_pro.project_memory WHERE workspace_id=$1${filter} ORDER BY updated_at DESC LIMIT ${CANDIDATES}`, params);
+    const nowIso = new Date().toISOString();
+    const project = options.project ? projectId(options.project) : undefined;
+    const kind = options.kind ? z.enum(MEMORY_KINDS).parse(options.kind) : undefined;
+    const allDocs = await this.workspaceDocs(nowIso);
+    const filtered = allDocs.filter(doc =>
+      (doc.item.expiresAt == null || doc.item.expiresAt > nowIso)
+      && (!project || doc.item.project === project)
+      && (!kind || doc.item.kind === kind),
+    );
     const limit = Math.min(Math.max(options.limit ?? 8, 1), 20);
-    const candidates = result.rows.map(row => toCandidate(row as Record<string, unknown>));
-    return { total: candidates.length, items: rank(candidates, query, limit) };
+    return { total: filtered.length, items: rankIndexed(filtered, query, limit) };
   }
 
   async read(id: string) {
@@ -114,12 +159,14 @@ export class ProjectMemoryStore {
       WHERE workspace_id=$1 AND id=$2 AND revision=$3 AND (expires_at IS NULL OR expires_at > $7) RETURNING *`,
     [this.workspaceId, id, revision, body, expiry, scope.actorId, now]);
     const saved = result.rows[0] as Record<string, unknown> | undefined;
+    if (saved) invalidateIndex(this.pool, this.workspaceId);
     return saved ? toRecord(saved) : null;
   }
 
   async removeRevision(id: string, revision: number) {
     const result = await this.pool.query("DELETE FROM viper_pro.project_memory WHERE workspace_id=$1 AND id=$2 AND revision=$3",
       [this.workspaceId, id, revision]);
+    if (result.rowCount === 1) invalidateIndex(this.pool, this.workspaceId);
     return result.rowCount === 1;
   }
 

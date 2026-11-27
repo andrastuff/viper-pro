@@ -116,9 +116,9 @@ function ModelForm({ model, onSaved, canManageKeys, selectModel, syncModels, get
         {!model.configured ? <Warning text={l.notConfigured} /> : null}
         <ProviderPicker model={model} selected={choice.provider} onPick={(id) => pickProviderChoice(id, model, setChoice, setManual)} l={l} />
         <ModelSelectionFields l={l} provider={provider} choice={choice} setChoice={setChoice} efforts={model.efforts} />
-        <ModelActionButtons onSync={handleSync} syncing={syncing} onOpenConfig={() => setConfigOpen(true)} />
+        {choice.provider !== "antigravity" ? <ModelActionButtons onSync={handleSync} syncing={syncing} onOpenConfig={() => setConfigOpen(true)} /> : null}
         <SavedCustomModels models={(provider?.models ?? []).filter((m) => m.isCustom)} onRemove={removeCustom} />
-        <ManualModels values={manual} onChange={setManual} label={t.account.addModel} removeLabel={t.account.removeModel} />
+        {choice.provider !== "antigravity" ? <ManualModels values={manual} onChange={setManual} label={t.account.addModel} removeLabel={t.account.removeModel} /> : null}
         {canManageKeys ? <ApiKeyInput provider={provider} keyState={keyState} apiKey={choice.apiKey} onChange={(apiKey) => setChoice({ ...choice, apiKey })} l={l} tAuth={t.auth} /> : null}
       </SettingsCard>
       <ModelConfigDialog isOpen={configOpen} onClose={() => setConfigOpen(false)} onSaved={onSaved} getModelConfig={getModelConfig} saveModelConfig={saveModelConfig} />
@@ -224,11 +224,12 @@ function ModelChoiceField({ label, provider, value, onChange }: {
 }
 
 function derive(model: Model, choice: Choice) {
-  const keyState: KeyState = model.keys[choice.provider] ?? "missing";
+  const provider = model.providers.find((item) => item.id === choice.provider) ?? model.providers[0];
+  const keyState: KeyState = provider?.requiresApiKey === false ? "not_required" : model.keys[choice.provider] ?? "missing";
   const typedKey = choice.apiKey.trim().length > 0;
   const { current } = model;
   return {
-    provider: model.providers.find((item) => item.id === choice.provider) ?? model.providers[0],
+    provider,
     keyState,
     needsKey: keyState === "missing" && !typedKey,
     dirty: typedKey || choice.provider !== current.provider || choice.model !== current.model || choice.effort !== current.effort,
@@ -240,10 +241,10 @@ function ProviderPicker({ model, selected, onPick, l }: { readonly model: Model;
   return (
     <div role="radiogroup" aria-label={l.provider} className="grid gap-2.5 sm:grid-cols-3">
       {model.providers.map((item) => {
-        const state: KeyState = model.keys[item.id] ?? "missing";
+        const state: KeyState = item.requiresApiKey === false ? "not_required" : model.keys[item.id] ?? "missing";
         const active = item.id === selected;
         return (
-          <button key={item.id} type="button" role="radio" aria-checked={active} onClick={() => onPick(item.id)}
+          <button key={item.id} type="button" role="radio" aria-checked={active} disabled={item.id === "antigravity" && !item.models.length} onClick={() => onPick(item.id)}
             className={cn("group flex flex-col items-start gap-2 rounded-xl border p-3.5 text-left outline-none transition-all focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15",
               active ? "border-[var(--brand-viper)] bg-[var(--brand-viper)]/[0.06] shadow-sm shadow-[var(--brand-viper)]/10" : "border-border/80 hover:border-input hover:bg-muted/40")}>
             <span className="flex w-full items-center justify-between gap-2">

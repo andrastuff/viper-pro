@@ -7,6 +7,7 @@ import type { FileWriteOptions, FileEditOptions } from "../types.js";
 import { boundedRead } from "./read.js";
 import { DetailedToolError } from "../tool-error.js";
 import { editHints } from "./edit-hints.js";
+import { assertValidSyntaxBeforeWrite } from "./syntax-check.js";
 
 const locks = new Map<string, Promise<void>>();
 async function locked<T>(file: string, work: () => Promise<T>) {
@@ -41,6 +42,7 @@ export async function writeFileAtomic(options: FileWriteOptions) {
   return locked(file, async () => {
     const old = await source(file); expected(old, options.expectedSha256);
     if (old !== undefined && !options.overwrite) throw new Error("File already exists; overwrite requires explicit permission");
+    assertValidSyntaxBeforeWrite(file, options.content);
     await commit(file, options.content, old !== undefined);
     return { path: file, bytesWritten: Buffer.byteLength(options.content), created: old === undefined, overwritten: old !== undefined,
       sha256: digestOf(options.content), totalLines: lineCount(options.content) };
@@ -102,7 +104,10 @@ export async function editFilePrecision(options: FileEditOptions) {
     ({ text, spans, count } = applyMode(text, mode));
     const updated = raw.includes("\r\n") ? text.replace(/\n/g, "\r\n") : text; const unchanged = updated === raw;
     if (Buffer.byteLength(updated) > 2097152) throw new Error("Edited file exceeds the safe editing size limit");
-    if (!unchanged) await commit(file, updated, true);
+    if (!unchanged) {
+      assertValidSyntaxBeforeWrite(file, updated);
+      await commit(file, updated, true);
+    }
     return { path: file, replacementsCount: count, unchanged, diffSummary: unchanged ? "No change: content already matches" : mode.kind === "lines"
       ? `Replaced lines ${mode.start}..${mode.end}` : `Applied ${mode.ops.length} edit(s), ${count} replacement(s)`,
       sha256: digestOf(updated), totalLines: lineCount(text), snippets: snippets(text, spans) };

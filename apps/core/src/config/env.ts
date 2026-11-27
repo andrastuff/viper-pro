@@ -80,7 +80,7 @@ export function parseAppConfig(env: Environment = process.env) {
     autonomyLevel: parseAutonomyLevel(env),
     maxChatBubbles: integer(env, "VIPER_MAX_CHAT_BUBBLES", 25, 5, 500),
     limits: runLimits(env),
-    toolDiscovery: withCorePinned(parseToolDiscoveryConfig(env), env), budgetProfiles: parseBudgetProfiles({ ...env, ...budgets }),
+    toolDiscovery: lazyToolDiscovery(env), budgetProfiles: parseBudgetProfiles({ ...env, ...budgets }),
     workspaceRoot: appRoot(env),
     skillsDir: path.resolve(env.VIPER_SKILLS_DIR?.trim() || "skills"), python: optional(env.VIPER_PYTHON_EXECUTABLE),
     skillEnvAllowlist: (env.VIPER_SKILL_ENV_ALLOWLIST ?? "").split(",").map(value => value.trim()).filter(Boolean),
@@ -95,6 +95,10 @@ export function parseAppConfig(env: Environment = process.env) {
 }
 export type AppConfig = ReturnType<typeof parseAppConfig>;
 function optional(value: string | undefined) { return value?.trim() || undefined; }
+function lazyToolDiscovery(env: Environment) {
+  const discoveryEnv = env.VIPER_TOOL_DISCOVERY_MODE?.trim() ? env : { ...env, VIPER_TOOL_DISCOVERY_MODE: "on" };
+  return withCorePinned(parseToolDiscoveryConfig(discoveryEnv), env);
+}
 function runLimits(env: Environment) {
   return {
     maxSteps: integer(env, "VIPER_RUN_MAX_STEPS", 2000, 1, 100000),

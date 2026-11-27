@@ -8,6 +8,9 @@ import type { FingerprintRecord } from "../runtime/fingerprint.js";
 import type { WorkClaims } from "../coordination/claims.js";
 import { repoAwareness } from "./repo-awareness.js";
 import { buildAwareness } from "./build-awareness.js";
+import { detectOs } from "../tools/os/detector.js";
+import { sharedDirtyTracker } from "../tools/os/dirty-files.js";
+import { parseAppConfig } from "../config/env.js";
 
 const OPERATOR_FIX = "Super-user access is granted by an admin (local single-user mode grants it to the machine's user). Ask the user to request it; never change policy yourself.";
 
@@ -71,7 +74,13 @@ export function registerStatusTool(server: McpServer, isolation: WorkspaceIsolat
     const repository = context.workspaceRoot ? await repoAwareness(context.workspaceRoot, context.claims) : null;
     const build = operator ? await buildAwareness() : undefined; // host layout is owner-only information
     const model = await modelReport(context.model);
-    return { structuredContent: { ...capabilityReport(isolation, operator), ...model, ...fingerprintReport(fingerprint), repository, ...(build ? { build } : {}) },
+    const osInfo = await detectOs().catch(() => undefined);
+    const discovery = parseAppConfig(process.env).toolDiscovery;
+    const shell = osInfo ? { platform: osInfo.platform, defaultShell: osInfo.defaultShell, availableShells: osInfo.availableShells } : undefined;
+    const toolDiscovery = { mode: discovery.mode, pinnedCount: discovery.pinned.length, activeMaxTokens: discovery.activeMaxTokens };
+    const dirtyFiles = sharedDirtyTracker.listDirty(context.workspaceRoot);
+    return { structuredContent: { ...capabilityReport(isolation, operator), ...model, ...fingerprintReport(fingerprint), repository,
+      ...(shell ? { shell } : {}), toolDiscovery, ...(dirtyFiles.length ? { dirtyFiles } : {}), ...(build ? { build } : {}) },
       content: [{ type: "text" as const, text: "Viper status attached." }] };
   });
 }

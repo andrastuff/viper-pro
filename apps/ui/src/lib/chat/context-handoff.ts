@@ -80,9 +80,13 @@ function redactSecrets(text: string): string {
 }
 
 function compactMessageText(raw: string, maxChars: number): string {
-  const cleaned = redactSecrets(raw.replace(/```[\s\S]*?```/g, "[kode/output diringkas]").replace(/\s+\n/g, "\n")).trim();
+  const withoutNestedHandoff = raw.replace(/^\[KONTEKS LANJUTAN\]\n[\s\S]*?\n\[\/KONTEKS LANJUTAN\]\s*/i, "");
+  const cleaned = redactSecrets(withoutNestedHandoff.replace(/```[\s\S]*?```/g, "[kode/output diringkas]").replace(/\s+\n/g, "\n")).trim();
   if (cleaned.length <= maxChars) return cleaned;
-  return `${cleaned.slice(0, maxChars - 1).trimEnd()}…`;
+  const slice = cleaned.slice(0, maxChars - 1);
+  const lastSpace = slice.lastIndexOf(" ");
+  const bounded = lastSpace > maxChars - 60 ? slice.slice(0, lastSpace) : slice;
+  return `${bounded.trimEnd()}…`;
 }
 
 function formatToolLabel(tool: ChatMessage["tools"][number]): string {
@@ -106,7 +110,6 @@ function selectUserAndAssistant(messages: readonly ChatMessage[]) {
   const users = messages.filter((m) => m.role === "user" && m.text.trim().length > 0);
   const assistants = messages.filter((m) => m.role === "assistant" && m.text.trim().length > 0);
   return {
-    firstUser: users[0],
     recentUsers: users.slice(-3),
     recentAssistants: assistants.slice(-2),
   };
@@ -121,28 +124,31 @@ export function buildHandoffSummary(input: {
   readonly messages: readonly ChatMessage[];
 }): string {
   const { conversationId, messages } = input;
-  const { firstUser, recentUsers, recentAssistants } = selectUserAndAssistant(messages);
+  const { recentUsers, recentAssistants } = selectUserAndAssistant(messages);
   const tools = collectRecentFilesAndTools(messages);
 
   const lines: string[] = [
     conversationId
-      ? `Sumber sesi sebelumnya: ${conversationId} (${messages.length} pesan). Gunakan conversation_read jika butuh detail historis penuh.`
+      ? `Sesi sebelumnya: ${conversationId} (${messages.length} pesan; conversation_read tersedia jika perlu detail penuh).`
       : `Ringkasan sesi sebelumnya (${messages.length} pesan).`,
   ];
 
-  if (firstUser && (!recentUsers.includes(firstUser))) {
-    lines.push(`Topik awal: ${compactMessageText(firstUser.text, 220)}`);
-  }
   if (recentUsers.length > 0) {
     lines.push("Permintaan terakhir pengguna:");
-    for (const u of recentUsers) lines.push(`- ${compactMessageText(u.text, 320)}`);
+    for (const u of recentUsers) {
+      const text = compactMessageText(u.text, 300);
+      if (text) lines.push(`- ${text}`);
+    }
   }
   if (recentAssistants.length > 0) {
-    lines.push("Status & kesimpulan terakhir asisten:");
-    for (const a of recentAssistants) lines.push(`- ${compactMessageText(a.text, 550)}`);
+    lines.push("Ringkasan status terakhir:");
+    for (const a of recentAssistants) {
+      const text = compactMessageText(a.text, 520);
+      if (text) lines.push(`- ${text}`);
+    }
   }
   if (tools.length > 0) {
-    lines.push(`File / tool aktif terakhir: ${tools.join(", ")}`);
+    lines.push(`File / tool aktif: ${tools.join(", ")}`);
   }
 
   const joined = lines.join("\n");
@@ -196,4 +202,16 @@ export function splitToNewChat(input: {
 export function mergeHandoffPrompt(handoff: PendingHandoff, userText: string): string {
   const body = userText.trim() || "Lanjutkan pekerjaan/pembahasan terakhir berdasarkan konteks di atas.";
   return `[KONTEKS LANJUTAN]\n${handoff.summary.trim()}\n[/KONTEKS LANJUTAN]\n\n${body}`;
+}
+
+const HANDOFF_BLOCK_RE = /^\[KONTEKS LANJUTAN\]\r?\n([\s\S]*?)\r?\n\[\/KONTEKS LANJUTAN\](?:\r?\n+([\s\S]*))?$/;
+
+/** Splits a user message carried from split-chat into a collapsible handoff brief and the visible user prompt. */
+export function splitHandoffMessage(rawText: string): { readonly handoff: string | null; readonly body: string } {
+  const match = HANDOFF_BLOCK_RE.exec(rawText);
+  if (!match) return { handoff: null, body: rawText };
+  return {
+    handoff: match[1]?.trim() || null,
+    body: (match[2] ?? "").trim(),
+  };
 }

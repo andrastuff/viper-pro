@@ -1,4 +1,13 @@
 import type { AssistantMessage, Message, ToolCall, ToolResultMessage } from "viper-engine";
+import {
+  collectRecoveredPitfalls,
+  detectThrashing,
+  normalizedPath,
+  type RecoveredPitfall,
+  type ToolStepRecord,
+} from "./thrashing-guard.js";
+
+export type { RecoveredPitfall, ToolStepRecord };
 
 export const KEEP_RECENT_TOOL_MESSAGES = 6;
 const MAX_PRUNE_MIN_CHARS = 500;
@@ -10,21 +19,6 @@ const NOISY_OBSERVATION_TOOLS = new Set([
 const FILE_READ_TOOLS = new Set(["os_file_read"]);
 const FILE_WRITE_TOOLS = new Set(["os_file_write", "os_file_edit"]);
 const CODE_FILE_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx|py|json)$/i;
-
-export interface ToolStepRecord {
-  readonly callIndex: number;
-  readonly msgIndex: number;
-  readonly call: ToolCall;
-  readonly result: ToolResultMessage;
-  readonly text: string;
-  readonly logicalOk: boolean;
-}
-
-export interface RecoveredPitfall {
-  readonly tool: string;
-  readonly errorSnippet: string;
-  readonly recoverySnippet: string;
-}
 
 export interface ContextAnalysis {
   readonly steps: readonly ToolStepRecord[];
@@ -44,11 +38,6 @@ function messageText(msg: Message): string {
   return msg.content.flatMap(blockText).join("\n");
 }
 
-function normalizedPath(raw: unknown): string | undefined {
-  if (typeof raw !== "string" || !raw.trim()) return undefined;
-  return raw.trim().replace(/\\/g, "/");
-}
-
 function jsonRecordFailure(data: unknown): boolean {
   if (!data || typeof data !== "object" || Array.isArray(data)) return false;
   const rec = data as Record<string, unknown>;
@@ -63,11 +52,6 @@ function isLogicalFailure(msg: ToolResultMessage, text: string): boolean {
   if (/"ok"\s*:\s*false/.test(text)) return true;
   const match = /"exitCode"\s*:\s*(\d+)/.exec(text);
   return match !== null && Number(match[1]) !== 0;
-}
-
-function stableArgs(args: Record<string, unknown>): string {
-  const keys = Object.keys(args).sort();
-  return JSON.stringify(Object.fromEntries(keys.map(k => [k, args[k]])));
 }
 
 function pairToolSteps(messages: readonly Message[]): ToolStepRecord[] {
@@ -135,82 +119,6 @@ function findSupersededReadsAndDirty(steps: readonly ToolStepRecord[]) {
   return { superseded, dirtyFiles: [...dirty] };
 }
 
-function errorSignature(text: string): string {
-  return text.replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 120);
-}
-
-function detectRepeatedCall(recent: readonly ToolStepRecord[]): string | undefined {
-  const counts = new Map<string, { count: number; failures: number; name: string }>();
-  for (const step of recent) {
-    const key = `${step.call.name}:${stableArgs(step.call.arguments as Record<string, unknown>)}`;
-    const entry = counts.get(key) ?? { count: 0, failures: 0, name: step.call.name };
-    entry.count += 1;
-    if (!step.logicalOk) entry.failures += 1;
-    counts.set(key, entry);
-  }
-  for (const entry of counts.values()) {
-    if (entry.count >= 3 || (entry.count >= 2 && entry.failures === entry.count)) {
-      return `Tool '${entry.name}' dipanggil berulang (${entry.count}x) dengan argumen identik (${entry.failures}x gagal). Ubah pendekatan atau periksa akar errornya.`;
-    }
-  }
-  return undefined;
-}
-
-const VERIFY_FAIL_TOOLS = new Set(["os_shell_exec", "os_project_check"]);
-
-function detectEditThrashing(recent: readonly ToolStepRecord[]): string | undefined {
-  const verifyFailures = recent.filter(step => !step.logicalOk && VERIFY_FAIL_TOOLS.has(step.call.name)).length;
-  if (verifyFailures < 2) return undefined;
-  const editsByFile = new Map<string, number>();
-  for (const step of recent) {
-    if (!FILE_WRITE_TOOLS.has(step.call.name)) continue;
-    const file = normalizedPath(step.call.arguments.path);
-    if (!file) continue;
-    const next = (editsByFile.get(file) ?? 0) + 1;
-    if (next >= 3) return `File '${file}' diedit ${next}x sambil gagal verifikasi ${verifyFailures}x. Berhenti mengedit berulang: baca file pemanggil/error lengkap atau gunakan os_git_rollback.`;
-    editsByFile.set(file, next);
-  }
-  return undefined;
-}
-
-function detectConsecutiveErrors(recent: readonly ToolStepRecord[]): string | undefined {
-  const tail = recent.slice(-3);
-  if (tail.length < 3 || tail.some(step => step.logicalOk)) return undefined;
-  const sigs = new Set(tail.map(step => `${step.call.name}:${errorSignature(step.text)}`));
-  if (sigs.size === 1) {
-    return `3 langkah terakhir pada '${tail[0]!.call.name}' menghasilkan kegagalan identik. Hentikan pengulangan dan diagnosa penyebabnya.`;
-  }
-  return undefined;
-}
-
-function detectThrashing(steps: readonly ToolStepRecord[]): string | undefined {
-  const recent = steps.slice(-10);
-  if (recent.length < 2) return undefined;
-  return detectRepeatedCall(recent) ?? detectEditThrashing(recent) ?? detectConsecutiveErrors(recent);
-}
-
-function collectRecoveredPitfalls(steps: readonly ToolStepRecord[]): RecoveredPitfall[] {
-  const firstFail = new Map<string, ToolStepRecord>();
-  const out: RecoveredPitfall[] = [];
-  for (const step of steps) {
-    if (FILE_WRITE_TOOLS.has(step.call.name) && step.logicalOk) { firstFail.clear(); continue; }
-    if (step.call.name === "os_project_check") continue;
-    if (!step.logicalOk) {
-      if (!firstFail.has(step.call.name)) firstFail.set(step.call.name, step);
-      continue;
-    }
-    const failed = firstFail.get(step.call.name);
-    if (!failed) continue;
-    firstFail.delete(step.call.name);
-    out.push({
-      tool: step.call.name,
-      errorSnippet: failed.text.slice(0, 180),
-      recoverySnippet: stableArgs(step.call.arguments as Record<string, unknown>).slice(0, 180),
-    });
-  }
-  return out;
-}
-
 /** Analyzes tool steps in the conversation for supersede pruning, dirty files, thrashing loops, and recoveries. */
 export function analyzeMessageHistory(messages: readonly Message[]): ContextAnalysis {
   const steps = pairToolSteps(messages);
@@ -263,7 +171,7 @@ function pruneToolMessages(messages: readonly Message[], analysis: ContextAnalys
     if (!step) return msg;
     const supersededNote = superseded.get(idx);
     if (supersededNote && step.text.length > MAX_READ_SUPERSEDE_MIN_CHARS) return compactedMessage(step.result, supersededNote);
-    if (step.text.length > MAX_PRUNE_MIN_CHARS && NOISY_OBSERVATION_TOOLS.has(step.call.name)) return compactedMessage(step.result, summarizeOldStep(step));
+    if (step.logicalOk && step.text.length > MAX_PRUNE_MIN_CHARS && NOISY_OBSERVATION_TOOLS.has(step.call.name)) return compactedMessage(step.result, summarizeOldStep(step));
     return msg;
   });
 }

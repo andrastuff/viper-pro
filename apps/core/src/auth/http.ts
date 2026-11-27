@@ -38,8 +38,8 @@ export const modelInput = z.object({ provider: z.string().max(40), model: z.stri
 /** Known provider and model; a key from the request is checked live, else one must already be configured. */
 export async function checkModel(input: ModelInput, deps: Pick<AuthRouteDeps, "models">, manual = false): Promise<{ provider: Provider } | { error: string; message: string }> {
   const { provider, model } = input;
-  if (!isProvider(provider) || !validModelId(model)) return { error: "INVALID_MODEL", message: "Invalid model or provider." };
-  if (provider === "ollama") return checkOllama(input, deps.models);
+  if (!validIdentity(provider, model)) return { error: "INVALID_MODEL", message: "Invalid model or provider." };
+  if (provider === "ollama" || provider === "antigravity") return checkSpecialProvider(provider, input, deps.models);
   if (!manual && !acceptsModel(deps.models, provider, model)) {
     return { error: "INVALID_MODEL", message: `Unknown model ${model}` };
   }
@@ -48,6 +48,13 @@ export async function checkModel(input: ModelInput, deps: Pick<AuthRouteDeps, "m
   }
   const check = await verifyKey(provider, input.apiKey, process.env, fetch, model);
   return check.ok ? { provider } : { error: "MODEL_KEY_REJECTED", message: `The provider could not verify the key and selected model: ${check.reason}.` };
+}
+
+function validIdentity(provider: string, model: string): provider is Provider { return isProvider(provider) && validModelId(model); }
+
+function checkSpecialProvider(provider: "ollama" | "antigravity", input: ModelInput, models: AuthRouteDeps["models"]) {
+  if (provider === "ollama") return checkOllama(input, models);
+  return { error: "ANTIGRAVITY_SETUP_REQUIRED", message: "Connect Antigravity in settings after onboarding." };
 }
 
 function acceptsModel(models: AuthRouteDeps["models"], provider: Provider, model: string) {

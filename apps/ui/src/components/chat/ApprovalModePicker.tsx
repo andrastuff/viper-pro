@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, ShieldCheck, Zap } from "lucide-react";
+import { ShieldCheck, Zap } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { updatePrefs, usePrefs, type ApprovalMode } from "@/lib/prefs";
 import { Menu, MenuItem, MenuLabel } from "@/components/ui/menu";
@@ -38,9 +38,7 @@ export function ApprovalModePicker({ disabled }: { readonly disabled?: boolean }
               : "text-muted-foreground hover:text-foreground",
           )}
         >
-          {ICONS[approvalMode]}
           <span>{isAlways ? t.approval.modeAlwaysAllow : t.approval.modeAsk}</span>
-          <ChevronDown className="!size-3.5 opacity-70" />
         </button>
       )}
       className="w-72"

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { Download, ExternalLink, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { formatBytes, type DownloadItem } from "@/lib/chat/downloads";
 import { fileTypeLabel } from "@/lib/chat/downloads";
@@ -55,7 +56,7 @@ function LightboxHeader({ item, blobUrl, isImage, zoom, onZoom, onReset, onClose
           {fileTypeLabel(item.name)}
         </span>
         <span className="truncate text-sm font-medium text-foreground">{item.name}</span>
-        <span className="text-xs text-muted-foreground tabular-nums">({formatBytes(item.bytes)})</span>
+        {item.bytes > 0 ? <span className="text-xs text-muted-foreground tabular-nums">({formatBytes(item.bytes)})</span> : null}
       </div>
       <div className="flex items-center gap-2">
         {isImage ? <ZoomControls zoom={zoom} onZoom={onZoom} onReset={onReset} /> : null}
@@ -75,16 +76,19 @@ function LightboxHeader({ item, blobUrl, isImage, zoom, onZoom, onReset, onClose
   );
 }
 
-function LightboxBody({ item, blobUrl, isImage, zoom }: {
-  readonly item: DownloadItem; readonly blobUrl: string; readonly isImage: boolean; readonly zoom: number;
+function LightboxBody({ item, blobUrl, isImage, isVideo, zoom, onClose }: {
+  readonly item: DownloadItem; readonly blobUrl: string; readonly isImage: boolean; readonly isVideo: boolean; readonly zoom: number; readonly onClose: () => void;
 }) {
   return (
-    <div className="relative flex flex-1 items-center justify-center overflow-auto p-4">
+    <div onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      className="relative flex flex-1 items-center justify-center overflow-auto p-4">
       {isImage ? (
         <div className="flex items-center justify-center transition-transform duration-100 ease-out" style={{ transform: `scale(${zoom})` }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={blobUrl} alt={item.name} className="max-h-[80vh] max-w-[90vw] rounded-lg object-contain shadow-2xl ring-1 ring-border" />
         </div>
+      ) : isVideo ? (
+        <video controls autoPlay src={blobUrl} className="max-h-[82vh] max-w-[90vw] rounded-xl border border-border bg-black shadow-2xl" />
       ) : (
         <iframe src={blobUrl} title={item.name} className="size-full max-h-[82vh] max-w-5xl rounded-xl border border-border bg-card shadow-2xl" />
       )}
@@ -95,6 +99,7 @@ function LightboxBody({ item, blobUrl, isImage, zoom }: {
 export function ArtifactLightbox({ item, blobUrl, onClose, onDownload }: LightboxProps) {
   const [zoom, setZoom] = React.useState(1);
   const isImage = item.mime.startsWith("image/") || /\.(png|jpe?g|webp|svg|gif)$/i.test(item.name);
+  const isVideo = item.mime.startsWith("video/") || /\.(mp4|mov|webm|mkv|avi)$/i.test(item.name);
 
   React.useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -108,10 +113,46 @@ export function ArtifactLightbox({ item, blobUrl, onClose, onDownload }: Lightbo
     setZoom((prev) => Math.min(3, Math.max(0.5, Number((prev + delta).toFixed(1)))));
   };
 
-  return (
+  const modal = (
     <div role="dialog" aria-modal="true" aria-label={`Preview ${item.name}`} className="fixed inset-0 z-50 flex flex-col bg-background/90 backdrop-blur-md animate-in fade-in duration-200">
       <LightboxHeader item={item} blobUrl={blobUrl} isImage={isImage} zoom={zoom} onZoom={adjustZoom} onReset={() => setZoom(1)} onClose={onClose} onDownload={onDownload} />
-      <LightboxBody item={item} blobUrl={blobUrl} isImage={isImage} zoom={zoom} />
+      <LightboxBody item={item} blobUrl={blobUrl} isImage={isImage} isVideo={isVideo} zoom={zoom} onClose={onClose} />
     </div>
   );
+  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
+}
+
+export interface BlobPreviewState {
+  readonly blob: Blob;
+  readonly url: string;
+}
+
+/** Manages an object URL lifecycle for opening fetched Blobs inside ArtifactLightbox. */
+export function useBlobPreview() {
+  const [preview, setPreview] = React.useState<{ readonly blob: Blob; readonly url: string; readonly owned: boolean } | null>(null);
+  const ownedUrlRef = React.useRef<string | null>(null);
+
+  const revokeOwned = React.useCallback(() => {
+    if (ownedUrlRef.current) {
+      URL.revokeObjectURL(ownedUrlRef.current);
+      ownedUrlRef.current = null;
+    }
+  }, []);
+
+  React.useEffect(() => revokeOwned, [revokeOwned]);
+
+  const openBlob = React.useCallback((blob: Blob, existingUrl?: string) => {
+    revokeOwned();
+    const url = existingUrl ?? URL.createObjectURL(blob);
+    const owned = !existingUrl;
+    if (owned) ownedUrlRef.current = url;
+    setPreview({ blob, url, owned });
+  }, [revokeOwned]);
+
+  const close = React.useCallback(() => {
+    revokeOwned();
+    setPreview(null);
+  }, [revokeOwned]);
+
+  return { preview: preview ? { blob: preview.blob, url: preview.url } : null, openBlob, close };
 }

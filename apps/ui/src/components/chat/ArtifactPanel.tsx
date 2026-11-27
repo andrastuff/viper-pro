@@ -6,14 +6,18 @@ import { useI18n } from "@/lib/i18n";
 import { useChat } from "@/lib/chat/use-chat";
 import { extractConversationArtifacts, type ArtifactDownloadDetails, type ArtifactItem, type ArtifactKind } from "@/lib/chat/artifacts";
 import { canPreview } from "@/lib/chat/downloads";
-import { fetchArtifact, previewBlob, saveBlob } from "@/lib/viper/download";
+import { fetchArtifact, saveBlob } from "@/lib/viper/download";
+import { ArtifactLightbox, useBlobPreview } from "./tool-views/artifacts/ArtifactLightbox";
+import { CodeGraphPanel } from "./CodeGraphPanel";
 import { cn } from "@/lib/utils";
 
 type FilterTab = "all" | ArtifactKind;
+type PanelMode = "artifacts" | "graph";
 
 export function ArtifactPanel({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }) {
   const { state } = useChat();
   const { t } = useI18n();
+  const [mode, setMode] = React.useState<PanelMode>("artifacts");
   const [filter, setFilter] = React.useState<FilterTab>("all");
   const artifacts = React.useMemo(() => extractConversationArtifacts(state.messages), [state.messages]);
 
@@ -27,23 +31,41 @@ export function ArtifactPanel({ open, onClose }: { readonly open: boolean; reado
 
   return (
     <aside aria-label={t.artifacts.title(artifacts.length)}
-      className="flex w-full md:w-80 shrink-0 flex-col border-l border-border bg-card text-foreground transition-all duration-200">
-      <PanelHeader count={artifacts.length} onClose={onClose} />
-      <FilterBar filter={filter} onSelect={setFilter} />
-      <ItemList items={filtered} />
+      className={cn(
+        "flex w-full shrink-0 flex-col border-l border-border bg-card text-foreground transition-all duration-200",
+        mode === "graph" ? "md:w-96" : "md:w-80",
+      )}>
+      <PanelHeader count={artifacts.length} mode={mode} onMode={setMode} onClose={onClose} />
+      {mode === "graph" ? (
+        <CodeGraphPanel />
+      ) : (
+        <>
+          <FilterBar filter={filter} onSelect={setFilter} />
+          <ItemList items={filtered} />
+        </>
+      )}
     </aside>
   );
 }
 
-function PanelHeader({ count, onClose }: { readonly count: number; readonly onClose: () => void }) {
+function PanelHeader({ count, mode, onMode, onClose }: {
+  readonly count: number; readonly mode: PanelMode; readonly onMode: (m: PanelMode) => void; readonly onClose: () => void;
+}) {
   const { t } = useI18n();
   return (
-    <div className="flex h-14 items-center justify-between border-b border-border px-4">
-      <div className="flex items-center gap-2">
-        <h2 className="font-semibold text-sm">{t.artifacts.title(count)}</h2>
-        <span className="flex h-5 items-center justify-center rounded-full bg-muted px-2 font-mono text-[11px] font-medium text-muted-foreground">
-          {count}
-        </span>
+    <div className="flex h-14 items-center justify-between border-b border-border px-3">
+      <div className="flex items-center gap-1 rounded-lg bg-muted/60 p-0.5 text-xs">
+        <button type="button" onClick={() => onMode("artifacts")}
+          className={cn("flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition",
+            mode === "artifacts" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}>
+          <span>{t.artifacts.title(count)}</span>
+          <span className="rounded-full bg-muted px-1.5 font-mono text-[10.5px] text-muted-foreground">{count}</span>
+        </button>
+        <button type="button" onClick={() => onMode("graph")}
+          className={cn("rounded-md px-2.5 py-1 font-medium transition",
+            mode === "graph" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}>
+          Graph
+        </button>
       </div>
       <button type="button" onClick={onClose} aria-label={t.artifacts.close}
         className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
@@ -91,15 +113,20 @@ function ItemList({ items }: { readonly items: readonly ArtifactItem[] }) {
 
 function DownloadAction({ dl, title }: { readonly dl: ArtifactDownloadDetails; readonly title: string }) {
   const [busy, setBusy] = React.useState(false);
-  const isPreviewable = canPreview({ mime: dl.mime, downloadUrl: dl.downloadUrl, bytes: dl.bytes, name: title, path: dl.path, toolId: "" });
+  const { preview, openBlob, close } = useBlobPreview();
+  const downloadItem = React.useMemo(
+    () => ({ mime: dl.mime, downloadUrl: dl.downloadUrl, bytes: dl.bytes, name: title, path: dl.path, toolId: "" }),
+    [dl.mime, dl.downloadUrl, dl.bytes, dl.path, title],
+  );
+  const isPreviewable = canPreview(downloadItem);
 
-  const handleAction = async (e: React.MouseEvent, preview: boolean) => {
+  const handleAction = async (e: React.MouseEvent, wantPreview: boolean) => {
     e.stopPropagation();
     if (busy) return;
     setBusy(true);
     try {
       const blob = await fetchArtifact(dl.downloadUrl);
-      if (preview) previewBlob(blob);
+      if (wantPreview) openBlob(blob);
       else saveBlob(blob, title);
     } catch {
       // fallback
@@ -109,19 +136,28 @@ function DownloadAction({ dl, title }: { readonly dl: ArtifactDownloadDetails; r
   };
 
   if (busy) return <Loader2 className="size-3.5 animate-spin text-muted-foreground" />;
-  if (isPreviewable) {
-    return (
-      <button type="button" onClick={(e) => void handleAction(e, true)} title="Lihat preview"
-        className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground">
-        <Eye className="size-3.5" />
-      </button>
-    );
-  }
   return (
-    <button type="button" onClick={(e) => void handleAction(e, false)} title="Unduh file"
-      className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground">
-      <Download className="size-3.5" />
-    </button>
+    <>
+      {isPreviewable ? (
+        <button type="button" onClick={(e) => void handleAction(e, true)} title="Lihat preview"
+          className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground">
+          <Eye className="size-3.5" />
+        </button>
+      ) : (
+        <button type="button" onClick={(e) => void handleAction(e, false)} title="Unduh file"
+          className="rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground">
+          <Download className="size-3.5" />
+        </button>
+      )}
+      {preview ? (
+        <ArtifactLightbox
+          item={downloadItem}
+          blobUrl={preview.url}
+          onClose={close}
+          onDownload={() => saveBlob(preview.blob, title)}
+        />
+      ) : null}
+    </>
   );
 }
 

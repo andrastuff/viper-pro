@@ -1,17 +1,21 @@
 import { z } from "zod";
 import { define, location } from "./definition.js";
-import { projectCheck } from "../project-check.js";
+import { targetedProjectCheck } from "../targeted-check.js";
+import { sharedDirtyTracker } from "../dirty-files.js";
 import { gitCheckpoint, gitDiff, gitRollback, gitStatus } from "../git.js";
 import { TOOL_TIMEOUT_MAX_MS } from "../../../config/limits.js";
 
 const relativePaths = z.array(z.string().min(1).max(1024)).max(200).optional();
 /** Self-healing loop: os_git_checkpoint -> os_file_edit -> os_project_check -> fix, or os_git_rollback. */
 export const devTools = [
-  define("os_project_check", "Verify code after edits: runs TypeScript typecheck, node:test, pytest (Python), vitest, eslint lint and/or package.json scripts in cwd, returning parsed diagnostics (file, line, column, code, message) and failing tests instead of raw logs. Executes project code natively.",
+  define("os_project_check", "Verify code after edits: runs TypeScript typecheck, node:test, pytest (Python), vitest, eslint lint and/or package.json scripts in cwd, returning parsed diagnostics (file, line, column, code, message) and failing tests instead of raw logs. When checks/tests are omitted, auto-targets modified dirty files across packages/callers. Executes project code natively.",
     { cwd: location.optional(), checks: z.array(z.enum(["typecheck", "test", "script", "pytest", "vitest", "lint"])).min(1).max(6).optional(),
       tests: relativePaths, scripts: z.array(z.string().min(1).max(64)).max(10).optional(), tsconfig: z.string().min(1).max(1024).optional(),
       timeoutMs: z.number().int().min(1000).max(TOOL_TIMEOUT_MAX_MS).optional() }, false,
-    (args, signal) => projectCheck({ ...args, cwd: args.cwd ?? ".", signal })),
+    (args, signal) => {
+      const cwd = args.cwd ?? ".";
+      return targetedProjectCheck({ ...args, cwd, signal }, sharedDirtyTracker.listDirty(cwd));
+    }),
   define("os_git_status", "Read-only git status of the repository containing cwd: branch, counts per status (modified/untracked/...), the first 30 changed paths and recent Viper checkpoints. summary=false lists up to 200 paths.",
     { cwd: location.optional(), summary: z.boolean().optional() }, true, args => gitStatus({ cwd: args.cwd ?? ".", summary: args.summary })),
   define("os_git_diff", "Read-only diff of the CURRENT working tree (including untracked, non-ignored files) against a checkpoint name or git revision (default HEAD). stat=true (default) gives a compact summary; stat=false gives the patch.",

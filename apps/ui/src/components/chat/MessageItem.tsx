@@ -2,7 +2,7 @@
 
 import { SubAgentApprovals } from "./SubAgentApprovals";
 import * as React from "react";
-import { Bot, Check, ChevronDown, ChevronUp, Copy, FileImage, GitFork, Maximize2, Play } from "lucide-react";
+import { Bot, Check, ChevronDown, ChevronUp, Copy, FileImage, FileText, GitFork, Maximize2, Play } from "lucide-react";
 import { splitHandoffMessage } from "@/lib/chat/context-handoff";
 import { extractUserAttachments } from "@/lib/chat/attachment-display";
 import { saveBlob } from "@/lib/viper/download";
@@ -70,6 +70,17 @@ function UserAttachment({ image }: { readonly image: NonNullable<ChatMessage["im
       <div className="overflow-hidden rounded-2xl border border-border/70 bg-black shadow-xs max-w-sm max-h-80">
         <video controls src={src} onError={() => setFailed(true)} className="h-auto w-full max-h-80 object-contain" />
       </div>
+    );
+  }
+
+  const isDocument = !image.mimeType.startsWith("image/");
+  if (isDocument) {
+    return (
+      <a href={src} download={name} target="_blank" rel="noopener noreferrer"
+        className="inline-flex max-w-xs items-center gap-2 rounded-2xl border border-border/70 bg-muted/60 px-3 py-2 text-xs font-medium text-foreground hover:border-[var(--brand-viper)] hover:bg-muted">
+        <FileText className="size-4 shrink-0 text-[var(--brand-viper)]" />
+        <span className="truncate">{name}</span>
+      </a>
     );
   }
 

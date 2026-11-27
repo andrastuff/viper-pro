@@ -12,7 +12,9 @@ import { toolFailure } from "./tool-errors.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { OS_REGISTRY, dispatchOsTool } from "../tools/os/index.js";
-import { utf8Prefix } from "../tools/os/files/read.js";
+import { sharedDirtyTracker } from "../tools/os/dirty-files.js";
+import { invalidateWorkspaceGraph, touchActiveCodeFile } from "../tools/os/code/memory-graph-store.js";
+import { boundMcpResult } from "./mcp-output.js";
 import { withPublishedScreenshot } from "../browser/publish-screenshot.js";
 import type { SkillEngine } from "../skills/index.js";
 import { registerSkillTools } from "../skills/mcp.js";
@@ -33,6 +35,9 @@ import { screenshotImage, type AttachedImage } from "./image-result.js";
 import type { FingerprintRecord } from "../runtime/fingerprint.js";
 import { claimsFor, type WorkClaims } from "../coordination/claims.js";
 import { registerClaimTools } from "../coordination/mcp.js";
+import { registerUsageTool } from "../usage/mcp.js";
+import { registerFollowupTools } from "../followups/mcp.js";
+import type { FollowupStore } from "../followups/store.js";
 import { publishArtifact, type ArtifactSigner } from "../artifacts/links.js";
 import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.js";
 import type { AwarenessOptions } from "../memory/mcp.js";
@@ -43,34 +48,50 @@ export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoo
   readonly artifacts?: ArtifactSigner; readonly fingerprint?: FingerprintRecord; readonly claims?: WorkClaims;
   /** The model new runs of `scope` use (viper_status). Late-bound: the model manager starts after this server. */
   readonly activeModel?: (scope: TrustedScope) => Promise<ActiveModelInfo | undefined>;
+  /** Database handle for viper_usage (token ledger of the caller's own runs). */
+  readonly usageDb?: { query(sql: string, values?: readonly unknown[]): Promise<{ rows: readonly unknown[] }>; readonly dialect?: string };
+  /** Scheduled follow-ups in the same conversation (schedule_followup/list/cancel). */
+  readonly followups?: FollowupStore;
   readonly telegram?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   readonly email?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
-function withImage(result: ReturnType<typeof formatted>, image: AttachedImage) {
+function withImage(result: Awaited<ReturnType<typeof formatted>>, image: AttachedImage) {
   if (!image.blocks.length && !image.note) return result;
   const structured = image.note ? { ...result.structuredContent, imageNote: image.note } : result.structuredContent;
   return { ...result, structuredContent: structured, content: [...result.content, ...image.blocks] };
 }
-/** PLAN 12.9: os_git_status shows who else is working in this repository right now. */
 async function withClaims(name: string, result: unknown, claims?: WorkClaims) {
   if (name !== "os_git_status" || !claims || !result || typeof result !== "object" || !("root" in result)) return result;
   const active = claimsFor(await claims.list().catch(() => []), String(result.root));
   return { ...result, claims: active };
 }
-/** PLAN 12.5: a failed OS result always carries a stable code; a tool's own error text is kept as detail. */
 function withCode(result: Record<string, unknown>) {
   const own = result.error;
   if (own && typeof own === "object" && "code" in own) return result;
   return { ...result, error: { ...hostError("COMMAND_FAILED"), ...(typeof own === "string" ? { detail: own } : {}) } };
 }
-function formatted(value: unknown) {
+function hasToolFailure(result: Record<string, unknown>) {
+  return result.ok === false || (typeof result.exitCode === "number" && result.exitCode !== 0);
+}
+async function formatted(value: unknown, workspaceRoot?: string) {
   const result = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : { value };
-  const text = JSON.stringify(result);
-  const bounded = Buffer.byteLength(text) > 49152 ? { truncated: true, partialText: utf8Prefix(text, 45000),
-    warning: "Result exceeds display limit. Narrow the query; this is not a complete result." } : result;
-  const error = result.ok === false || (typeof result.exitCode === "number" && result.exitCode !== 0);
+  const bounded = await boundMcpResult(result, workspaceRoot);
+  const error = hasToolFailure(result);
   const coded = error ? withCode(bounded) : bounded;
   return { isError: error, structuredContent: coded, content: [{ type: "text" as const, text: error ? "Command failed; inspect the structured result." : "OS result attached." }] };
+}
+
+function syncCodeGraphAfterTool(toolName: string, args: Record<string, unknown>, executed: unknown, workspaceRoot?: string) {
+  if (/^os_(?:project_check|git_rollback|shell_exec)$/.test(toolName)) {
+    invalidateWorkspaceGraph(workspaceRoot);
+    return Promise.resolve();
+  }
+  if (typeof args.path !== "string" || !/^os_(?:file_(?:read|write|edit)|code_(?:outline|navigate)|repo_map)$/.test(toolName)) {
+    return Promise.resolve();
+  }
+  const failed = typeof executed === "object" && executed !== null && hasToolFailure(executed as Record<string, unknown>);
+  const mutated = (toolName === "os_file_write" || toolName === "os_file_edit") && !failed;
+  return touchActiveCodeFile(workspaceRoot, args.path, mutated, toolName === "os_repo_map").catch(() => undefined);
 }
 
 export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
@@ -84,9 +105,12 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
       annotations: { readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly, openWorldHint: !tool.readOnly } }, async (args, extra) => {
       try {
         const executed = await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted: options.workspaceContext?.operator === true });
-        const withClaim = await withClaims(tool.name, executed, options.claims);
+        await syncCodeGraphAfterTool(tool.name, args, executed, options.workspaceRoot);
+        const tracked = sharedDirtyTracker.syncToolResult(tool.name, args, executed, options.workspaceRoot);
+        const withClaim = await withClaims(tool.name, tracked, options.claims);
         const enriched = await withPublishedScreenshot(tool.name, withClaim, publish, options.workspaceRoot);
-        return withImage(formatted(enriched), await screenshotImage(tool.name, enriched, options.workspaceRoot));
+        const result = await formatted(enriched, options.workspaceRoot);
+        return withImage(result, await screenshotImage(tool.name, enriched, options.workspaceRoot));
       }
       catch (error) { return toolFailure(error, options.workspaceRoot); }
     });
@@ -124,6 +148,8 @@ function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions)
   registerEvolution(server, options);
   registerStatus(server, options);
   registerHistory(server, options);
+  if (options.usageDb) registerUsageTool(server, options.usageDb, scope);
+  if (options.followups) registerFollowupTools(server, options.followups, scope);
   registerMcpReloadTool(server, options);
 }
 function registerMcpReloadTool(server: McpServer, options: OsSuiteOptions) {

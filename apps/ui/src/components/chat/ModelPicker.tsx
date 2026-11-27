@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, ChevronDown, Cpu, Sparkles, Zap, AlertCircle, Trash2 } from "lucide-react";
+import { Check, Cpu, Sparkles, Zap, AlertCircle, Trash2 } from "lucide-react";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import type { ModelInfo, ProviderInfo } from "@/lib/viper/types";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,8 @@ function ProviderIcon({ provider }: { readonly provider: string }) {
   if (provider === "anthropic") return <Sparkles className="size-3.5 text-[var(--brand-viper)] fill-[var(--brand-viper)]/20" />;
   return <Cpu className="size-3.5 text-blue-500" />;
 }
+
+function providerLabel(provider: ProviderInfo | undefined, id: string) { return provider?.name ?? id; }
 
 function useOutsideClick(ref: React.RefObject<HTMLDivElement | null>, open: boolean, onClose: () => void) {
   React.useEffect(() => {
@@ -32,6 +34,7 @@ export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
   const activeProvider = catalog.providers.find((p) => p.id === catalog.current.provider);
   const activeModel = activeProvider?.models.find((m) => m.id === catalog.current.model);
   const displayModelName = activeModel?.name ?? catalog.current.model;
+  const providerName = providerLabel(activeProvider, catalog.current.provider);
   const choose = async (provider: string, model: string) => {
     setSaving(true);
     try { if ((await selectModel({ provider, model })).ok) setOpen(false); }
@@ -61,9 +64,9 @@ export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
           open && "border-ring ring-1 ring-ring",
         )}
       >
-        <ProviderIcon provider={catalog.current.provider} />
-        <span className="max-w-[130px] truncate">{displayModelName}</span>
-        <ChevronDown className={cn("size-3 text-muted-foreground transition-transform", open && "rotate-180")} />
+        <span className="max-w-[130px] truncate" title={`${providerName} · ${displayModelName}`}>
+          {displayModelName}
+        </span>
       </button>
 
       {open ? (

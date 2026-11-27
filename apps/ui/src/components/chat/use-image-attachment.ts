@@ -2,26 +2,30 @@
 
 import * as React from "react";
 
-export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
-export const ACCEPTED_MEDIA_TYPES = "image/*,video/mp4,video/webm,video/quicktime,.mkv,.avi";
+export const MAX_ATTACHMENT_BYTES = Number.POSITIVE_INFINITY;
+export const ACCEPTED_MEDIA_TYPES = "*/*";
+const MAX_INLINE_VISION_DIM = 1568;
+const MAX_INLINE_IMAGE_B64 = 180_000;
 
 export interface AttachedImage {
   readonly file: File;
   readonly previewUrl: string;
   readonly base64: string;
   readonly mimeType: string;
+  readonly inlineMimeType?: string;
   readonly name: string;
   readonly size: number;
   readonly isVideo?: boolean;
+  readonly isDocument?: boolean;
 }
 
 function extractPastedMedia(event: React.ClipboardEvent): File | null {
   const items = event.clipboardData?.items;
   if (!items) return null;
   for (let i = 0; i < items.length; i++) {
-    const type = items[i].type;
-    if (type.startsWith("image/") || type.startsWith("video/")) {
-      return items[i].getAsFile();
+    if (items[i].kind === "file") {
+      const file = items[i].getAsFile();
+      if (file) return file;
     }
   }
   return null;
@@ -63,19 +67,11 @@ function extractVideoThumbnail(file: File): Promise<string> {
   });
 }
 
-function validateMediaFile(file: File): { isVideo: boolean } | { error: string } {
-  const isImage = file.type.startsWith("image/");
+function validateMediaFile(file: File): { isVideo: boolean; isDocument: boolean } | { error: string } {
+  if (file.size === 0) return { error: "File lampiran kosong." };
+  const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name);
   const isVideo = file.type.startsWith("video/") || /\.(mp4|webm|mov|mkv|avi)$/i.test(file.name);
-  if (!isImage && !isVideo) {
-    return { error: "Format file tidak didukung. Pilih gambar atau video." };
-  }
-  if (file.size === 0) {
-    return { error: "File lampiran kosong." };
-  }
-  if (file.size > MAX_ATTACHMENT_BYTES) {
-    return { error: "Ukuran file melebihi batas maksimal 50 MB." };
-  }
-  return { isVideo };
+  return { isVideo, isDocument: !isImage && !isVideo };
 }
 
 function readAsDataUrl(file: File): Promise<string> {
@@ -87,12 +83,58 @@ function readAsDataUrl(file: File): Promise<string> {
   });
 }
 
-async function buildAttachment(file: File, isVideo: boolean): Promise<AttachedImage> {
+async function optimizeImageForModel(file: File): Promise<{ dataUrl: string; mimeType: string }> {
+  const fallbackMime = file.type || "image/png";
+  const raw = await readAsDataUrl(file);
+  if (raw.length <= MAX_INLINE_IMAGE_B64 || typeof document === "undefined") {
+    return { dataUrl: raw, mimeType: fallbackMime };
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, MAX_INLINE_VISION_DIM / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+        const height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) { resolve({ dataUrl: raw, mimeType: fallbackMime }); return; }
+        ctx.drawImage(img, 0, 0, width, height);
+        const hi = canvas.toDataURL("image/jpeg", 0.85);
+        const chosen = hi.length <= MAX_INLINE_IMAGE_B64 ? hi : canvas.toDataURL("image/jpeg", 0.7);
+        resolve({ dataUrl: chosen, mimeType: "image/jpeg" });
+      } catch {
+        resolve({ dataUrl: raw, mimeType: fallbackMime });
+      }
+    };
+    img.onerror = () => resolve({ dataUrl: raw, mimeType: fallbackMime });
+    img.src = raw;
+  });
+}
+
+async function buildAttachment(file: File, kind: { isVideo: boolean; isDocument: boolean }): Promise<AttachedImage> {
   const previewUrl = URL.createObjectURL(file);
   try {
-    const base64 = isVideo ? await extractVideoThumbnail(file) : await readAsDataUrl(file);
-    const fallbackMime = isVideo ? "video/mp4" : "image/png";
-    return { file, previewUrl, base64, mimeType: file.type || fallbackMime, name: file.name, size: file.size, isVideo };
+    if (kind.isDocument) {
+      return {
+        file, previewUrl, base64: "", mimeType: file.type || "application/octet-stream",
+        name: file.name, size: file.size, isDocument: true,
+      };
+    }
+    if (kind.isVideo) {
+      const base64 = await extractVideoThumbnail(file);
+      return {
+        file, previewUrl, base64, mimeType: file.type || "video/mp4",
+        inlineMimeType: "image/jpeg", name: file.name, size: file.size, isVideo: true,
+      };
+    }
+    const { dataUrl, mimeType } = await optimizeImageForModel(file);
+    return {
+      file, previewUrl, base64: dataUrl, mimeType: file.type || "image/png",
+      inlineMimeType: mimeType, name: file.name, size: file.size,
+    };
   } catch (err) {
     URL.revokeObjectURL(previewUrl);
     throw err;
@@ -112,22 +154,31 @@ async function persistAttachment(attachment: AttachedImage): Promise<{ relativeP
   }
 }
 
-function formatAttachmentNote(savedPath: string, isVideo: boolean, sizeBytes: number): string {
+function formatSizeLabel(sizeBytes: number): string {
+  if (sizeBytes >= 1024 * 1024) return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(sizeBytes / 1024))} KB`;
+}
+
+function formatAttachmentNote(savedPath: string, isVideo: boolean, isDocument: boolean, sizeBytes: number): string {
+  const sizeLabel = formatSizeLabel(sizeBytes);
+  if (isDocument) {
+    return `\n\n[Dokumen terlampir dan tersimpan di workspace: ${savedPath} (${sizeLabel}). Gunakan tools seperti os_file_read, python_execute, atau skill_execute untuk membaca atau menganalisis isinya.]`;
+  }
   if (isVideo) {
-    const sizeMb = (sizeBytes / (1024 * 1024)).toFixed(1);
-    return `\n\n[Video terlampir dan tersimpan di workspace: ${savedPath} (${sizeMb} MB). Thumbnail adegan video disertakan dalam konteks visual. Gunakan ffmpeg untuk mengekstrak keyframes atau audio untuk mendeskripsikan isi video secara lengkap.]`;
+    return `\n\n[Video terlampir dan tersimpan di workspace: ${savedPath} (${sizeLabel}). Thumbnail adegan video disertakan dalam konteks visual. Gunakan ffmpeg untuk mengekstrak keyframes atau audio untuk mendeskripsikan isi video secara lengkap.]`;
   }
   return `\n\n[File lampiran tersimpan di workspace: ${savedPath}]`;
 }
 
 export async function prepareAttachment(attachment: AttachedImage) {
   const isVideo = Boolean(attachment.isVideo || attachment.mimeType.startsWith("video/"));
-  const payload = attachment.base64
-    ? { data: attachment.base64, mimeType: isVideo ? "image/jpeg" : attachment.mimeType, name: attachment.name }
+  const isDocument = Boolean(attachment.isDocument);
+  const payload = !isDocument && attachment.base64
+    ? { data: attachment.base64, mimeType: attachment.inlineMimeType ?? (isVideo ? "image/jpeg" : attachment.mimeType), name: attachment.name }
     : undefined;
 
   const saved = await persistAttachment(attachment);
-  const note = saved?.relativePath ? formatAttachmentNote(saved.relativePath, isVideo, attachment.size) : undefined;
+  const note = saved?.relativePath ? formatAttachmentNote(saved.relativePath, isVideo, isDocument, attachment.size) : undefined;
   return { payload, note };
 }
 
@@ -153,7 +204,7 @@ function useAttachmentState() {
     if ("error" in check) { setError(check.error); return; }
     setError(null);
     const seq = ++selectionSeqRef.current;
-    void buildAttachment(file, check.isVideo).then((next) => {
+    void buildAttachment(file, check).then((next) => {
       if (seq !== selectionSeqRef.current) { URL.revokeObjectURL(next.previewUrl); return; }
       replaceAttachment(next);
     }).catch(() => {

@@ -6,31 +6,34 @@ import { boundedRead, utf8Prefix } from "./read.js";
 import type { GrepOptions, GrepMatch } from "../types.js";
 
 const IGNORED_DIRS = new Set([
-  "node_modules", ".git", ".next", ".venv", "venv", "__pycache__", "dist", "build", ".turbo", ".cache", "coverage",
+  "node_modules", ".git", ".hg", ".svn", ".next", ".venv", "venv", "__pycache__",
+  "dist", "build", ".turbo", ".cache", "coverage", ".viper", ".viper-cache",
 ]);
-/** Generated/minified files: huge single lines, never useful as search hits. A file passed by path is still searched. */
+/** Generated/minified/binary files: skipped during directory scans. Explicitly passed paths are still searched. */
 const GENERATED_FILE = /(?:\.tsbuildinfo|\.min\.(?:js|css)|\.map|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/i;
+const BINARY_EXT = /\.(?:png|jpe?g|webp|gif|bmp|ico|mp4|mov|webm|mkv|avi|mp3|wav|ogg|zip|gz|tar|7z|rar|pdf|exe|dll|so|dylib|node|wasm|db|sqlite|db-wal|db-shm|woff2?|ttf|eot)$/i;
 const MAX_SCAN_DEPTH = 12;
 const MAX_SCAN_FILES = 5000;
+const DIR_BATCH = 8;
+const FILE_BATCH = 16;
 
 interface RegexRunner {
   match(text: string, signal?: AbortSignal): Promise<number[]>;
   close(): void;
 }
 
-const WORKER_CODE = `const { parentPort } = require('node:worker_threads');
+const WORKER_CODE = `const { parentPort, workerData } = require('node:worker_threads');
+let compiled = null;
+let compileFailed = false;
+try { compiled = new RegExp(workerData.pattern, workerData.caseSensitive ? '' : 'i'); } catch { compileFailed = true; }
 parentPort.on('message', (d) => {
-  try {
-    const r = new RegExp(d.pattern, d.caseSensitive ? '' : 'i');
-    const lines = d.text.split(/\\r?\\n/).flatMap((l, i) => r.test(l) ? [i] : []);
-    parentPort.postMessage({ id: d.id, lines });
-  } catch {
-    parentPort.postMessage({ id: d.id, error: true });
-  }
+  if (compileFailed || !compiled) { parentPort.postMessage({ id: d.id, error: true }); return; }
+  const lines = d.text.split(/\\r?\\n/).flatMap((l, i) => compiled.test(l) ? [i] : []);
+  parentPort.postMessage({ id: d.id, lines });
 });`;
 
 function createRegexRunner(pattern: string, caseSensitive: boolean): RegexRunner {
-  const worker = new Worker(WORKER_CODE, { eval: true, resourceLimits: { maxOldGenerationSizeMb: 32 } });
+  const worker = new Worker(WORKER_CODE, { eval: true, workerData: { pattern, caseSensitive }, resourceLimits: { maxOldGenerationSizeMb: 32 } });
   let nextId = 1;
   let closed = false;
   const close = () => { if (!closed) { closed = true; void worker.terminate(); } };
@@ -56,7 +59,7 @@ function createRegexRunner(pattern: string, caseSensitive: boolean): RegexRunner
     signal?.addEventListener("abort", onAbort, { once: true });
     worker.on("message", onMsg);
     worker.once("error", onErr);
-    worker.postMessage({ id, text, pattern, caseSensitive });
+    worker.postMessage({ id, text });
   });
   return { match, close };
 }
@@ -80,17 +83,37 @@ interface ScanState {
   truncated: boolean;
 }
 
-async function scanDir(state: ScanState, recursive: boolean, matchFile: (name: string) => boolean) {
-  const current = state.queue.shift()!;
-  const entries = await fs.readdir(current.dir, { withFileTypes: true }).catch(() => { state.truncated = true; return []; });
-  for (const entry of entries) {
-    if (state.files.length >= MAX_SCAN_FILES) { state.truncated = true; return; }
-    if (entry.isSymbolicLink()) continue;
-    const full = path.join(current.dir, entry.name);
-    if (entry.isFile() && matchFile(entry.name) && !GENERATED_FILE.test(entry.name)) state.files.push(full);
-    else if (entry.isDirectory() && recursive && !IGNORED_DIRS.has(entry.name)) {
-      if (current.depth < MAX_SCAN_DEPTH) state.queue.push({ dir: full, depth: current.depth + 1 });
-      else state.truncated = true;
+function isSearchableFile(name: string, matchFile: (name: string) => boolean): boolean {
+  return matchFile(name) && !GENERATED_FILE.test(name) && !BINARY_EXT.test(name);
+}
+
+async function readDirEntries(item: { dir: string; depth: number }, state: ScanState) {
+  return fs.readdir(item.dir, { withFileTypes: true }).catch(() => { state.truncated = true; return []; });
+}
+
+function visitDirEntry(
+  entry: import("node:fs").Dirent,
+  parent: { dir: string; depth: number },
+  state: ScanState,
+  recursive: boolean,
+  matchFile: (name: string) => boolean,
+): boolean {
+  if (state.files.length >= MAX_SCAN_FILES) { state.truncated = true; return false; }
+  if (entry.isSymbolicLink()) return true;
+  const full = path.join(parent.dir, entry.name);
+  if (entry.isFile()) { if (isSearchableFile(entry.name, matchFile)) state.files.push(full); return true; }
+  if (!entry.isDirectory() || !recursive || IGNORED_DIRS.has(entry.name)) return true;
+  if (parent.depth < MAX_SCAN_DEPTH) state.queue.push({ dir: full, depth: parent.depth + 1 });
+  else state.truncated = true;
+  return true;
+}
+
+async function scanDirBatch(state: ScanState, recursive: boolean, matchFile: (name: string) => boolean) {
+  const batch = state.queue.splice(0, DIR_BATCH);
+  const lists = await Promise.all(batch.map(item => readDirEntries(item, state)));
+  for (let i = 0; i < batch.length; i++) {
+    for (const entry of lists[i]!) {
+      if (!visitDirEntry(entry, batch[i]!, state, recursive, matchFile)) return;
     }
   }
 }
@@ -102,7 +125,7 @@ async function collectFiles(root: string, recursive: boolean, filePattern?: stri
   const state: ScanState = { files: [], queue: [{ dir: root, depth: 1 }], truncated: false };
   while (state.queue.length && state.files.length < MAX_SCAN_FILES) {
     signal?.throwIfAborted();
-    await scanDir(state, recursive, matchFile);
+    await scanDirBatch(state, recursive, matchFile);
   }
   return { files: state.files, truncated: state.truncated || state.queue.length > 0 };
 }
@@ -135,15 +158,20 @@ export function regexHint(pattern: string, isRegex: boolean | undefined, totalMa
     : undefined;
 }
 
-async function scanMatches(files: readonly string[], options: GrepOptions, limit: number, runner: ReturnType<typeof createRegexRunner> | undefined, initialTruncated: boolean, signal?: AbortSignal) {
+async function scanMatches(files: readonly string[], options: GrepOptions, limit: number, runner: RegexRunner | undefined, initialTruncated: boolean, signal?: AbortSignal) {
   const matches: GrepMatch[] = [];
   let truncated = initialTruncated;
-  for (const file of files) {
+  const step = runner ? 1 : FILE_BATCH;
+  for (let i = 0; i < files.length && matches.length < limit; i += step) {
     signal?.throwIfAborted();
-    const result = await searchOne(file, options, limit - matches.length, runner, signal);
-    matches.push(...result.matches);
-    truncated ||= result.truncated;
-    if (matches.length >= limit) { truncated = true; break; }
+    const chunk = files.slice(i, i + step);
+    const results = await Promise.all(chunk.map(file => searchOne(file, options, limit, runner, signal)));
+    for (const res of results) {
+      const remaining = limit - matches.length;
+      if (remaining <= 0) { truncated = true; break; }
+      matches.push(...res.matches.slice(0, remaining));
+      truncated ||= res.truncated || res.matches.length > remaining;
+    }
   }
   return { matches, truncated };
 }

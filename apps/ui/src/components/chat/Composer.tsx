@@ -118,7 +118,7 @@ function ComposerPillBar({ disabled, queueOnly, canSend, compact, onAttach, onSe
     <div className="mt-1.5 flex items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-1.5">
         <button type="button" disabled={disabled} onClick={onAttach}
-          aria-label="Lampirkan media" title="Lampirkan gambar atau video (PNG, JPG, WebP, GIF, MP4, WebM, MOV)"
+          aria-label="Lampirkan file" title="Lampirkan gambar, video, atau dokumen apa saja"
           className="flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
           <Paperclip className="size-4" />
         </button>
@@ -229,13 +229,13 @@ function placeholderFor(answering: boolean, busy: boolean, queueOnly: boolean, l
 function SendOrStop({ canSend, queueOnly }: { readonly canSend: boolean; readonly queueOnly: boolean }) {
   const { state, driver } = useChat();
   const { t } = useI18n();
-  const round = "flex size-8 items-center justify-center rounded-full bg-foreground text-background outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring";
+  const round = "flex size-9 shrink-0 items-center justify-center rounded-full outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring";
   const working = state.status === "running" || state.status === "queued" || state.status === "waiting_for_approval";
   const sendLabel = working ? (queueOnly ? t.composer.queueSend : t.composer.steerSend) : t.composer.send;
   const send = (
     <button type="submit" disabled={!canSend} aria-label={sendLabel} title={sendLabel}
-      className={cn(round, working && "bg-muted text-foreground", "disabled:bg-muted disabled:text-muted-foreground")}>
-      <ArrowUp className="size-4" />
+      className={cn(round, working ? "bg-muted text-foreground" : "bg-primary text-primary-foreground", "disabled:bg-muted disabled:text-muted-foreground disabled:opacity-60")}>
+      <ArrowUp aria-hidden strokeWidth={2.5} className="size-5" />
     </button>
   );
   if (!working) return send;
@@ -243,9 +243,8 @@ function SendOrStop({ canSend, queueOnly }: { readonly canSend: boolean; readonl
     <div className="flex items-center gap-1.5">
       {canSend ? send : null}
       <button type="button" onClick={() => void driver.stop()} aria-label={t.composer.stop} title={t.composer.stop}
-        className="flex h-8 items-center gap-1.5 rounded-full bg-foreground pl-2.5 pr-3 text-xs font-medium text-background outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring">
-        <Square className="size-3 fill-current" />
-        <span aria-hidden>{t.composer.stop}</span>
+        className={cn(round, "bg-primary text-primary-foreground")}>
+        <Square aria-hidden fill="currentColor" className="size-3.5" />
       </button>
     </div>
   );

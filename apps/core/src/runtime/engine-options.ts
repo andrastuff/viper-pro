@@ -1,9 +1,10 @@
 import { subAgentEngineOptions } from "../agents/run-model.js";
-import type { EngineHttpOptions, ViperEngineOptions, TrustedScope } from "viper-engine";
+import type { EngineHttpOptions, ViperEngineOptions, TrustedScope, RunCheckpoint } from "viper-engine";
 import { parseId, parseMessage } from "viper-engine";
 import type { AppConfig } from "../config/env.js";
 import { osConnectionId } from "./connection-scope.js";
 import { OS_TOOLS_DEFINITIONS } from "../tools/os/index.js";
+import { detectOs } from "../tools/os/detector.js";
 import { promptMessagesV2 } from "./instructions-v2.js";
 import { followParentByEnv, subAgentsEnabled } from "../agents/run-model.js";
 import { autoApprovedCheck, decideProTool, requestsRendering } from "./tool-policy.js";
@@ -21,8 +22,10 @@ export interface EngineAdaptersOptions {
   readonly hub?: McpHub;
   /** Live Telegram connection status for this user, added to the per-run part of the prompt. */
   readonly getTelegramStatus?: (scope?: TrustedScope) => Promise<string | undefined>;
+  /** Proactive workspace briefing, relevant pitfalls, and procedures injected into per-run context. */
+  readonly getProactiveContext?: (scope: TrustedScope, history: RunCheckpoint["history"]) => Promise<string | undefined>;
 }
-export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel, hub, getTelegramStatus }: EngineAdaptersOptions) {
+export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel, hub, getTelegramStatus, getProactiveContext }: EngineAdaptersOptions) {
   const readOnly = new Set(OS_TOOLS_DEFINITIONS.filter(tool => tool.annotations?.readOnlyHint).map(tool => tool.name));
   readOnly.add("skill_list"); readOnly.add("skill_read"); readOnly.add("viper_status"); readOnly.add("os_mcp_reload");
   readOnly.add("python_environment_info"); readOnly.add("job_status"); readOnly.add("job_list");
@@ -56,10 +59,16 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
         : decideProTool(config, readOnly, tool.definition.ref.name, call?.arguments['tool'], requestsRendering(call?.arguments)))
       : hub?.decide(tool) ?? "reject" },
     instructions: async (_scope, checkpoint) => {
-      const liveTelegram = getTelegramStatus ? await getTelegramStatus(_scope).catch(() => undefined) : undefined;
+      const [liveTelegram, osInfo, proactive] = await Promise.all([
+        getTelegramStatus ? getTelegramStatus(_scope).catch(() => undefined) : Promise.resolve(undefined),
+        detectOs().catch(() => undefined),
+        getProactiveContext ? getProactiveContext(_scope, checkpoint.history).catch(() => undefined) : Promise.resolve(undefined),
+      ]);
+      const shellLine = osInfo ? `Shell aktif: ${osInfo.defaultShell} (${osInfo.platform}).` : undefined;
+      const runtimeStatus = [shellLine, liveTelegram, proactive].filter((item): item is string => Boolean(item)).join("\n") || undefined;
       // Live status is per-run text: it goes in the second message so the first stays cacheable.
       return promptMessagesV2(checkpoint, config.autonomyLevel, activeModel?.(),
-        { enabled: subAgentsEnabled(), followParentModel: followParentByEnv() }, liveTelegram).map(message => parseMessage(message));
+        { enabled: subAgentsEnabled(), followParentModel: followParentByEnv() }, runtimeStatus).map(message => parseMessage(message));
     },
     // Default for anything a model does not set; each run gets the window of the model it is pinned to (contextForModel).
     context: resolveModelContextBudget("", ""),
@@ -75,5 +84,5 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
 }
 export function createProHttpOptions(authenticate: EngineHttpOptions["authenticate"], cursorSecret: Uint8Array,
   userMemory = true, publicRoutes: readonly string[] = []): EngineHttpOptions {
-  return { authenticate, cursorSecret, userMemory, authorizeServer: async () => false, publicRoutes };
+  return { authenticate, cursorSecret, userMemory, requestBytes: 67_108_864, authorizeServer: async () => false, publicRoutes };
 }

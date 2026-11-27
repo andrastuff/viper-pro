@@ -16,6 +16,8 @@ import { assertExecutionPolicy } from "../../../sandbox/policy.js";
 import type { WorkspaceIsolation } from "../../../sandbox/isolation.js";
 import { takeScreenshot } from "../../../browser/screenshot.js";
 import type { ScreenshotOptions } from "../../../browser/screenshot.js";
+import { navigateCode } from "../code/language-service.js";
+import { buildRepoMap } from "../code/repo-graph.js";
 /** `unrestricted`: the owner (super user) may use any host path; relative paths still start at the workspace root. */
 interface DispatchOptions { workspaceRoot?: string; signal?: AbortSignal; requireDocker?: boolean; isolation?: WorkspaceIsolation; unrestricted?: boolean }
 export const OS_REGISTRY = [
@@ -28,6 +30,11 @@ const CWD_TOOLS = new Set(["os_shell_exec", "os_docker_compose", "os_project_che
 export const OS_TOOLS_DEFINITIONS = OS_REGISTRY.map(tool => ({ name: tool.name, description: tool.description,
   inputSchema: z.toJSONSchema(tool.schema), annotations: { readOnlyHint: tool.readOnly } }));
 
+const BOUNDARY_HANDLERS = {
+  os_code_navigate: navigateCode,
+  os_repo_map: buildRepoMap,
+} as const;
+
 export async function dispatchOsTool(name: string, args: Record<string, unknown>, options: DispatchOptions = {}) {
   const tool = OS_REGISTRY.find(candidate => candidate.name === name);
   if (!tool) throw new Error("Unknown OS tool");
@@ -38,15 +45,26 @@ export async function dispatchOsTool(name: string, args: Record<string, unknown>
   if (options.workspaceRoot) await scopePaths(name, input, options.workspaceRoot, options.unrestricted === true);
   if (name === "browser_screenshot") return takeScreenshot({ ...tool.schema.parse(input) as unknown as ScreenshotOptions,
     workspaceRoot: options.workspaceRoot ?? process.cwd(), signal: options.signal });
+  if (name in BOUNDARY_HANDLERS) return dispatchBounded(name as keyof typeof BOUNDARY_HANDLERS, tool.schema.parse(input), options);
   return tool.invoke(input, options.signal);
 }
+function dispatchBounded(name: keyof typeof BOUNDARY_HANDLERS, parsed: Record<string, unknown>, options: DispatchOptions) {
+  const boundaryRoot = options.unrestricted ? undefined : options.workspaceRoot;
+  return BOUNDARY_HANDLERS[name]({ ...parsed, boundaryRoot } as never);
+}
+async function scopeCwd(name: string, input: Record<string, unknown>, root: string, unrestricted: boolean,
+  resolve: (base: string, value: string) => Promise<string>) {
+  if (!CWD_TOOLS.has(name) && !name.startsWith("os_git_worktree_")) return;
+  input.cwd = await resolve(root, typeof input.cwd === "string" ? input.cwd : ".");
+  if (name.startsWith("os_git_") && !unrestricted) await assertGitWorkspace(String(input.cwd), root);
+}
+
 async function scopePaths(name: string, input: Record<string, unknown>, root: string, unrestricted: boolean) {
     const resolve = unrestricted ? async (base: string, value: string) => normalizeOsPath(value, base) : workspacePath;
-    if (typeof input.path === "string") input.path = await resolve(root, input.path);
-    if (CWD_TOOLS.has(name) || name.startsWith("os_git_worktree_")) {
-      input.cwd = await resolve(root, typeof input.cwd === "string" ? input.cwd : ".");
-      if (name.startsWith("os_git_") && !unrestricted) await assertGitWorkspace(String(input.cwd), root);
+    if (name === "os_repo_map" || typeof input.path === "string") {
+      input.path = await resolve(root, typeof input.path === "string" ? input.path : ".");
     }
+    await scopeCwd(name, input, root, unrestricted, resolve);
     if (name === "os_docker_compose" && typeof input.composeFile === "string") {
       input.composeFile = await resolve(root, input.composeFile);
     }

@@ -38,15 +38,42 @@ describe("DownloadsSummary", () => {
     expect(download.fetchArtifact).toHaveBeenCalledWith(URL_A);
   });
 
-  it("opens a preview for PDFs and shows a readable error when the link expired", async () => {
+  it("opens a lightbox preview instead of a new tab and shows a readable error when the link expired", async () => {
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview-pdf");
+    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     const { DownloadError } = await import("@/lib/viper/download");
     download.fetchArtifact.mockResolvedValueOnce(new Blob(["%PDF"])).mockRejectedValueOnce(new DownloadError("expired", 410));
     render(<I18nProvider><DownloadsSummary message={withPdf} /></I18nProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Lihat duluin-ojk-memo.pdf" }));
-    await waitFor(() => expect(download.previewBlob).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("dialog", { name: "Preview duluin-ojk-memo.pdf" })).toBeDefined();
+    expect(download.previewBlob).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Tutup preview" }));
+    expect(screen.queryByRole("dialog", { name: "Preview duluin-ojk-memo.pdf" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Unduh duluin-ojk-memo.pdf" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Tautan kedaluwarsa");
     expect(download.saveBlob).not.toHaveBeenCalled();
+    expect(revokeUrlSpy).toHaveBeenCalledWith("blob:preview-pdf");
+    createUrlSpy.mockRestore();
+    revokeUrlSpy.mockRestore();
+  });
+
+  it("opens image download thumbnails inside ArtifactLightbox without calling previewBlob", async () => {
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:thumb-png");
+    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const imgBlob = new Blob(["png"], { type: "image/png" });
+    download.fetchArtifact.mockResolvedValue(imgBlob);
+    const withImage = message({
+      downloads: [{ name: "desktop_1795718701166.png", path: "output/desktop_1795718701166.png", mime: "image/png", bytes: 207000, downloadUrl: "/files/ws-1/DDDDDDDDDDDDDDDDDDDDDDDDDDD/desktop.png" }],
+    });
+    render(<I18nProvider><DownloadsSummary message={withImage} /></I18nProvider>);
+    const thumbBtn = await screen.findByTitle("Lihat desktop_1795718701166.png");
+    fireEvent.click(thumbBtn);
+    const dialog = await screen.findByRole("dialog", { name: "Preview desktop_1795718701166.png" });
+    expect(dialog).toBeDefined();
+    expect(download.previewBlob).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Perbesar" }));
+    createUrlSpy.mockRestore();
+    revokeUrlSpy.mockRestore();
   });
 
   it("renders distinct category badges for spreadsheet and image artifacts", async () => {

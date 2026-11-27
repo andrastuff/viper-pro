@@ -6,6 +6,7 @@ import { claudeApi, type ClaudeAuthMode, type ClaudeStatus } from "@/lib/plugins
 import { cn } from "@/lib/utils";
 import { ClaudeLogo } from "./BrandIcons";
 import { ModelListView, OAuthConnectView } from "./ClaudeProConnectView";
+import { AntigravityPlugin } from "./AntigravityPlugin";
 
 function cardSubtitle(status: ClaudeStatus | null): string {
   if (status?.proConnected && status.activeAuthSource === "api_key") {
@@ -217,11 +218,12 @@ export function ClaudeCodePlugin({ defaultOpen = false }: { readonly defaultOpen
       <div className="mb-3">
         <div className="text-sm font-semibold">Model Bridge (OAuth)</div>
         <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-          Hubungkan langganan Claude Pro via OAuth Bridge Proxy untuk memilih dan menggunakan model Claude di antarmuka web.
+          Hubungkan akun model untuk digunakan langsung oleh Viper.
         </p>
       </div>
       <ul className="grid gap-2 sm:grid-cols-2">
         <li><ClaudeCard status={status} onOpen={() => setOpen(true)} /></li>
+        <li><AntigravityPlugin /></li>
       </ul>
       <ClaudeCodeModal open={open} onClose={() => setOpen(false)} />
     </div>

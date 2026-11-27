@@ -7,6 +7,31 @@ export const SEND_RETRY_DELAYS_MS: readonly number[] = Object.freeze([1_000, 2_0
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const abortableWait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal.aborted) { resolve(); return; }
+  const timer = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, ms);
+  const onAbort = () => { clearTimeout(timer); resolve(); };
+  signal.addEventListener("abort", onAbort, { once: true });
+});
+
+/** Polls backend readiness until Core reports ready, `signal` aborts, or `budgetMs` elapses. */
+export async function waitForBackendReady(
+  checkReady: (signal: AbortSignal) => Promise<boolean>,
+  signal: AbortSignal,
+  pollMs = 2_000,
+  budgetMs = 180_000,
+): Promise<boolean> {
+  const started = Date.now();
+  while (!signal.aborted && Date.now() - started < budgetMs) {
+    await abortableWait(pollMs, signal);
+    if (signal.aborted) return false;
+    try {
+      if (await checkReady(signal)) return true;
+    } catch { /* wait next poll */ }
+  }
+  return false;
+}
+
 /**
  * The backend could not be reached or is restarting: no response (network), a proxy 5xx without the server's error
  * body, or an explicit "unavailable / rate limited". Safe to retry; everything else is a real answer from the server.

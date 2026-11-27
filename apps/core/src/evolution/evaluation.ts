@@ -4,6 +4,7 @@ import { executeProgram } from "../tools/os/shell.js";
 import { cleanupContainer } from "../sandbox/docker-cleanup.js";
 import type { AppConfig } from "../config/env.js";
 import { snapshotHarness } from "./harness.js";
+import { LOCAL_EVALUATOR_DIGEST, localWorktreeEvaluator } from "./local-evaluator.js";
 export const evaluationReport = z.object({ passed: z.boolean(), checks: z.array(z.object({ name: z.string().min(1).max(160), passed: z.boolean() }).strict()).min(1).max(40),
   metrics: z.record(z.string().max(80), z.number().finite()).optional() }).strict();
 export interface Evaluation { passed: boolean; harnessDigest: string; image: string; report: z.infer<typeof evaluationReport>; durationMs: number; criteriaDigest?: string }
@@ -15,6 +16,17 @@ export function evaluator(config: AppConfig): Evaluate {
     const harness = await snapshotHarness(config, root);
     try { return await runEvaluation(config, root, harness, criteria, signal); } finally { await harness.close(); }
   };
+}
+
+/** Picks Docker harness evaluation when configured/required, falling back to local worktree verification on non-Docker hosts. */
+export function selectEvolutionEvaluator(config: AppConfig, dockerRunning: boolean): { readonly evaluate: Evaluate; readonly harnessDigest: string } {
+  if (config.evolution.harness && config.evolution.digest && (dockerRunning || config.requireDocker)) {
+    return { evaluate: evaluator(config), harnessDigest: config.evolution.digest };
+  }
+  if (!config.requireDocker && !dockerRunning && !config.evolution.harness) {
+    return { evaluate: localWorktreeEvaluator(config.workspaceRoot), harnessDigest: LOCAL_EVALUATOR_DIGEST };
+  }
+  return { evaluate: evaluator(config), harnessDigest: config.evolution.digest ?? "unconfigured" };
 }
 async function runEvaluation(config: AppConfig, root: string, harness: { file: string; digest: string }, criteria: EvaluationCriteria | undefined, signal?: AbortSignal): Promise<Evaluation> {
     const inspected = await executeProgram("docker", ["image", "inspect", config.evolution.image, "--format", "{{.Id}}"], { timeoutMs: 10000, maxBufferBytes: 1024, signal });

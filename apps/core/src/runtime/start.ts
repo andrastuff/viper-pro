@@ -14,6 +14,8 @@ import { authentication, type Authenticate } from "./authentication.js";
 import { ensureOsConnectionForActor, ensureOsMcpServer, touchConnectionRevision } from "./provisioning.js";
 import { lockProDatabase, openProDatabase } from "./database.js";
 import { startOsMcpHttpServer } from "../server/os-mcp-server.js";
+import { FollowupStore } from "../followups/store.js";
+import { registerFollowupRoutes } from "../followups/routes.js";
 import { startupFingerprint } from "./fingerprint.js";
 import { WorkClaims, claimsFile } from "../coordination/claims.js";
 import { assertWorkspace } from "./workspace.js";
@@ -22,7 +24,8 @@ import { WorkspaceResourcesPool } from "../workspace/resources.js";
 import { assertProSchema } from "../workspace/schema.js";
 import { EvolutionStore } from "../evolution/store.js";
 import { EvolutionService } from "../evolution/service.js";
-import { evaluator } from "../evolution/evaluation.js";
+import { selectEvolutionEvaluator } from "../evolution/evaluation.js";
+import { AdaptiveSandboxRunner } from "../sandbox/adaptive-runner.js";
 import { closeSharedBrowserPool } from "../browser/pool.js";
 import { artifactSigner } from "../artifacts/links.js";
 import { registerArtifactRoute } from "../artifacts/route.js";
@@ -37,7 +40,14 @@ import { loadMcpHub } from "../integrations/mcp/config.js";
 import { McpHub } from "../integrations/mcp/hub.js";
 import { registerMcpRoutes } from "../integrations/mcp/routes.js";
 import { registerProjectMemoryRoutes } from "../memory/routes.js";
+import { registerCodeGraphRoutes } from "../tools/os/code/routes.js";
 import { createScheduleNotifier } from "../channels/notify.js";
+import { createAntigravityService } from "../models/antigravity/service.js";
+import { registerAntigravityRoutes } from "../models/antigravity/routes.js";
+import { buildProactiveContext, recordRecoveredPitfall } from "./proactive-context.js";
+import { wrapSmartModel, type SmartGatewayHooks } from "./smart-gateway.js";
+import { readLedger } from "../learning/ledger.js";
+import { ProjectMemoryStore } from "../memory/store.js";
 
 function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
   let closing: Promise<void> | undefined;
@@ -62,6 +72,8 @@ interface RouteDeps {
   readonly onGoogleChanged: (actorId?: string) => Promise<unknown>;
   readonly projectMemoryStore?: WorkspaceStore;
   readonly mcpHub?: { readonly store: AuthStore; readonly hub: McpHub; readonly workspaceRoot: string; readonly onChanged: () => Promise<unknown> };
+  readonly antigravity: { readonly accounts: AuthStore; readonly service: ReturnType<typeof createAntigravityService>; readonly appId: string };
+  readonly followups?: FollowupStore;
 }
 
 function registerProRoutes(deps: RouteDeps) {
@@ -70,6 +82,10 @@ function registerProRoutes(deps: RouteDeps) {
   registerSkillsRoutes(deps.app, new SkillLoader(deps.skillsDir), deps.onSkillsChanged);
   if (deps.mcpHub) registerMcpRoutes(deps.app, deps.mcpHub);
   if (deps.projectMemoryStore) registerProjectMemoryRoutes(deps.app, { store: deps.projectMemoryStore, authenticate: deps.authenticate });
+  registerAntigravityRoutes(deps.app, { accounts: deps.antigravity.accounts, tokens: deps.antigravity.service.tokens,
+    appId: deps.antigravity.appId, verify: deps.antigravity.service.verify });
+  registerCodeGraphRoutes(deps.app, { authenticate: deps.authenticate, resolveRoot: scope => deps.rootFor(scope, "") });
+  if (deps.followups) registerFollowupRoutes(deps.app, { store: deps.followups, authenticate: deps.authenticate });
 }
 
 export interface ProDependencies { readonly createModel?: typeof createProModelBinding; readonly authenticate?: Authenticate }
@@ -81,6 +97,61 @@ function historyOption(config: AppConfig, pool: ConstructorParameters<typeof Con
 
 function legacyLocalAllowed(config: AppConfig) {
   return config.database.driver === "postgres" && !setupExposed(config);
+}
+
+function wrapProModels(models: ReturnType<typeof resolveProModels>, hooks: SmartGatewayHooks) {
+  const resolveRunModel = models.resolveRunModel;
+  return {
+    model: wrapSmartModel(models.model, hooks),
+    ...(resolveRunModel ? {
+      resolveRunModel: async (pinned?: { readonly provider: string; readonly model: string }) =>
+        wrapSmartModel(await Promise.resolve(resolveRunModel(pinned)), hooks),
+    } : {}),
+  };
+}
+
+function createProactiveHelpers(
+  workspaces: WorkspaceResourcesPool,
+  pool: Parameters<typeof readLedger>[0] & ConstructorParameters<typeof ProjectMemoryStore>[0],
+  userMemory: boolean,
+  procedures?: ProcedureBank,
+) {
+  const getProactiveContext = async (scope: TrustedScope, history: Parameters<typeof buildProactiveContext>[2]) => {
+    const ctx = await workspaces.resolve(scope, undefined, false).catch(() => undefined);
+    if (!ctx) return undefined;
+    const memory = userMemory ? new ProjectMemoryStore(pool, ctx.workspace.id) : undefined;
+    return buildProactiveContext({ progress: ctx.progress, ...(memory ? { memory } : {}), ...(procedures ? { procedures } : {}),
+      listSkills: () => ctx.skills.listSkills(), readLedger: days => readLedger(pool, scope, days) }, scope, history);
+  };
+  const onPitfallRecovered: SmartGatewayHooks["onPitfallRecovered"] = async (scope, pitfall) => {
+    if (!userMemory) return;
+    const ctx = await workspaces.resolve(scope, undefined, true).catch(() => undefined);
+    if (!ctx) return;
+    await recordRecoveredPitfall(new ProjectMemoryStore(pool, ctx.workspace.id), scope, pitfall.tool, pitfall.errorSnippet, pitfall.recoverySnippet);
+  };
+  return { getProactiveContext, onPitfallRecovered };
+}
+
+async function buildEvolutionService(config: AppConfig, pool: ConstructorParameters<typeof EvolutionStore>[0], workspaces: WorkspaceResourcesPool) {
+  if (!config.evolution.enabled) return undefined;
+  const dockerRunning = (await new AdaptiveSandboxRunner(config.workspaceRoot).getDockerState().catch(() => ({ daemonRunning: false }))).daemonRunning;
+  const { evaluate, harnessDigest } = selectEvolutionEvaluator(config, dockerRunning);
+  return new EvolutionService(config.workspaceRoot, workspaces, new EvolutionStore(pool, workspaces.store), evaluate, !config.requireDocker, harnessDigest);
+}
+
+function resolveSmartModels(
+  dependencies: ProDependencies,
+  modelManager: DynamicModelManager,
+  config: AppConfig,
+  pool: Parameters<typeof runEffortFromDatabase>[0] & Parameters<typeof readLedger>[0] & ConstructorParameters<typeof ProjectMemoryStore>[0],
+  workspaces: WorkspaceResourcesPool,
+  procedures?: ProcedureBank,
+) {
+  const smart = createProactiveHelpers(workspaces, pool, config.userMemory, procedures);
+  const models = wrapProModels(resolveProModels(dependencies, modelManager, config.model, pool), {
+    onPitfallRecovered: smart.onPitfallRecovered,
+  });
+  return { models, getProactiveContext: smart.getProactiveContext };
 }
 
 function resolveProModels(dependencies: ProDependencies, modelManager: DynamicModelManager, configModel: AppConfig["model"], pool: Parameters<typeof runEffortFromDatabase>[0]) {
@@ -119,21 +190,22 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
   let host: Awaited<ReturnType<typeof startProEngineHost>> | undefined;
   let channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"] | undefined;
   const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor());
+  const followups = new FollowupStore(pool);
   const close = createShutdown(() => [
-    () => channels?.supervisor.stopAll(), () => host?.close(), () => os?.close(), () => workspaces.close(),
+    () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => os?.close(), () => workspaces.close(),
     () => closeSharedBrowserPool(), () => pool.end(), () => lock.release(),
   ]);
   try {
     await upgradeSchema(pool, config.autoMigrate, config.appId);
     await assertSchemaReady(pool);
     await assertProSchema(pool);
+    await followups.ensureSchema();
     const accountRuntime = await prepareAccounts(accounts, config); // before the model binding: loads saved keys
     const hub = new McpHub(await loadMcpHub(config.workspaceRoot), pool, scope => workspaces.operator(scope), accounts, accountRuntime.google);
     const procedures = config.proceduresEnabled ? new ProcedureBank(createEngineRecall(pool), createEngineLearning(pool), new ProcedureEvidenceReader(pool)) : undefined;
-    const evolution = config.evolution.enabled ? new EvolutionService(config.workspaceRoot, workspaces, new EvolutionStore(pool, workspaces.store), evaluator(config), !config.requireDocker, config.evolution.digest ?? "unconfigured") : undefined;
+    const evolution = await buildEvolutionService(config, pool, workspaces);
     let modelManagerRef: DynamicModelManager | undefined;
-    const fingerprint = await startupFingerprint(config);
-    os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces,
+    const fingerprint = await startupFingerprint(config); os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces,
       artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs),
       activeModel: createActiveModelReader(accounts, config.workspaceRoot, () => modelManagerRef),
       telegram: accountRuntime.telegram, email: accountRuntime.email, ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
@@ -141,34 +213,38 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
       hub, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,
       loginHealth: async scope => scope.tenantId ? undefined : accounts.expiringSessions(scope.actorId),
       onReloadMcp: async () => ({ reloaded: true, count: await touchConnectionRevision(pool, undefined, config.appId) }),
-      ...historyOption(config, pool) });
+      usageDb: { query: (sql, values) => pool.query(sql, values ? [...values] : undefined) }, followups, ...historyOption(config, pool) });
     const osMcpUrl = os.url;
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);
     await initClaudeIntegration(config.workspaceRoot);
-    const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool));
+    const antigravity = createAntigravityService(pool, accounts, antigravitySecret(config));
+    const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool), antigravity.gateway);
     modelManagerRef = modelManager;
-    const models = resolveProModels(dependencies, modelManager, config.model, pool);
+    const { models, getProactiveContext } = resolveSmartModels(dependencies, modelManager, config, pool, workspaces, procedures);
     const authenticate = createProAuthenticator(auth, pool, config.appId, osMcpUrl);
-    const rootFor = async (scope: TrustedScope, workspaceId: string) => (await workspaces.resolve(scope, workspaceId, false)).workspaceRoot;
+    const rootFor = async (scope: TrustedScope, workspaceId: string) => (await workspaces.resolve(scope, workspaceId || undefined, false)).workspaceRoot;
     const onSkillsChanged = async () => { await workspaces.refreshAllSkills(); await touchConnectionRevision(pool, undefined, config.appId); };
     const routes = (app: Parameters<typeof registerArtifactRoute>[0]) =>
       registerProRoutes({ app, artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs), authenticate, rootFor, accountRuntime,
-        modelManager, skillsDir: config.skillsDir, onSkillsChanged,
+        modelManager, skillsDir: config.skillsDir, onSkillsChanged, antigravity: { accounts, service: antigravity, appId: config.appId },
         onGoogleChanged: actorId => touchConnectionRevision(pool, actorId, config.appId),
         mcpHub: { store: accounts, hub, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
-        ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}) });
-    host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes,
+        ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}), followups });
+    host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes, antigravity,
       notifySchedule: createScheduleNotifier({ accounts, telegram: accountRuntime.telegram, email: accountRuntime.email }),
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),
       engine: { ...createProEngineAdapters({ config, osMcpUrl, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope,
         activeModel: () => { const c = modelManager.getCatalog().current; return { provider: c.provider, model: c.model }; }, hub,
-        getTelegramStatus: scope => telegramLiveStatus(accounts, accountRuntime.telegram, scope) }), ...models } });
+        getTelegramStatus: scope => telegramLiveStatus(accounts, accountRuntime.telegram, scope), getProactiveContext }), ...models } });
     channels = accountRuntime.telegram;
+    followups.start(); // after the engine worker runs: queued follow-ups are picked up like any other run
     void channels.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));
     void lock.lost.then(() => { process.exitCode = 1; return close(); }).catch(() => undefined);
     return { address: host.address, done: host.done, close };
   } catch (error) { await close().catch(() => undefined); throw error; }
 }
+
+function antigravitySecret(config: AppConfig) { return process.env.VIPER_SECRET_KEY?.trim() || config.cursorSecret; }
 
 function formatTelegramLiveStatus(res: NonNullable<Awaited<ReturnType<typeof fetchTelegramStatus>>>) {
   if (!res.connected) return "Belum ada bot Telegram yang terhubung untuk akun ini.";

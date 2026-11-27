@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ViperApiError, type ViperClient } from "@/lib/viper/client";
+import { createViperClient, ViperApiError, type ViperClient } from "@/lib/viper/client";
 import type { DurableEvent } from "@/lib/viper/types";
 import { HttpChatDriver } from "./http-driver";
 import { isTransient, withReconnect } from "./resilience";
@@ -80,5 +80,73 @@ describe("reconnect while the run is paused", () => {
     controller.abort();
     await watching;
     expect(states).toEqual([true, false]);
+  });
+});
+
+describe("ViperClient SSE network drops & Core-ready auto-resume", () => {
+  it("normalizes SSE fetch failures into transient ViperApiError(0, NETWORK) and checks /health/ready", async () => {
+    const client = createViperClient({
+      baseUrl: "/viper-api",
+      getToken: () => "tok",
+      fetch: vi.fn(async (url: RequestInfo | URL) => {
+        if (String(url).endsWith("/health/ready")) return Response.json({ ready: true });
+        throw new TypeError("Failed to fetch");
+      }) as unknown as typeof fetch,
+    });
+    expect(await client.ready()).toBe(true);
+    const ac = new AbortController();
+    const iter = client.events("r1", undefined, ac.signal);
+    await expect(iter.next()).rejects.toMatchObject({ name: "ViperApiError", status: 0, code: "NETWORK" });
+  });
+
+  it("auto-resumes once via retry() as soon as Core becomes ready after a send/network failure", async () => {
+    vi.useFakeTimers();
+    let startCalls = 0;
+    let readyCalls = 0;
+    const completed: DurableEvent = { eventId: "e2", sequence: 1, runId: "r2", type: "run.completed", payload: { revision: 1 } };
+    const api = {
+      ready: vi.fn(async () => { readyCalls += 1; return readyCalls >= 2; }),
+      createConversation: vi.fn(async () => ({ conversationId: "c-auto", revision: 1, updatedAt: 1, messages: [] })),
+      startRun: vi.fn(async () => {
+        startCalls += 1;
+        if (startCalls <= 6) throw down();
+        return { runId: "r2", conversationId: "c-auto", status: "queued" as const, revision: 1 };
+      }),
+      titleConversation: vi.fn(async () => ({ conversationId: "c-auto", title: "t" })),
+      run: vi.fn(async () => ({ runId: "r2", conversationId: "c-auto", status: "completed", revision: 1 })),
+      conversation: vi.fn(async () => ({ conversationId: "c-auto", revision: 1, updatedAt: 1, messages: [] })),
+      async *events() { yield { cursor: "k1", event: completed }; },
+    } as unknown as ViperClient;
+
+    let n = 0;
+    const driver = new HttpChatDriver(api, { reconnectDelaysMs: [0], readyPollMs: 10, newId: () => `id${++n}`, streamDelayMs: 0 });
+    const sending = driver.send("Halo Core");
+    await vi.runAllTimersAsync();
+    await sending;
+
+    expect(readyCalls).toBeGreaterThanOrEqual(2);
+    expect(driver.getState().status).toBe("completed");
+    expect(driver.getState().connection).toBe("online");
+    expect(driver.getState().error).toBeNull();
+  });
+
+  it("stops waiting for Core readiness cleanly when the user clicks stop", async () => {
+    vi.useFakeTimers();
+    const api = {
+      ready: vi.fn(async () => false),
+      createConversation: vi.fn(async () => { throw down(); }),
+      startRun: vi.fn(),
+      titleConversation: vi.fn(),
+      run: vi.fn(),
+      conversation: vi.fn(),
+      events: vi.fn(),
+    } as unknown as ViperClient;
+    const driver = new HttpChatDriver(api, { reconnectDelaysMs: [0], readyPollMs: 500, newId: () => "id1", streamDelayMs: 0 });
+    const sending = driver.send("Halo");
+    await vi.advanceTimersByTimeAsync(35_000);
+    await sending;
+    expect(driver.getState().connection).toBe("reconnecting");
+    await driver.stop();
+    expect(driver.getState().connection).toBe("online");
   });
 });

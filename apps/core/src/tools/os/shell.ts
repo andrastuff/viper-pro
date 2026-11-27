@@ -3,6 +3,17 @@ import { spawnShell } from "./shell-runner.js";
 import { TOOL_TIMEOUT_DEFAULT_MS, TOOL_TIMEOUT_MAX_MS } from "../../config/limits.js";
 import type { ShellExecOptions, ShellExecResult } from "./types.js";
 import { shellHint } from "./shell-hints.js";
+import { findShellPitfall, type ShellPitfall } from "./shell-guard.js";
+
+function shellArgs(platform: string, command: string): string[] {
+  if (platform !== "win32") return ["-c", command];
+  return ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(powerShellScript(command), "utf16le").toString("base64")];
+}
+
+function pitfallResult(shell: string, command: string, pitfall: ShellPitfall): ShellExecResult {
+  return { shell, command, stdout: "", stderr: pitfall.stderr, suggestion: pitfall.suggestion,
+    exitCode: 2, durationMs: 0, timedOut: false, truncated: false };
+}
 
 export async function executeShell(command: string, options: ShellExecOptions = {}): Promise<ShellExecResult> {
   if (typeof command !== "string" || !command.trim() || Buffer.byteLength(command) > 32768) throw new Error("Invalid shell command");
@@ -11,8 +22,9 @@ export async function executeShell(command: string, options: ShellExecOptions = 
   if (options.signal?.aborted) return { command, stdout: "", stderr: "Execution cancelled before launch", exitCode: 130,
     durationMs: 0, timedOut: false, cancelled: true, truncated: false };
   const os = await detectOs();
-  if (os.platform !== "win32") return addHint(await spawnShell(os.defaultShell, ["-c", command], command, options));
-  return addHint(await spawnShell(os.defaultShell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(powerShellScript(command), "utf16le").toString("base64")], command, options));
+  const pitfall = findShellPitfall(os.platform, os.defaultShell, command);
+  if (pitfall) return pitfallResult(os.defaultShell, command, pitfall);
+  return addHint({ ...(await spawnShell(os.defaultShell, shellArgs(os.platform, command), command, options)), shell: os.defaultShell });
 }
 /**
  * Runs the command dot-sourced, i.e. in script scope (variables persist; no `& { }` child scope; no global Stop that

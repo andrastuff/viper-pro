@@ -12,8 +12,8 @@ export interface MemoryCandidate {
 }
 export interface MemoryHit extends Omit<MemoryCandidate, "body" | "embedding"> { readonly score: number; readonly snippet: string }
 
-interface FieldDoc { readonly counts: Map<string, number>; readonly length: number }
-interface IndexedDoc {
+export interface FieldDoc { readonly counts: Map<string, number>; readonly length: number }
+export interface IndexedDoc {
   readonly item: MemoryCandidate; readonly title: FieldDoc; readonly tags: FieldDoc;
   readonly body: FieldDoc; readonly vector: SparseVector;
 }
@@ -121,7 +121,7 @@ function hybridScore(bm25: number, semantic: number): number {
   return Math.round((bm25 + semantic * 2.0) * 100) / 100;
 }
 
-function buildDocs(candidates: readonly MemoryCandidate[]): IndexedDoc[] {
+export function buildDocs(candidates: readonly MemoryCandidate[]): IndexedDoc[] {
   return candidates.map(item => {
     const raw = splitWords(`${item.title} ${item.tags.join(" ")} ${item.body}`);
     return {
@@ -131,15 +131,14 @@ function buildDocs(candidates: readonly MemoryCandidate[]): IndexedDoc[] {
   });
 }
 
-export function rank(candidates: readonly MemoryCandidate[], query: string, limit: number, queryEmbedding?: readonly number[]): MemoryHit[] {
+export function rankIndexed(docs: readonly IndexedDoc[], query: string, limit: number, queryEmbedding?: readonly number[]): MemoryHit[] {
   const rawQuery = splitWords(query);
   const words = [...new Set(rawQuery.map(stem))];
   if (!words.length) {
-    return [...candidates].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit)
+    return [...docs].map(d => d.item).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit)
       .map(item => ({ id: item.id, project: item.project, kind: item.kind, title: item.title,
         tags: item.tags, updatedAt: item.updatedAt, ...provenance(item), score: 0, snippet: snippet(item.body, words) }));
   }
-  const docs = buildDocs(candidates);
   const qVec = buildSemanticVector(rawQuery, rawQuery.map(stem));
   const count = Math.max(1, docs.length);
   const avg = { title: docs.reduce((s, d) => s + d.title.length, 0) / count || 1,
@@ -155,6 +154,10 @@ export function rank(candidates: readonly MemoryCandidate[], query: string, limi
     id: item.id, project: item.project, kind: item.kind, title: item.title,
     tags: item.tags, updatedAt: item.updatedAt, ...provenance(item), score, snippet: snippet(item.body, words),
   }));
+}
+
+export function rank(candidates: readonly MemoryCandidate[], query: string, limit: number, queryEmbedding?: readonly number[]): MemoryHit[] {
+  return rankIndexed(buildDocs(candidates), query, limit, queryEmbedding);
 }
 
 function provenance(item: MemoryCandidate) {

@@ -39,11 +39,27 @@ export function ChatErrorBanner() {
 }
 
 function ReconnectingNotice() {
+  const { state, driver } = useChat();
   const { t } = useI18n();
+  const showStop = state.status === "failed";
   return (
     <Shell tone="warning" role="status">
-      <Loader2 aria-hidden className={cn("mt-0.5 size-4 shrink-0 animate-spin", TONES.warning.icon)} />
-      <Body title={t.error.reconnecting} message={t.error.reconnectingHint} />
+      <div className="flex w-full items-start gap-3">
+        <Loader2 aria-hidden className={cn("mt-0.5 size-4 shrink-0 animate-spin", TONES.warning.icon)} />
+        <div className="min-w-0 flex-1">
+          <Body title={t.error.reconnecting} message={t.error.reconnectingHint} />
+        </div>
+        {showStop ? (
+          <button
+            type="button"
+            onClick={() => void driver.stop()}
+            className="flex h-7 shrink-0 items-center gap-1 rounded-lg border border-border bg-background px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <StopCircle aria-hidden className="size-3.5" />
+            <span>Hentikan</span>
+          </button>
+        ) : null}
+      </div>
     </Shell>
   );
 }

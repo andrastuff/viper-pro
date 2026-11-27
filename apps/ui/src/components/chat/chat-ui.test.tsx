@@ -13,7 +13,9 @@ import { ChatErrorBanner } from "./ChatErrorBanner";
 import { ContextWindowBadge } from "./ContextWindowBadge";
 import { Composer, fillComposer } from "./Composer";
 import { HistoryList } from "./HistoryList";
+import { MessageItem } from "./MessageItem";
 import { SettingsDialog } from "./SettingsDialog";
+import { extractUserAttachments } from "@/lib/chat/attachment-display";
 import { groupConversations } from "./use-conversations";
 
 class FakeDriver extends ChatStore implements ChatDriver {
@@ -93,9 +95,13 @@ describe("Composer", () => {
     mount(driver, <Composer />);
     const fileInput = screen.getByLabelText("Pilih file media") as HTMLInputElement;
 
-    const badFile = new File(["hello"], "notes.txt", { type: "text/plain" });
-    fireEvent.change(fileInput, { target: { files: [badFile] } });
+    const emptyFile = new File([], "empty.txt", { type: "text/plain" });
+    fireEvent.change(fileInput, { target: { files: [emptyFile] } });
     expect(await screen.findByRole("alert")).toBeTruthy();
+
+    const docFile = new File(["hello"], "notes.txt", { type: "text/plain" });
+    fireEvent.change(fileInput, { target: { files: [docFile] } });
+    expect(await screen.findByText("notes.txt")).toBeTruthy();
 
     const imageFile = new File(["pngbytes"], "photo.png", { type: "image/png" });
     fireEvent.change(fileInput, { target: { files: [imageFile] } });
@@ -298,6 +304,45 @@ describe("Error banner and approval", () => {
     fireEvent.click(switchBtn);
     await waitFor(() => expect(switchSpy).toHaveBeenCalledWith("api_key"));
     await waitFor(() => expect(driver.retry).toHaveBeenCalledTimes(1));
+  });
+
+  it("hides workspace attachment note text from user bubble, restores thumbnail from path, and opens Lightbox on click", () => {
+    const raw = "masih error\n\n[File lampiran tersimpan di workspace: input/image_1795716216009.png]";
+    const parsed = extractUserAttachments(raw);
+    expect(parsed.cleanText).toBe("masih error");
+    expect(parsed.attachments).toHaveLength(1);
+    expect(parsed.attachments[0]!.previewUrl).toBe("/api/attachment?path=input%2Fimage_1795716216009.png");
+
+    const driver = new FakeDriver();
+    mount(driver, <MessageItem message={{ id: "m-img", role: "user", text: raw, streaming: false, tools: [], createdAt: 1 }} />);
+
+    expect(screen.getByText("masih error")).toBeTruthy();
+    expect(screen.queryByText(/File lampiran tersimpan di workspace/i)).toBeNull();
+
+    const thumbBtn = screen.getByRole("button", { name: "Lihat gambar image_1795716216009.png" });
+    const img = thumbBtn.querySelector("img");
+    expect(img?.getAttribute("src")).toBe("/api/attachment?path=input%2Fimage_1795716216009.png");
+
+    fireEvent.click(thumbBtn);
+    expect(screen.getByRole("dialog", { name: "Preview image_1795716216009.png" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Perbesar" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Tutup preview" }));
+    expect(screen.queryByRole("dialog", { name: "Preview image_1795716216009.png" })).toBeNull();
+  });
+
+  it("extracts attached document notes and renders a downloadable document chip", () => {
+    const raw = "tolong ringkas\n\n[Dokumen terlampir dan tersimpan di workspace: input/laporan_123.pdf (4.2 MB). Gunakan tools seperti os_file_read, python_execute, atau skill_execute untuk membaca atau menganalisis isinya.]";
+    const parsed = extractUserAttachments(raw);
+    expect(parsed.cleanText).toBe("tolong ringkas");
+    expect(parsed.attachments).toHaveLength(1);
+    expect(parsed.attachments[0]!.isDocument).toBe(true);
+
+    const driver = new FakeDriver();
+    mount(driver, <MessageItem message={{ id: "m-doc", role: "user", text: raw, streaming: false, tools: [], createdAt: 2 }} />);
+    expect(screen.getByText("tolong ringkas")).toBeTruthy();
+    const link = screen.getByRole("link", { name: "laporan_123.pdf" });
+    expect(link.getAttribute("href")).toBe("/api/attachment?path=input%2Flaporan_123.pdf");
   });
 });
 

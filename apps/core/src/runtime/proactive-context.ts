@@ -2,12 +2,15 @@ import type { TrustedScope } from "viper-engine";
 import { pitfallCandidates, reliability, type LedgerRow } from "../learning/candidates.js";
 import type { ProjectMemoryStore } from "../memory/store.js";
 import type { ProcedureBank } from "../procedures/bank.js";
+import { searchRelevantSkills } from "../skills/search.js";
+import type { SkillSummary } from "../skills/types.js";
 import type { ProgressStore } from "../workspace/progress.js";
 
 export interface ProactiveSources {
   readonly progress?: Pick<ProgressStore, "recent">;
   readonly memory?: Pick<ProjectMemoryStore, "search" | "save">;
   readonly procedures?: Pick<ProcedureBank, "search">;
+  readonly listSkills?: () => Promise<readonly SkillSummary[]>;
   readonly readLedger?: (days: number) => Promise<LedgerRow[]>;
 }
 
@@ -55,6 +58,12 @@ async function procedureLines(procedures: NonNullable<ProactiveSources["procedur
     .map(item => `- [prosedur] ${clip(item.title, 70)} (kapan: ${clip(item.when, 70)})`);
 }
 
+async function skillLines(listSkills: NonNullable<ProactiveSources["listSkills"]>, query: string): Promise<string[]> {
+  const skills = await listSkills();
+  return searchRelevantSkills(skills, query, 2)
+    .map(skill => `- [skill] ${skill.name}: ${clip(skill.description, 100)} (pakai skill_read("${skill.name}") bila relevan)`);
+}
+
 async function ledgerLines(readLedger: NonNullable<ProactiveSources["readLedger"]>): Promise<string[]> {
   const rows = await readLedger(14);
   const lines: string[] = [];
@@ -82,13 +91,14 @@ export async function buildProactiveContext(
 ): Promise<string | undefined> {
   const query = extractPromptQuery(history);
   if (!query) return undefined;
-  const [tasks, memories, procs, ledger] = await Promise.all([
+  const [tasks, memories, procs, skills, ledger] = await Promise.all([
     sources.progress ? settled(taskLines(sources.progress)) : Promise.resolve([]),
     sources.memory ? settled(memoryLines(sources.memory, query)) : Promise.resolve([]),
     sources.procedures ? settled(procedureLines(sources.procedures, scope, query)) : Promise.resolve([]),
+    sources.listSkills ? settled(skillLines(sources.listSkills, query)) : Promise.resolve([]),
     sources.readLedger ? settled(ledgerLines(sources.readLedger)) : Promise.resolve([]),
   ]);
-  const lines = [...tasks, ...memories, ...procs, ...ledger];
+  const lines = [...tasks, ...memories, ...procs, ...skills, ...ledger];
   if (!lines.length) return undefined;
   const header = "KONTEKS PROAKTIF (catatan workspace — verifikasi ulang sebelum bertindak):";
   const body = `${header}\n${lines.join("\n")}`;

@@ -8,6 +8,16 @@ import { KEEP_RECENT_TOOL_MESSAGES, PRUNE_BATCH, applySmartContext } from "../sr
 import { wrapSmartModel } from "../src/runtime/smart-gateway.js";
 import { DirtyFileTracker } from "../src/tools/os/dirty-files.js";
 import { resolveTargetedChecks, targetedProjectCheck } from "../src/tools/os/targeted-check.js";
+import { parseAppConfig } from "../src/config/env.js";
+import { LOCAL_EVALUATOR_DIGEST, localWorktreeEvaluator } from "../src/evolution/local-evaluator.js";
+import { selectEvolutionEvaluator } from "../src/evolution/evaluation.js";
+import { gitCommand } from "../src/tools/os/git.js";
+import { SecretBox } from "../src/auth/crypto.js";
+import { AntigravitySignatureStore } from "../src/models/antigravity/signatures.js";
+import { toAntigravityRequest } from "../src/models/antigravity/request.js";
+import { sanitizeSchema } from "../src/models/antigravity/schema.js";
+import { grepFiles } from "../src/tools/os/files/grep.js";
+import { ProjectMemoryStore } from "../src/memory/store.js";
 
 const scope = { actorId: "a1", appId: "viper-pro" };
 
@@ -247,4 +257,207 @@ test("audit regressions: MCP json blocks prune properly, text exitCode snippets 
   assert.equal(analysis.recoveredPitfalls.length, 0);
   const prunedT0 = messages.find(m => m.id === "t0");
   assert.match(prunedT0.content[0].text, /Superseded: file src\/test\.ts telah diubah/);
+});
+
+test("proactive skill injection surfaces closely matching skills and suppresses weak noise", async () => {
+  const skills = [
+    { name: "media-downloader", description: "Download TikTok, YouTube, Instagram video and audio with yt-dlp and ffmpeg", runtimes: ["shell"], tags: ["video", "tiktok"] },
+    { name: "excel-pivot", description: "Analyze Excel spreadsheets and pivot tables", runtimes: ["python"], tags: ["xlsx"] },
+  ];
+  const matched = await buildProactiveContext({
+    listSkills: async () => skills,
+  }, scope, [userMsg("u1", "tolong download video tiktok pakai yt-dlp")]);
+  assert.ok(matched);
+  assert.match(matched, /\[skill\] media-downloader/);
+  assert.doesNotMatch(matched, /excel-pivot/);
+
+  // Even 1 shared keyword on a tiny 2-skill catalog must still meet threshold without dropping valid matches
+  const shortMatch = await buildProactiveContext({
+    listSkills: async () => skills,
+  }, scope, [userMsg("u1b", "buat video")]);
+  assert.ok(shortMatch);
+  assert.match(shortMatch, /\[skill\] media-downloader/);
+
+  const noisy = await buildProactiveContext({
+    listSkills: async () => skills,
+  }, scope, [userMsg("u2", "ceritakan sejarah kopi nusantara secara singkat")]);
+  assert.equal(noisy, undefined);
+});
+
+test("local worktree evolution evaluator verifies syntax/typecheck/tests without Docker and blocks restricted paths", async () => {
+  const env = { VIPER_CURSOR_SECRET: "ab".repeat(32) };
+  const nonDockerCfg = parseAppConfig(env);
+  const selected = selectEvolutionEvaluator(nonDockerCfg, false);
+  assert.equal(selected.harnessDigest, LOCAL_EVALUATOR_DIGEST);
+
+  const dockerReqCfg = parseAppConfig({ ...env, VIPER_SANDBOX_MODE: "docker-required" });
+  const dockerSelected = selectEvolutionEvaluator(dockerReqCfg, false);
+  assert.notEqual(dockerSelected.harnessDigest, LOCAL_EVALUATOR_DIGEST);
+
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "viper-local-eval-"));
+  const sourcePkg = path.join(root, "source", "apps", "core");
+  const candidate = path.join(root, "worktree");
+  try {
+    await fs.mkdir(sourcePkg, { recursive: true });
+    await fs.symlink(path.resolve("node_modules"), path.join(sourcePkg, "node_modules"), "junction");
+
+    await fs.mkdir(path.join(candidate, "apps", "core", "src"), { recursive: true });
+    await fs.mkdir(path.join(candidate, "apps", "core", "tests"), { recursive: true });
+    await fs.writeFile(path.join(candidate, "apps", "core", "tsconfig.json"), JSON.stringify({
+      compilerOptions: { target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", strict: true, noEmit: true },
+      include: ["src/**/*.ts"],
+    }));
+    await fs.writeFile(path.join(candidate, "apps", "core", "src", "calc.ts"), "export function twice(n: number) { return n * 2; }\n");
+    await fs.writeFile(path.join(candidate, "apps", "core", "tests", "calc.test.mjs"),
+      "import test from 'node:test'; import assert from 'node:assert/strict'; import { twice } from '../src/calc.ts'; test('twice', () => assert.equal(twice(3), 6));\n");
+
+    await gitCommand(candidate, ["init"]);
+    await gitCommand(candidate, ["config", "user.email", "test@viper.local"]);
+    await gitCommand(candidate, ["config", "user.name", "Test"]);
+    await gitCommand(candidate, ["add", "."]);
+    await gitCommand(candidate, ["commit", "-m", "base"]);
+
+    // Modify calc.ts cleanly in worktree (no node_modules inside worktree)
+    await fs.writeFile(path.join(candidate, "apps", "core", "src", "calc.ts"), "export function twice(n: number) { return n + n; }\n");
+    const evaluate = localWorktreeEvaluator(path.join(root, "source"));
+    const okEval = await evaluate(candidate, undefined, { goal: "use addition", acceptance: ["passes tsc and test"] });
+    assert.equal(okEval.passed, true);
+    assert.equal(okEval.harnessDigest, LOCAL_EVALUATOR_DIGEST);
+    await assert.rejects(fs.lstat(path.join(candidate, "apps", "core", "node_modules")));
+
+    // Restricted path (.env) must fail closed even when committed on candidate branch
+    await fs.writeFile(path.join(candidate, ".env"), "VIPER_TEST=1\n");
+    await gitCommand(candidate, ["add", ".env"]);
+    await gitCommand(candidate, ["commit", "-m", "sneaky env edit"]);
+    const blockedEval = await evaluate(candidate);
+    assert.equal(blockedEval.passed, false);
+    assert.ok(blockedEval.report.checks.some(c => !c.passed && /safety-boundary/.test(c.name)));
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("audit-2: failed old shell errors stay intact past age-decay while successful old grep compacts", () => {
+  const msgs = [
+    sysMsg("s0", "STATIC"),
+    sysMsg("s1", "DYNAMIC"),
+    userMsg("u1", "debug build"),
+    callMsg("a0", [{ id: "c0", name: "os_shell_exec", arguments: { command: "npm run build" } }]),
+    toolMsg("t0", "c0", JSON.stringify({ exitCode: 1, stderr: "CRITICAL_TS_ERROR_" + "z".repeat(600) }), "error"),
+  ];
+  for (let i = 1; i <= KEEP_RECENT_TOOL_MESSAGES + PRUNE_BATCH; i++) {
+    msgs.push(callMsg(`ag${i}`, [{ id: `cg${i}`, name: "os_grep", arguments: { pattern: `p${i}` } }]));
+    msgs.push(toolMsg(`tg${i}`, `cg${i}`, `hit ${i} ` + "k".repeat(600)));
+  }
+  const { messages } = applySmartContext(msgs);
+  const failedOld = messages.find(m => m.id === "t0");
+  assert.match(failedOld.content[0].text, /CRITICAL_TS_ERROR_/);
+  const okOldGrep = messages.find(m => m.id === "tg1");
+  assert.match(okOldGrep.content[0].text, /Ringkas langkah lama/);
+});
+
+test("antigravity batches signature DB loads, caches replays, and memoizes sanitized tool schemas", async () => {
+  const rows = new Map();
+  let selectCount = 0;
+  const pool = {
+    query: async (sql, params = []) => {
+      if (sql.startsWith("INSERT")) { rows.set(params[0], params[1]); return { rows: [] }; }
+      if (sql.startsWith("DELETE")) { rows.delete(params[0]); return { rows: [] }; }
+      selectCount += 1;
+      if (sql.includes("WHERE key IN")) {
+        return { rows: params.filter(k => rows.has(k)).map(k => ({ key: k, value: rows.get(k) })) };
+      }
+      return { rows: rows.has(params[0]) ? [{ value: rows.get(params[0]) }] : [] };
+    },
+  };
+  const store = new AntigravitySignatureStore(pool, new SecretBox("test-box"));
+  await store.save(scope, "conv-1", "c1", JSON.stringify({ signature: "sig1", providerId: "p1" }));
+  await store.save(scope, "conv-1", "c2", JSON.stringify({ signature: "sig2", providerId: "p2" }));
+
+  // Fresh store instance simulating cold cache across restart -> 4 calls + 4 results must take only 1 IN(...) query
+  const coldStore = new AntigravitySignatureStore(pool, new SecretBox("test-box"));
+  selectCount = 0;
+  const schema = { type: "object", additionalProperties: false, properties: { x: { type: "string" } } };
+  const req = {
+    scope, conversationId: "conv-1", maxOutputTokens: 64,
+    tools: [{ name: "toolA", description: "desc", inputSchema: schema }],
+    messages: [
+      { role: "assistant", content: [], toolCalls: [
+        { id: "c1", name: "t1", arguments: {} },
+        { id: "c2", name: "t2", arguments: {} },
+      ] },
+      { role: "tool", toolCallId: "c1", outcome: "success", content: [{ type: "text", text: "r1" }] },
+      { role: "tool", toolCallId: "c2", outcome: "success", content: [{ type: "text", text: "r2" }] },
+    ],
+  };
+  const first = await toAntigravityRequest(req, coldStore);
+  assert.equal(selectCount, 1);
+  assert.equal(first.contents[0].parts[0].thoughtSignature, "sig1");
+  // Replay on cached store uses 0 DB queries and returns cached sanitized schema object
+  await toAntigravityRequest(req, coldStore);
+  assert.equal(selectCount, 1);
+  assert.equal(sanitizeSchema(schema), sanitizeSchema(schema));
+});
+
+test("os_grep skips .viper worktree/tmp artifacts and binary files while finding source matches", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "viper-grep-opt-"));
+  try {
+    await fs.mkdir(path.join(root, ".viper", "worktrees", "w1"), { recursive: true });
+    await fs.mkdir(path.join(root, ".viper-cache"), { recursive: true });
+    await fs.mkdir(path.join(root, "src"), { recursive: true });
+    await fs.writeFile(path.join(root, ".viper", "worktrees", "w1", "stale.ts"), "FIND_ME_TARGET\n");
+    await fs.writeFile(path.join(root, ".viper-cache", "cached.ts"), "FIND_ME_TARGET\n");
+    await fs.writeFile(path.join(root, "src", "photo.png"), "FIND_ME_TARGET\n");
+    await fs.writeFile(path.join(root, "src", "real.ts"), "export const x = 'FIND_ME_TARGET';\n");
+
+    const lit = await grepFiles({ path: root, pattern: "FIND_ME_TARGET" });
+    assert.equal(lit.totalMatches, 1);
+    assert.match(lit.matches[0].file, /real\.ts$/);
+
+    const reg = await grepFiles({ path: root, pattern: "FIND_ME_[A-Z]+", isRegex: true });
+    assert.equal(reg.totalMatches, 1);
+    assert.match(reg.matches[0].file, /real\.ts$/);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("ProjectMemoryStore caches workspace search index across queries and invalidates on write/edit/forget", async () => {
+  const records = new Map();
+  let fullScanCalls = 0;
+  const fakePool = {
+    dialect: "sqlite",
+    transaction: async (fn) => fn(fakePool),
+    query: async (sql, params = []) => {
+      if (sql.includes("INSERT INTO viper_pro.project_memory")) {
+        records.set(params[0], {
+          id: params[0], workspace_id: params[1], project_id: params[2], title_key: params[3],
+          kind: params[4], title: params[5], body: params[6], tags: params[7],
+          created_by: params[8], updated_by: params[8], created_at: params[9], updated_at: params[9], expires_at: params[10], revision: 1,
+        });
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.includes("max(revision)")) {
+        const list = [...records.values()];
+        return { rows: [{ n: list.length, max_rev: list[0]?.revision ?? 0, latest: list[0]?.updated_at ?? "", min_exp: null }] };
+      }
+      if (sql.includes("SELECT count(*)")) return { rows: [{ n: records.size }] };
+      if (sql.includes("SELECT id,revision,expires_at")) return { rows: [] };
+      if (sql.startsWith("DELETE FROM viper_pro.project_memory")) {
+        const ok = records.delete(params[1]);
+        return { rows: [], rowCount: ok ? 1 : 0 };
+      }
+      fullScanCalls += 1;
+      return { rows: [...records.values()] };
+    },
+  };
+  const mem = new ProjectMemoryStore(fakePool, "ws-cache-1");
+  const saved = await mem.save(scope, { project: "core", kind: "fact", title: "Cache works", body: "Indexed once per change", tags: ["perf"] });
+  assert.equal((await mem.search("Indexed", {})).total, 1);
+  assert.equal((await mem.search("Cache", {})).total, 1);
+  assert.equal(fullScanCalls, 1); // 2 searches = only 1 full table scan + buildDocs!
+
+  await mem.forget(saved.id, saved.revision);
+  assert.equal((await mem.search("Indexed", {})).total, 0);
+  assert.equal(fullScanCalls, 2); // invalidated cleanly after forget!
 });

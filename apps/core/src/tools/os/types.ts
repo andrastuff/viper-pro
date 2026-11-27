@@ -24,6 +24,7 @@ export interface ShellExecOptions {
 }
 
 export interface ShellExecResult {
+  readonly shell?: string | undefined;
   readonly suggestion?: string | undefined;
   readonly cancelled?: boolean;
   readonly truncated?: boolean;

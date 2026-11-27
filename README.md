@@ -206,6 +206,20 @@ from `.env` (`VIPER_SECRET_KEY`, or `VIPER_CURSOR_SECRET` when a separate key is
 restoring it into a separate directory before replacing production data. Back up workspace files separately when
 they need to be restored alongside chat and account records.
 
+### Antigravity model integration (experimental)
+
+Sign in to the Antigravity IDE on the same machine and OS account that runs Viper. In Viper, sign in as the owner
+from that machine, open **Settings → Plugins → Antigravity · Google AI**, and choose **Connect**. Available models
+appear in the model settings and chat picker. Viper Engine runs its own tools and approval policy; Antigravity is used
+as a model provider. The imported credential is encrypted and scoped to the Viper account, not shared with other users.
+Disconnect from the same plugin to remove it.
+
+This uses an undocumented Google service, is not an official Google AI Pro API, and may stop working or result in account
+restrictions. It currently supports text and tool calling without streaming; media and structured output are unavailable.
+Tool history from a different provider may require a new conversation. Windows detection is automatic for known installs;
+on macOS/Linux set `VIPER_ANTIGRAVITY_BINARY` to the installed executable if it is not detected. Executable client
+versions outside the verified fingerprints are rejected. This integration has not been validated on macOS or Linux.
+
 ### Working on this repo
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, CI, and the documentation policy.

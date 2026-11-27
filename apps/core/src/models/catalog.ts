@@ -51,6 +51,7 @@ const DEFAULT_MODELS: Record<Exclude<Provider, "ollama">, readonly ModelInfo[]> 
     { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite", badge: "Recommended", description: "Sangat stabil, cepat, dan hemat kuota" },
     { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite", badge: "Fast", description: "Latensi rendah dan keandalan tinggi" },
   ],
+  antigravity: [],
   openai: [
     { id: "gpt-4o", name: "GPT-4o", badge: "Flagship", description: "Model serbaguna untuk teks dan penalaran" },
     { id: "gpt-4o-mini", name: "GPT-4o Mini", badge: "Lightweight", description: "Cepat dan hemat biaya untuk tugas standar" },
@@ -83,6 +84,8 @@ function staticProviders(
       ...(!keys.gemini ? { disabledReason: "GEMINI_API_KEY belum dikonfigurasi di .env" } : {}),
       models: STANDARD_MODELS.gemini,
     },
+    { id: "antigravity", name: "Antigravity · Google AI Pro", enabled: false, customModel: true,
+      requiresApiKey: false, disabledReason: "Hubungkan akun Antigravity terlebih dahulu", models: [] },
     {
       id: "openai", name: "OpenAI", enabled: keys.openai, customModel: false,
       ...(!keys.openai ? { disabledReason: "OPENAI_API_KEY belum dikonfigurasi di .env" } : {}),

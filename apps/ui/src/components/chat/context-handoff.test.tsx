@@ -6,12 +6,14 @@ import {
   buildHandoffSummary,
   clearPendingHandoff,
   setPendingHandoff,
+  splitHandoffMessage,
 } from "@/lib/chat/context-handoff";
 import { EMPTY_CHAT, type ChatDriver, type ChatMessage, type ChatState, type ConversationSummary, type SendOptions } from "@/lib/chat/types";
 import { updatePrefs } from "@/lib/prefs";
 import { Composer } from "./Composer";
 import { ContextReminderBanner } from "./ContextReminderBanner";
 import { ContextWindowBadge } from "./ContextWindowBadge";
+import { MessageItem } from "./MessageItem";
 
 class FakeDriver extends ChatStore implements ChatDriver {
   renameConversation = vi.fn(async () => undefined);
@@ -71,6 +73,20 @@ describe("buildHandoffSummary", () => {
     expect(summary).not.toContain("supersecret_token_value");
     expect(summary).toContain("os_file_read(apps/core/src/auth.ts)");
     expect(summary.length).toBeLessThanOrEqual(3200);
+  });
+
+  it("drops nested [KONTEKS LANJUTAN] wrappers and stale initial topic on topic shifts", () => {
+    const msgs: ChatMessage[] = [
+      makeMsg("1", "user", "[KONTEKS LANJUTAN]\nSesi sebelumnya: conv-old\n[/KONTEKS LANJUTAN]\nTopik awal video"),
+      makeMsg("2", "assistant", "Ok video"),
+      makeMsg("3", "user", "Perbaiki tombol UI"),
+      makeMsg("4", "user", "Cek auth bridge"),
+      makeMsg("5", "user", "Tambah unit test"),
+    ];
+    const summary = buildHandoffSummary({ conversationId: "conv-mid", messages: msgs });
+    expect(summary).not.toContain("[KONTEKS LANJUTAN]");
+    expect(summary).not.toContain("Topik awal video");
+    expect(summary).toContain("Tambah unit test");
   });
 });
 
@@ -143,5 +159,28 @@ describe("Composer with ComposerHandoffChip", () => {
     expect(driver.sent[0]!.text).toContain("[KONTEKS LANJUTAN]\nTopik final: Lanjutkan OAuth fix.\n[/KONTEKS LANJUTAN]");
     expect(driver.sent[0]!.text).toContain("Sekarang buat unit test-nya");
     expect(screen.queryByText(/Konteks sesi sebelumnya siap dibawa/i)).toBeNull();
+  });
+});
+
+describe("UserMessage handoff presentation", () => {
+  it("parses and collapses carried handoff context behind a toggle while keeping the user bubble clean", () => {
+    const raw = "[KONTEKS LANJUTAN]\nSesi sebelumnya: conv-42 (12 pesan; conversation_read tersedia jika perlu detail penuh).\nFile / tool aktif: Composer.tsx\n[/KONTEKS LANJUTAN]\n\nLanjutkan perbaikan UI.";
+    expect(splitHandoffMessage(raw)).toEqual({
+      handoff: "Sesi sebelumnya: conv-42 (12 pesan; conversation_read tersedia jika perlu detail penuh).\nFile / tool aktif: Composer.tsx",
+      body: "Lanjutkan perbaikan UI.",
+    });
+
+    const driver = new FakeDriver();
+    mount(driver, <MessageItem message={makeMsg("u1", "user", raw)} />);
+
+    expect(screen.getByText("Lanjutkan perbaikan UI.")).toBeTruthy();
+    expect(screen.getByText("Konteks sesi sebelumnya (12 pesan)")).toBeTruthy();
+    expect(screen.queryByText(/Sesi sebelumnya: conv-42/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Lihat/i }));
+    expect(screen.getByText(/Sesi sebelumnya: conv-42/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Tutup/i }));
+    expect(screen.queryByText(/Sesi sebelumnya: conv-42/)).toBeNull();
   });
 });

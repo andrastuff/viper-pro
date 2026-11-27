@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, Gauge, Sparkles, Zap } from "lucide-react";
+import { Gauge, Sparkles, Zap } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { updatePrefs, usePrefs, type Effort } from "@/lib/prefs";
 import { useModelConfig } from "@/lib/chat/use-model-config";
@@ -33,9 +33,7 @@ export function EffortPicker({ disabled }: { readonly disabled?: boolean }) {
           {...aria}
           className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&_svg]:size-4"
         >
-          {ICONS[effort]}
           <span>{t.effort[effort].title}</span>
-          <ChevronDown className="!size-3.5" />
         </button>
       )}
       className="w-64"

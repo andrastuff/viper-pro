@@ -17,6 +17,7 @@ import { registerPersistentAgentRoutes } from "../multi-agent/routes.js";
 import { ScheduleStore, type DeliveryPayload } from "../multi-agent/schedules.js";
 import { registerPersistentScheduleRoutes } from "../multi-agent/schedule-routes.js";
 import type { ProPool } from "./database.js";
+import { createProConversationTitler } from "./conversation-title.js";
 import type { createAntigravityService } from "../models/antigravity/service.js";
 import type { ChatGptService } from "../models/chatgpt/service.js";
 
@@ -154,7 +155,12 @@ export async function startProEngineHost(pool: ProPool, options: ProEngineHostOp
   const engine = resolve ? { ...configured, resolveRunModel: agentRunModel(pool, queuedResolver(pool, resolve),
     () => options.modelManager.getCatalog().providers) } : configured;
   const worker = createEngineWorker(pool, engine, { ...options.worker, schemaCheck: false });
-  const app = createEngineHttpServer(pool, { ...options.http, queuedModel: preferences.current });
+  const titleConversation = options.http.titleConversation ?? createProConversationTitler({
+    defaultModel: options.engine.model,
+    ...(resolve ? { resolveRunModel: resolve } : {}),
+    currentSelection: preferences.current,
+  });
+  const app = createEngineHttpServer(pool, { ...options.http, queuedModel: preferences.current, titleConversation });
   let draining = false;
   let workerFailed = false;
 

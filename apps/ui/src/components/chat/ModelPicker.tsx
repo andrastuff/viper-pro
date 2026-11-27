@@ -65,11 +65,21 @@ function PickerTrigger({ disabled, open, onToggle, name, provider, reset }: {
   </button>;
 }
 
+function formatFallbackModelName(id: string): string {
+  return id
+    .replace(/(\d+)-(\d+)$/, "$1.$2")
+    .split("-")
+    .filter(Boolean)
+    .map((part) => (part.toLowerCase() === "gpt" ? "GPT" : part.charAt(0).toUpperCase() + part.slice(1)))
+    .join(" ");
+}
+
 function selectedModel(catalog: ReturnType<typeof useModelConfig>["catalog"]) {
   const provider = catalog.providers.find((p) => p.id === catalog.current.provider);
   const model = provider?.models.find((m) => m.id === catalog.current.model);
   return { limit: model?.rateLimit ?? provider?.rateLimit, quota: model?.quota ?? provider?.quota,
-    name: model?.name ?? catalog.current.model, providerName: providerLabel(provider, catalog.current.provider) };
+    name: model?.name ?? formatFallbackModelName(catalog.current.model),
+    providerName: providerLabel(provider, catalog.current.provider) };
 }
 
 function useSelectedModel(catalog: ReturnType<typeof useModelConfig>["catalog"], open: boolean) {

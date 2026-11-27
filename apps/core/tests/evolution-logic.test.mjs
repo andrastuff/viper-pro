@@ -89,8 +89,10 @@ test("smart working memory supersedes edited/re-read files, prunes old noisy out
     msgs.push(callMsg(`ag${i}`, [{ id: `cg${i}`, name: "os_grep", arguments: { pattern: `p${i}` } }]));
     msgs.push(toolMsg(`tg${i}`, `cg${i}`, `match line ${i}\n` + "y".repeat(600)));
   }
-  const total = 2 + greps; // 16 steps -> boundary = floor((16 - 6) / 8) * 8 = 8
-  assert.equal(total, 16);
+  const total = 2 + greps;
+  const boundary = Math.floor(Math.max(0, total - KEEP_RECENT_TOOL_MESSAGES) / PRUNE_BATCH) * PRUNE_BATCH;
+  const lastPrunedGrep = boundary - 3; // steps 1..2 are read + edit, so grep i is step 3 + i
+  assert.ok(lastPrunedGrep >= 0);
 
   const { messages, analysis } = applySmartContext(msgs);
   assert.equal(messages[0], staticSys); // system #0 stays untouched (cacheable)
@@ -99,8 +101,8 @@ test("smart working memory supersedes edited/re-read files, prunes old noisy out
   assert.match(toolT1.content[0].text, /Superseded: file src\/foo\.ts telah diubah/);
 
   assert.match(messages.find(m => m.id === "tg0").content[0].text, /Ringkas langkah lama/);
-  assert.match(messages.find(m => m.id === "tg5").content[0].text, /Ringkas langkah lama/, "last step inside the frozen boundary (step 8)");
-  assert.ok(messages.find(m => m.id === "tg6").content[0].text.length > 550, "first step after the boundary stays intact");
+  assert.match(messages.find(m => m.id === `tg${lastPrunedGrep}`).content[0].text, /Ringkas langkah lama/, "last step inside the frozen boundary");
+  assert.ok(messages.find(m => m.id === `tg${lastPrunedGrep + 1}`).content[0].text.length > 550, "first step after the boundary stays intact");
   assert.ok(messages.find(m => m.id === `tg${greps - 1}`).content[0].text.length > 550);
 
   assert.deepEqual(analysis.dirtyFiles, ["src/foo.ts"]);

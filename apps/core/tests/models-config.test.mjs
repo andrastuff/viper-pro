@@ -73,11 +73,15 @@ test("resolveModelContextWindow and resolveModelContextBudget adapt dynamically 
   assert.equal(resolveModelContextWindow("qwen", "deepseek-v4.1-flash"), 131_072);
   assert.equal(resolveModelContextWindow("gemini", "gemini-nano-banana-2.1"), 65_536);
 
-  const geminiBudget = resolveModelContextBudget("gemini", "gemini-4-hydrogen");
-  assert.equal(geminiBudget.windowTokens, 1_000_000);
-  assert.equal(geminiBudget.recentTurns, 6);
+  const geminiDefaultBudget = resolveModelContextBudget("gemini", "gemini-4-hydrogen", {});
+  assert.equal(geminiDefaultBudget.windowTokens, 65_536);
+  assert.equal(geminiDefaultBudget.recentTurns, 4);
 
-  const qwenMaxBudget = resolveModelContextBudget("qwen", "qwen-max");
+  const geminiFullBudget = resolveModelContextBudget("gemini", "gemini-4-hydrogen", { VIPER_CONTEXT_TARGET_TOKENS: "off" });
+  assert.equal(geminiFullBudget.windowTokens, 1_000_000);
+  assert.equal(geminiFullBudget.recentTurns, 6);
+
+  const qwenMaxBudget = resolveModelContextBudget("qwen", "qwen-max", {});
   assert.equal(qwenMaxBudget.windowTokens, 65_536);
   assert.equal(qwenMaxBudget.recentTurns, 4);
 });

@@ -36,14 +36,18 @@ export function resolveModelContextWindow(provider: string, model: string): numb
   return normalized === "chatgpt" ? 200_000 : DEFAULT_WINDOW;
 }
 
+export const DEFAULT_CONTEXT_TARGET_TOKENS = 65_536;
+
 /**
- * VIPER_CONTEXT_TARGET_TOKENS (optional, min 32768): the engine only compacts history once the request exceeds the window,
- * so with a 200k-1M window every step resends all earlier tool output. A smaller target makes it compact earlier and
- * caps the per-step input cost. Unset or invalid = the model's real window (previous behaviour).
+ * VIPER_CONTEXT_TARGET_TOKENS (optional, min 32768, or "off"/"full"): the engine only compacts history once the request
+ * exceeds the window, so with a 200k-1M window every step resends all earlier turns. Defaulting to 65536 keeps per-step
+ * input bounded while preserving recent turns and summaries; setting VIPER_CONTEXT_TARGET_TOKENS in env overrides it.
  */
 function contextTarget(env: NodeJS.ProcessEnv): number | undefined {
-  const value = Number(env.VIPER_CONTEXT_TARGET_TOKENS);
-  return Number.isSafeInteger(value) && value >= 32_768 ? value : undefined;
+  const raw = env.VIPER_CONTEXT_TARGET_TOKENS?.trim().toLowerCase();
+  if (raw === "off" || raw === "none" || raw === "full") return undefined;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value >= 32_768 ? value : DEFAULT_CONTEXT_TARGET_TOKENS;
 }
 
 export function resolveModelContextBudget(provider: string, model: string, env: NodeJS.ProcessEnv = process.env): ContextBudget {

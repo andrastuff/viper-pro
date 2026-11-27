@@ -77,3 +77,14 @@ it("displays healthy quota percentage and reset window when provider quota is av
   fireEvent.click(screen.getByRole("button", { expanded: false }));
   expect(screen.getAllByText(/Kuota 80%/).length).toBeGreaterThanOrEqual(2);
 });
+
+it("formats fallback model id cleanly when catalog providers are still empty", () => {
+  mockCatalog = {
+    current: { provider: "anthropic", model: "claude-opus-5-5", effort: "medium" },
+    providers: [],
+    efforts: [],
+  };
+
+  render(<ModelPicker />);
+  expect(screen.getByRole("button").textContent).toBe("Claude Opus 5.5");
+});

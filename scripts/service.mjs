@@ -11,9 +11,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { ROOT, paint, readEnv } from "./lib/launch.mjs";
 import { databaseDriver, migrateDatabase, requireDatabaseDriver } from "./lib/database-config.mjs";
-import { WINDOWS, alive, commandLine, inContainer, listeners, sleep, stopTree } from "./lib/service-process.mjs";
+import { WINDOWS, alive, commandLine, inContainer, listeners, sleep, stopTree, unixParentPid } from "./lib/service-process.mjs";
 import { PRODUCTION_PROCESS, ensureBuild, productionCommand } from "./lib/production.mjs";
-import { appMatches } from "./lib/process-match.mjs";
+import { verifiedListener } from "./lib/process-match.mjs";
 import { devCommand } from "./lib/dev-command.mjs";
 import { requestRestart, runningSupervisor } from "./lib/supervisor-control.mjs";
 import { listModelsCli, setModelCli, showModelStatus } from "./lib/model-cli.mjs";
@@ -84,14 +84,29 @@ async function uiHealthy() {
  */
 function owned(app, foreign = []) {
   const found = [];
+  const verify = (pid, line) => verifiedListener(ROOT, app, pid, line, {
+    platform: process.platform, execPath: process.execPath, readParent: unixParentPid, readCommand: commandLine,
+  });
   const recorded = readState()[app];
-  if (recorded?.pid && alive(recorded.pid) && appMatches(ROOT, app, commandLine(recorded.pid))) found.push({ pid: recorded.pid, group: !WINDOWS, why: "started by viper service" });
+  if (recorded?.pid && alive(recorded.pid)) {
+    const verified = verify(recorded.pid, commandLine(recorded.pid));
+    if (verified && !verified.parent) found.push({ pid: recorded.pid, group: !WINDOWS, why: "started by viper service", production: PRODUCTION_PROCESS.test(verified.command) });
+  }
   for (const pid of listeners(APPS[app].port)) {
     if (found.some((item) => item.pid === pid)) continue;
     const line = commandLineSettled(pid);
     if (line === null) continue; // exited while we looked: nothing to stop
-    if (appMatches(ROOT, app, line)) found.push({ pid, group: false, why: `listens on :${APPS[app].port}`, production: PRODUCTION_PROCESS.test(line) });
-    else foreign.push(`pid ${pid} on :${APPS[app].port} (${line.slice(0, 80) || "command line unavailable"})`);
+    const verified = verify(pid, line);
+    if (!verified) {
+      foreign.push(`pid ${pid} on :${APPS[app].port} (${line.slice(0, 80) || "command line unavailable"})`);
+      continue;
+    }
+    const production = PRODUCTION_PROCESS.test(verified.command);
+    // Stop the verified launcher first so it cannot respawn the worker while the port is draining.
+    if (verified.parent && !found.some((item) => item.pid === verified.parent)) {
+      found.push({ pid: verified.parent, group: false, why: "verified UI launcher", production });
+    }
+    found.push({ pid, group: false, why: `listens on :${APPS[app].port}`, production });
   }
   return found;
 }

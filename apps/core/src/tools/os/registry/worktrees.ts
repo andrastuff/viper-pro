@@ -14,4 +14,7 @@ export const worktreeTools = [
   define("os_git_worktree_rollback", "Restore only a Viper-owned experiment to its original snapshot, with a reversible safety checkpoint. Defaults to dryRun=true; removeAdded defaults false. Never resets the source branch or deletes the worktree. Verify ownership and review diff first.",
     { cwd: location.optional(), worktreeId: id, dryRun: z.boolean().optional(), removeAdded: z.boolean().optional() }, false,
     async args => (await GitWorktrees.at(args.cwd ?? ".")).rollback(args.worktreeId, args.dryRun, args.removeAdded)),
+  define("os_git_worktree_remove", "Safely remove a Viper-owned experimental worktree: unlinks node_modules junctions first (never touching source node_modules), removes the worktree, deletes its viper/* branch and metadata. Defaults to dryRun=true.",
+    { cwd: location.optional(), worktreeId: id, dryRun: z.boolean().optional(), force: z.boolean().optional() }, false,
+    async args => (await GitWorktrees.at(args.cwd ?? ".")).remove(args.worktreeId, args.dryRun, args.force)),
 ];

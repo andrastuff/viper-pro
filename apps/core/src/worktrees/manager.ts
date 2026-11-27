@@ -46,6 +46,29 @@ export class GitWorktrees {
       return gitRollback({ cwd: target, checkpoint: record.base, dryRun, removeAdded, raw: true });
     } finally { locks.delete(key); }
   }
+  async remove(id: string, dryRun = true, force = false) {
+    const key = this.store.root + ":" + id; if (locks.has(key)) throw new Error("Worktree operation is busy"); locks.add(key);
+    try {
+      const record = await this.store.load(id), target = await this.store.target(id);
+      const exists = await fs.lstat(target).then(() => true, () => false);
+      if (record.state === "ready" && exists) await this.owned(id);
+      else if (!force) throw new Error("Managed worktree is not ready or missing; pass force=true to clean up metadata");
+      const linked = exists ? await findLinkedDependencies(target) : [];
+      if (dryRun) {
+        return { dryRun: true, id, branch: record.branch, path: target, unlinkedDependencies: linked,
+          wouldRemoveWorktree: exists, wouldDeleteBranch: true, wouldDeleteMetadata: true };
+      }
+      const unlinkedDependencies = exists ? await unlinkDependencies(target) : [];
+      if (exists) {
+        await gitCommand(this.store.root, ["worktree", "remove", ...(force ? ["--force"] : []), "--", target], { raw: true });
+      } else {
+        await gitCommand(this.store.root, ["worktree", "prune"], { allowFail: true });
+      }
+      await gitCommand(this.store.root, ["branch", "-D", "--", record.branch], { allowFail: true });
+      await fs.unlink(await this.store.file(id)).catch(() => undefined);
+      return { dryRun: false, removed: true, id, branch: record.branch, path: target, unlinkedDependencies };
+    } finally { locks.delete(key); }
+  }
   private async owned(id: string) {
     const record = await this.store.load(id), target = await this.store.target(id);
     if (record.state !== "ready") throw new Error("Managed worktree is not ready; inspect its state before recovery");
@@ -81,6 +104,28 @@ async function linkDependencies(root: string, target: string) {
     } catch { /* not a package here, or links not permitted */ }
   }
   return linked;
+}
+async function findLinkedDependencies(target: string) {
+  const linked: string[] = [];
+  for (const dir of PACKAGE_DIRS) {
+    const link = path.join(target, dir, "node_modules");
+    try {
+      if ((await fs.lstat(link)).isSymbolicLink()) linked.push(dir);
+    } catch { /* not present */ }
+  }
+  return linked;
+}
+async function unlinkDependencies(target: string) {
+  const unlinked: string[] = [];
+  for (const dir of PACKAGE_DIRS) {
+    const link = path.join(target, dir, "node_modules");
+    try {
+      if (!(await fs.lstat(link)).isSymbolicLink()) continue;
+      await fs.unlink(link);
+      unlinked.push(dir);
+    } catch { /* best effort */ }
+  }
+  return unlinked;
 }
 function branchName(label: string | undefined, id: string) {
   const slug = (label ?? "experiment").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "experiment";

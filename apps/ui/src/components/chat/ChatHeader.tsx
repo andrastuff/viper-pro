@@ -26,7 +26,7 @@ export interface ChatHeaderProps {
 export function ChatHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpen, onToggleArtifacts }: ChatHeaderProps) {
   const { t } = useI18n();
   return (
-    <header className="sticky top-0 z-10 grid h-12 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 border-b border-border/40 px-3 glass-bar">
+    <header className="sticky top-0 z-10 grid h-12 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center md:grid-cols-[minmax(0,1fr)_auto] gap-2 border-b border-border/40 px-3 glass-bar">
       <div className="flex items-center gap-0.5 md:hidden">
         {!sidebarOpen ? (
           <>

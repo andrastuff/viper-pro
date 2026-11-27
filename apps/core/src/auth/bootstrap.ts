@@ -12,6 +12,7 @@ import { createEmailChannel } from "../channels/email/index.js";
 import { createTelegramChannel } from "../channels/telegram/index.js";
 import { GoogleCredentials } from "../integrations/google/credentials.js";
 import { registerGoogleTools } from "../integrations/google/tools.js";
+import { registerGoogleWorkspaceTools } from "../integrations/google/workspace-tools.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { TrustedScope } from "viper-engine";
 import { registerClaudeRoutes } from "../integrations/claude/routes.js";
@@ -32,7 +33,10 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   const telegram = createTelegramChannel({ store: accounts, box, coreUrl: `http://127.0.0.1:${config.listen.port}` });
   const email = createEmailChannel({ store: accounts, box });
   const google = new GoogleCredentials(accounts, box);
-  const googleTools = { registerMcp: (server: McpServer, scope?: TrustedScope) => registerGoogleTools(server, { accounts, google }, scope) };
+  const googleTools = { registerMcp: (server: McpServer, scope?: TrustedScope) => {
+    registerGoogleTools(server, { accounts, google }, scope);
+    registerGoogleWorkspaceTools(server, { accounts, google }, scope);
+  } };
   return {
     telegram, email, google, googleTools,
     register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured" | "refreshCatalog" | "rebindCurrent">,

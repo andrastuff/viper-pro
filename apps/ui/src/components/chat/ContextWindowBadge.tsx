@@ -46,9 +46,9 @@ export function ContextWindowBadge() {
   const title = `Perkiraan teks riwayat: ~${usedTokens.toLocaleString()} dari ${windowTokens.toLocaleString()} token (hitungan kasar dari teks di layar; riwayat lama dipadatkan otomatis). Klik untuk detail.`;
 
   return (
-    <div ref={boxRef} className="relative">
+    <div ref={boxRef} className="relative shrink-0">
       <button type="button" onClick={() => setOpen((v) => !v)} title={title} aria-label={title} aria-expanded={open}
-        className={cn("flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors", textTone)}>
+        className={cn("flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors", textTone)}>
         <span className="hidden sm:block h-1.5 w-8 overflow-hidden rounded-full bg-background/80 ring-1 ring-border/50">
           <span className={cn("block h-full rounded-full transition-all", barTone)} style={{ width: `${Math.max(4, pct)}%` }} />
         </span>

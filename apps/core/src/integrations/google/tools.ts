@@ -12,7 +12,7 @@ import { GoogleOAuthError, type GoogleService } from "./oauth.js";
  * (Settings → Plugins). Reads run freely; every tool that changes a file is listed in GOOGLE_WRITE_TOOLS and needs the
  * user's approval (tool-policy.ts). Only the connected account's own files are reachable, never another user's.
  */
-export const GOOGLE_WRITE_TOOLS = ["sheets_update_values", "sheets_append_rows", "docs_append_text"] as const;
+export const GOOGLE_WRITE_TOOLS = ["sheets_update_values", "sheets_append_rows", "docs_append_text", "gmail_send", "gmail_create_draft", "calendar_create_event", "drive_upload_text"] as const;
 
 export interface GoogleToolDeps {
   readonly accounts: Pick<AuthStore, "byActorId">;
@@ -25,13 +25,13 @@ const DOCS = "https://docs.googleapis.com/v1/documents";
 const MAX_CELLS = 5_000;
 const MAX_TEXT = 60_000;
 
-const json = (data: Record<string, unknown>, text: string) => ({
+export const json = (data: Record<string, unknown>, text: string) => ({
   structuredContent: { kind: "viper_google_v1", ...data },
   content: [{ type: "text" as const, text }],
 });
 
 /** Messages below never contain tokens or request bodies, so they are safe to show the model (and let it explain the problem). */
-const failed = (detail: string) => new DetailedToolError("Google request failed.", detail);
+export const failed = (detail: string) => new DetailedToolError("Google request failed.", detail);
 
 /** Spreadsheet and document ids are opaque tokens; refusing anything else keeps a model from steering the URL. */
 const fileId = z.string().trim().min(10).max(120).regex(/^[A-Za-z0-9_-]+$/, "Use the file id from the Google address (the part after /d/).");
@@ -44,7 +44,7 @@ async function accountOf(accounts: GoogleToolDeps["accounts"], scope?: TrustedSc
   return account.id;
 }
 
-async function call(deps: GoogleToolDeps, scope: TrustedScope | undefined, needs: GoogleService, url: string, init: RequestInit = {}): Promise<unknown> {
+export async function call(deps: GoogleToolDeps, scope: TrustedScope | undefined, needs: GoogleService, url: string, init: RequestInit = {}): Promise<unknown> {
   const accountId = await accountOf(deps.accounts, scope);
   const fetcher = deps.fetcher ?? fetch;
   const send = async (rejected?: string) => {
@@ -52,7 +52,7 @@ async function call(deps: GoogleToolDeps, scope: TrustedScope | undefined, needs
       if (error instanceof GoogleOAuthError) throw failed(`${error.message} (${error.code})`);
       throw failed("Google could not be reached. Try again.");
     });
-    const response = await fetcher(url, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(30_000) });
+    const response = await fetcher(url, { ...init, headers: { "Content-Type": "application/json", ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
     return { response, token };
   };
   let { response, token } = await send();

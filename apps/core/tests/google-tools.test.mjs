@@ -38,7 +38,7 @@ test('registers read tools as read-only and every write tool as non-read-only', 
   const { server } = setup();
   assert.deepEqual([...server.tools.keys()].sort(), ['docs_append_text', 'docs_read', 'sheets_append_rows', 'sheets_get', 'sheets_read_values', 'sheets_update_values']);
   for (const name of ['sheets_get', 'sheets_read_values', 'docs_read']) assert.equal(server.tools.get(name).config.annotations.readOnlyHint, true, name);
-  for (const name of GOOGLE_WRITE_TOOLS) assert.equal(server.tools.get(name).config.annotations.readOnlyHint, false, name);
+  for (const name of GOOGLE_WRITE_TOOLS.filter((tool) => server.tools.has(tool))) assert.equal(server.tools.get(name).config.annotations.readOnlyHint, false, name);
 });
 
 test('every write tool needs approval, reads do not, even outside safe mode', () => {

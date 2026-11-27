@@ -44,4 +44,5 @@ Gunakan untuk semua pekerjaan kode dan analisis di workspace ini. Tujuannya mene
 - Jalankan satu os_project_check yang mencakup typecheck dan tes terkait, bukan beberapa panggilan terpisah. Batas kerja per topik: jika sudah lebih dari sekitar 40 panggilan tool tanpa hasil baru, simpan progress lalu mulai run baru.
 
 ## Pitfalls
+- Skema tool skill: skill_read memakai field `skill` (bukan `name`); skill_patch menerima `skill`, `rule`, `pitfall`, `procedure`, `file`, `explanation` dan menolak `edits`, `reason`, `expectedRevision`; viper_usage tidak menerima field `prefix`. Argumen yang salah ditolak sebagai not_dispatched dan menghabiskan satu panggilan.
 - Run dengan 81 panggilan tanpa cache (cache hit 0%) membawa input 309 hingga 360 ribu token per panggilan. Pemecahan run per topik dan batas panggilan mencegah pola ini.

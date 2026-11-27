@@ -32,3 +32,11 @@ Gunakan setelah mengubah komponen UI (logo, layout, warna, modal) dan sebelum me
 ## Pitfall
 - Aset di `public/` tersimpan di cache browser; lakukan hard reload setelah mengganti gambar.
 - Logo `currentColor` tampak hilang di mode gelap bila warna teks tidak diwarisi.
+
+
+## Rules
+- Ambil screenshot sebelum dan sesudah perubahan di output/qa/ dengan nama yang jelas (before-/after-), uji dua lebar: desktop (sekitar 1280 px) dan mobile (sekitar 375 px), dan periksa konsol browser untuk error bila browser_session tersedia. Bila browser_screenshot gagal, coba browser_session_open lalu browser_session_screenshot, kemudian screencapture (skill screen-record) sebagai cadangan.
+
+## Pitfalls
+- Penyebab EXECUTION_FAILED pada browser_session_open ke http://localhost:3100 (diverifikasi 2026-11-27): penjaga SSRF di apps/core/src/browser/guard.ts memblokir alamat privat/loopback dengan sengaja. Browser sendiri sehat (https://example.com terbuka dan screenshot berhasil). Jangan mengulang panggilan localhost. Untuk QA UI lokal pakai skill computer-use (open_url + capture di browser pengguna) atau screencapture, jangan menonaktifkan guard.
+- browser_session_open dan browser_screenshot tercatat gagal di ledger (EXECUTION_FAILED). Jangan ulangi panggilan identik: ganti jalur tangkapan (sesi browser, headless, atau screencapture) dan sebutkan jalur yang dipakai di laporan.

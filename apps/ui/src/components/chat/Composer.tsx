@@ -191,8 +191,19 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
           <label htmlFor="viper-composer" className="sr-only">{placeholder}</label>
           <textarea id="viper-composer" ref={inputRef} rows={1} value={text} placeholder={suggestion ?? placeholder}
             onChange={(event) => setText(event.target.value)} onPaste={handlePaste}
-            onKeyDown={(event) => { if (!slash.handleSlashKeyDown(event)) onKeyDownHandler(event, text, submit, state.messages, setText); }}
+            onKeyDown={(event) => {
+              // Tab accepts the example shown as placeholder: it becomes the real text (cursor at the end).
+              if (event.key === "Tab" && !event.shiftKey && suggestion && text === "") {
+                event.preventDefault();
+                setText(suggestion);
+                return;
+              }
+              if (!slash.handleSlashKeyDown(event)) onKeyDownHandler(event, text, submit, state.messages, setText);
+            }}
             className={textareaClass(compact)} style={{ maxHeight: MAX_HEIGHT }} />
+          {suggestion ? (
+            <kbd aria-hidden className="pointer-events-none absolute right-4 top-3.5 hidden rounded-md border border-border/80 bg-muted/60 px-1.5 py-0.5 font-sans text-[11px] text-muted-foreground sm:block">Tab</kbd>
+          ) : null}
           <ComposerPillBar disabled={mediaDisabled} canSend={canSubmitDraft(text, attachments, handoff)}
             queueOnly={queueOnly} compact={compact} onAttach={openFilePicker} onSendToAgent={openAgentDialog} />
         </form>

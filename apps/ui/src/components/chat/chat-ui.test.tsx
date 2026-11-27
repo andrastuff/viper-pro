@@ -133,6 +133,20 @@ describe("Composer", () => {
     });
   });
 
+  it("Tab turns the example placeholder into real text", () => {
+    const driver = new FakeDriver();
+    mount(driver, <Composer />);
+    const box = screen.getByLabelText("Tanya Viper") as HTMLTextAreaElement;
+    const example = box.placeholder;
+    expect(example).not.toBe("");
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(box.value).toBe(example);
+    // With text present, Tab no longer replaces anything.
+    fireEvent.change(box, { target: { value: "saya sendiri" } });
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(box.value).toBe("saya sendiri");
+  });
+
   it("sends several attached images in one message", async () => {
     vi.spyOn(URL, "createObjectURL").mockImplementation((file) => `blob:${(file as File).name}`);
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);

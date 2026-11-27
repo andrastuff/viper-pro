@@ -185,6 +185,7 @@ export function ClaudeCodePlugin({ defaultOpen = false }: { readonly defaultOpen
   const [open, setOpen] = React.useState(defaultOpen);
   const [deepseekReady, setDeepseekReady] = React.useState(false);
   const [openaiReady, setOpenaiReady] = React.useState(false);
+  const [reload, setReload] = React.useState(0);
 
   React.useEffect(() => {
     let live = true;
@@ -197,15 +198,15 @@ export function ClaudeCodePlugin({ defaultOpen = false }: { readonly defaultOpen
       setOpenaiReady(openai === "environment" || openai === "saved");
     });
     return () => { live = false; };
-  }, [open]);
+  }, [open, reload]);
 
   return (
     <PluginGroup title="Akun model AI" description="Pakai langganan model Anda sendiri langsung dari Viper.">
       <PluginList>
         <ClaudeCard status={status} onOpen={() => setOpen(true)} />
         <AntigravityPlugin />
-        <ChatGPTPlugin configured={openaiReady} />
-        <DeepSeekPlugin configured={deepseekReady} />
+        <ChatGPTPlugin configured={openaiReady} onSaved={() => setReload((n) => n + 1)} />
+        <DeepSeekPlugin configured={deepseekReady} onSaved={() => setReload((n) => n + 1)} />
       </PluginList>
       <ClaudeCodeModal open={open} onClose={() => setOpen(false)} />
     </PluginGroup>

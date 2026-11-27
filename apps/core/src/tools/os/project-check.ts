@@ -126,8 +126,8 @@ async function checkTests(options: ProjectCheckOptions, run: Runner) {
   if (!options.tests?.length) return { name: "test", ok: false, skipped: "provide tests: [relative test file paths]" };
   const files = await resolvePaths(options.cwd, options.tests);
   const tsx = await fs.stat(path.join(options.cwd, "node_modules/tsx")).then(() => true, () => false);
-  const r = await run(process.execPath, [...(tsx ? ["--import", "tsx"] : []), "--test", "--test-reporter=tap", ...files]);
-  const parsed = parseTap(r.stdout);
+  const { r, report } = await withReportFile("node-test", out => run(process.execPath, [...(tsx ? ["--import", "tsx"] : []), "--test", "--test-reporter=tap", `--test-reporter-destination=${out}`, ...files]));
+  const parsed = parseTap(report ?? r.stdout);
   return { name: "test", ...outcome(r), summary: parsed.summary, failures: parsed.failures, ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(r.stdout + "\n" + r.stderr) } : {}) };
 }
 

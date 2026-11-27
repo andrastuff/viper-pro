@@ -95,15 +95,6 @@ function TopBar({ onClose }: { readonly onClose: () => void }) {
   );
 }
 
-/** Scrolls the tree to a section by its accessible name (e.g. "Projects") and expands it if collapsed. */
-function scrollToSection(label: string) {
-  const section = document.querySelector<HTMLElement>(`aside section[aria-label="${CSS.escape(label)}"]`);
-  if (!section) return;
-  section.scrollIntoView({ behavior: "smooth", block: "start" });
-  const toggle = section.querySelector<HTMLButtonElement>("button[aria-expanded='false']");
-  if (toggle && toggle.closest("section") === section && !toggle.closest("li")) toggle.click();
-}
-
 function NavItem({ icon, label, onClick }: { readonly icon: React.ReactNode; readonly label: string; readonly onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} className={NAV_ITEM_CLASS}>

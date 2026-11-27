@@ -43,7 +43,10 @@ test('project checks cannot report success for an empty script check or clipped 
     await assert.rejects(projectCheck({cwd:root,checks:[]}), /Invalid/);
     await fs.writeFile(path.join(root,'large.test.mjs'), "import test from 'node:test'; test('verbose',()=>console.log('x'.repeat(70000)));\n");
     const result=await projectCheck({cwd:root,checks:['test'],tests:['large.test.mjs']});
-    assert.equal(result.ok,false); assert.equal(result.checks[0].truncated,true); assert.equal(result.checks[0].exitCode,0);
+    assert.equal(result.ok,true); assert.equal(result.checks[0].truncated,false); assert.equal(result.checks[0].summary.pass,1);
+    await fs.writeFile(path.join(root,'failing.test.mjs'), "import test from 'node:test'; test('verbose',()=>console.log('x'.repeat(70000))); test('boom',()=>{throw new Error('boom')});\n");
+    const failing=await projectCheck({cwd:root,checks:['test'],tests:['failing.test.mjs']});
+    assert.equal(failing.ok,false); assert.equal(failing.checks[0].failures.length,1);
   } finally { await fs.rm(root,{recursive:true,force:true}); }
 });
 

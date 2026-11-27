@@ -3,31 +3,36 @@
 import * as React from "react";
 import { DeepSeekLogo, OpenAILogo } from "./BrandIcons";
 import { PluginRow } from "./plugin-ui";
+import { ProviderKeyModal, type ProviderKeyTarget } from "./ProviderKeyModal";
 
-/** Baris DeepSeek di grup "Akun model AI". Status dari keys.deepseek di /account (kunci tidak ditampilkan). */
-export function DeepSeekPlugin({ configured }: { readonly configured: boolean }) {
+const DEEPSEEK: ProviderKeyTarget = { provider: "deepseek", title: "DeepSeek", envName: "DEEPSEEK_API_KEY", fallbackModel: "deepseek-chat" };
+const OPENAI: ProviderKeyTarget = { provider: "openai", title: "ChatGPT · OpenAI", envName: "OPENAI_API_KEY", fallbackModel: "gpt-4o" };
+
+function KeyRow({ target, configured, onSaved, logo, label }: {
+  readonly target: ProviderKeyTarget;
+  readonly configured: boolean;
+  readonly onSaved: () => void;
+  readonly logo: React.ReactNode;
+  readonly label: string;
+}) {
+  const [open, setOpen] = React.useState(false);
   return (
-    <PluginRow
-      logo={<DeepSeekLogo />}
-      name="DeepSeek"
-      detail={configured ? "API key terhubung · model DeepSeek tersedia" : "Masukkan DEEPSEEK_API_KEY di .env atau pengaturan"}
-      state={configured ? "connected" : "off"}
-      stateLabel={configured ? "Terhubung" : "Hubungkan"}
-      label="DeepSeek Integration"
-    />
+    <>
+      <PluginRow logo={logo} name={target.title}
+        detail={configured ? "API key terhubung · klik untuk mengganti" : `Masukkan API key (atau isi ${target.envName} di .env)`}
+        state={configured ? "connected" : "off"} stateLabel={configured ? "Terhubung" : "Hubungkan"}
+        label={label} onClick={() => setOpen(true)} />
+      <ProviderKeyModal target={target} open={open} onClose={() => setOpen(false)} onSaved={onSaved} />
+    </>
   );
 }
 
+/** Baris DeepSeek di grup "Akun model AI". Status dari keys.deepseek di /account (kunci tidak ditampilkan). */
+export function DeepSeekPlugin({ configured, onSaved }: { readonly configured: boolean; readonly onSaved: () => void }) {
+  return <KeyRow target={DEEPSEEK} configured={configured} onSaved={onSaved} logo={<DeepSeekLogo />} label="DeepSeek Integration" />;
+}
+
 /** Baris ChatGPT (OpenAI API). Status dari keys.openai. */
-export function ChatGPTPlugin({ configured }: { readonly configured: boolean }) {
-  return (
-    <PluginRow
-      logo={<OpenAILogo className="text-foreground" />}
-      name="ChatGPT · OpenAI"
-      detail={configured ? "API key terhubung · model GPT tersedia" : "Masukkan OPENAI_API_KEY di .env atau pengaturan"}
-      state={configured ? "connected" : "off"}
-      stateLabel={configured ? "Terhubung" : "Hubungkan"}
-      label="ChatGPT OpenAI Integration"
-    />
-  );
+export function ChatGPTPlugin({ configured, onSaved }: { readonly configured: boolean; readonly onSaved: () => void }) {
+  return <KeyRow target={OPENAI} configured={configured} onSaved={onSaved} logo={<OpenAILogo className="text-foreground" />} label="ChatGPT OpenAI Integration" />;
 }

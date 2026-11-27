@@ -53,22 +53,30 @@ async function parseMultipartAttachment(request: Request) {
   if (!(file instanceof File)) throw new AttachmentError("Missing file in form data", 400);
   if (file.size === 0) throw new AttachmentError("Empty attachment data", 400);
   const mimeIsVideo = file.type.startsWith("video/");
-  const defaultExt = file.type.startsWith("image/") ? ".png" : (mimeIsVideo ? ".mp4" : "");
+  const defaultExt = defaultExtFor(file.type);
   const { base, ext } = sanitizeFileName(file.name, defaultExt);
   const isVideo = mimeIsVideo || VIDEO_EXTS.has(ext);
   return { file, size: file.size, isVideo, fileName: `${base}_${Date.now()}${ext}` };
 }
 
-async function parseBase64Attachment(request: Request) {
-  const body = (await request.json()) as { base64?: string; name?: string; mimeType?: string };
-  if (!body?.base64 || typeof body.base64 !== "string") {
-    throw new AttachmentError("Missing base64 data", 400);
-  }
-  const rawData = body.base64.includes(",") ? body.base64.split(",")[1] ?? "" : body.base64;
+function defaultExtFor(mimeType: string): string {
+  if (mimeType.startsWith("image/")) return ".png";
+  return mimeType.startsWith("video/") ? ".mp4" : "";
+}
+
+function decodeBase64Payload(base64: unknown): Buffer {
+  if (!base64 || typeof base64 !== "string") throw new AttachmentError("Missing base64 data", 400);
+  const rawData = base64.includes(",") ? base64.split(",")[1] ?? "" : base64;
   const buffer = Buffer.from(rawData, "base64");
   if (buffer.length === 0) throw new AttachmentError("Empty attachment data", 400);
+  return buffer;
+}
+
+async function parseBase64Attachment(request: Request) {
+  const body = (await request.json()) as { base64?: string; name?: string; mimeType?: string };
+  const buffer = decodeBase64Payload(body?.base64);
   const mimeIsVideo = (body.mimeType || "").startsWith("video/");
-  const defaultExt = (body.mimeType || "").startsWith("image/") ? ".png" : (mimeIsVideo ? ".mp4" : "");
+  const defaultExt = defaultExtFor(body.mimeType || "");
   const { base, ext } = sanitizeFileName(body.name, defaultExt);
   const isVideo = mimeIsVideo || VIDEO_EXTS.has(ext);
   return { buffer, size: buffer.length, isVideo, fileName: `${base}_${Date.now()}${ext}` };

@@ -13,7 +13,8 @@ function windowsCommand(query: ProcessQuery) {
 export async function listProcesses(query: ProcessQuery = {}, signal?: AbortSignal) {
   const limit = query.limit ?? 25; validate(query, limit); const windows = process.platform === "win32";
   const cmd = windows ? windowsCommand({ ...query, limit })
-    : process.platform === "darwin" ? "ps -Ao pid,ppid,rss,state,command"
+    // `comm=` (name only, no header): macOS `command` returns full argv, ~225 KB, which always exceeded the 64 KB buffer and made the tool fail.
+    : process.platform === "darwin" ? "ps -Ao pid=,ppid=,rss=,state=,comm="
     : "ps -eo pid=,ppid=,rss=,stat=,comm=";
   const result = await executeShell(cmd, {
     timeoutMs: 15000, maxBufferBytes: 65536, ...(signal ? { signal } : {}) });

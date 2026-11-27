@@ -35,11 +35,9 @@ function statusLetter(xy: string): string {
   return "MADRC".includes(code) ? code : "M";
 }
 
-async function listChanges(): Promise<readonly GitChange[]> {
-  const [porcelain, numstat] = await Promise.all([
-    git(["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
-    git(["diff", "HEAD", "--numstat", "-z"]).catch(() => ""),
-  ]);
+type Counts = ReadonlyMap<string, { a: number; d: number }>;
+
+function parseNumstat(numstat: string): Counts {
   const counts = new Map<string, { a: number; d: number }>();
   const parts = numstat.split("\0");
   for (let i = 0; i < parts.length; i++) {
@@ -49,6 +47,10 @@ async function listChanges(): Promise<readonly GitChange[]> {
     if (file === "") { file = parts[i + 2] ?? ""; i += 2; }
     counts.set(file, { a: m[1] === "-" ? 0 : Number(m[1]), d: m[2] === "-" ? 0 : Number(m[2]) });
   }
+  return counts;
+}
+
+function parsePorcelain(porcelain: string, counts: Counts): GitChange[] {
   const entries = porcelain.split("\0");
   const changes: GitChange[] = [];
   for (let i = 0; i < entries.length; i++) {
@@ -61,6 +63,14 @@ async function listChanges(): Promise<readonly GitChange[]> {
     changes.push({ path: file, status: statusLetter(xy), additions: c?.a ?? 0, deletions: c?.d ?? 0 });
   }
   return changes;
+}
+
+async function listChanges(): Promise<readonly GitChange[]> {
+  const [porcelain, numstat] = await Promise.all([
+    git(["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
+    git(["diff", "HEAD", "--numstat", "-z"]).catch(() => ""),
+  ]);
+  return parsePorcelain(porcelain, parseNumstat(numstat));
 }
 
 function suggestMessage(changes: readonly GitChange[]): string {

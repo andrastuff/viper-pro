@@ -16,6 +16,20 @@ import { BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type ChatDriver, type
 export type { HttpDriverOptions } from "./http-driver-options";
 type ActiveRun = NonNullable<ConversationSnapshot["activeRun"]>;
 
+type FollowupKey = { readonly id: string; readonly phase?: string };
+
+function sameFollowups(before: readonly FollowupKey[], after: readonly FollowupKey[]): boolean {
+  return before.length === after.length && before.every((item, index) => item.id === after[index]?.id && item.phase === after[index]?.phase);
+}
+
+function isBlankSend(text: string, options: SendOptions): boolean {
+  return text.trim() === "" && !options.image && !options.images?.length;
+}
+
+function isRunConflict(error: unknown): boolean {
+  return isViperApiError(error) && error.code === "INVALID_STATE";
+}
+
 /** ChatDriver over HTTP/SSE: durable replay, live deltas, client tools, queued approvals, steering and a message queue. */
 export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private run: { id: string; revision: number; cursor: string | undefined; lastSequence: number } | null = null;
@@ -60,15 +74,19 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     try {
       await this.startRun(text, this.lastOptions);
     } catch (error) {
-      if (!(isViperApiError(error) && error.code === "INVALID_STATE" && (await this.attachToActiveRun()))) {
-        this.finish("failed", chatError(error));
-      }
+      await this.recoverStartError(error);
     }
+  }
+
+  /** A start rejected because a run is already active attaches to it; any other error ends the turn as failed. */
+  private async recoverStartError(error: unknown): Promise<void> {
+    if (isRunConflict(error) && (await this.attachToActiveRun())) return;
+    this.finish("failed", chatError(error));
   }
 
   async send(text: string, options: SendOptions = {}): Promise<void> {
     this.lastOptions = options;
-    if (BUSY_STATUSES.includes(this.getState().status) || (text.trim() === "" && !options.image && !options.images?.length)) return;
+    if (BUSY_STATUSES.includes(this.getState().status) || isBlankSend(text, options)) return;
     this.cancelRecovery();
     this.autoResumedKey = null;
     this.set({ error: null, status: "running", connection: "online" });
@@ -76,7 +94,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     try {
       await this.startRun(text, options);
     } catch (error) {
-      if (!(isViperApiError(error) && error.code === "INVALID_STATE" && (await this.attachToActiveRun()))) this.finish("failed", chatError(error));
+      await this.recoverStartError(error);
     }
   }
 
@@ -170,12 +188,15 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     const id = this.getState().conversationId;
     const list = (this.api as Partial<Pick<ViperClient, "followups">>).followups;
     if (id === null || !this.followupsSupported || typeof list !== "function") return;
+    await this.loadFollowups(id, list);
+  }
+
+  private async loadFollowups(id: string, list: NonNullable<Partial<Pick<ViperClient, "followups">>["followups"]>): Promise<void> {
     try {
       const { followups } = await list(id);
       if (this.getState().conversationId !== id) return;
       const before = this.getState().followups ?? [];
-      const same = before.length === followups.length && before.every((item, index) => item.id === followups[index]?.id && item.phase === followups[index]?.phase);
-      if (!same) this.set({ followups });
+      if (!sameFollowups(before, followups)) this.set({ followups });
     } catch (error) {
       if (isViperApiError(error) && error.status === 404) this.followupsSupported = false;
     }
@@ -195,18 +216,23 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     if (id === null || !idle()) return;
     const snapshot = await this.api.conversation(id);
     if (signal.aborted || this.getState().conversationId !== id || !idle()) return; // the user acted meanwhile: their run wins
+    this.applyIdleSnapshot(snapshot);
+  }
+
+  private applyIdleSnapshot(snapshot: ConversationSnapshot): void {
     const active = snapshot.activeRun;
-    if (active && active.id !== this.run?.id) {
+    if (active) {
+      if (active.id === this.run?.id) return;
       this.seenMessages = undefined;
       this.set({ messages: beforeActiveTurn(messagesFromHistory(snapshot.messages), active.firstMessageId), error: null });
       this.attach(active); // replays the run's events from its start, then follows it live
       return;
     }
     // A short run that started and ended between two checks: show what it added.
-    if (!active && this.seenMessages !== undefined && snapshot.messages.length !== this.seenMessages) {
+    if (this.seenMessages !== undefined && snapshot.messages.length !== this.seenMessages) {
       this.set({ messages: messagesFromHistory(snapshot.messages) });
     }
-    if (!active) this.seenMessages = snapshot.messages.length;
+    this.seenMessages = snapshot.messages.length;
   }
 
   reset(): void { this.detach(); this.replace({ ...EMPTY_CHAT, queued: this.queue.load(null) }); }

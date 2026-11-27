@@ -291,12 +291,7 @@ export interface Dictionary {
   };
   readonly artifacts: {
     readonly title: (count: number) => string;
-    readonly empty: string;
-    readonly all: string;
-    readonly files: string;
-    readonly charts: string;
-    readonly jobs: string;
-    readonly toggle: string;
-    readonly close: string;
+    readonly empty: string; readonly all: string; readonly files: string; readonly charts: string;
+    readonly jobs: string; readonly toggle: string; readonly close: string;
   } & ArtifactLabels;
 }

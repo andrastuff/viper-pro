@@ -19,7 +19,11 @@ function usage(value: unknown): Usage {
   if (![input, output, total].every(item => typeof item === "number" && Number.isSafeInteger(item) && item >= 0)) return unavailable;
   if ((total as number) < (input as number) + (output as number)) return unavailable;
   // Google totals may also include reasoning tokens; include them in output so run budgets are not understated.
-  return { source: "provider", inputTokens: input as number, outputTokens: (total as number) - (input as number), totalTokens: total as number };
+  const cached = row.cachedContentTokenCount;
+  // Gemini reports implicit-cache hits as a subset of promptTokenCount; surface it so the ledger can show cache hits.
+  const cacheReadTokens = typeof cached === "number" && Number.isSafeInteger(cached) && cached >= 0 && cached <= (input as number) ? cached : undefined;
+  return { source: "provider", inputTokens: input as number, outputTokens: (total as number) - (input as number), totalTokens: total as number,
+    ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}) };
 }
 
 async function toolCall(part: ObjectValue, scope: TrustedScope, conversationId: string,

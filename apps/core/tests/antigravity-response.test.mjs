@@ -15,6 +15,26 @@ test("tool call stores provider signature separately before returning a bounded 
   assert.equal(records[0][2], result.decision.calls[0].id);
 });
 
+const withUsage = usageMetadata => ({ response: { usageMetadata, candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'ok' }] } }] } });
+const noStore = { save: async () => undefined };
+
+test("usage reports cachedContentTokenCount as cacheReadTokens", async () => {
+  const result = await interpretAntigravityResponse(withUsage({ promptTokenCount: 1000, candidatesTokenCount: 20, totalTokenCount: 1020, cachedContentTokenCount: 800 }), scope, 'c', noStore);
+  assert.equal(result.usage.source, 'provider');
+  assert.equal(result.usage.inputTokens, 1000);
+  assert.equal(result.usage.cacheReadTokens, 800);
+});
+
+test("usage omits cacheReadTokens when absent or inconsistent", async () => {
+  const base = { promptTokenCount: 1000, candidatesTokenCount: 20, totalTokenCount: 1020 };
+  const absent = await interpretAntigravityResponse(withUsage(base), scope, 'c', noStore);
+  assert.equal('cacheReadTokens' in absent.usage, false);
+  const tooBig = await interpretAntigravityResponse(withUsage({ ...base, cachedContentTokenCount: 5000 }), scope, 'c', noStore);
+  assert.equal('cacheReadTokens' in tooBig.usage, false);
+  const negative = await interpretAntigravityResponse(withUsage({ ...base, cachedContentTokenCount: -1 }), scope, 'c', noStore);
+  assert.equal('cacheReadTokens' in negative.usage, false);
+});
+
 test("rejects unsigned or incomplete calls instead of executing them", async () => {
   const store = { save: async () => { throw new Error('must not store'); } };
   await assert.rejects(interpretAntigravityResponse(reply([{ functionCall: { name: 'x', args: {} } }]), scope, 'c', store), /signature missing/);

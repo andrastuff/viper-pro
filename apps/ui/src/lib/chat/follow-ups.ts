@@ -65,25 +65,39 @@ export function followUpSuggestions(messages: readonly ChatMessage[], uiLanguage
   const reply = lastAssistant(messages);
   if (!reply) return [];
   const text = prose(reply.text);
-  const lang = languageOf(text, uiLanguage);
-  const id = lang === "id";
-  const out: string[] = [];
-
-  const recommended = recommendedNumbers(text, lang);
-  if (recommended) out.push(id ? `Kerjakan nomor ${recommended}` : `Go ahead with ${recommended}`);
-  if (question(text)) out.push(id ? "Ya, kerjakan" : "Yes, go ahead", id ? "Tidak, jangan dulu" : "No, not now");
-
-  const options = numberedOptions(text);
-  if (options.length > 0) {
-    out.push(id ? `Kerjakan nomor ${options[0]}` : `Go with option ${options[0]}`);
-    out.push(id ? "Kerjakan semuanya" : "Do all of them");
-  }
-
-  const changedFiles = reply.tools.some((tool) => tool.status !== "failed" && EDIT_TOOL.test(tool.name));
-  if (changedFiles) out.push(id ? "Jalankan test untuk memastikan" : "Run the tests to make sure", id ? "Commit dan push perubahan ini" : "Commit and push these changes");
-  if (reply.tools.some((tool) => tool.status === "failed")) out.push(id ? "Coba perbaiki error tadi" : "Try to fix that error");
-
-  if (text.length > 600) out.push(id ? "Rangkum jawaban di atas" : "Summarize the answer above");
-  out.push(id ? "Jelaskan lebih detail" : "Explain in more detail", id ? "Apa langkah selanjutnya?" : "What should I do next?");
+  const id = languageOf(text, uiLanguage) === "id";
+  const lang = id ? "id" : "en";
+  const out = [
+    ...answerSuggestions(text, lang),
+    ...optionSuggestions(text, id),
+    ...toolSuggestions(reply, id),
+    ...(text.length > 600 ? [id ? "Rangkum jawaban di atas" : "Summarize the answer above"] : []),
+    id ? "Jelaskan lebih detail" : "Explain in more detail",
+    id ? "Apa langkah selanjutnya?" : "What should I do next?",
+  ];
   return unique(out).slice(0, MAX_SUGGESTIONS);
+}
+
+function answerSuggestions(text: string, lang: Lang): string[] {
+  const id = lang === "id";
+  const recommended = recommendedNumbers(text, lang);
+  return [
+    ...(recommended ? [id ? `Kerjakan nomor ${recommended}` : `Go ahead with ${recommended}`] : []),
+    ...(question(text) ? [id ? "Ya, kerjakan" : "Yes, go ahead", id ? "Tidak, jangan dulu" : "No, not now"] : []),
+  ];
+}
+
+function optionSuggestions(text: string, id: boolean): string[] {
+  const first = numberedOptions(text)[0];
+  if (first === undefined) return [];
+  return [id ? `Kerjakan nomor ${first}` : `Go with option ${first}`, id ? "Kerjakan semuanya" : "Do all of them"];
+}
+
+function toolSuggestions(reply: ChatMessage, id: boolean): string[] {
+  const out: string[] = [];
+  if (reply.tools.some((tool) => tool.status !== "failed" && EDIT_TOOL.test(tool.name))) {
+    out.push(id ? "Jalankan test untuk memastikan" : "Run the tests to make sure", id ? "Commit dan push perubahan ini" : "Commit and push these changes");
+  }
+  if (reply.tools.some((tool) => tool.status === "failed")) out.push(id ? "Coba perbaiki error tadi" : "Try to fix that error");
+  return out;
 }

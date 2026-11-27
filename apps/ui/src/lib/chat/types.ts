@@ -138,6 +138,8 @@ export interface ChatState {
    * false = this host refused, so new messages are queued instead.
    */
   readonly canSteer?: boolean;
+  /** Follow-ups Viper scheduled in this conversation that are waiting or running (spinner cards under the last message). */
+  readonly followups?: readonly import("@/lib/viper/types").ScheduledFollowup[];
 }
 
 export type ApprovalDecision = "accept" | "reject";
@@ -171,6 +173,8 @@ export interface ChatDriver {
   deleteConversation(conversationId: string): Promise<void>;
   /** Clears all saved conversation summaries and resets state. */
   clearAllConversations(): Promise<void>;
+  /** Cancels a pending scheduled follow-up (Pro host); optional for drivers without schedules. */
+  cancelFollowup?(id: string): Promise<void>;
 }
 
 export const EMPTY_CHAT: ChatState = Object.freeze({

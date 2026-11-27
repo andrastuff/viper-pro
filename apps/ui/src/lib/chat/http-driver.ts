@@ -27,6 +27,8 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private idleWatcher: AbortController | null = null;
   /** Persisted messages of the open conversation at the last idle check; undefined = take the next check as baseline. */
   private seenMessages: number | undefined;
+  /** false once the host answered 404 for /api/pro/followups (older host): stop asking. */
+  private followupsSupported = true;
   private readonly approvals = new ApprovalQueue();
   private readonly answer = new TerminalAnswer();
   private readonly history: SessionHistory;
@@ -157,7 +159,34 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     if (this.idlePollMs <= 0 || this.idleWatcher || this.getState().conversationId === null) return;
     const controller = new AbortController();
     this.idleWatcher = controller;
-    watchIdle(controller.signal, this.idlePollMs, () => this.checkForeignRun(controller.signal));
+    watchIdle(controller.signal, this.idlePollMs, async () => {
+      await this.refreshFollowups();
+      await this.checkForeignRun(controller.signal);
+    });
+  }
+
+  /** Waiting/running follow-ups of the open conversation, for the spinner cards. Also while a run is busy (it may have just scheduled one). */
+  private async refreshFollowups(): Promise<void> {
+    const id = this.getState().conversationId;
+    const list = (this.api as Partial<Pick<ViperClient, "followups">>).followups;
+    if (id === null || !this.followupsSupported || typeof list !== "function") return;
+    try {
+      const { followups } = await list(id);
+      if (this.getState().conversationId !== id) return;
+      const before = this.getState().followups ?? [];
+      const same = before.length === followups.length && before.every((item, index) => item.id === followups[index]?.id && item.phase === followups[index]?.phase);
+      if (!same) this.set({ followups });
+    } catch (error) {
+      if (isViperApiError(error) && error.status === 404) this.followupsSupported = false;
+    }
+  }
+
+  async cancelFollowup(id: string): Promise<void> {
+    const cancel = (this.api as Partial<Pick<ViperClient, "cancelFollowup">>).cancelFollowup;
+    if (typeof cancel !== "function") return;
+    this.set({ followups: (this.getState().followups ?? []).filter((item) => item.id !== id) });
+    await cancel(id).catch(() => undefined);
+    await this.refreshFollowups();
   }
 
   private async checkForeignRun(signal: AbortSignal): Promise<void> {
@@ -331,7 +360,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.seenMessages = undefined;
     this.ensureIdleWatch();
     const watcher = this.idleWatcher;
-    if (watcher) void this.checkForeignRun(watcher.signal).catch(() => undefined);
+    if (watcher) void this.refreshFollowups().then(() => this.checkForeignRun(watcher.signal)).catch(() => undefined);
   }
 
   private cancelRecovery(): void {
@@ -382,7 +411,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   }
   private detach(): void {
     this.cancelRecovery();
-    this.idleWatcher?.abort(); this.idleWatcher = null; this.seenMessages = undefined;
+    this.idleWatcher?.abort(); this.idleWatcher = null; this.seenMessages = undefined; this.followupsSupported = true;
     this.typewriter.cancel(); this.live.reset(); this.watcher?.abort();
     this.watcher = null; this.run = null; this.assistantId = null; this.approvals.clear();
   }

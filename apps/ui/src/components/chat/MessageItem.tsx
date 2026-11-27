@@ -2,7 +2,11 @@
 
 import { SubAgentApprovals } from "./SubAgentApprovals";
 import * as React from "react";
-import { Bot, Check, Copy, Play } from "lucide-react";
+import { Bot, Check, ChevronDown, ChevronUp, Copy, FileImage, GitFork, Maximize2, Play } from "lucide-react";
+import { splitHandoffMessage } from "@/lib/chat/context-handoff";
+import { extractUserAttachments } from "@/lib/chat/attachment-display";
+import { saveBlob } from "@/lib/viper/download";
+import { ArtifactLightbox } from "./tool-views/artifacts/ArtifactLightbox";
 import { SendToAgentDialog } from "./SendToAgentDialog";
 import { ViperIcon } from "@/components/ui/viper-icon";
 import { useChat } from "@/lib/chat/use-chat";
@@ -22,40 +26,136 @@ import { isLimitNotice, QuotaLimitAlert } from "./QuotaLimitAlert";
 import { extractHandoverData, extractScreenshotData } from "./tool-views/browser/types";
 import { BrowserScreenshotView } from "./tool-views/browser/BrowserScreenshotView";
 import { BrowserHandoverCard } from "./tool-views/browser/BrowserHandoverCard";
+import { ScheduledPromptCard } from "./ScheduledFollowups";
+import { parseScheduledPrompt } from "@/lib/chat/followup-text";
 
 export function MessageItem({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
+  if (message.role === "user" && parseScheduledPrompt(message.text)) return <ScheduledPromptCard message={message} />;
   return message.role === "user" ? <UserMessage message={message} /> : <AssistantMessage message={message} compact={compact} />;
 }
 
+function triggerAttachmentDownload(src: string, name: string) {
+  void fetch(src)
+    .then((res) => (res.ok ? res.blob() : Promise.reject(new Error("Download failed"))))
+    .then((blob) => saveBlob(blob, name))
+    .catch(() => {
+      const link = document.createElement("a");
+      link.href = src;
+      link.download = name;
+      link.rel = "noopener";
+      link.click();
+    });
+}
+
 function UserAttachment({ image }: { readonly image: NonNullable<ChatMessage["image"]> }) {
+  const [lightboxOpen, setLightboxOpen] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
   const isVideo = image.mimeType.startsWith("video/") || /\.(mp4|webm|mov|mkv|avi)$/i.test(image.name || "");
-  const src = image.data.startsWith("data:") || image.data.startsWith("blob:") || image.data.startsWith("http")
+  const src = image.data.startsWith("data:") || image.data.startsWith("blob:") || image.data.startsWith("http") || image.data.startsWith("/")
     ? image.data
     : `data:${image.mimeType};base64,${image.data}`;
+  const name = image.name || (isVideo ? "video.mp4" : "lampiran.png");
 
-  if (isVideo) {
+  if (failed) {
     return (
-      <div className="overflow-hidden rounded-2xl border border-border/70 bg-black shadow-xs max-w-sm max-h-80">
-        <video controls src={src} className="h-auto w-full max-h-80 object-contain" />
+      <div className="inline-flex max-w-xs items-center gap-1.5 rounded-xl border border-border/70 bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground">
+        <FileImage className="size-3.5 shrink-0" />
+        <span className="truncate">{name}</span>
       </div>
     );
   }
 
+  if (isVideo) {
+    return (
+      <div className="overflow-hidden rounded-2xl border border-border/70 bg-black shadow-xs max-w-sm max-h-80">
+        <video controls src={src} onError={() => setFailed(true)} className="h-auto w-full max-h-80 object-contain" />
+      </div>
+    );
+  }
+
+  const lightboxItem = {
+    toolId: "user-attachment",
+    name,
+    path: name,
+    mime: image.mimeType || "image/png",
+    bytes: 0,
+    downloadUrl: src,
+  };
+
   return (
-    <div className="overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-xs max-w-xs max-h-72">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={image.name ?? "Lampiran"} className="h-auto w-auto max-h-72 object-contain" />
+    <>
+      <button
+        type="button"
+        onClick={() => setLightboxOpen(true)}
+        aria-label={`Lihat gambar ${name}`}
+        title={`Klik untuk perbesar ${name}`}
+        className="group/thumb relative overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-xs max-w-xs max-h-72 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={name} onError={() => setFailed(true)} className="h-auto w-auto max-h-72 object-contain transition-transform duration-150 group-hover/thumb:scale-[1.02]" />
+        <span aria-hidden className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-full bg-black/65 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-sm backdrop-blur-xs transition-opacity group-hover/thumb:opacity-100 group-focus-visible/thumb:opacity-100">
+          <Maximize2 className="size-3" />
+          <span>Lihat</span>
+        </span>
+      </button>
+      {lightboxOpen ? (
+        <ArtifactLightbox
+          item={lightboxItem}
+          blobUrl={src}
+          onClose={() => setLightboxOpen(false)}
+          onDownload={() => triggerAttachmentDownload(src, name)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function UserHandoffBadge({ summary }: { readonly summary: string }) {
+  const [expanded, setExpanded] = React.useState(false);
+  const countMatch = /\((\d+)\s+pesan\b/i.exec(summary);
+  const label = countMatch ? `Konteks sesi sebelumnya (${countMatch[1]} pesan)` : "Konteks sesi sebelumnya";
+
+  return (
+    <div className="max-w-[85%] rounded-2xl border border-border/70 bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground">
+      <div className="flex items-center gap-2">
+        <GitFork aria-hidden className="size-3.5 shrink-0 text-[var(--brand-viper)]" />
+        <span className="truncate font-medium text-foreground/85">{label}</span>
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {expanded ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+          <span>{expanded ? "Tutup" : "Lihat"}</span>
+        </button>
+      </div>
+      {expanded ? (
+        <pre className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-border/60 bg-background p-2.5 font-mono text-[11px] leading-relaxed text-muted-foreground">
+          {summary}
+        </pre>
+      ) : null}
     </div>
   );
 }
 
 function UserMessage({ message }: { readonly message: ChatMessage }) {
+  const { handoff, body } = React.useMemo(() => splitHandoffMessage(message.text), [message.text]);
+  const { cleanText, attachments } = React.useMemo(() => extractUserAttachments(body), [body]);
+  const mediaItems = React.useMemo(() => {
+    if (message.image) return [message.image];
+    return attachments.map((att) => ({ data: att.previewUrl, mimeType: att.mimeType, name: att.name }));
+  }, [message.image, attachments]);
+
   return (
     <div className="flex flex-col items-end gap-1.5">
-      {message.image ? <UserAttachment image={message.image} /> : null}
-      {message.text ? (
+      {mediaItems.map((item, idx) => (
+        <UserAttachment key={`${item.name ?? "att"}-${idx}`} image={item} />
+      ))}
+      {handoff ? <UserHandoffBadge summary={handoff} /> : null}
+      {cleanText ? (
         <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-muted px-4 py-2.5 text-[15px] leading-6 text-foreground">
-          {message.text}
+          {cleanText}
         </div>
       ) : null}
     </div>

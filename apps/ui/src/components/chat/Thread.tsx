@@ -8,6 +8,7 @@ import { firstName, useProfile } from "@/lib/profile";
 import { isProEdition } from "@/lib/edition";
 import { cn } from "@/lib/utils";
 import { MessageItem } from "./MessageItem";
+import { ScheduledFollowups } from "./ScheduledFollowups";
 import { useThreadPagination } from "./use-thread-pagination";
 
 /**
@@ -50,6 +51,7 @@ export function Thread({ compact = false, onSuggestion }: { readonly compact?: b
               {visibleMessages.map((message) => (
                 <MessageItem key={message.id} message={message} compact={compact} />
               ))}
+              <ScheduledFollowups />
             </>
           )}
         </div>

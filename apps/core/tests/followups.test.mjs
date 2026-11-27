@@ -205,6 +205,36 @@ test("without the table (not migrated) the feature is off with a clear error, no
   } finally { await db.end(); await rm(root, { recursive: true, force: true }); }
 });
 
+test("activeForConversation lists pending and running follow-ups of one conversation for the chat UI, nothing else", async () => {
+  const { db, clock, store, cleanup } = await setup();
+  try {
+    const scope = scopeOf("actor-ui");
+    const conv = await conversation(db, scope, "conversation-ui");
+    const other = await conversation(db, scope, "conversation-ui-2");
+    const caller = await run(db, scope, conv);
+    const soon = await store.create(scope, { prompt: "soon", delayMinutes: 1 });
+    const later = await store.create(scope, { prompt: "later", delayMinutes: 30 });
+    const gone = await store.create(scope, { prompt: "cancel me", delayMinutes: 5 });
+    await store.cancel(scope, gone.id);
+    await store.create(scope, { prompt: "elsewhere", conversationId: other, delayMinutes: 1 });
+
+    let active = await store.activeForConversation(scope, conv);
+    assert.deepEqual(active.map(item => [item.prompt, item.phase]), [["soon", "pending"], ["later", "pending"]], "ordered by due time; cancelled and other chats left out");
+
+    await db.query("UPDATE viper_engine.runs SET status='completed' WHERE id=$1", [caller]);
+    clock.now = T0 + 61_000;
+    assert.equal(await store.enqueueDue(), 2, "'soon' here and 'elsewhere' in the idle other chat");
+    active = await store.activeForConversation(scope, conv);
+    assert.deepEqual(active.map(item => [item.id, item.phase]), [[soon.id, "running"], [later.id, "pending"]], "its run is queued: shown as running");
+
+    const started = active[0].runId;
+    await db.query("UPDATE viper_engine.runs SET status='completed' WHERE id=$1", [started]);
+    active = await store.activeForConversation(scope, conv);
+    assert.deepEqual(active.map(item => item.prompt), ["later"], "a finished run drops out (the chat shows its messages)");
+    assert.deepEqual(await store.activeForConversation(scopeOf("actor-stranger"), conv), [], "owner-scoped");
+  } finally { await cleanup(); }
+});
+
 test("the scheduled message is marked as the agent's own note", () => {
   const text = followupMessageText("cek lagi", "2026-11-27T10:00:00.000Z", 2);
   assert.match(text, /rantai 2\/3/);

@@ -4,7 +4,7 @@ import { skillsClient } from "@/lib/skills/client";
 import type {
   ApiErrorBody, ApprovalBinding, ConversationPage, ConversationSnapshot, DurableEvent,
   ModelCatalogResponse, ModelConfigResponse, ModelSyncResponse, RunAccepted, RunSnapshot,
-  SaveModelConfigResponse, SetModelRequest, SetModelResponse, SteerAccepted,
+  SaveModelConfigResponse, ScheduledFollowup, SetModelRequest, SetModelResponse, SteerAccepted,
 } from "./types";
 
 /** HTTP failure from viper-host; `status` 0 = network error (no response). Message is safe to log, never the token. */
@@ -88,6 +88,10 @@ function conversationOps(request: Requester) {
     conversation: (id: string) => wholeConversation(request, id),
     deleteConversation: (id: string) =>
       request<{ conversationId: string; deletedAt: number }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/delete`, {}),
+    /** Scheduled follow-ups of a conversation that are waiting or running (Pro host; older hosts answer 404). */
+    followups: (conversationId: string) =>
+      request<{ followups: readonly ScheduledFollowup[] }>("GET", `/api/pro/followups?conversationId=${encodeURIComponent(conversationId)}`),
+    cancelFollowup: (id: string) => request<unknown>("POST", `/api/pro/followups/${encodeURIComponent(id)}/cancel`, {}),
   };
 }
 
@@ -139,21 +143,45 @@ export function createViperClient(options: ViperClientOptions) {
   async function* events(runId: string, cursor: string | undefined, signal: AbortSignal): AsyncGenerator<EventStreamItem> {
     const token = options.getToken();
     const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
-    const response = await fetchImpl(`${base}/api/v1/runs/${encodeURIComponent(runId)}/events${query}`, {
-      headers: { Accept: "text/event-stream", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, signal,
-    });
+    let response: Response;
+    try {
+      response = await fetchImpl(`${base}/api/v1/runs/${encodeURIComponent(runId)}/events${query}`, {
+        headers: { Accept: "text/event-stream", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, signal,
+      });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new ViperApiError(0, "NETWORK", error instanceof Error ? error.message : "Network error", true);
+    }
     if (!response.ok || response.body === null) throw await apiError(response);
     const parser = new SseParser();
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     yield { cursor: undefined, open: true };
     try {
       for (;;) {
-        const { value, done } = await reader.read();
-        if (done) return;
-        for (const frame of parser.feed(value)) yield streamItem(frame);
+        let chunk: ReadableStreamReadResult<string>;
+        try {
+          chunk = await reader.read();
+        } catch (error) {
+          if (signal.aborted) throw error;
+          throw new ViperApiError(0, "NETWORK", error instanceof Error ? error.message : "Stream interrupted", true);
+        }
+        if (chunk.done) return;
+        for (const frame of parser.feed(chunk.value)) yield streamItem(frame);
       }
     } finally {
       reader.releaseLock();
+    }
+  }
+
+  async function ready(signal?: AbortSignal): Promise<boolean> {
+    try {
+      const combined = signal ? AbortSignal.any([signal, AbortSignal.timeout(3_000)]) : AbortSignal.timeout(3_000);
+      const response = await fetchImpl(`${base}/health/ready`, { headers: { Accept: "application/json" }, cache: "no-store", signal: combined });
+      if (!response.ok) return false;
+      const body = (await response.json().catch(() => null)) as { ready?: unknown } | null;
+      return body?.ready === true;
+    } catch {
+      return false;
     }
   }
 
@@ -163,6 +191,7 @@ export function createViperClient(options: ViperClientOptions) {
     ...conversationOps(request),
     ...runOps(request),
     events,
+    ready,
   };
 }
 

@@ -143,6 +143,20 @@ export class FollowupStore {
     return (result.rows as Row[]).map(view);
   }
 
+  /**
+   * For the chat UI: follow-ups of one conversation that are still waiting (pending) or whose run is executing right now (running).
+   * Finished, cancelled and failed ones are left out: the chat shows those as the run's own messages.
+   */
+  async activeForConversation(scope: TrustedScope, conversationId: string): Promise<(FollowupView & { readonly phase: "pending" | "running" })[]> {
+    await this.usable();
+    const result = await this.pool.query(`SELECT f.*, r.status AS run_status FROM viper_pro.followups f
+      LEFT JOIN viper_engine.runs r ON r.id=f.run_id
+      WHERE f.actor_id=$1 AND f.app_id=$2 AND f.tenant_key=$3 AND f.conversation_id=$4
+        AND (f.status='pending' OR (f.status='started' AND r.status IN (${ACTIVE})))
+      ORDER BY f.due_at, f.id LIMIT ${MAX_PENDING + 5}`, [...owner(scope), conversationId]);
+    return (result.rows as (Row & { run_status: string | null })[]).map(row => ({ ...view(row), phase: row.status === "pending" ? "pending" as const : "running" as const }));
+  }
+
   async cancel(scope: TrustedScope, id: string): Promise<FollowupView> {
     await this.usable();
     return proTransaction(this.pool, async tx => {

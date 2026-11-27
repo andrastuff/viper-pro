@@ -55,6 +55,20 @@ export interface ConversationSummaryView {
 }
 export interface ConversationPage { readonly items: readonly ConversationSummaryView[]; readonly nextCursor?: string }
 
+/** A follow-up Viper scheduled for itself in this conversation (GET /api/pro/followups). */
+export interface ScheduledFollowup {
+  readonly id: string;
+  readonly conversationId: string;
+  /** pending = waiting for its time or for the current run to end; running = its run is executing now. */
+  readonly phase: "pending" | "running";
+  readonly dueAt: string;
+  readonly chainDepth: number;
+  readonly prompt: string;
+  readonly runId: string | null;
+  readonly createdAt: string;
+  readonly startedAt: string | null;
+}
+
 export interface ConversationSnapshot {
   readonly conversationId: string;
   readonly revision: number;
@@ -91,7 +105,7 @@ export interface ModelInfo {
   readonly isCustom?: boolean;
 }
 
-export type ModelProviderId = "anthropic" | "gemini" | "openai" | "qwen" | "ollama";
+export type ModelProviderId = "anthropic" | "gemini" | "openai" | "qwen" | "ollama" | "antigravity";
 
 export interface ProviderInfo {
   readonly id: ModelProviderId;

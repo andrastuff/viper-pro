@@ -44,14 +44,16 @@ export function extractPromptQuery(history: readonly HistoryTextMessage[]): stri
 async function taskLines(progress: NonNullable<ProactiveSources["progress"]>): Promise<string[]> {
   const rows = await progress.recent(8) as readonly (Record<string, unknown> & { body: Record<string, unknown> })[];
   return rows
-    .filter(row => row.body?.status === "blocked" || row.body?.status === "in_progress")
+    .filter(row => row.body?.status === "blocked" || row.body?.status === "working" || row.body?.status === "in_progress")
     .slice(0, 3)
     .map(row => `- [task:${String(row.body.status)}] ${String(row.project_id)}/${String(row.task_id)}: ${clip(String(row.body.goal ?? ""), 100)}`);
 }
 
 async function memoryLines(memory: NonNullable<ProactiveSources["memory"]>, query: string): Promise<string[]> {
   const res = await memory.search(query, { limit: 6 });
-  const prioritized = [...res.items].sort((a, b) => Number(b.kind === "pitfall") - Number(a.kind === "pitfall"));
+  const now = Date.now();
+  const active = res.items.filter(item => !item.expiresAt || Date.parse(item.expiresAt) > now);
+  const prioritized = [...active].sort((a, b) => Number(b.kind === "pitfall") - Number(a.kind === "pitfall"));
   return prioritized.slice(0, 3)
     .map(item => `- [memori:${item.kind}] ${clip(item.title, 60)}: ${clip(item.snippet, 110)}`);
 }
@@ -130,8 +132,9 @@ export async function buildProactiveContext(
 }
 
 const SECRET_TEXT = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|xox[bp]|vps)_[A-Za-z0-9]{16,}/i;
+const TRANSIENT_NOISE = /Call this tool separately; it was not executed/i;
 
-/** Auto-records a concise recovered tool pitfall into project memory (idempotent upsert, 30-day TTL). */
+/** Auto-records a concise recovered tool pitfall into project memory (idempotent upsert, 7-day TTL). */
 export async function recordRecoveredPitfall(
   memory: Pick<ProjectMemoryStore, "save">,
   scope: TrustedScope,
@@ -141,8 +144,8 @@ export async function recordRecoveredPitfall(
 ): Promise<boolean> {
   const cleanErr = clip(errorSnippet, 220);
   const cleanOk = clip(recoverySnippet, 220);
-  if (!cleanErr || SECRET_TEXT.test(cleanErr) || SECRET_TEXT.test(cleanOk)) return false;
-  const expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+  if (!cleanErr || TRANSIENT_NOISE.test(cleanErr) || SECRET_TEXT.test(cleanErr) || SECRET_TEXT.test(cleanOk)) return false;
+  const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
   try {
     await memory.save(scope, {
       project: "workspace",

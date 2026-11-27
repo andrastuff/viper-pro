@@ -4,9 +4,14 @@ import { bodyRow } from "../runtime/database-rows.js";
 import type { TrustedScope } from "viper-engine";
 import { z } from "zod";
 import { projectId } from "../python/paths.js";
-export const progressBody = z.object({ goal: z.string().min(1).max(1000), status: z.enum(["planned", "working", "blocked", "done"]),
-  completed: z.array(z.string().max(400)).max(20), next: z.array(z.string().max(400)).max(12),
-  blockers: z.array(z.string().max(400)).max(10), evidence: z.array(z.string().max(500)).max(12) }).strict();
+export const progressBody = z.object({
+  goal: z.string().min(1).max(1000).describe("Short summary of the task goal (1..1000 chars)."),
+  status: z.enum(["planned", "working", "blocked", "done"]).describe("Current task status: 'planned', 'working', 'blocked', or 'done'."),
+  completed: z.array(z.string().max(400)).max(20).describe("Completed steps (array of strings, max 20 items, each <= 400 chars)."),
+  next: z.array(z.string().max(400)).max(12).describe("Remaining planned steps (array of strings, max 12 items, each <= 400 chars)."),
+  blockers: z.array(z.string().max(400)).max(10).describe("Active blockers if any (array of strings, max 10 items, each <= 400 chars)."),
+  evidence: z.array(z.string().max(500)).max(12).describe("Verification evidence such as test/check results (array of strings, max 12 items, each <= 500 chars)."),
+}).strict();
 export class ProgressStore {
   constructor(private readonly pool: ProPool, private readonly workspaceId: string) {}
   async read(project: string, task = "main") {

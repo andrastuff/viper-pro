@@ -166,7 +166,7 @@ function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions)
 function registerMcpReloadTool(server: McpServer, options: OsSuiteOptions) {
   server.registerTool("os_mcp_reload", {
     description: "Hot-reload all MCP tools, installed skills, and workspace extensions without restarting the conversation or server. Call when skills, scripts, or plugins have been added or updated.",
-    inputSchema: z.object({ reason: z.string().max(128).optional() }).strict(),
+    inputSchema: z.object({ reason: z.string().max(128).optional().describe("Optional short reason for reloading MCP tools/skills (max 128 chars).") }).strict(),
     annotations: { readOnlyHint: true },
   }, async () => {
     try {

@@ -37,10 +37,18 @@ test("proactive context skips greetings, injects tasks/memories/procedures/ledge
 
   const saved = [];
   const block = await buildProactiveContext({
-    progress: { recent: async () => [{ project_id: "core", task_id: "t1", body: { status: "blocked", goal: "Fix Antigravity schema" } }] },
+    progress: {
+      recent: async () => [
+        { project_id: "core", task_id: "t1", body: { status: "blocked", goal: "Fix Antigravity schema" } },
+        { project_id: "core", task_id: "t2", body: { status: "working", goal: "Optimize tool schemas" } },
+      ],
+    },
     memory: {
       search: async () => ({
-        items: [{ id: "m1", project: "core", kind: "pitfall", title: "PowerShell &&", snippet: "Gunakan ; pada PowerShell 5.1", score: 1, tags: [], updatedAt: "", revision: 1, expiresAt: null, updatedBy: "u" }],
+        items: [
+          { id: "m1", project: "core", kind: "pitfall", title: "PowerShell &&", snippet: "Gunakan ; pada PowerShell 5.1", score: 1, tags: [], updatedAt: "", revision: 1, expiresAt: null, updatedBy: "u" },
+          { id: "m2", project: "core", kind: "pitfall", title: "Expired pitfall", snippet: "Should not appear", score: 1, tags: [], updatedAt: "", revision: 1, expiresAt: "2020-01-01T00:00:00.000Z", updatedBy: "u" },
+        ],
         hasMore: false,
       }),
       save: async () => { throw new Error("not used"); },
@@ -57,17 +65,22 @@ test("proactive context skips greetings, injects tasks/memories/procedures/ledge
   assert.ok(block);
   assert.match(block, /KONTEKS PROAKTIF/);
   assert.match(block, /blocked.*Fix Antigravity schema/);
+  assert.match(block, /working.*Optimize tool schemas/);
   assert.match(block, /\[memori:pitfall\] PowerShell &&/);
+  assert.doesNotMatch(block, /Expired pitfall/);
   assert.match(block, /\[ledger\].*os_shell_exec/);
 
   const memSaver = {
     save: async (_s, input) => { saved.push(input); return input; },
   };
   assert.equal(await recordRecoveredPitfall(memSaver, scope, "os_shell_exec", "token=sk_secret1234567890abcdef", "ok"), false);
+  assert.equal(await recordRecoveredPitfall(memSaver, scope, "os_grep", '{"error":"Call this tool separately; it was not executed."}', "{}"), false);
   assert.equal(saved.length, 0);
   assert.equal(await recordRecoveredPitfall(memSaver, scope, "os_shell_exec", "Unexpected && token", "Replaced && with ;"), true);
   assert.equal(saved.length, 1);
   assert.equal(saved[0].kind, "pitfall");
+  const ttlDays = (Date.parse(saved[0].expiresAt) - Date.now()) / (24 * 3600 * 1000);
+  assert.ok(ttlDays > 6.5 && ttlDays <= 7.1, `expected ~7 day TTL, got ${ttlDays}`);
 });
 
 test("smart working memory supersedes edited/re-read files, prunes old noisy outputs, and preserves system prompt prefix", () => {

@@ -1,12 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { updatePrefs } from "@/lib/prefs";
+import { clearMemoryReviews, memoryReviewDecision, rememberMemoryReview } from "@/lib/memory/reviews";
 import { MemoryPanel } from "./MemoryPanel";
 import { MemorySuggestionCard } from "./MemorySuggestionCard";
 
 const note = { schemaVersion: 1, noteId: "n", revision: 1, status: "active", trust: "user_asserted", text: "Laporan singkat", createdAt: 1, updatedAt: 1 };
-beforeEach(() => { updatePrefs({ locale: "id" }); document.cookie = "APP_TOKEN=fixture; path=/"; });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); document.cookie = "APP_TOKEN=; max-age=0; path=/"; });
+beforeEach(() => { updatePrefs({ locale: "id" }); clearMemoryReviews(); document.cookie = "APP_TOKEN=fixture; path=/"; });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); clearMemoryReviews(); document.cookie = "APP_TOKEN=; max-age=0; path=/"; });
 
 it("a proposal stays unsaved until approval; editable plaintext is safe and retry ID is stable", async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ ...note, text: "Rinci" }));
@@ -56,4 +57,47 @@ it("conflicts remain visible for review and retries keep the same request ID", a
   fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   expect(fetch.mock.calls.map(call => JSON.parse(String(call[1]?.body)).requestId)).toEqual(["stable", "stable"]);
+});
+
+it("a saved proposal never returns after a reload", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ ...note, text: "Rinci" }));
+  vi.stubGlobal("fetch", fetch);
+  render(<MemorySuggestionCard suggestion={{ id: "persisted", text: "Ringkas", reason: "Review" }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+  await screen.findByText("Memori tersimpan");
+  expect(memoryReviewDecision("persisted")).toBe("saved");
+  cleanup();
+  render(<MemorySuggestionCard suggestion={{ id: "persisted", text: "Ringkas", reason: "Review" }} />);
+  expect(screen.queryByRole("button", { name: "Simpan" })).toBeNull();
+  expect(screen.queryByLabelText("Isi memori")).toBeNull();
+});
+
+it("dismiss and cancel hide the card for good", () => {
+  render(<MemorySuggestionCard suggestion={{ id: "gone", text: "Ringkas", reason: "Review" }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Abaikan" }));
+  expect(screen.queryByRole("button", { name: "Simpan" })).toBeNull();
+  expect(memoryReviewDecision("gone")).toBe("dismissed");
+  cleanup();
+  render(<MemorySuggestionCard suggestion={{ id: "gone", text: "Ringkas", reason: "Review" }} />);
+  expect(screen.queryByLabelText("Isi memori")).toBeNull();
+});
+
+it("keeps one compact action row: Simpan, Batal, then Abaikan on the trailing edge", () => {
+  render(<MemorySuggestionCard suggestion={{ id: "layout", text: "Ringkas", reason: "Review" }} />);
+  const save = screen.getByRole("button", { name: "Simpan" });
+  const cancel = screen.getByRole("button", { name: "Batal" });
+  const dismiss = screen.getByRole("button", { name: "Abaikan" });
+  const row = save.parentElement!;
+  expect(cancel.parentElement).toBe(row);
+  expect(dismiss.closest("div")?.parentElement).toBe(row);
+  expect(row.className).toContain("flex-wrap");
+  expect(save.compareDocumentPosition(cancel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("stores at most 300 review decisions and prunes the oldest", () => {
+  for (let i = 0; i < 320; i += 1) rememberMemoryReview(`s${i}`, "dismissed");
+  const stored = Object.keys(JSON.parse(localStorage.getItem("viper:memory-reviews:v1")!));
+  expect(stored).toHaveLength(300);
+  expect(stored).toContain("s319");
+  expect(stored).not.toContain("s0");
 });

@@ -253,12 +253,20 @@ export function registerAgentRunRoute(
     if (!model) {
       return reply.code(409).send({ ok: false, error: "model_not_configured" });
     }
+    const WA_ASSISTANT_INSTRUCTIONS =
+      "Kamu asisten pribadi Rachmad Mahendra (Mahen) via WhatsApp. Gunakan semua skills dan tools yang tersedia (Gmail, Calendar, Drive, Sheets, Docs, Web Search, Browser, OS, Python) untuk menyelesaikan permintaan Mahen. PENTING: Karena tool discovery aktif, tool seperti web_search, browser_fetch, browser_extract, gmail, drive, sheets, dan skill lainnya mungkin belum dimuat di awal. Jika tool yang dibutuhkan belum terlihat, WAJIB panggil viper__search_tools (mis. query 'web_search' atau 'browser_fetch') atau os__skill_list terlebih dahulu sebelum menjawab tidak tersedia! Jawab singkat, padat, gaya santai-profesional (maks 1200 karakter) agar nyaman dibaca di WhatsApp.";
     const agents = await deps.inbox.list(scope);
     let agent = agents.find(a => a.name === "WhatsApp Mahen Assistant");
     if (!agent) {
       agent = await deps.inbox.create(scope, {
         name: "WhatsApp Mahen Assistant",
-        instructions: "Kamu asisten pribadi Rachmad Mahendra (Mahen) via WhatsApp. Gunakan semua skills dan tools yang tersedia (Gmail, Calendar, Drive, Sheets, Docs, Web Search, Browser, OS, Python) untuk menyelesaikan permintaan Mahen. Jawab singkat, padat, gaya santai-profesional (maks 900 karakter) agar nyaman dibaca di WhatsApp.",
+        instructions: WA_ASSISTANT_INSTRUCTIONS,
+      });
+    } else if (agent.instructions !== WA_ASSISTANT_INSTRUCTIONS) {
+      agent = await deps.inbox.edit(scope, agent.id, {
+        name: agent.name,
+        instructions: WA_ASSISTANT_INSTRUCTIONS,
+        revision: agent.revision,
       });
     }
     const promptParts: string[] = [];

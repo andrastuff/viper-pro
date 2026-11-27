@@ -213,7 +213,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
       hub, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,
       loginHealth: async scope => scope.tenantId ? undefined : accounts.expiringSessions(scope.actorId),
       onReloadMcp: async () => ({ reloaded: true, count: await touchConnectionRevision(pool, undefined, config.appId) }),
-      usageDb: { query: (sql, values) => pool.query(sql, values ? [...values] : undefined) }, followups, ...historyOption(config, pool) });
+      usageDb: { query: (sql, values) => pool.query(sql, values ? [...values] : undefined), ...("dialect" in pool ? { dialect: pool.dialect } : {}) }, followups, ...historyOption(config, pool) });
     const osMcpUrl = os.url;
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);
     await initClaudeIntegration(config.workspaceRoot);

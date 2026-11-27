@@ -223,7 +223,7 @@ function PageLayout() {
   return (
     <div className="flex h-dvh overflow-hidden text-foreground">
       <Suspense fallback={null}><OpenFromUrl /></Suspense>
-      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} onNewChat={newChat} onSelect={select}
+      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} onOpen={() => setSidebarOpen(true)} onNewChat={newChat} onSelect={select}
         onOpenSettings={() => { setSettingsOpen(true); if (isMobile()) setSidebarOpen(false); }}
         onOpenSkills={() => { setSkillsOpen(true); if (isMobile()) setSidebarOpen(false); }}
         onOpenArtifacts={() => { setArtifactsOpen(true); if (isMobile()) setSidebarOpen(false); }}

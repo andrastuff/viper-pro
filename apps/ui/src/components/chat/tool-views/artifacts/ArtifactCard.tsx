@@ -5,7 +5,6 @@ import { Download, Eye, Loader2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { canPreview, fileTypeLabel, formatBytes, isExpired, type DownloadItem } from "@/lib/chat/downloads";
 import { DownloadError, fetchArtifact, saveBlob, type DownloadFailure } from "@/lib/viper/download";
-import { ArtifactLightbox, useBlobPreview } from "./ArtifactLightbox";
 import { openRightPreview } from "@/lib/chat/preview-event";
 import { getArtifactCategory, type ArtifactCategoryMeta } from "./types";
 import { cn } from "@/lib/utils";
@@ -93,8 +92,8 @@ function CardHeader({ item, meta, expired, expiredText }: {
   );
 }
 
-function CardActions({ item, busy, expired, onDownload, onPreview }: {
-  readonly item: DownloadItem; readonly busy: boolean; readonly expired: boolean; readonly onDownload: () => void; readonly onPreview: () => void;
+function CardActions({ item, busy, expired, onDownload }: {
+  readonly item: DownloadItem; readonly busy: boolean; readonly expired: boolean; readonly onDownload: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -109,18 +108,6 @@ function CardActions({ item, busy, expired, onDownload, onPreview }: {
         {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Download className="size-3.5" aria-hidden />}
         <span>Unduh</span>
       </button>
-      {canPreview(item) ? (
-        <button
-          type="button"
-          disabled={busy || expired}
-          onClick={onPreview}
-          aria-label={t.downloads.preview(item.name)}
-          title={t.downloads.preview(item.name)}
-          className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition hover:bg-accent hover:text-foreground disabled:opacity-60"
-        >
-          <Eye className="size-3.5" aria-hidden />
-        </button>
-      ) : null}
     </div>
   );
 }
@@ -129,25 +116,21 @@ export function ArtifactCard({ item }: { readonly item: DownloadItem }) {
   const { t } = useI18n();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const { preview, openBlob, close } = useBlobPreview();
   const expired = isExpired(item);
   const meta = getArtifactCategory(item.mime, item.name);
   const isImage = item.mime.startsWith("image/") || /\.(png|jpe?g|webp|svg|gif)$/i.test(item.name);
   // Thumbnails load on their own when the answer opens: only for images of a reasonable size.
   const thumb = useImageThumbnail(item.downloadUrl, isImage && item.bytes <= MAX_THUMBNAIL_BYTES, expired);
 
-  const handleAction = async (wantPreview: boolean) => {
-    openRightPreview({ name: item.name, url: item.downloadUrl, mime: item.mime, bytes: item.bytes });
-    if (wantPreview && thumb) {
-      openBlob(thumb.blob);
-      return;
-    }
+  const previewable = canPreview(item) && !expired;
+  const openPreview = () => openRightPreview({ name: item.name, url: item.downloadUrl, mime: item.mime, bytes: item.bytes });
+
+  const handleDownload = async () => {
     setBusy(true);
     setError(null);
     try {
       const blob = thumb?.blob ?? (await fetchArtifact(item.downloadUrl));
-      if (wantPreview) openBlob(blob);
-      else saveBlob(blob, item.name);
+      saveBlob(blob, item.name);
     } catch (failure) {
       setError(errorText(t.downloads, failure instanceof DownloadError ? failure.reason : "network"));
     } finally {
@@ -158,20 +141,18 @@ export function ArtifactCard({ item }: { readonly item: DownloadItem }) {
   return (
     <>
       <div className={cn("group relative flex flex-col justify-between overflow-hidden rounded-xl border bg-card p-3 shadow-xs transition-all hover:shadow-md", meta.border)}>
-        {thumb ? <CardThumbnail url={thumb.url} name={item.name} onClick={() => void handleAction(true)} /> : null}
-        <CardHeader item={item} meta={meta} expired={expired} expiredText={t.downloads.expired} />
-        <CardActions item={item} busy={busy} expired={expired} onDownload={() => void handleAction(false)} onPreview={() => void handleAction(true)} />
+        {thumb ? <CardThumbnail url={thumb.url} name={item.name} onClick={openPreview} /> : null}
+        {previewable ? (
+          <button type="button" onClick={openPreview} title={t.downloads.preview(item.name)} aria-label={t.downloads.preview(item.name)} className="w-full cursor-pointer rounded-lg text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+            <CardHeader item={item} meta={meta} expired={expired} expiredText={t.downloads.expired} />
+          </button>
+        ) : (
+          <CardHeader item={item} meta={meta} expired={expired} expiredText={t.downloads.expired} />
+        )}
+        <CardActions item={item} busy={busy} expired={expired} onDownload={() => void handleDownload()} />
         {busy ? <span className="sr-only" role="status">{t.downloads.downloading}</span> : null}
         {error ? <span role="alert" className="mt-1.5 text-[11px] text-rose-600 dark:text-rose-400">{error}</span> : null}
       </div>
-      {preview ? (
-        <ArtifactLightbox
-          item={item}
-          blobUrl={preview.url}
-          onClose={close}
-          onDownload={() => saveBlob(preview.blob, item.name)}
-        />
-      ) : null}
     </>
   );
 }

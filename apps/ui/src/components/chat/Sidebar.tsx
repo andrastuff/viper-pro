@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronLeft, ChevronRight, Copy, FolderClosed, PanelLeft, Plus, Search, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, FolderClosed, PanelLeft, PanelLeftOpen, Plus, Search, Sparkles } from "lucide-react";
 import { PluginsButton } from "@/components/plugins/PluginsButton";
 import { useI18n } from "@/lib/i18n";
 import { PROJECTS_HOME, setOpenProject } from "@/lib/projects";
@@ -15,6 +15,7 @@ import { NAV_ITEM_CLASS } from "./nav-item";
 export interface SidebarProps {
   readonly open: boolean;
   readonly onClose: () => void;
+  readonly onOpen?: () => void;
   readonly onNewChat: () => void;
   readonly onSelect: (id: string) => void;
   readonly onOpenSettings: () => void;
@@ -24,10 +25,11 @@ export interface SidebarProps {
 }
 
 /** Full-page sidebar (/chat), Claude-style: window controls, main nav list, project/chat tree, account. */
-export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings, onOpenSkills, onOpenArtifacts, onOpenSearch }: SidebarProps) {
+export function Sidebar({ open, onClose, onOpen, onNewChat, onSelect, onOpenSettings, onOpenSkills, onOpenArtifacts, onOpenSearch }: SidebarProps) {
   const { t } = useI18n();
   return (
     <>
+      {!open && onOpen ? <CollapsedRail onOpen={onOpen} onNewChat={onNewChat} onOpenSearch={onOpenSearch} onOpenArtifacts={onOpenArtifacts} onOpenSkills={onOpenSkills} /> : null}
       <div aria-hidden onClick={onClose}
         className={cn("fixed inset-0 z-30 bg-black/40 backdrop-blur-xs md:hidden", open ? "block" : "hidden")} />
       <aside
@@ -59,6 +61,22 @@ export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings, on
         </div>
       </aside>
     </>
+  );
+}
+
+/** Icon-only rail shown while the sidebar is hidden (desktop): every main entry stays reachable. */
+function CollapsedRail({ onOpen, onNewChat, onOpenSearch, onOpenArtifacts, onOpenSkills }: Pick<SidebarProps, "onNewChat" | "onOpenSearch" | "onOpenArtifacts" | "onOpenSkills"> & { readonly onOpen: () => void }) {
+  const { t } = useI18n();
+  return (
+    <aside aria-label="Sidebar" className="z-30 hidden h-dvh w-14 shrink-0 flex-col items-center gap-1 border-r border-border/60 py-3 glass-bar md:flex">
+      <IconButton label={t.nav.toggleSidebar} onClick={onOpen}><PanelLeftOpen /></IconButton>
+      <IconButton label={t.nav.newChat} onClick={onNewChat}><Plus /></IconButton>
+      <IconButton label={t.nav.search} onClick={() => onOpenSearch?.()}><Search /></IconButton>
+      <IconButton label={t.nav.projects} onClick={() => setOpenProject(PROJECTS_HOME)}><FolderClosed /></IconButton>
+      {onOpenArtifacts ? <IconButton label={t.nav.artifacts} onClick={onOpenArtifacts}><Copy /></IconButton> : null}
+      {onOpenSkills ? <IconButton label={t.nav.skills ?? "Skills"} onClick={onOpenSkills}><Sparkles /></IconButton> : null}
+      <PluginsButton iconOnly />
+    </aside>
   );
 }
 

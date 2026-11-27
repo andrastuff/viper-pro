@@ -38,28 +38,27 @@ describe("DownloadsSummary", () => {
     expect(download.fetchArtifact).toHaveBeenCalledWith(URL_A);
   });
 
-  it("opens a lightbox preview instead of a new tab and shows a readable error when the link expired", async () => {
-    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview-pdf");
-    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  it("opens the right-hand preview panel instead of a new tab and shows a readable error when the link expired", async () => {
     const { DownloadError } = await import("@/lib/viper/download");
-    download.fetchArtifact.mockResolvedValueOnce(new Blob(["%PDF"])).mockRejectedValueOnce(new DownloadError("expired", 410));
+    download.fetchArtifact.mockRejectedValueOnce(new DownloadError("expired", 410));
+    const opened = vi.fn();
+    window.addEventListener("viper:open-preview", opened);
     render(<I18nProvider><DownloadsSummary message={withPdf} /></I18nProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Lihat duluin-ojk-memo.pdf" }));
-    expect(await screen.findByRole("dialog", { name: "Preview duluin-ojk-memo.pdf" })).toBeDefined();
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect((opened.mock.calls[0]![0] as CustomEvent).detail).toMatchObject({ name: "duluin-ojk-memo.pdf", url: URL_A });
     expect(download.previewBlob).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Tutup preview" }));
-    expect(screen.queryByRole("dialog", { name: "Preview duluin-ojk-memo.pdf" })).toBeNull();
+    window.removeEventListener("viper:open-preview", opened);
     fireEvent.click(screen.getByRole("button", { name: "Unduh duluin-ojk-memo.pdf" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Tautan kedaluwarsa");
     expect(download.saveBlob).not.toHaveBeenCalled();
-    expect(revokeUrlSpy).toHaveBeenCalledWith("blob:preview-pdf");
-    createUrlSpy.mockRestore();
-    revokeUrlSpy.mockRestore();
   });
 
-  it("opens image download thumbnails inside ArtifactLightbox without calling previewBlob", async () => {
+  it("opens image download thumbnails in the right-hand preview panel without calling previewBlob", async () => {
     const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:thumb-png");
     const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const opened = vi.fn();
+    window.addEventListener("viper:open-preview", opened);
     const imgBlob = new Blob(["png"], { type: "image/png" });
     download.fetchArtifact.mockResolvedValue(imgBlob);
     const withImage = message({
@@ -68,10 +67,9 @@ describe("DownloadsSummary", () => {
     render(<I18nProvider><DownloadsSummary message={withImage} /></I18nProvider>);
     const thumbBtn = await screen.findByTitle("Lihat desktop_1795718701166.png");
     fireEvent.click(thumbBtn);
-    const dialog = await screen.findByRole("dialog", { name: "Preview desktop_1795718701166.png" });
-    expect(dialog).toBeDefined();
+    expect(opened).toHaveBeenCalledTimes(1);
     expect(download.previewBlob).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Perbesar" }));
+    window.removeEventListener("viper:open-preview", opened);
     createUrlSpy.mockRestore();
     revokeUrlSpy.mockRestore();
   });

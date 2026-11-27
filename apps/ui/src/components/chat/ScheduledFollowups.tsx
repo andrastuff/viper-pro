@@ -9,12 +9,15 @@ import type { ScheduledFollowup } from "@/lib/viper/types";
 import { useNow } from "./use-now";
 
 /** The prompt of a scheduled run: Viper's own note, shown on the assistant side as a system card, not as the user's bubble. */
-export function ScheduledPromptCard({ message }: { readonly message: ChatMessage }) {
+/** Indent = Viper avatar (size-7 / size-6) + gap-3, so cards line up with the assistant's text column, not with its avatar. */
+const contentIndent = (compact: boolean) => (compact ? "pl-9" : "pl-10");
+
+export function ScheduledPromptCard({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
   const parsed = parseScheduledPrompt(message.text);
   const [open, setOpen] = React.useState(false);
   if (!parsed) return null;
   return (
-    <div className="flex justify-start" data-testid="scheduled-prompt">
+    <div className={`flex justify-start ${contentIndent(compact)}`} data-testid="scheduled-prompt">
       <div className="max-w-[85%] rounded-2xl border border-[var(--brand-viper)]/30 bg-[var(--brand-viper)]/5 px-3 py-2 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
           <CalendarClock aria-hidden className="size-3.5 shrink-0 text-[var(--brand-viper)]" />
@@ -33,13 +36,13 @@ export function ScheduledPromptCard({ message }: { readonly message: ChatMessage
 }
 
 /** Follow-ups that are waiting or running in the open conversation: an indicator that Viper is still working, not idle. */
-export function ScheduledFollowups() {
+export function ScheduledFollowups({ compact = false }: { readonly compact?: boolean }) {
   const { state, driver } = useChat();
   const items = state.followups ?? [];
   const now = useNow(items.some((item) => item.phase === "pending"));
   if (items.length === 0) return null;
   return (
-    <div className="flex flex-col gap-1.5" aria-live="polite" data-testid="scheduled-followups">
+    <div className={`flex flex-col gap-1.5 ${contentIndent(compact)}`} aria-live="polite" data-testid="scheduled-followups">
       {items.map((item) => <FollowupRow key={item.id} item={item} now={now} onCancel={() => void driver.cancelFollowup?.(item.id)} />)}
     </div>
   );

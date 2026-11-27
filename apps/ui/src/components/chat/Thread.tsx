@@ -51,7 +51,7 @@ export function Thread({ compact = false, onSuggestion }: { readonly compact?: b
               {visibleMessages.map((message) => (
                 <MessageItem key={message.id} message={message} compact={compact} />
               ))}
-              <ScheduledFollowups />
+              <ScheduledFollowups compact={compact} />
             </>
           )}
         </div>

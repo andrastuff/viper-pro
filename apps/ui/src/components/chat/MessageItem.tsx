@@ -30,7 +30,7 @@ import { ScheduledPromptCard } from "./ScheduledFollowups";
 import { parseScheduledPrompt } from "@/lib/chat/followup-text";
 
 export function MessageItem({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
-  if (message.role === "user" && parseScheduledPrompt(message.text)) return <ScheduledPromptCard message={message} />;
+  if (message.role === "user" && parseScheduledPrompt(message.text)) return <ScheduledPromptCard message={message} compact={compact} />;
   return message.role === "user" ? <UserMessage message={message} /> : <AssistantMessage message={message} compact={compact} />;
 }
 

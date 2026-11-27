@@ -22,7 +22,7 @@ interface HistoryTextMessage {
 
 const MAX_CONTEXT_CHARS = 1500;
 const GREETING = /^(hi|hai|halo|hello|hey|ok|oke|sip|test|tes|makasih|thanks|lanjut)$/i;
-const CODE_QUERY = /\b(?:kode|code|bug|error|fix|perbaiki|refactor|edit|ubah|ts|tsx|js|jsx|fungsi|function|file|import|modul|class|type|interface|build|test|referensi|definisi|dependensi|compile|typecheck)\b/i;
+const CODE_QUERY = /\b(?:kode|code|bug|error|fix|perbaiki|refactor|edit|ubah|ts|tsx|js|jsx|fungsi|function|file|import|modul|class|type|interface|build|test|referensi|definisi|dependensi|compile|typecheck|gagal|fail|lanjut|coba lagi)\b/i;
 
 const clip = (text: string, limit = 140) => {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -82,6 +82,11 @@ function settled<T>(promise: Promise<T>): Promise<T | []> {
   return promise.catch(() => [] as unknown as T);
 }
 
+function codeMapLines(readCodeMap: ProactiveSources["readCodeMap"], query: string): string[] {
+  const line = readCodeMap && CODE_QUERY.test(query) ? readCodeMap() : undefined;
+  return line ? [line] : [];
+}
+
 /**
  * Builds a bounded proactive context block (active tasks, relevant pitfalls/decisions, procedures, ledger warnings)
  * for injection into the per-run dynamic system message without busting the static system prompt cache.
@@ -100,8 +105,7 @@ export async function buildProactiveContext(
     sources.listSkills ? settled(skillLines(sources.listSkills, query)) : Promise.resolve([]),
     sources.readLedger ? settled(ledgerLines(sources.readLedger)) : Promise.resolve([]),
   ]);
-  const codeMapLine = CODE_QUERY.test(query) ? sources.readCodeMap?.() : undefined;
-  const lines = [...tasks, ...memories, ...procs, ...skills, ...ledger, ...(codeMapLine ? [codeMapLine] : [])];
+  const lines = [...tasks, ...memories, ...procs, ...skills, ...ledger, ...codeMapLines(sources.readCodeMap, query)];
   if (!lines.length) return undefined;
   const header = "KONTEKS PROAKTIF (catatan workspace — verifikasi ulang sebelum bertindak):";
   const body = `${header}\n${lines.join("\n")}`;

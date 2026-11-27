@@ -14,12 +14,17 @@ import { cn } from "@/lib/utils";
 type FilterTab = "all" | ArtifactKind;
 type PanelMode = "artifacts" | "graph";
 
+const CODE_ACTIVITY_RE = /^os_(?:file_(?:read|write|edit)|code_(?:outline|navigate)|repo_map|project_check)$/;
+
 export function ArtifactPanel({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }) {
   const { state } = useChat();
   const { t } = useI18n();
-  const [mode, setMode] = React.useState<PanelMode>("artifacts");
+  const [modeOverride, setModeOverride] = React.useState<{ readonly convId: string | null; readonly mode: PanelMode } | null>(null);
   const [filter, setFilter] = React.useState<FilterTab>("all");
   const artifacts = React.useMemo(() => extractConversationArtifacts(state.messages), [state.messages]);
+  const hasCodeGraph = React.useMemo(() => state.messages.some((m) => m.tools.some((tool) => CODE_ACTIVITY_RE.test(tool.name))), [state.messages]);
+  const activeOverride = modeOverride && modeOverride.convId === state.conversationId ? modeOverride.mode : null;
+  const mode: PanelMode = activeOverride ?? (artifacts.length === 0 && hasCodeGraph ? "graph" : "artifacts");
 
   const filtered = React.useMemo(() => {
     if (filter === "all") return artifacts;
@@ -35,7 +40,8 @@ export function ArtifactPanel({ open, onClose }: { readonly open: boolean; reado
         "flex w-full shrink-0 flex-col border-l border-border bg-card text-foreground transition-all duration-200",
         mode === "graph" ? "md:w-96" : "md:w-80",
       )}>
-      <PanelHeader count={artifacts.length} mode={mode} onMode={setMode} onClose={onClose} />
+      <PanelHeader count={artifacts.length} mode={mode} hasCodeGraph={hasCodeGraph}
+        onMode={(next) => setModeOverride({ convId: state.conversationId, mode: next })} onClose={onClose} />
       {mode === "graph" ? (
         <CodeGraphPanel />
       ) : (
@@ -48,8 +54,8 @@ export function ArtifactPanel({ open, onClose }: { readonly open: boolean; reado
   );
 }
 
-function PanelHeader({ count, mode, onMode, onClose }: {
-  readonly count: number; readonly mode: PanelMode; readonly onMode: (m: PanelMode) => void; readonly onClose: () => void;
+function PanelHeader({ count, mode, hasCodeGraph, onMode, onClose }: {
+  readonly count: number; readonly mode: PanelMode; readonly hasCodeGraph: boolean; readonly onMode: (m: PanelMode) => void; readonly onClose: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -62,9 +68,10 @@ function PanelHeader({ count, mode, onMode, onClose }: {
           <span className="rounded-full bg-muted px-1.5 font-mono text-[10.5px] text-muted-foreground">{count}</span>
         </button>
         <button type="button" onClick={() => onMode("graph")}
-          className={cn("rounded-md px-2.5 py-1 font-medium transition",
+          className={cn("flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition",
             mode === "graph" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}>
-          Graph
+          <span>Graph</span>
+          {hasCodeGraph ? <span aria-hidden className="size-1.5 rounded-full bg-[var(--brand-viper)]" /> : null}
         </button>
       </div>
       <button type="button" onClick={onClose} aria-label={t.artifacts.close}

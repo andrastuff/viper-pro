@@ -47,16 +47,20 @@ function sanitizeFileName(rawName?: string, defaultExt = ""): { base: string; ex
   return { base: base || "attachment", ext };
 }
 
+function buildFileMeta(mimeType: string, rawName?: string) {
+  const mimeIsVideo = mimeType.startsWith("video/");
+  const defaultExt = mimeType.startsWith("image/") ? ".png" : (mimeIsVideo ? ".mp4" : "");
+  const { base, ext } = sanitizeFileName(rawName, defaultExt);
+  const isVideo = mimeIsVideo || VIDEO_EXTS.has(ext);
+  return { isVideo, fileName: `${base}_${Date.now()}${ext}` };
+}
+
 async function parseMultipartAttachment(request: Request) {
   const formData = await request.formData();
   const file = formData.get("file");
   if (!(file instanceof File)) throw new AttachmentError("Missing file in form data", 400);
   if (file.size === 0) throw new AttachmentError("Empty attachment data", 400);
-  const mimeIsVideo = file.type.startsWith("video/");
-  const defaultExt = file.type.startsWith("image/") ? ".png" : (mimeIsVideo ? ".mp4" : "");
-  const { base, ext } = sanitizeFileName(file.name, defaultExt);
-  const isVideo = mimeIsVideo || VIDEO_EXTS.has(ext);
-  return { file, size: file.size, isVideo, fileName: `${base}_${Date.now()}${ext}` };
+  return { file, size: file.size, ...buildFileMeta(file.type, file.name) };
 }
 
 async function parseBase64Attachment(request: Request) {
@@ -67,11 +71,7 @@ async function parseBase64Attachment(request: Request) {
   const rawData = body.base64.includes(",") ? body.base64.split(",")[1] ?? "" : body.base64;
   const buffer = Buffer.from(rawData, "base64");
   if (buffer.length === 0) throw new AttachmentError("Empty attachment data", 400);
-  const mimeIsVideo = (body.mimeType || "").startsWith("video/");
-  const defaultExt = (body.mimeType || "").startsWith("image/") ? ".png" : (mimeIsVideo ? ".mp4" : "");
-  const { base, ext } = sanitizeFileName(body.name, defaultExt);
-  const isVideo = mimeIsVideo || VIDEO_EXTS.has(ext);
-  return { buffer, size: buffer.length, isVideo, fileName: `${base}_${Date.now()}${ext}` };
+  return { buffer, size: buffer.length, ...buildFileMeta(body.mimeType || "", body.name) };
 }
 
 async function parseAttachmentPayload(request: Request, contentType: string) {

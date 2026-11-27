@@ -164,23 +164,21 @@ function usePageSlashEvents(
   }, [setSkillsOpen, setStatusOpen]);
 }
 
-function PageHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpen, onToggleArtifacts, t }: {
+function PageHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpen, hasCodeGraph, onToggleArtifacts, t }: {
   readonly sidebarOpen: boolean; readonly onOpenSidebar: () => void; readonly onNewChat: () => void;
-  readonly artifactsOpen: boolean; readonly onToggleArtifacts: () => void; readonly t: ReturnType<typeof useI18n>["t"];
+  readonly artifactsOpen: boolean; readonly hasCodeGraph: boolean; readonly onToggleArtifacts: () => void; readonly t: ReturnType<typeof useI18n>["t"];
 }) {
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-1 px-2">
       <div className="flex items-center gap-1">
-        {!sidebarOpen ? (
-          <>
-            <IconButton label={t.nav.toggleSidebar} onClick={onOpenSidebar}><PanelLeftOpen /></IconButton>
-            <IconButton label={t.nav.newChat} onClick={onNewChat}><SquarePen /></IconButton>
-          </>
-        ) : null}
+        {!sidebarOpen ? (<><IconButton label={t.nav.toggleSidebar} onClick={onOpenSidebar}><PanelLeftOpen /></IconButton><IconButton label={t.nav.newChat} onClick={onNewChat}><SquarePen /></IconButton></>) : null}
       </div>
       <div className="flex items-center gap-1.5">
         <ContextWindowBadge />
-        <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts} className={artifactsOpen ? "bg-accent text-foreground" : undefined}><Layers /></IconButton>
+        <div className="relative">
+          <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts} className={artifactsOpen ? "bg-accent text-foreground" : undefined}><Layers /></IconButton>
+          {hasCodeGraph && !artifactsOpen ? <span aria-hidden title="Code Graph aktif tersedia" className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-[var(--brand-viper)] ring-2 ring-background" /> : null}
+        </div>
       </div>
     </header>
   );
@@ -202,17 +200,13 @@ function PageLayout() {
 
   useChatKeyboardShortcuts(state.status, driver, setSidebarOpen);
 
-  const newChat = () => {
-    try { localStorage.removeItem("viper:last_conversation_id"); } catch {}
-    driver.reset();
-    router.push("/chat");
-    if (isMobile()) setSidebarOpen(false);
-  };
+  const newChat = () => { try { localStorage.removeItem("viper:last_conversation_id"); } catch {} driver.reset(); router.push("/chat"); if (isMobile()) setSidebarOpen(false); };
   usePageSlashEvents(newChat, setSkillsOpen, setStatusOpen);
-  const select = (id: string) => {
-    router.push(`/chat/${encodeURIComponent(id)}`); // OpenFromUrl opens it (once)
-    if (isMobile()) setSidebarOpen(false);
-  };
+  const select = (id: string) => { router.push(`/chat/${encodeURIComponent(id)}`); if (isMobile()) setSidebarOpen(false); };
+
+  const hasCodeGraph = React.useMemo(() => state.messages.some((m) =>
+    m.tools.some((tool) => /^os_(?:file_(?:read|write|edit)|code_(?:outline|navigate)|repo_map|project_check)$/.test(tool.name)),
+  ), [state.messages]);
 
   return (
     <div className="flex h-dvh overflow-hidden bg-background text-foreground">
@@ -222,7 +216,7 @@ function PageLayout() {
         onOpenSkills={() => { setSkillsOpen(true); if (isMobile()) setSidebarOpen(false); }} />
       <main className="flex min-w-0 flex-1 flex-col">
         <PageHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={newChat}
-          artifactsOpen={artifactsOpen} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)} t={t} />
+          artifactsOpen={artifactsOpen} hasCodeGraph={hasCodeGraph} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)} t={t} />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <div className="flex flex-1 flex-col min-w-0">
             <Thread onSuggestion={onSuggestion} />

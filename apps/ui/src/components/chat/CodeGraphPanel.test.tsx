@@ -27,11 +27,13 @@ const SAMPLE_GRAPH = {
   edges: [{ from: "src/consumer.ts", to: "src/math.ts" }],
 };
 
-function renderPanel() {
+function renderPanel(withCodeTool = false) {
   const state = {
     conversationId: "c1",
     status: "idle" as const,
-    messages: [],
+    messages: withCodeTool
+      ? [{ id: "m1", role: "assistant" as const, text: "", streaming: false, createdAt: 1, tools: [{ id: "t1", name: "os_file_edit", title: "Edit", status: "succeeded" as const }] }]
+      : [],
     pendingApproval: null,
     error: null,
   };
@@ -71,5 +73,18 @@ describe("ArtifactPanel Graph tab", () => {
     fireEvent.click(screen.getByTitle("Refresh graph"));
     await waitFor(() => expect(fetchGraphMock).toHaveBeenCalledTimes(2));
     expect(screen.getByText("total")).toBeDefined();
+
+    // Clicking "Sisipkan ke chat" dispatches composer draft event with node path
+    const draftSpy = vi.fn();
+    window.addEventListener("viper:composer-draft", draftSpy);
+    fireEvent.click(screen.getByRole("button", { name: "Sisipkan ke chat" }));
+    expect(draftSpy).toHaveBeenCalledTimes(1);
+    window.removeEventListener("viper:composer-draft", draftSpy);
+  });
+
+  it("defaults to Graph tab when no artifacts exist but conversation has code tool activity", async () => {
+    fetchGraphMock.mockResolvedValue({ graph: SAMPLE_GRAPH, touchedFiles: ["src/math.ts"] });
+    renderPanel(true);
+    expect(await screen.findByRole("img", { name: "Dependency graph core" })).toBeDefined();
   });
 });

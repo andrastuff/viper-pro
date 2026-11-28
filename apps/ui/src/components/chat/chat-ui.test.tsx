@@ -300,6 +300,7 @@ describe("Error banner and approval", () => {
     mount(driver, <><ContextWindowBadge /><ChatErrorBanner /></>);
 
     expect(screen.getByText(/\/ 1\.0M/i)).toBeTruthy();
+    expect(screen.getByText("Model Limit Tercapai")).toBeTruthy();
     const switchBtn = await screen.findByRole("button", { name: /Pindah ke API Key \(\.env\) & Coba Lagi/i });
     fireEvent.click(switchBtn);
     await waitFor(() => expect(switchSpy).toHaveBeenCalledWith("api_key"));

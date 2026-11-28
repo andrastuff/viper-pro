@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CircleAlert, Cpu, FileQuestion, KeyRound, Loader2, MessageSquarePlus, RotateCcw, StopCircle, WifiOff, X } from "lucide-react";
+import { CircleAlert, Cpu, FileQuestion, KeyRound, Loader2, MessageSquarePlus, PauseCircle, RotateCcw, StopCircle, WifiOff, X } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { standaloneAuth } from "@/lib/auth/session";
@@ -19,9 +19,14 @@ const TONES: Readonly<Record<Tone, { readonly bar: string; readonly icon: string
   neutral: { bar: "bg-muted-foreground/40", icon: "text-muted-foreground" },
 };
 
+function isModelLimitError(error: ChatError): boolean {
+  return error.kind === "provider" && QUOTA_ERROR_PATTERN.test(error.message);
+}
+
 function presentation(error: ChatError, titles: ReturnType<typeof useI18n>["t"]["error"]) {
   if (error.kind === "network") return { tone: "warning" as const, title: titles.network, Icon: WifiOff };
   if (error.kind === "not_found") return { tone: "neutral" as const, title: titles.notFound, Icon: FileQuestion };
+  if (isModelLimitError(error)) return { tone: "warning" as const, title: "Model Limit Tercapai", Icon: PauseCircle };
   if (error.kind === "provider") return { tone: "danger" as const, title: "Proses Terhenti / Kendala", Icon: CircleAlert };
   return { tone: "danger" as const, title: titles.title, Icon: CircleAlert };
 }
@@ -136,10 +141,21 @@ function RecoveryActions({ canRetry, canSwitchApiKey, canOpenModels, switching, 
   );
 }
 
+function ModelLimitDivider() {
+  return (
+    <div className="mb-2 flex items-center gap-2 text-[11px] font-medium text-amber-700 dark:text-amber-400" aria-hidden>
+      <div className="h-px flex-1 bg-amber-500/30" />
+      <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5">Model Limit</span>
+      <div className="h-px flex-1 bg-amber-500/30" />
+    </div>
+  );
+}
+
 function ErrorNotice({ error, onDismiss }: { readonly error: ChatError; readonly onDismiss: () => void }) {
   const { state, driver } = useChat();
   const { t } = useI18n();
   const { tone, title, Icon } = presentation(error, t.error);
+  const modelLimit = isModelLimitError(error);
   const canRetry = error.retryable !== false && state.status === "failed" && state.messages.some((m) => m.role === "user");
   const { canSwitchApiKey, canOpenModels, switching, setSwitching } = useQuotaRecovery(error);
   const [switchError, setSwitchError] = React.useState<string | null>(null);
@@ -163,11 +179,12 @@ function ErrorNotice({ error, onDismiss }: { readonly error: ChatError; readonly
   };
 
   return (
-    <Shell tone={tone} role="alert">
+    <Shell tone={tone} role={modelLimit ? "status" : "alert"}>
+      {modelLimit ? <ModelLimitDivider /> : null}
       <div className="flex w-full items-start gap-3">
         <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", TONES[tone].icon)} />
         <div className="min-w-0 flex-1">
-          <Body title={title} message={error.message} />
+          <Body title={title} message={error.message} isModelLimit={modelLimit} />
           {switchError ? <p className="mt-1 text-xs text-destructive">{switchError}</p> : null}
           <RecoveryActions
             canRetry={canRetry}
@@ -204,13 +221,15 @@ function Shell({ tone, role, children }: { readonly tone: Tone; readonly role: "
   );
 }
 
-function Body({ title, message }: { readonly title: string; readonly message: string }) {
+function Body({ title, message, isModelLimit = false }: { readonly title: string; readonly message: string; readonly isModelLimit?: boolean }) {
   return (
     <div className="min-w-0 flex-1 text-[13px] leading-5">
       <p className="font-semibold text-foreground">{title}</p>
       <p className="break-words text-muted-foreground">{message}</p>
       <p className="mt-1 text-[11px] text-muted-foreground/80">
-        Apakah Anda ingin melanjutkan dengan mencoba lagi, memberi arahan baru, atau menghentikan proses ini?
+        {isModelLimit
+          ? "Pilih Ganti Model untuk beralih ke model lain yang masih memiliki kuota, atau coba lagi nanti."
+          : "Apakah Anda ingin melanjutkan dengan mencoba lagi, memberi arahan baru, atau menghentikan proses ini?"}
       </p>
     </div>
   );

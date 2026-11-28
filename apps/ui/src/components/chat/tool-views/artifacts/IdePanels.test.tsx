@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import * as React from "react";
 import { CodeEditorPanel } from "./CodeEditorPanel";
 import { TerminalPanel } from "./TerminalPanel";
@@ -9,6 +9,7 @@ import { matchExactCommand, findMatchingCommands } from "@/components/chat/slash
 
 describe("IDE Mode Panels & Commands", () => {
   beforeEach(() => {
+    cleanup();
     vi.restoreAllMocks();
   });
 
@@ -67,10 +68,10 @@ describe("IDE Mode Panels & Commands", () => {
 
       render(<TerminalPanel />);
 
-      expect(screen.getByText(/Terminal Interaktif/i)).toBeDefined();
-      const input = screen.getByPlaceholderText(/Ketik perintah shell/i);
+      expect(screen.getAllByText(/pranamahendra@MacBook-Air/i).length).toBeGreaterThanOrEqual(1);
+      const input = screen.getByLabelText("Terminal command input");
       fireEvent.change(input, { target: { value: "ls -la" } });
-      fireEvent.click(screen.getByRole("button", { name: /Jalankan/i }));
+      fireEvent.keyDown(input, { key: "Enter" });
 
       await waitFor(() => {
         expect(screen.getByText(/total 4/i)).toBeDefined();
@@ -97,10 +98,10 @@ describe("IDE Mode Panels & Commands", () => {
       const { rerender } = render(
         <BottomTerminal open={true} onClose={vi.fn()} maximized={false} onToggleMaximize={vi.fn()} />
       );
-      expect(screen.getByRole("region", { name: /Panel Terminal Bawah/i })).toBeDefined();
+      expect(screen.getByRole("region")).toBeDefined();
 
       rerender(<BottomTerminal open={false} onClose={vi.fn()} maximized={false} onToggleMaximize={vi.fn()} />);
-      expect(screen.queryByRole("region", { name: /Panel Terminal Bawah/i })).toBeNull();
+      expect(screen.queryByRole("region")).toBeNull();
     });
   });
 

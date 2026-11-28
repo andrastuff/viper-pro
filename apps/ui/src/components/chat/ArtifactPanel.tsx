@@ -103,7 +103,7 @@ export function ArtifactPanel({ open, onClose }: { readonly open: boolean; reado
 
   const artifacts = React.useMemo(() => extractConversationArtifacts(state.messages), [state.messages]);
   const hasCodeGraph = React.useMemo(() => state.messages.some((m) => m.tools.some((tool) => CODE_ACTIVITY_RE.test(tool.name))), [state.messages]);
-  const { activeDoc, mode, setMode, zoom, setZoom } = useActivePreviewDoc(state.conversationId, artifacts.length === 0 && hasCodeGraph ? "graph" : "artifacts");
+  const { activeDoc, mode, setMode, zoom, setZoom } = useActivePreviewDoc(state.conversationId, hasCodeGraph ? "graph" : "editor");
   const [editorPath, setEditorPath] = React.useState("apps/core/src/main.ts");
 
   React.useEffect(() => {

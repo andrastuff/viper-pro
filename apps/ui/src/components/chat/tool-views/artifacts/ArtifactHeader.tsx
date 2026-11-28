@@ -6,6 +6,7 @@ import { Segmented } from "@/components/ui/panel-dialog";
 import type { ActivePreviewDoc } from "@/lib/chat/preview-event";
 import { fileTypeLabel } from "@/lib/chat/downloads";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
 
 export type PanelMode = "preview" | "artifacts" | "editor" | "diagnostics" | "graph" | "git";
 
@@ -102,14 +103,16 @@ function DocActions({ activeDoc, zoom, onZoomChange, onDownloadDoc, onExpandModa
 /** One compact header row: view tabs, the open file, zoom, download, fullscreen and close. */
 export function ArtifactHeader(props: ArtifactHeaderProps) {
   const { count, mode, onMode, onClose, activeDoc, hasCodeGraph } = props;
+  const { t, locale } = useI18n();
+  const isEn = locale === "en";
   const options = [
-    ...(activeDoc ? [{ id: "preview" as const, label: "Pratinjau" }] : []),
+    ...(activeDoc ? [{ id: "preview" as const, label: isEn ? "Preview" : "Pratinjau" }] : []),
     { id: "editor" as const, label: "Editor" },
-    { id: "diagnostics" as const, label: "Diagnostik" },
-    { id: "artifacts" as const, label: <>Perubahan <span className="tabular-nums text-muted-foreground">{count}</span></> },
+    { id: "diagnostics" as const, label: isEn ? "Diagnostics" : "Diagnostik" },
     { id: "graph" as const, label: hasCodeGraph
       ? <>Graph <span aria-hidden className="inline-block size-1.5 rounded-full bg-[var(--brand-viper)]" /></> : "Graph" },
     { id: "git" as const, label: "Git" },
+    { id: "artifacts" as const, label: <>{t.artifacts.heading} <span className="tabular-nums text-muted-foreground">{count}</span></> },
   ];
   const showDoc = mode === "preview" && activeDoc;
   return (

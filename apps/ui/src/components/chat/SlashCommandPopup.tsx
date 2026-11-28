@@ -18,6 +18,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
 import type { SlashCommand } from "./slash-commands";
 
 const ICONS: Record<SlashCommand["iconName"], React.ReactNode> = {
@@ -92,6 +93,8 @@ export function SlashCommandPopup({
   onSelect,
   onHover,
 }: SlashCommandPopupProps) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   const listRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
@@ -110,12 +113,12 @@ export function SlashCommandPopup({
         "animate-in fade-in-0 zoom-in-95 duration-100",
       )}
       role="listbox"
-      aria-label="Daftar perintah slash"
+      aria-label={isEn ? "Slash commands list" : "Daftar perintah slash"}
     >
       <div className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/50 mb-1 flex items-center justify-between">
-        <span>Perintah Tersedia</span>
+        <span>{isEn ? "Available Commands" : "Perintah Tersedia"}</span>
         <span className="text-[10px] font-normal lowercase tracking-normal text-muted-foreground/80">
-          Gunakan ↑ ↓ lalu Enter
+          {isEn ? "Use ↑ ↓ then Enter" : "Gunakan ↑ ↓ lalu Enter"}
         </span>
       </div>
       <div className="max-h-60 overflow-y-auto space-y-0.5">

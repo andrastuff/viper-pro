@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { GitFork, Loader2, Maximize2, RefreshCw, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Crosshair, GitFork, Loader2, Maximize2, RefreshCw, RotateCcw, Search, X, ZoomIn, ZoomOut } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat/use-chat";
 import { fetchCodeGraph, type CodeGraph, type CodeGraphNode } from "@/lib/viper/code-graph";
@@ -11,8 +11,8 @@ import { fillComposer } from "./Composer";
 
 const CODE_TOOL = /^os_(?:file_(?:read|write|edit)|code_(?:outline|navigate)|repo_map|project_check)$/;
 
-function NodeDetails({ node, graph, onSelect }: {
-  readonly node: CodeGraphNode; readonly graph: CodeGraph; readonly onSelect: (id: string) => void;
+function NodeDetails({ node, graph, onSelect, onFocus }: {
+  readonly node: CodeGraphNode; readonly graph: CodeGraph; readonly onSelect: (id: string) => void; readonly onFocus: (id: string) => void;
 }) {
   const callers = graph.edges.filter(e => e.to === node.id).map(e => e.from);
   const imports = graph.edges.filter(e => e.from === node.id).map(e => e.to);
@@ -40,10 +40,16 @@ function NodeDetails({ node, graph, onSelect }: {
       ) : null}
       <ConnectionChips label="Callers" items={callers} onSelect={onSelect} />
       <ConnectionChips label="Imports" items={imports} onSelect={onSelect} />
-      <button type="button" onClick={() => fillComposer(`${node.path} `)}
-        className="w-full rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-medium text-foreground hover:border-[var(--brand-viper)] hover:text-[var(--brand-viper)]">
-        Sisipkan ke chat
-      </button>
+      <div className="flex gap-1.5">
+        <button type="button" onClick={() => onFocus(node.id)}
+          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-medium text-foreground hover:border-[var(--brand-viper)] hover:text-[var(--brand-viper)]">
+          <Crosshair className="size-3" /> Fokuskan graph
+        </button>
+        <button type="button" onClick={() => fillComposer(`${node.path} `)}
+          className="flex-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-medium text-foreground hover:border-[var(--brand-viper)] hover:text-[var(--brand-viper)]">
+          Sisipkan ke chat
+        </button>
+      </div>
     </div>
   );
 }
@@ -164,20 +170,54 @@ function countCodeTools(messages: ReturnType<typeof useChat>["state"]["messages"
   return count;
 }
 
-function GraphReadyView({ data, loading, selectedId, expanded, onSelect, onRefresh, onExpand, onCloseExpand }: {
+function GraphSearch({ nodes, onFocus }: { readonly nodes: readonly CodeGraphNode[]; readonly onFocus: (id: string) => void }) {
+  const [query, setQuery] = React.useState("");
+  const q = query.trim().toLowerCase();
+  const matches = q ? nodes.filter(n => n.path.toLowerCase().includes(q) || n.label.toLowerCase().includes(q)).slice(0, 8) : [];
+  return (
+    <div className="relative border-b border-border/60 px-3 py-1.5">
+      <div className="flex items-center gap-1.5 rounded-md border border-border/70 bg-background px-2 py-1 text-[11px]">
+        <Search className="size-3 shrink-0 text-muted-foreground" />
+        <input type="text" value={query} onChange={e => setQuery(e.target.value)} placeholder="Cari file di graph..."
+          aria-label="Cari file di graph" className="w-full bg-transparent text-foreground outline-none placeholder:text-muted-foreground" />
+        {query ? (
+          <button type="button" onClick={() => setQuery("")} aria-label="Bersihkan pencarian" className="text-muted-foreground hover:text-foreground">
+            <X className="size-3" />
+          </button>
+        ) : null}
+      </div>
+      {matches.length > 0 ? (
+        <ul className="absolute inset-x-3 top-full z-20 mt-1 max-h-44 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-md">
+          {matches.map(n => (
+            <li key={n.id}>
+              <button type="button" onClick={() => { onFocus(n.id); setQuery(""); }}
+                className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left font-mono text-[11px] hover:bg-accent">
+                <span className="truncate text-foreground">{n.label}</span>
+                <span className="truncate text-[10px] text-muted-foreground">{n.path}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function GraphReadyView({ data, loading, selectedId, expanded, onSelect, onFocus, onRefresh, onExpand, onCloseExpand }: {
   readonly data: CodeGraph; readonly loading: boolean; readonly selectedId: string | undefined; readonly expanded: boolean;
-  readonly onSelect: (id: string) => void; readonly onRefresh: () => void;
+  readonly onSelect: (id: string) => void; readonly onFocus: (id: string) => void; readonly onRefresh: () => void;
   readonly onExpand: () => void; readonly onCloseExpand: () => void;
 }) {
   const activeNode = data.nodes.find(n => n.id === selectedId) ?? data.nodes[0];
   return (
     <div className="flex flex-1 flex-col min-h-0">
       <GraphToolbar graph={data} loading={loading} onRefresh={onRefresh} onExpand={onExpand} />
+      <GraphSearch nodes={data.nodes} onFocus={onFocus} />
       <Legend />
       <div className="flex-1 overflow-auto p-2">
         <GraphCanvas graph={data} activeId={activeNode?.id} onSelect={onSelect} width={360} height={280} />
       </div>
-      {activeNode ? <NodeDetails node={activeNode} graph={data} onSelect={onSelect} /> : null}
+      {activeNode ? <NodeDetails node={activeNode} graph={data} onSelect={onSelect} onFocus={onFocus} /> : null}
       {expanded ? <GraphModal graph={data} activeId={activeNode?.id} onSelect={onSelect} onClose={onCloseExpand} /> : null}
     </div>
   );
@@ -186,7 +226,7 @@ function GraphReadyView({ data, loading, selectedId, expanded, onSelect, onRefre
 function GraphViewBody(props: {
   readonly settled: boolean; readonly error: string | null; readonly data: CodeGraph | null;
   readonly loading: boolean; readonly selectedId: string | undefined; readonly expanded: boolean;
-  readonly onSelect: (id: string) => void; readonly onRefresh: () => void;
+  readonly onSelect: (id: string) => void; readonly onFocus: (id: string) => void; readonly onRefresh: () => void;
   readonly onExpand: () => void; readonly onCloseExpand: () => void;
 }) {
   if (!props.settled && props.data === null) {
@@ -237,7 +277,9 @@ export function CodeGraphPanel() {
 
   return (
     <GraphViewBody settled={settled} error={error} data={data} loading={loading} selectedId={selectedId}
-      expanded={expanded} onSelect={setSelectedId} onRefresh={() => { setLoading(true); void runFetch(selectedId, true); }}
+      expanded={expanded} onSelect={setSelectedId}
+      onFocus={(id) => { setLoading(true); void runFetch(id, false); }}
+      onRefresh={() => { setLoading(true); void runFetch(selectedId, true); }}
       onExpand={() => setExpanded(true)} onCloseExpand={() => setExpanded(false)} />
   );
 }

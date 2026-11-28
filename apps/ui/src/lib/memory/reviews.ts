@@ -47,9 +47,17 @@ export function memoryReviewDecision(suggestionId: string): MemoryReviewDecision
   return read()[suggestionId]?.decision;
 }
 
+let lastAt = 0;
+function nextAt(map: ReviewMap): number {
+  let max = Date.now();
+  for (const entry of Object.values(map)) if (entry.at >= max) max = entry.at + 1;
+  lastAt = Math.max(max, lastAt + 1);
+  return lastAt;
+}
+
 export function rememberMemoryReview(suggestionId: string, decision: MemoryReviewDecision): void {
   const map = read();
-  map[suggestionId] = { decision, at: Date.now() };
+  map[suggestionId] = { decision, at: nextAt(map) };
   write(map);
 }
 

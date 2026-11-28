@@ -208,7 +208,7 @@ async function readRunSnapshot(app: FastifyInstance, auth: AuthStore, ownerId: s
   const tok = await getInternalOwnerToken(auth, ownerId);
   const res = await app.inject({
     method: "GET",
-    url: `/api/runs/${encodeURIComponent(runId)}`,
+    url: `/api/v1/runs/${encodeURIComponent(runId)}`,
     headers: { authorization: `Bearer ${tok}` },
   });
   if (res.statusCode !== 200) return null;
@@ -225,14 +225,14 @@ async function getOrCreateWaConversation(app: FastifyInstance, auth: AuthStore, 
   if (saved) {
     const chk = await app.inject({
       method: "GET",
-      url: `/api/conversations/${encodeURIComponent(saved)}`,
+      url: `/api/v1/conversations/${encodeURIComponent(saved)}`,
       headers: { authorization: `Bearer ${tok}` },
     });
     if (chk.statusCode === 200) return saved;
   }
   const created = await app.inject({
     method: "POST",
-    url: "/api/conversations",
+    url: "/api/v1/conversations",
     headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
     payload: { title: "WhatsApp Mahen Assistant" },
   });
@@ -293,7 +293,7 @@ export function registerAgentRunRoute(
 
     const startRes = await app.inject({
       method: "POST",
-      url: `/api/conversations/${encodeURIComponent(conversationId)}/runs`,
+      url: `/api/v1/conversations/${encodeURIComponent(conversationId)}/runs`,
       headers: {
         authorization: `Bearer ${tok}`,
         "content-type": "application/json",
@@ -397,7 +397,7 @@ export function registerAgentRunRoute(
     for (const a of pending) {
       const dRes = await app.inject({
         method: "POST",
-        url: `/api/approvals/${encodeURIComponent(a.approvalId)}/decide`,
+        url: `/api/v1/approvals/${encodeURIComponent(a.approvalId)}/decision`,
         headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
         payload: { expectedRevision: a.revision, proposal: a.proposal, decision: parsed.data.decision },
       });

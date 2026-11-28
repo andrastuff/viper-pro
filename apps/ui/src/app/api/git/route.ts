@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { execFile } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -14,6 +14,7 @@ export interface GitChange {
   readonly path: string;
   /** M modified, A added, D deleted, R renamed, U untracked. */
   readonly status: string;
+  readonly staged: boolean;
   readonly additions: number;
   readonly deletions: number;
 }
@@ -144,7 +145,8 @@ function parsePorcelain(porcelain: string, counts: Counts): GitChange[] {
     const file = entry.slice(3);
     if (xy[0] === "R" || xy[0] === "C") i += 1;
     const c = counts.get(file);
-    changes.push({ path: file, status: statusLetter(xy), additions: c?.a ?? 0, deletions: c?.d ?? 0 });
+    const staged = xy[0] !== " " && xy[0] !== "?";
+    changes.push({ path: file, status: statusLetter(xy), staged, additions: c?.a ?? 0, deletions: c?.d ?? 0 });
   }
   return changes;
 }
@@ -261,6 +263,8 @@ export async function GET(request: NextRequest) {
     const browse = request.nextUrl.searchParams.get("browse");
     if (browse !== null) return NextResponse.json(await browseFolders(browse));
     const dir = await resolveRepo(request.nextUrl.searchParams.get("repo"));
+    const file = request.nextUrl.searchParams.get("file");
+    if (file) return await repoStore.run(dir, () => readFileDiff(file));
     if (request.nextUrl.searchParams.get("diff") === "1") return await repoStore.run(dir, () => readDiff());
     return await repoStore.run(dir, () => readState(dir));
   } catch (err) {
@@ -269,6 +273,30 @@ export async function GET(request: NextRequest) {
 }
 
 const DIFF_LIMIT = 50_000;
+
+function safeRepoFile(file: string): string {
+  const repoDir = repoStore.getStore() ?? findWorkspaceRoot();
+  const resolved = path.resolve(repoDir, file);
+  if (resolved !== repoDir && !resolved.startsWith(repoDir + path.sep)) throw new ActionError("Path file tidak valid");
+  return resolved;
+}
+
+async function readFileDiff(file: string) {
+  const abs = safeRepoFile(file);
+  const changes = await listChanges();
+  const entry = changes.find((c) => c.path === file);
+  let diff = "";
+  if (entry?.status === "U") {
+    const body = await readFile(abs, "utf8").catch(() => "");
+    diff = body.includes("\u0000")
+      ? "(Binary file)"
+      : `--- /dev/null\n+++ b/${file}\n${body.split("\n").slice(0, 200).map((l) => `+${l}`).join("\n")}`;
+  } else {
+    diff = await git(["diff", "HEAD", "--no-color", "--unified=3", "--", file]).catch(() => "");
+    if (!diff.trim()) diff = await git(["diff", "--cached", "--no-color", "--unified=3", "--", file]).catch(() => "");
+  }
+  return NextResponse.json({ file, diff: diff.slice(0, DIFF_LIMIT), truncated: diff.length > DIFF_LIMIT });
+}
 
 /** Diff of everything a commit would include (tracked changes vs HEAD + new files), trimmed for the model. */
 async function readDiff() {
@@ -329,13 +357,43 @@ async function editExtras(action: string, target: unknown) {
   return NextResponse.json({ ok: true, path: dir });
 }
 
-async function postInRepo(body: { message?: unknown; paths?: unknown; action?: unknown; branch?: unknown }) {
+async function fileAction(action: string, target: unknown): Promise<NextResponse> {
+  if (typeof target !== "string" || !target.trim()) return NextResponse.json({ error: "Path file wajib diisi" }, { status: 400 });
+  const file = target.trim();
+  const abs = safeRepoFile(file);
+  const changes = await listChanges();
+  const entry = changes.find((c) => c.path === file);
+  if (!entry) return NextResponse.json({ error: "File tidak ada di daftar perubahan" }, { status: 404 });
+  if (action === "stage") {
+    await git(["add", "-A", "--", file]);
+    return NextResponse.json({ ok: true, message: `Staged ${path.basename(file)}` });
+  }
+  if (action === "unstage") {
+    await git(["reset", "HEAD", "--", file]).catch(() => git(["rm", "--cached", "--", file]));
+    return NextResponse.json({ ok: true, message: `Unstaged ${path.basename(file)}` });
+  }
+  if (action === "discard") {
+    if (entry.status === "U") await unlink(abs);
+    else await git(["checkout", "HEAD", "--", file]).catch(() => git(["restore", "--staged", "--worktree", "--", file]));
+    return NextResponse.json({ ok: true, message: `Perubahan ${path.basename(file)} dibatalkan` });
+  }
+  return NextResponse.json({ error: `Aksi tidak dikenal: ${action}` }, { status: 400 });
+}
+
+async function postInRepo(body: { message?: unknown; paths?: unknown; action?: unknown; branch?: unknown; path?: unknown }) {
   try {
+    if (body.action === "stage" || body.action === "unstage" || body.action === "discard") {
+      return await fileAction(body.action, body.path);
+    }
     if (typeof body.action === "string") return await gitAction(body.action, body);
     const message = typeof body.message === "string" ? body.message.trim() : "";
     if (!message) return NextResponse.json({ error: "Commit message is required" }, { status: 400 });
-    const known = new Set((await listChanges()).map((c) => c.path));
-    const requested = Array.isArray(body.paths) ? body.paths.filter((p): p is string => typeof p === "string") : [...known];
+    const allChanges = await listChanges();
+    const known = new Set(allChanges.map((c) => c.path));
+    const stagedPaths = allChanges.filter((c) => c.staged).map((c) => c.path);
+    const requested = Array.isArray(body.paths)
+      ? body.paths.filter((p): p is string => typeof p === "string")
+      : (stagedPaths.length > 0 ? stagedPaths : [...known]);
     const paths = requested.filter((p) => known.has(p));
     if (paths.length === 0) return NextResponse.json({ error: "Nothing to commit" }, { status: 400 });
     await git(["add", "-A", "--", ...paths]);

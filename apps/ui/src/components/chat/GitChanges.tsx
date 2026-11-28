@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, ChevronDown, GitBranch, Loader2, Sparkles } from "lucide-react";
+import { Check, ChevronDown, GitBranch, Loader2, Minus, Plus, RotateCcw, Sparkles, X } from "lucide-react";
 import { readBrowserToken } from "@/lib/auth/session";
 import { GitGraph, type GitCommit } from "./GitGraph";
 import { GitToolbar } from "./GitToolbar";
@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 interface GitChange {
   readonly path: string;
   readonly status: string;
+  readonly staged?: boolean;
   readonly additions: number;
   readonly deletions: number;
 }
@@ -65,7 +66,49 @@ export function GitChanges() {
   const [busy, setBusy] = React.useState(false);
   const [generating, setGenerating] = React.useState(false);
   const [notice, setNotice] = React.useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = React.useState<string | null>(null);
+  const [diffText, setDiffText] = React.useState<string | null>(null);
+  const [diffLoading, setDiffLoading] = React.useState(false);
   const changes = git?.changes ?? [];
+
+  const openDiff = async (file: string) => {
+    if (selectedFile === file) { setSelectedFile(null); setDiffText(null); return; }
+    setSelectedFile(file);
+    setDiffLoading(true);
+    setDiffText(null);
+    try {
+      const res = await fetch(`/api/git?repo=${encodeURIComponent(repo)}&file=${encodeURIComponent(file)}`, { cache: "no-store" });
+      const json = (await res.json()) as { diff?: string; error?: string };
+      if (!res.ok) throw new Error(json.error ?? "Gagal memuat diff");
+      setDiffText(json.diff?.trim() ? json.diff : "(Tidak ada diff teks)");
+    } catch (err) {
+      setDiffText(err instanceof Error ? err.message : "Gagal memuat diff");
+    } finally {
+      setDiffLoading(false);
+    }
+  };
+
+  const runFileAction = async (action: "stage" | "unstage" | "discard", file: string) => {
+    if (busy) return;
+    if (action === "discard" && !window.confirm(`Batalkan semua perubahan di ${file}?`)) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/git", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, path: file, repo }),
+      });
+      const json = (await res.json()) as { error?: string; message?: string };
+      if (!res.ok) throw new Error(json.error ?? `${action} gagal`);
+      if (action === "discard" && selectedFile === file) { setSelectedFile(null); setDiffText(null); }
+      setNotice(json.message ?? "Berhasil");
+      await refresh();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Aksi file gagal");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const commit = async () => {
     if (busy || !message.trim() || changes.length === 0) return;
@@ -174,7 +217,12 @@ export function GitChanges() {
             onCommit={() => void commit()} onAction={(a, br) => void runAction(a, br)} />
           {notice ? <p className="whitespace-pre-wrap text-[12px] text-muted-foreground">{notice}</p> : null}
           {error ? <p className="text-[12px] text-red-500">{error}</p> : null}
-          <FileList changes={changes} />
+          <FileList changes={changes} selectedFile={selectedFile} busy={busy}
+            onSelect={(f) => void openDiff(f)} onFileAction={(a, f) => void runFileAction(a, f)} />
+          {selectedFile ? (
+            <DiffPreview file={selectedFile} diff={diffText} loading={diffLoading}
+              onClose={() => { setSelectedFile(null); setDiffText(null); }} />
+          ) : null}
           <GitGraph commits={git?.history ?? []} branch={git?.branch ?? ""} />
         </div>
       ) : null}
@@ -183,7 +231,13 @@ export function GitChanges() {
   );
 }
 
-function FileList({ changes }: { readonly changes: readonly GitChange[] }) {
+function FileList({ changes, selectedFile, busy, onSelect, onFileAction }: {
+  readonly changes: readonly GitChange[];
+  readonly selectedFile: string | null;
+  readonly busy: boolean;
+  readonly onSelect: (file: string) => void;
+  readonly onFileAction: (action: "stage" | "unstage" | "discard", file: string) => void;
+}) {
   if (changes.length === 0) {
     return (
       <div className="flex items-center gap-2 rounded-xl border border-dashed border-border/80 px-3 py-3 text-[12.5px] text-muted-foreground">
@@ -196,12 +250,29 @@ function FileList({ changes }: { readonly changes: readonly GitChange[] }) {
       {changes.map((c) => {
         const name = c.path.split("/").pop() ?? c.path;
         const dir = c.path.slice(0, c.path.length - name.length).replace(/\/$/, "");
+        const active = selectedFile === c.path;
         return (
-          <li key={c.path} title={c.path} className="flex items-center gap-2 px-3 py-1.5 text-[12.5px] hover:bg-foreground/[0.035]">
-            <span className="min-w-0 flex-1 truncate">
-              <span className="text-foreground">{name}</span>
-              {dir ? <span className="ml-1.5 text-muted-foreground">{dir}</span> : null}
-            </span>
+          <li key={c.path} title={c.path}
+            className={cn("group flex items-center gap-1.5 px-3 py-1.5 text-[12.5px] transition-colors hover:bg-foreground/[0.035]", active && "bg-sky-500/10")}>
+            <button type="button" onClick={() => onSelect(c.path)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left outline-none">
+              {c.staged ? <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" title="Staged" /> : null}
+              <span className="min-w-0 flex-1 truncate">
+                <span className="text-foreground">{name}</span>
+                {dir ? <span className="ml-1.5 text-muted-foreground">{dir}</span> : null}
+              </span>
+            </button>
+            <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+              <button type="button" disabled={busy} onClick={() => onFileAction(c.staged ? "unstage" : "stage", c.path)}
+                title={c.staged ? "Unstage file" : "Stage file"} aria-label={c.staged ? `Unstage ${name}` : `Stage ${name}`}
+                className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40">
+                {c.staged ? <Minus className="size-3.5" /> : <Plus className="size-3.5" />}
+              </button>
+              <button type="button" disabled={busy} onClick={() => onFileAction("discard", c.path)}
+                title="Discard changes" aria-label={`Discard ${name}`}
+                className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-red-500 disabled:opacity-40">
+                <RotateCcw className="size-3" />
+              </button>
+            </div>
             {c.additions > 0 ? <span className="tabular-nums text-emerald-500">+{c.additions}</span> : null}
             {c.deletions > 0 ? <span className="tabular-nums text-red-500">−{c.deletions}</span> : null}
             <span className={cn("w-3 text-center font-medium", STATUS_STYLE[c.status] ?? "text-muted-foreground")}>{c.status}</span>
@@ -209,5 +280,34 @@ function FileList({ changes }: { readonly changes: readonly GitChange[] }) {
         );
       })}
     </ul>
+  );
+}
+
+function DiffPreview({ file, diff, loading, onClose }: {
+  readonly file: string; readonly diff: string | null; readonly loading: boolean; readonly onClose: () => void;
+}) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-border/80 bg-card">
+      <div className="flex items-center justify-between border-b border-border/60 bg-muted/30 px-3 py-1.5 text-[11.5px]">
+        <span className="truncate font-mono font-medium text-foreground" title={file}>{file}</span>
+        <button type="button" onClick={onClose} aria-label="Tutup diff" className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground">
+          <X className="size-3.5" />
+        </button>
+      </div>
+      {loading ? (
+        <div className="flex items-center gap-2 p-3 text-[12px] text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" /> Memuat diff...
+        </div>
+      ) : (
+        <pre className="max-h-56 overflow-auto p-2 font-mono text-[11px] leading-relaxed">
+          {(diff ?? "").split("\n").map((line, i) => {
+            const cls = line.startsWith("+") && !line.startsWith("+++") ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+              : line.startsWith("-") && !line.startsWith("---") ? "bg-red-500/10 text-red-600 dark:text-red-400"
+              : line.startsWith("@@") ? "text-sky-500" : "text-muted-foreground";
+            return <div key={i} className={cn("whitespace-pre px-1", cls)}>{line || " "}</div>;
+          })}
+        </pre>
+      )}
+    </div>
   );
 }

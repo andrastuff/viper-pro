@@ -13,11 +13,14 @@ interface PlacedNode {
   readonly col: number;
 }
 
-const STATUS_DOT: Readonly<Record<CodeGraphNode["status"], string>> = {
+export const STATUS_DOT: Readonly<Record<CodeGraphNode["status"], string>> = {
   clean: "#10b981",
   dirty: "#f59e0b",
   error: "#ef4444",
 };
+
+const COLUMN_TITLE = ["Dipakai oleh", "Fokus", "Mengimpor"] as const;
+const TOP_PAD = 30;
 
 function assignColumn(
   node: CodeGraphNode,
@@ -47,13 +50,13 @@ function layoutGraph(graph: CodeGraph, focusId: string | undefined, width: numbe
   if (!cols[0].length && !cols[2].length && cols[1].length > 3) {
     cols[1].splice(0).forEach((n, i) => cols[i % 3]!.push(n));
   }
-  const nodeW = Math.min(148, Math.floor((width - 48) / 3));
-  const nodeH = 34;
-  const xs = [16, Math.round((width - nodeW) / 2), width - nodeW - 16];
+  const nodeW = Math.min(156, Math.floor((width - 40) / 3));
+  const nodeH = 44;
+  const xs = [12, Math.round((width - nodeW) / 2), width - nodeW - 12];
   const placed: PlacedNode[] = [];
   cols.forEach((list, colIdx) => {
-    const gap = Math.max(40, Math.floor((height - 24) / Math.max(1, list.length)));
-    const startY = Math.max(14, Math.round((height - list.length * gap) / 2 + (gap - nodeH) / 2));
+    const gap = Math.max(54, Math.floor((height - TOP_PAD - 12) / Math.max(1, list.length)));
+    const startY = Math.max(TOP_PAD, Math.round((height - list.length * gap) / 2 + (gap - nodeH) / 2));
     list.forEach((node, idx) => placed.push({ node, x: xs[colIdx]!, y: startY + idx * gap, w: nodeW, h: nodeH, col: colIdx }));
   });
   return { placed, byId: new Map(placed.map(p => [p.node.id, p])) };
@@ -78,7 +81,7 @@ function edgePath(src: PlacedNode, dst: PlacedNode): string {
 
 function placedHeight(count: number, minHeight: number): number {
   const rows = Math.max(3, Math.ceil(Math.min(count, 24) / 2.2));
-  return Math.max(minHeight, rows * 44 + 20);
+  return Math.max(minHeight, rows * 58 + TOP_PAD + 16);
 }
 
 function GraphEdges({ edges, byId, highlightId }: {
@@ -90,9 +93,10 @@ function GraphEdges({ edges, byId, highlightId }: {
     if (!src || !dst) return null;
     const hot = highlightId === edge.from || highlightId === edge.to;
     return (
-      <path key={`${edge.from}->${edge.to}-${idx}`} d={edgePath(src, dst)} fill="none"
-        stroke={hot ? "var(--brand-viper)" : "currentColor"} strokeWidth={hot ? 1.8 : 1}
-        strokeOpacity={highlightId ? (hot ? 0.95 : 0.16) : 0.45} className={hot ? "" : "text-muted-foreground"}
+      <path key={`${edge.from}->${edge.to}-${idx}`} d={edgePath(src, dst)} fill="none" strokeLinecap="round"
+        stroke={hot ? "var(--brand-viper)" : "currentColor"} strokeWidth={hot ? 2 : 1}
+        strokeDasharray={hot ? "5 4" : undefined}
+        strokeOpacity={highlightId ? (hot ? 0.95 : 0.12) : 0.4} className={hot ? "viper-graph-flow" : "text-muted-foreground"}
         markerEnd={hot ? "url(#viper-graph-arrow-active)" : "url(#viper-graph-arrow)"} />
     );
   });
@@ -103,20 +107,46 @@ function GraphNodeItem({ item, isFocus, dimmed, onSelect, onHover }: {
   readonly onSelect: (id: string) => void; readonly onHover: (id: string | null) => void;
 }) {
   const { node, x, y, w, h } = item;
-  // Label harus muat di kotak: ~6.6px per karakter mono 11px, sisakan ruang ikon status (x=22).
-        const maxChars = Math.max(6, Math.floor((w - 30) / 6.6));
-        const label = node.label.length > maxChars ? `${node.label.slice(0, maxChars - 1)}…` : node.label;
+  const degree = node.inDegree + node.outDegree;
+  const showBadge = degree > 0 && w >= 100;
+  // ~6.4px per mono 11px char; keep room for the status dot (left) and degree badge (right).
+  const maxChars = Math.max(6, Math.floor((w - (showBadge ? 52 : 34)) / 6.4));
+  const label = node.label.length > maxChars ? `${node.label.slice(0, maxChars - 1)}…` : node.label;
+  const dir = node.path.includes("/") ? node.path.slice(0, node.path.lastIndexOf("/")) : ".";
+  const subMax = Math.max(6, Math.floor((w - 34) / 5.4));
+  const sub = dir.length > subMax ? `…${dir.slice(dir.length - subMax + 1)}` : dir;
   return (
     <g transform={`translate(${x}, ${y})`} onClick={() => onSelect(node.id)}
       onMouseEnter={() => onHover(node.id)} onMouseLeave={() => onHover(null)}
-      style={{ opacity: dimmed ? 0.35 : 1, cursor: "pointer" }}>
+      style={{ opacity: dimmed ? 0.3 : 1, cursor: "pointer", transition: "opacity 150ms" }}>
       <title>{node.path}</title>
-      <rect width={w} height={h} rx={8} strokeWidth={isFocus ? 2 : 1}
-        className={cn("fill-card transition-colors", isFocus ? "stroke-[var(--brand-viper)]" : "stroke-border hover:stroke-foreground/50")} />
-      <circle cx={12} cy={h / 2} r={4} fill={STATUS_DOT[node.status]} />
-      <text x={22} y={h / 2 + 4} className="fill-foreground font-mono text-[11px] font-medium">{label}</text>
+      {isFocus ? <rect x={-3} y={-3} width={w + 6} height={h + 6} rx={13} fill="var(--brand-viper)" fillOpacity={0.14} /> : null}
+      <rect width={w} height={h} rx={10} strokeWidth={isFocus ? 1.75 : 1}
+        className={cn("fill-card transition-colors", isFocus ? "stroke-[var(--brand-viper)]" : "stroke-border hover:stroke-[var(--brand-viper)]")} />
+      {isFocus ? <rect width={w} height={h} rx={10} fill="var(--brand-viper)" fillOpacity={0.07} /> : null}
+      <circle cx={14} cy={h / 2} r={6} fill={STATUS_DOT[node.status]} fillOpacity={0.18} />
+      <circle cx={14} cy={h / 2} r={3.5} fill={STATUS_DOT[node.status]} />
+      <text x={28} y={h / 2 - 2} className="fill-foreground font-mono text-[11px] font-semibold">{label}</text>
+      <text x={28} y={h / 2 + 12} className="fill-muted-foreground font-mono text-[9px]">{sub}</text>
+      {showBadge ? (
+        <g transform={`translate(${w - 22}, ${h / 2 - 8})`}>
+          <rect width={16} height={16} rx={8} className="fill-muted" />
+          <text x={8} y={11.5} textAnchor="middle" className="fill-muted-foreground text-[9px] font-semibold">{degree > 99 ? "99+" : degree}</text>
+        </g>
+      ) : null}
     </g>
   );
+}
+
+function ColumnTitles({ placed, width }: { readonly placed: readonly PlacedNode[]; readonly width: number }) {
+  return COLUMN_TITLE.map((title, col) => {
+    const first = placed.find(p => p.col === col);
+    if (!first) return null;
+    return (
+      <text key={title} x={first.x + first.w / 2} y={16} textAnchor="middle" data-width={width}
+        className="fill-muted-foreground text-[9.5px] font-semibold uppercase tracking-[0.08em]">{title}</text>
+    );
+  });
 }
 
 export function GraphCanvas({ graph, activeId, onSelect, width, height }: {
@@ -140,8 +170,12 @@ export function GraphCanvas({ graph, activeId, onSelect, width, height }: {
   }, [graph.edges, highlightId]);
 
   return (
-    <svg viewBox={`0 0 ${width} ${svgHeight}`} className="w-full h-auto select-none" role="img" aria-label={`Dependency graph ${graph.projectName}`}>
+    <svg viewBox={`0 0 ${width} ${svgHeight}`} className="h-auto w-full select-none rounded-xl" role="img" aria-label={`Dependency graph ${graph.projectName}`}>
       <defs>
+        <style>{"@keyframes viper-flow{to{stroke-dashoffset:-18}}.viper-graph-flow{animation:viper-flow 900ms linear infinite}@media (prefers-reduced-motion:reduce){.viper-graph-flow{animation:none}}"}</style>
+        <pattern id="viper-graph-grid" width="16" height="16" patternUnits="userSpaceOnUse">
+          <circle cx="1" cy="1" r="0.8" className="fill-muted-foreground/25" />
+        </pattern>
         <marker id="viper-graph-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M 0 1 L 8 5 L 0 9 z" fill="currentColor" className="text-muted-foreground/60" />
         </marker>
@@ -149,6 +183,8 @@ export function GraphCanvas({ graph, activeId, onSelect, width, height }: {
           <path d="M 0 1 L 8 5 L 0 9 z" fill="var(--brand-viper)" />
         </marker>
       </defs>
+      <rect width={width} height={svgHeight} fill="url(#viper-graph-grid)" />
+      <ColumnTitles placed={placed} width={width} />
       <GraphEdges edges={graph.edges} byId={byId} highlightId={highlightId} />
       {placed.map(item => (
         <GraphNodeItem key={item.node.id} item={item} isFocus={item.node.id === activeId}

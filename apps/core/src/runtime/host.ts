@@ -19,6 +19,7 @@ import { ScheduleStore, type DeliveryPayload } from "../multi-agent/schedules.js
 import { registerPersistentScheduleRoutes } from "../multi-agent/schedule-routes.js";
 import type { ProPool } from "./database.js";
 import { createProConversationTitler } from "./conversation-title.js";
+import { registerCommitMessageRoute } from "../models/commit-message-route.js";
 import type { createAntigravityService } from "../models/antigravity/service.js";
 import type { ChatGptService } from "../models/chatgpt/service.js";
 
@@ -173,6 +174,7 @@ export async function startProEngineHost(pool: ProPool, options: ProEngineHostOp
     model: resolveScheduleModel, queued: scheduler.tick });
   registerPersistentScheduleRoutes(app, { schedules, identify: request => options.http.authenticate(bearer(request) ?? "") });
   registerQuickReplyRoute(app, { auth: authStore, preferences, resolveRunModel: resolve });
+  registerCommitMessageRoute(app, { identify: request => options.http.authenticate(bearer(request) ?? ""), preferences, resolveRunModel: resolve });
   registerAgentRunRoute(app, { auth: authStore, inbox, resolveModel: resolveScheduleModel, triggerTick: scheduler.tick });
   options.routes?.(app);
 

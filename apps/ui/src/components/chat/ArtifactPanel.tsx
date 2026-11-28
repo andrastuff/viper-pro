@@ -64,9 +64,9 @@ function PanelBody({
     );
   }
   if (mode === "graph") return <CodeGraphPanel />;
+  if (mode === "git") return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto"><GitChanges /></div>;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <GitChanges />
       <FilterBar filter={filter} onSelect={onSelectFilter} />
       <ItemList items={filtered} />
     </div>

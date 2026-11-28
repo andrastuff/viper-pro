@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Copy, CornerDownLeft, MessageSquare, Plus, Search, Settings, Sparkles } from "lucide-react";
+import { Code2, CornerDownLeft, MessageSquare, Plus, Search, Settings, Sparkles } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { projectOf, useProjects } from "@/lib/projects";
@@ -55,7 +55,7 @@ function useEntries(query: string, { onClose, onSelect, onNewChat, onOpenSkills,
   const actions: Entry[] = [
     { key: "new", group: "actions" as const, label: t.nav.newChat, icon: <Plus />, run: done(onNewChat) },
     ...(onOpenSkills ? [{ key: "skills", group: "actions" as const, label: t.nav.skills ?? "Skills", icon: <Sparkles />, run: done(onOpenSkills) }] : []),
-    ...(onOpenArtifacts ? [{ key: "artifacts", group: "actions" as const, label: t.nav.artifacts, icon: <Copy />, run: done(onOpenArtifacts) }] : []),
+    ...(onOpenArtifacts ? [{ key: "artifacts", group: "actions" as const, label: t.nav.artifacts, icon: <Code2 />, run: done(onOpenArtifacts) }] : []),
     { key: "settings", group: "actions" as const, label: t.nav.settings, icon: <Settings />, run: done(onOpenSettings) },
   ].filter((entry) => needle === "" || entry.label.toLocaleLowerCase().includes(needle));
   const matches = (list ?? []).filter((item) => needle === "" || item.title.toLocaleLowerCase().includes(needle))

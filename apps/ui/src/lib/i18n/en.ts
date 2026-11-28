@@ -18,7 +18,7 @@ export const en: Dictionary = {
     skills: "Skills",
     search: "Search",
     projects: "Projects",
-    artifacts: "Changes",
+    artifacts: "IDE Mode",
     searchPlaceholder: "Search chats or commands…",
     searchActions: "Actions",
     searchRecent: "Recent",

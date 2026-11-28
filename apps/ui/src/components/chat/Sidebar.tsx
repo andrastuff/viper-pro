@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronLeft, ChevronRight, Copy, FolderClosed, PanelLeft, PanelLeftOpen, Plus, Search, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Code2, FolderClosed, PanelLeft, PanelLeftOpen, Plus, Search, Sparkles } from "lucide-react";
 import { PluginsButton } from "@/components/plugins/PluginsButton";
 import { useI18n } from "@/lib/i18n";
 import { PROJECTS_HOME, setOpenProject } from "@/lib/projects";
@@ -49,7 +49,7 @@ export function Sidebar({ open, onClose, onOpen, onNewChat, onSelect, onOpenSett
           </button>
           <NavItem icon={<Search />} label={t.nav.search} onClick={() => onOpenSearch?.()} />
           <NavItem icon={<FolderClosed />} label={t.nav.projects} onClick={() => { setOpenProject(PROJECTS_HOME); }} />
-          {onOpenArtifacts ? <NavItem icon={<Copy />} label={t.nav.artifacts} onClick={onOpenArtifacts} /> : null}
+          {onOpenArtifacts ? <NavItem icon={<Code2 />} label={t.nav.artifacts} onClick={onOpenArtifacts} /> : null}
           {onOpenSkills ? <NavItem icon={<Sparkles />} label={t.nav.skills ?? "Skills"} onClick={onOpenSkills} /> : null}
           <PluginsButton />
         </nav>
@@ -73,7 +73,7 @@ function CollapsedRail({ onOpen, onNewChat, onOpenSearch, onOpenArtifacts, onOpe
       <IconButton label={t.nav.newChat} onClick={onNewChat}><Plus /></IconButton>
       <IconButton label={t.nav.search} onClick={() => onOpenSearch?.()}><Search /></IconButton>
       <IconButton label={t.nav.projects} onClick={() => setOpenProject(PROJECTS_HOME)}><FolderClosed /></IconButton>
-      {onOpenArtifacts ? <IconButton label={t.nav.artifacts} onClick={onOpenArtifacts}><Copy /></IconButton> : null}
+      {onOpenArtifacts ? <IconButton label={t.nav.artifacts} onClick={onOpenArtifacts}><Code2 /></IconButton> : null}
       {onOpenSkills ? <IconButton label={t.nav.skills ?? "Skills"} onClick={onOpenSkills}><Sparkles /></IconButton> : null}
       <PluginsButton iconOnly />
     </aside>

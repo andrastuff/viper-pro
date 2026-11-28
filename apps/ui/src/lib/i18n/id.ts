@@ -18,7 +18,7 @@ export const id: Dictionary = {
     skills: "Skills",
     search: "Cari",
     projects: "Project",
-    artifacts: "Changes",
+    artifacts: "IDE Mode",
     searchPlaceholder: "Cari obrolan atau perintah…",
     searchActions: "Aksi",
     searchRecent: "Terbaru",

@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat/use-chat";
 import { fetchCodeGraph, type CodeGraph, type CodeGraphNode } from "@/lib/viper/code-graph";
 import { cn } from "@/lib/utils";
-import { GraphCanvas } from "./CodeGraphCanvas";
+import { GraphCanvas, STATUS_DOT } from "./CodeGraphCanvas";
 import { fillComposer } from "./Composer";
 
 const CODE_TOOL = /^os_(?:file_(?:read|write|edit)|code_(?:outline|navigate)|repo_map|project_check)$/;
@@ -16,13 +16,21 @@ function NodeDetails({ node, graph, onSelect }: {
 }) {
   const callers = graph.edges.filter(e => e.to === node.id).map(e => e.from);
   const imports = graph.edges.filter(e => e.from === node.id).map(e => e.to);
+  const dot = STATUS_DOT[node.status];
   return (
-    <div className="border-t border-border bg-muted/20 p-3 text-xs space-y-2">
+    <div className="space-y-2.5 border-t border-border bg-gradient-to-b from-muted/30 to-muted/10 p-3 text-xs">
       <div className="flex items-center justify-between gap-2">
-        <p className="font-mono font-semibold text-foreground truncate" title={node.path}>{node.path}</p>
-        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase text-muted-foreground">
+        <p className="truncate font-mono font-semibold text-foreground" title={node.path}>{node.path}</p>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+          style={{ color: dot, borderColor: `${dot}55`, backgroundColor: `${dot}14` }}>
+          <span className="size-1.5 rounded-full" style={{ backgroundColor: dot }} />
           {node.status}{node.diagnosticCount ? ` (${node.diagnosticCount})` : ""}
         </span>
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        <Stat label="Dipakai oleh" value={callers.length} />
+        <Stat label="Mengimpor" value={imports.length} />
+        <Stat label="Ekspor" value={node.exports.length} />
       </div>
       {node.exports.length > 0 ? (
         <p className="text-[11px] text-muted-foreground">
@@ -40,6 +48,27 @@ function NodeDetails({ node, graph, onSelect }: {
   );
 }
 
+function Stat({ label, value }: { readonly label: string; readonly value: number }) {
+  return (
+    <div className="rounded-lg border border-border/70 bg-card px-2 py-1.5">
+      <p className="text-[15px] font-semibold leading-none tabular-nums text-foreground">{value}</p>
+      <p className="mt-1 truncate text-[9.5px] uppercase tracking-wide text-muted-foreground">{label}</p>
+    </div>
+  );
+}
+
+function Legend() {
+  const items: readonly [string, string][] = [[STATUS_DOT.clean, "Bersih"], [STATUS_DOT.dirty, "Berubah"], [STATUS_DOT.error, "Error"]];
+  return (
+    <div className="flex items-center gap-3 border-b border-border/60 px-3 py-1.5 text-[10px] text-muted-foreground">
+      {items.map(([color, text]) => (
+        <span key={text} className="inline-flex items-center gap-1"><span className="size-1.5 rounded-full" style={{ backgroundColor: color }} />{text}</span>
+      ))}
+      <span className="ml-auto hidden sm:inline">Arahkan kursor untuk menyorot koneksi</span>
+    </div>
+  );
+}
+
 function ConnectionChips({ label, items, onSelect }: {
   readonly label: string; readonly items: readonly string[]; readonly onSelect: (id: string) => void;
 }) {
@@ -49,7 +78,7 @@ function ConnectionChips({ label, items, onSelect }: {
       <span className="text-[11px] font-medium text-muted-foreground mr-1">{label}:</span>
       {items.slice(0, 6).map(id => (
         <button key={id} type="button" onClick={() => onSelect(id)}
-          className="rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10.5px] text-foreground hover:border-[var(--brand-viper)]">
+          title={id} className="rounded-md border border-border bg-card px-1.5 py-0.5 font-mono text-[10.5px] text-foreground transition-colors hover:border-[var(--brand-viper)] hover:text-[var(--brand-viper)]">
           {id.split("/").pop()}
         </button>
       ))}
@@ -115,8 +144,8 @@ function GraphToolbar({ graph, loading, onRefresh, onExpand }: {
   readonly graph: CodeGraph; readonly loading: boolean; readonly onRefresh: () => void; readonly onExpand: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between border-b border-border px-3 py-1.5 text-[11px] text-muted-foreground">
-      <span className="font-mono truncate" title={graph.projectRoot}>{graph.projectName} ({graph.totalFiles} file)</span>
+    <div className="flex items-center justify-between border-b border-border px-3 py-2 text-[11px] text-muted-foreground">
+      <span className="truncate font-mono" title={graph.projectRoot}>{graph.projectName} ({graph.totalFiles} file)</span>
       <div className="flex items-center gap-1">
         <button type="button" onClick={onRefresh} title="Refresh graph" className="rounded p-1 hover:bg-accent hover:text-foreground">
           <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
@@ -144,6 +173,7 @@ function GraphReadyView({ data, loading, selectedId, expanded, onSelect, onRefre
   return (
     <div className="flex flex-1 flex-col min-h-0">
       <GraphToolbar graph={data} loading={loading} onRefresh={onRefresh} onExpand={onExpand} />
+      <Legend />
       <div className="flex-1 overflow-auto p-2">
         <GraphCanvas graph={data} activeId={activeNode?.id} onSelect={onSelect} width={360} height={280} />
       </div>

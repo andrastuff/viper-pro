@@ -51,7 +51,12 @@ function ModelRow({ model, active, connected, busy, labels, onActivate }: {
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-semibold text-foreground">{model.name}</span>
           {model.badge ? (
-            <span className="rounded-md border border-[var(--brand-viper)]/30 bg-[var(--brand-viper)]/10 px-1.5 py-0.2 text-[10px] font-medium text-[var(--brand-viper)]">
+            <span className={cn(
+              "rounded-md border px-1.5 py-0.2 text-[10px] font-medium",
+              /leaving/i.test(model.badge)
+                ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                : "border-[var(--brand-viper)]/30 bg-[var(--brand-viper)]/10 text-[var(--brand-viper)]",
+            )}>
               {model.badge}
             </span>
           ) : null}
@@ -101,7 +106,8 @@ function StatusBanner({ status, labels, onSwitchToAuth }: {
         </div>
         <p className="mt-1 text-[11px] leading-relaxed opacity-90">{labels.activeBannerDesc}</p>
       </div>
-      <Button type="button" size="sm" variant="outline" onClick={onSwitchToAuth} className="h-7 shrink-0 text-[11px]">
+      <Button type="button" size="sm" variant="outline" onClick={onSwitchToAuth}
+        className="h-7 shrink-0 border-emerald-500/30 bg-background/70 text-[11px] text-emerald-800 hover:bg-emerald-500/15 dark:text-emerald-200">
         {labels.switchAccountShort}
       </Button>
     </div>

@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { Sparkles } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
+import { AntigravityLogo } from "./BrandIcons";
+import { PluginRow } from "./plugin-ui";
 import { antigravityApi, type AntigravityStatus } from "@/lib/plugins/antigravity-api";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import { useI18n } from "@/lib/i18n";
@@ -167,20 +168,15 @@ function AntigravityCard({ onOpen, connected, subtitle, labels }: {
   readonly onOpen: () => void; readonly connected: boolean; readonly subtitle: string; readonly labels: AntigravityCopy;
 }) {
   return (
-    <button type="button" onClick={onOpen} aria-label="Antigravity Google AI Integration"
-      className="group flex w-full items-center gap-3 rounded-2xl border border-border/70 p-3 text-left transition-colors hover:border-input hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15">
-      <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-background shadow-xs ring-1 ring-border/60">
-        <Sparkles className="size-6 text-violet-500" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">Antigravity · Google AI</span>
-        <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>
-      </span>
-      <span aria-hidden className={cn("rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
-        connected ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "border-border/60 bg-muted/60 text-muted-foreground group-hover:bg-background")}>
-        {connected ? labels.active : labels.connect}
-      </span>
-    </button>
+    <PluginRow
+      logo={<AntigravityLogo className="rounded-md object-contain" />}
+      name="Antigravity · Google AI"
+      detail={subtitle}
+      onClick={onOpen}
+      label="Antigravity Google AI Integration"
+      state={connected ? "connected" : "off"}
+      stateLabel={connected ? labels.active : labels.connect}
+    />
   );
 }
 

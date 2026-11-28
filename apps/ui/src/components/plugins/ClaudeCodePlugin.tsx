@@ -10,7 +10,6 @@ import { AntigravityPlugin } from "./AntigravityPlugin";
 import { ChatGPTPlugin, DeepSeekPlugin } from "./DeepSeekPlugin";
 import { accountApi } from "@/lib/auth/account-api";
 import { PluginGroup, PluginList, PluginRow, type PluginState } from "./plugin-ui";
-import { ChatGptPlugin } from "./ChatGptPlugin";
 
 function cardSubtitle(status: ClaudeStatus | null): string {
   if (status?.proConnected && status.activeAuthSource === "api_key") {
@@ -206,7 +205,6 @@ export function ClaudeCodePlugin({ defaultOpen = false }: { readonly defaultOpen
       <PluginList>
         <ClaudeCard status={status} onOpen={() => setOpen(true)} />
         <AntigravityPlugin />
-        <ChatGptPlugin />
         <ChatGPTPlugin configured={openaiReady} onSaved={() => setReload((n) => n + 1)} />
         <DeepSeekPlugin configured={deepseekReady} onSaved={() => setReload((n) => n + 1)} />
       </PluginList>

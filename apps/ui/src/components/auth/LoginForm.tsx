@@ -138,8 +138,13 @@ export function LoginForm() {
   const [password, setPassword] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [ssoBusy, setSsoBusy] = React.useState<WorkspaceProvider | null>(null);
-  const [error, setError] = React.useState<string | null>(() => takeSsoError());
+  const [error, setError] = React.useState<string | null>(null);
   const notice = useLoginNotice(t.auth);
+
+  React.useEffect(() => {
+    const ssoError = takeSsoError();
+    if (ssoError) setError(ssoError);
+  }, []);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();

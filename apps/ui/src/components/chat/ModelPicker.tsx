@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Check, Clock, Cpu, Sparkles, Zap, AlertCircle, Trash2 } from "lucide-react";
+import { AntigravityLogo } from "@/components/plugins/BrandIcons";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import type { ModelInfo, ProviderInfo } from "@/lib/viper/types";
 import { cn } from "@/lib/utils";
@@ -11,6 +12,7 @@ import { formatResetIndicator } from "./rate-limit-format";
 function ProviderIcon({ provider }: { readonly provider: string }) {
   if (provider === "gemini") return <Zap className="size-3.5 text-amber-500 fill-amber-500/20" />;
   if (provider === "anthropic") return <Sparkles className="size-3.5 text-[var(--brand-viper)] fill-[var(--brand-viper)]/20" />;
+  if (provider === "antigravity") return <AntigravityLogo className="size-3.5 rounded-xs object-contain" />;
   return <Cpu className="size-3.5 text-blue-500" />;
 }
 

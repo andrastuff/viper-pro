@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Clock, RunEffortLookup, EngineModel } from "viper-engine";
-import { createProModelBinding, parseProModelConfig, withRateLimitTracking } from "./binding.js";
+import { createProModelBinding, FallbackModelGateway, parseFallbackSpecs, parseProModelConfig, withRateLimitTracking, type FallbackTarget } from "./binding.js";
 import { getProviderCatalog, type ModelCatalog, type ModelInfo } from "./catalog.js";
 import { firstExisting } from "../config/app-root.js";
 import { listOllamaModels, matchesOllamaModel } from "./ollama.js";
@@ -80,7 +80,7 @@ export class DynamicModelManager {
     return checkProviderAvailable(provider) === null;
   }
 
-  private instantiateBinding(provider: SupportedProvider, model: string): ModelBinding {
+  private instantiateBaseBinding(provider: SupportedProvider, model: string): ModelBinding {
     if (provider === "chatgpt") {
       if (!this.chatgpt) throw new Error("ChatGPT plan is not configured");
       return { provider, model, gateway: this.chatgpt };
@@ -103,6 +103,28 @@ export class DynamicModelManager {
       return createProModelBinding(parsedConfig, this.clock, this.runEffort);
     }
     return createProModelBinding(parsedConfig, this.clock);
+  }
+
+  private instantiateBinding(provider: SupportedProvider, model: string): ModelBinding {
+    const primary = this.instantiateBaseBinding(provider, model);
+    const specs = parseFallbackSpecs(provider, model, process.env.VIPER_MODEL_FALLBACKS);
+    const targets: FallbackTarget[] = [];
+    for (const spec of specs) {
+      if (!(spec.provider in PROVIDERS)) continue;
+      const fbProvider = spec.provider as SupportedProvider;
+      if (fbProvider !== provider && !this.isConfigured(fbProvider, spec.model)) continue;
+      try {
+        const fbBinding = this.instantiateBaseBinding(fbProvider, spec.model);
+        targets.push({ provider: fbProvider, model: spec.model, gateway: fbBinding.gateway });
+      } catch {
+        // Ignore unconfigured fallback target
+      }
+    }
+    if (targets.length === 0) return primary;
+    return Object.freeze({
+      ...primary,
+      gateway: new FallbackModelGateway(provider, primary.gateway, targets),
+    });
   }
 
   public rebindCurrent(): void {

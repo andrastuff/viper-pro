@@ -12,6 +12,7 @@ import { shellSpec, pythonSpec } from "./spec.js";
 import { waitFor, tail, progress } from "./readouts.js";
 import type { JobMeta, JobStartInput, JobSpec } from "./types.js";
 import type { Admission } from "../runtime/resource-gate.js";
+import { runNoAgentCheck } from "./no-agent.js";
 export type { JobMeta, JobState, JobStartInput } from "./types.js";
 export class JobManager {
   private readonly live = new Map<string, RunningJob>(); private readonly store: JobStorage;
@@ -23,6 +24,13 @@ export class JobManager {
   async start(input: JobStartInput) {
     await this.init(); validate(input);
     if (this.closed) throw new Error("Job manager is shutting down");
+    if (input.mode === "script") {
+      const command = input.command ?? "";
+      if (!command) throw new Error("script mode requires a command");
+      const r = await runNoAgentCheck({ binary: "/bin/sh", args: ["-c", command], ...(input.cwd ? { cwd: input.cwd } : {}), ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}) });
+      return { jobId: "script", state: (r.triggered ? "triggered" : "skipped") as "triggered" | "skipped", triggered: r.triggered,
+        stdout: r.stdout, stderr: r.stderr, durationMs: r.durationMs, next: r.triggered ? "Trigger condition met." : "No change." };
+    }
     if (this.live.size + this.opening >= JOB_MAX_CONCURRENT) throw new DetailedToolError("Job limit reached", `Concurrent job limit: max ${JOB_MAX_CONCURRENT}. Wait for a job to finish or cancel it.`);
     const release = this.options.admission?.reserve() ?? (() => undefined); this.opening++;
     try { return await this.launch(input, release); } catch (error) { release(); throw error; } finally { this.opening--; }

@@ -184,20 +184,22 @@ Karena Viper Pro mendukung banyak provider sekaligus (Anthropic OAuth/API, Antig
 
 ### A. Sudah Selesai Diterapkan
 - [x] **Per-Model Rate Limit Isolation** (`apps/core/src/models/rate-limit-tracker.ts`) — limit `HTTP 429` pada `gemini-4-hydrogen-sonar` tidak lagi ikut mengunci `gemini-3.8-flash-tiered`.
-- [x] **Pondasi Model Auto-Fallback Chain** (`apps/core/src/models/fallback-gateway.ts`, `binding.ts`) — `FallbackModelGateway` & `parseFallbackSpecs()` untuk failover otomatis saat `rate_limited` (`HTTP 429`) dengan unit test.
-- [x] **Kontrak Unified Channel Gateway & Adapter WhatsApp** (`apps/core/src/channels/adapter.ts`, `whatsapp-adapter.ts`) — interface `ChannelAdapter`, `ChannelRegistry`, dan implementasi `WhatsAppChannelAdapter` (`http://127.0.0.1:4789`).
+- [x] **Model Auto-Fallback Chain (Wired di DynamicModelManager)** (`apps/core/src/models/fallback-gateway.ts`, `binding.ts`, `dynamic.ts`) — `FallbackModelGateway` & `parseFallbackSpecs()` terpasang di `DynamicModelManager.instantiateBinding()` untuk failover otomatis saat `rate_limited` (`HTTP 429`).
+- [x] **Unified Channel Gateway, Policy & Adapter WhatsApp** (`apps/core/src/channels/adapter.ts`, `whatsapp-adapter.ts`, `policy.ts`) — interface `ChannelAdapter`, `ChannelRegistry`, `WhatsAppChannelAdapter` (`http://127.0.0.1:4789`), dan `ChannelPolicy` (DM pairing code + allowlist).
+- [x] **Closed Learning Loop — `SKILL.md` Auto-Synthesis** (`apps/core/src/learning/synthesizer.ts`) — `synthesizeSkillDrafts()` & `draftSkillMarkdown()` untuk menyintesis draft `SKILL.md` otomatis dari ledger run yang berulang + recovered pitfalls.
+- [x] **Programmatic Tool Calling RPC Bridge** (`apps/core/src/python/rpc-bridge.ts`) — `startToolRpcServer()` loopback HTTP RPC terautentikasi untuk pemanggilan tool dari script Python dalam 1 turn.
 - [x] **Integrasi UI WhatsApp & Konsistensi Plugin** (`apps/ui/src/components/plugins/WhatsAppPlugin.tsx`, `/api/integrations/whatsapp`, `PluginsSection.tsx`, `EmailPlugin.tsx`, `AntigravityPlugin.tsx`) — WhatsApp muncul di **Saluran chat**, seluruh kartu plugin seragam (`Terhubung` / `Hubungkan`), dan mendukung switch bahasa **ID / EN**.
 - [x] **Pondasi Cron "No-Agent Mode"** (`apps/core/src/jobs/no-agent.ts`) — `runNoAgentCheck()` untuk eksekusi cek terjadwal 0 token LLM (`non_empty_stdout`, `non_zero_exit`, `always`).
 - [x] **UX Git Graph Collapsible** (`apps/ui/src/components/chat/GitGraph.tsx`) — bagian `Recent Commits` / `Outgoing Changes` bisa di-expand/collapse sejajar dengan `Repositories` & `Changes`.
 
-### B. Gap P0 — Prioritas Tertinggi (Core & Efisiensi Token)
-- [ ] **Wiring `FallbackModelGateway` ke Runtime Chat & OAuth Bridge** (`apps/core/src/models/user-selection.ts`, `runtime/host.ts`) — sambungkan `FallbackModelGateway` ke pipeline run aktif + tampilkan badge model fallback di UI chat saat failover terjadi.
-- [ ] **Programmatic Tool Calling (`execute_code` + Local RPC Bridge)** (`apps/core/src/tools/`, `python/`, `runtime/`) — izinkan agent menjalankan script Python dengan stub RPC lokal (`fs`, `search`, `browser`, `google`, `whatsapp`) agar workflow multi-step cukup 1 turn LLM.
-- [ ] **Closed Learning Loop (`SKILL.md` Auto-Synthesis & Refinement)** (`apps/core/src/learning/`, `evolution/`, `skills/`) — aktifkan hook pasca-task sukses (≥ 4 tool calls) untuk menyintesis draft `.viper/skills/<slug>/SKILL.md` + tab **Learned Skills (Draft)** di UI.
-- [ ] **Migrasi Telegram & Email ke `ChannelAdapter` + Unified Policy** (`apps/core/src/channels/telegram/`, `email/`, `policy.ts`) — daftarkan semua kanal ke `ChannelRegistry` dengan DM pairing code, allowlist, dan routing sesi terpadu.
+### B. Gap P0 — Prioritas Tertinggi (Lanjutan Integrasi)
+- [ ] **Badge Model Fallback di UI Chat** (`apps/ui/src/components/chat/`) — tampilkan indikator di chat bubble ketika jawaban dihasilkan oleh model fallback.
+- [x] **Expose `execute_code` Tool ke MCP Server & Sandbox** (`apps/core/src/python/mcp.ts`) — `registerPythonTools()` menerima opsional `PythonRpcHandlers`; saat ada handler, `python_execute` otomatis memulai loopback `ToolRpcServer` dan menyuntikkan `VIPER_RPC_URL`+`VIPER_RPC_TOKEN` ke dalam `params` Python.
+- [ ] **Hook Otomatis `synthesizeSkillDrafts()` + UI Learned Skills** (`apps/core/src/runtime/`, `apps/ui/`) — jalankan synthesizer otomatis setelah task selesai + tab **Learned Skills (Draft)** di UI.
+- [x] **Adapter Telegram & Email di `ChannelRegistry`** (`apps/core/src/channels/telegram-adapter.ts`, `email-adapter.ts`, `registry.ts`) — `TelegramChannelAdapter` (wraps `BotSupervisor`) dan `EmailChannelAdapter` (wraps `EmailStore`) teregistrasi di `sharedChannelRegistry`.
 
 ### C. Gap P1 — Skalabilitas, Memori & Automasi
-- [ ] **Integrasi `runNoAgentCheck` ke `jobs/manager.ts` & `AgentSchedule`** (`apps/core/src/jobs/`, `apps/ui/src/components/settings/AgentSchedulesPanel.tsx`) — tambahkan opsi mode `script` (0 token) dan delivery `direct` vs `agent` di UI jadwal agen.
+- [x] **Integrasi `runNoAgentCheck` ke `jobs/manager.ts`** (`apps/core/src/jobs/manager.ts`, `types.ts`) — `JobStartInput` mendapat field `mode?: "agent" | "script"`; saat `mode: "script"`, `JobManager.start()` menjalankan `runNoAgentCheck()` langsung tanpa queue & tanpa LLM token, mengembalikan `{ triggered, stdout, stderr, durationMs }`.
 - [ ] **Webhook Triggers** (`apps/core/src/server/`, `jobs/`) — endpoint `/api/webhooks/jobs/:id` dengan verifikasi HMAC untuk memicu job dari GitHub PR/Issue atau webhook eksternal.
 - [ ] **Adapter Kanal Tambahan (Slack & Discord)** (`apps/core/src/channels/`) — implementasi `SlackChannelAdapter` dan `DiscordChannelAdapter` berbasis `ChannelAdapter`.
 - [ ] **Dual Curated Memory UI (`MEMORY.md` & `USER.md`) + FTS5 Recall** (`apps/core/src/memory/`, `apps/ui/src/components/settings/`) — editor `MEMORY.md` & `USER.md` di **Settings → Memory** serta tool `memory_search` berbasis SQLite FTS5 lintas sesi.
@@ -208,3 +210,4 @@ Karena Viper Pro mendukung banyak provider sekaligus (Anthropic OAuth/API, Antig
 - [ ] **Docker / SSH Execution Sandbox Runner** (`apps/core/src/sandbox/`, `python/`) — opsi eksekusi kode berisiko di dalam container Docker terisolasi tanpa approval berulang.
 - [ ] **Multi-Profile Isolation (`--profile` / `VIPER_HOME`)** (`scripts/service.mjs`, `apps/core/src/config/`) — pisahkan `.viper/profiles/<name>/` (DB, memory, token, skill) untuk workspace kerja vs pribadi.
 - [ ] **ShareGPT Trajectory Export** (`apps/core/src/conversations/`, `apps/ui/`) — ekspor riwayat percakapan & tool calls ke format JSONL (ShareGPT) untuk evaluasi kualitas agen atau fine-tuning model lokal.
+

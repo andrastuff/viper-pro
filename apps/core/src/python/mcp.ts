@@ -6,6 +6,10 @@ import { PythonWorkspace } from "./workspace.js";
 import { PythonOperationError } from "./errors.js";
 import { utf8Prefix } from "../tools/os/files/read.js";
 import { TOOL_TIMEOUT_MAX_MS } from "../config/limits.js";
+import { startToolRpcServer, type RpcToolHandler } from "./rpc-bridge.js";
+
+/** Optional tool handlers exposed to Python scripts via the loopback RPC server. */
+export type PythonRpcHandlers = Readonly<Record<string, RpcToolHandler>>;
 const project = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
 function result(value: unknown) {
@@ -33,7 +37,7 @@ function failure(error: unknown) {
     content: [{ type: "text" as const, text: "Managed Python operation failed; inspect the diagnostic." }] };
   return toolFailure(error);
 }
-export function registerPythonTools(server: McpServer, workspace: PythonWorkspace) {
+export function registerPythonTools(server: McpServer, workspace: PythonWorkspace, rpcHandlers?: PythonRpcHandlers) {
   server.registerTool("python_environment_info", { description: "Discover reusable projects and resume work: omit project to list/search environments AND get recentProgress (latest projects/<id>/PROGRESS.md notes) - call this first when the user says 'lanjut'/'continue' without context. Supply project to inspect packages, revision, live kernels and its full PROGRESS.md. No installation.",
     inputSchema: z.object({ project: project.optional(), query: z.string().max(80).optional() }).strict(), annotations: { readOnlyHint: true } }, async args => {
     try { return result(await workspace.info(args.project, args.query)); } catch (error) { return failure(error); }
@@ -48,7 +52,18 @@ export function registerPythonTools(server: McpServer, workspace: PythonWorkspac
       file: z.string().min(1).max(4096).optional(), expectedSha256: revision.optional(), params: z.record(z.string(), z.unknown()).optional(),
       keepKernel: z.boolean().optional().describe("Keep the kernel alive after this call. Default: true for code or when kernelId is given; false for a file run without kernelId (one-shot, frees the slot)."),
       timeoutMs: z.number().int().min(1000).max(TOOL_TIMEOUT_MAX_MS).optional().describe("Optional; defaults to and is capped by the configured limit shown in python_environment_info") }).strict(), annotations: { readOnlyHint: false } }, async (args, extra) => {
-    try { return result(await workspace.execute(args, extra.signal)); } catch (error) { return failure(error); }
+    try {
+      // Wire a loopback RPC server when handlers are registered so Python scripts can call back into Viper tools.
+      const hasHandlers = rpcHandlers && Object.keys(rpcHandlers).length > 0;
+      if (!hasHandlers) return result(await workspace.execute(args, extra.signal));
+      const rpc = await startToolRpcServer(rpcHandlers);
+      try {
+        const injectedParams = { ...(args.params ?? {}), VIPER_RPC_URL: rpc.url, VIPER_RPC_TOKEN: rpc.token };
+        return result(await workspace.execute({ ...args, params: injectedParams }, extra.signal));
+      } finally {
+        await rpc.close();
+      }
+    } catch (error) { return failure(error); }
   });
   server.registerTool("python_kernel_close", { description: "Close a temporary Python kernel and release its resources. Variables are lost; project scripts, package locks and venv remain reusable.",
     inputSchema: z.object({ kernelId: z.string().uuid() }).strict(), annotations: { readOnlyHint: false } }, async args => {

@@ -7,7 +7,9 @@ export interface JobMeta {
   stdoutBytes: number; stderrBytes: number; logTruncated: boolean;
 }
 export interface JobStartInput {
-  kind: "shell" | "python"; label?: string | undefined; command?: string | undefined; cwd?: string | undefined; timeoutMs?: number | undefined;
+  kind: "shell" | "python";
+  /** "agent" (default): LLM-driven run. "script": zero-token no-agent check via runNoAgentCheck. */
+  mode?: "agent" | "script"; label?: string | undefined; command?: string | undefined; cwd?: string | undefined; timeoutMs?: number | undefined;
   project?: string | undefined; revision?: string | undefined; file?: string | undefined; expectedSha256?: string | undefined; args?: readonly string[] | undefined;
 }
 export interface JobSpec { binary: string; args: readonly string[]; summary: string; env: Record<string, string>;

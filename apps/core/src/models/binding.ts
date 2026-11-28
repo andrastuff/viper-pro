@@ -7,6 +7,7 @@ import type { GeminiModelConfig } from "./gemini/types.js";
 import { compatibleBaseUrl, providerFrom, providerModel } from "./providers.js";
 import { sharedRateLimitTracker } from "./rate-limit-tracker.js";
 import { ResilientModelGateway } from "./resilient-gateway.js";
+export { FallbackModelGateway, parseFallbackSpecs, type FallbackTarget } from "./fallback-gateway.js";
 
 type Gateway = EngineModel["gateway"];
 

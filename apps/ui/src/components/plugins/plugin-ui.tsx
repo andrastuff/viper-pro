@@ -16,13 +16,13 @@ export function PluginGroup({ title, description, action, children, className }:
   readonly className?: string;
 }) {
   return (
-    <section aria-label={title} className={cn("mt-7 first:mt-0", className)}>
-      <div className="mb-2 flex items-end justify-between gap-3 px-1">
+    <section aria-label={title} className={cn("mt-5 first:mt-0", className)}>
+      <div className="mb-2 flex items-end justify-between gap-2 px-0.5">
         <div className="min-w-0">
-          <h3 className="text-[13px] font-semibold text-foreground">{title}</h3>
-          {description ? <p className="mt-0.5 text-[12.5px] leading-5 text-muted-foreground">{description}</p> : null}
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
+          {description ? <p className="mt-0.5 text-[11.5px] leading-4 text-muted-foreground/80">{description}</p> : null}
         </div>
-        {action ? <div className="flex shrink-0 items-center gap-1.5">{action}</div> : null}
+        {action ? <div className="flex shrink-0 items-center gap-1">{action}</div> : null}
       </div>
       {children}
     </section>
@@ -31,7 +31,7 @@ export function PluginGroup({ title, description, action, children, className }:
 
 /** The bordered list that holds the rows of a group. */
 export function PluginList({ children }: { readonly children: React.ReactNode }) {
-  return <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">{children}</ul>;
+  return <ul className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-background/60 shadow-2xs">{children}</ul>;
 }
 
 export type PluginState = "connected" | "attention" | "off" | "soon";
@@ -52,15 +52,15 @@ export function PluginRow({ logo, name, detail, state, stateLabel, onClick, labe
 }) {
   const content = (
     <>
-      <span aria-hidden className="flex size-8 shrink-0 items-center justify-center [&>img]:size-7 [&>svg]:size-6">{logo}</span>
+      <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-muted/40 [&>img]:size-5 [&>svg]:size-4">{logo}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px] font-medium text-foreground">{name}</span>
-        {detail ? <span className="block truncate text-[12.5px] text-muted-foreground">{detail}</span> : null}
+        <span className="block truncate text-[13px] font-medium text-foreground">{name}</span>
+        {detail ? <span className="block truncate text-[11.5px] text-muted-foreground">{detail}</span> : null}
       </span>
     </>
   );
 
-  const rowClass = "group flex w-full items-center gap-3 px-3.5 py-3 text-left";
+  const rowClass = "group flex w-full items-center gap-2.5 px-3 py-2.5 text-left";
 
   if (trailing) {
     return (
@@ -111,8 +111,16 @@ const DOT: Record<PluginState, string> = {
 
 export function StateLabel({ state, text }: { readonly state: PluginState; readonly text: string }) {
   return (
-    <span className={cn("flex shrink-0 items-center gap-1.5 text-[12.5px]",
-      state === "connected" ? "text-foreground/80" : state === "attention" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium",
+        state === "connected"
+          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+          : state === "attention"
+            ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+            : "bg-muted/70 text-muted-foreground",
+      )}
+    >
       {state === "connected" || state === "attention" ? <span aria-hidden className={cn("size-1.5 rounded-full", DOT[state])} /> : null}
       {text}
     </span>

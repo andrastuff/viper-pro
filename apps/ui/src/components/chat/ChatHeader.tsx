@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronRight, FolderClosed, Globe, Layers, PanelLeftOpen, Pin, SquarePen, Terminal } from "lucide-react";
+import { ChevronRight, FolderClosed, PanelBottom, PanelLeft, PanelLeftOpen, PanelRight, Pin, Search, SquarePen } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { usePrefs } from "@/lib/prefs";
@@ -14,29 +14,34 @@ import { useConversations } from "./use-conversations";
 export interface ChatHeaderProps {
   readonly sidebarOpen: boolean;
   readonly onOpenSidebar: () => void;
+  readonly onToggleSidebar?: () => void;
   readonly onNewChat: () => void;
   readonly artifactsOpen: boolean;
   readonly hasCodeGraph?: boolean;
   readonly onToggleArtifacts: () => void;
   readonly terminalOpen?: boolean;
   readonly onToggleTerminal?: () => void;
+  readonly onOpenSearch?: () => void;
 }
 
 /**
- * Top bar of /chat (Claude-style): sidebar controls when the sidebar is hidden, a breadcrumb
- * "Project › Chat title" in the middle, and the context meter + artifacts toggle grouped on the right.
+ * Top bar of /chat: sidebar controls on mobile, breadcrumb in the middle,
+ * and context meter + VS Code-style layout toggles (left/bottom/right/search) on the right.
  */
 export function ChatHeader({
   sidebarOpen,
   onOpenSidebar,
+  onToggleSidebar,
   onNewChat,
   artifactsOpen,
   hasCodeGraph = false,
   onToggleArtifacts,
   terminalOpen = false,
   onToggleTerminal,
+  onOpenSearch,
 }: ChatHeaderProps) {
-  const { t, locale, setLocale } = useI18n();
+  const { t, locale } = useI18n();
+  const isEn = locale === "en";
   return (
     <header className="sticky top-0 z-10 grid h-12 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center md:grid-cols-[minmax(0,1fr)_auto] gap-2 border-b border-border/40 px-3 glass-bar">
       <div className="flex items-center gap-0.5 md:hidden">
@@ -48,37 +53,52 @@ export function ChatHeader({
         ) : null}
       </div>
       <Breadcrumb />
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1">
         <ContextWindowBadge />
-        <button
-          type="button"
-          onClick={() => setLocale(locale === "en" ? "id" : "en")}
-          title={locale === "en" ? "Switch language to Indonesian" : "Ganti bahasa ke English"}
-          aria-label={locale === "en" ? "Switch language to Indonesian" : "Ganti bahasa ke English"}
-          className="flex h-7 items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <Globe className="size-3 shrink-0" />
-          <span>{locale === "en" ? "EN" : "ID"}</span>
-        </button>
-        {onToggleTerminal ? (
-          <IconButton
-            label={
-              locale === "en"
-                ? (terminalOpen ? "Hide Terminal (⌘`)" : "Show Terminal (⌘`)")
-                : (terminalOpen ? "Sembunyikan Terminal (⌘`)" : "Tampilkan Terminal (⌘`)")
-            }
-            onClick={onToggleTerminal}
-            className={cn(terminalOpen && "bg-[var(--brand-viper)]/12 text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/18 hover:text-[var(--brand-viper)]")}
-          >
-            <Terminal className="size-4" />
-          </IconButton>
-        ) : null}
-        <div className="relative">
-          <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts}
-            className={cn(artifactsOpen && "bg-[var(--brand-viper)]/12 text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/18 hover:text-[var(--brand-viper)]")}>
-            <Layers />
-          </IconButton>
-          {hasCodeGraph && !artifactsOpen ? <span aria-hidden title={locale === "en" ? "Active Code Graph available" : "Code Graph aktif tersedia"} className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-[var(--brand-viper)]" /> : null}
+        <div className="ml-1 flex items-center gap-0.5 [&_svg]:stroke-[2.1]">
+          {onToggleSidebar ? (
+            <IconButton
+              label={t.nav.toggleSidebar}
+              onClick={onToggleSidebar}
+              className={cn(sidebarOpen && "bg-foreground/[0.09] text-foreground")}
+            >
+              <PanelLeft />
+            </IconButton>
+          ) : null}
+          {onToggleTerminal ? (
+            <IconButton
+              label={
+                isEn
+                  ? (terminalOpen ? "Hide Terminal (⌘`)" : "Show Terminal (⌘`)")
+                  : (terminalOpen ? "Sembunyikan Terminal (⌘`)" : "Tampilkan Terminal (⌘`)")
+              }
+              onClick={onToggleTerminal}
+              className={cn(terminalOpen && "bg-foreground/[0.09] text-foreground")}
+            >
+              <PanelBottom />
+            </IconButton>
+          ) : null}
+          <div className="relative">
+            <IconButton
+              label={t.artifacts.toggle}
+              onClick={onToggleArtifacts}
+              className={cn(artifactsOpen && "bg-foreground/[0.09] text-foreground")}
+            >
+              <PanelRight />
+            </IconButton>
+            {hasCodeGraph && !artifactsOpen ? (
+              <span
+                aria-hidden
+                title={isEn ? "Active Code Graph available" : "Code Graph aktif tersedia"}
+                className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-[var(--brand-viper)]"
+              />
+            ) : null}
+          </div>
+          {onOpenSearch ? (
+            <IconButton label={t.nav.search} onClick={onOpenSearch}>
+              <Search />
+            </IconButton>
+          ) : null}
         </div>
       </div>
     </header>

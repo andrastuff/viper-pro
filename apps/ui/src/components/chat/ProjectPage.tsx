@@ -42,7 +42,7 @@ export function ProjectPage({ project, onSelect, onNewChat }: {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-5 pb-10 pt-8">
+      <div className="flex w-full flex-col gap-6 px-6 pb-10 pt-8 sm:px-8">
         <button type="button" onClick={() => setOpenProject(PROJECTS_HOME)}
           className="-mb-3 flex w-fit items-center gap-1 rounded-md text-[13px] text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
           <ChevronLeft className="size-4" /> {t.nav.projects}

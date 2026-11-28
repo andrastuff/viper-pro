@@ -51,7 +51,7 @@ export function GitGraph({ commits, branch }: { readonly commits: readonly GitCo
         className="flex items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
-        <span className="text-[14px] font-semibold text-foreground">{outgoing > 0 ? "Outgoing Changes" : "Recent Commits"}</span>
+        <span className="whitespace-nowrap text-[14px] font-semibold text-foreground">{outgoing > 0 ? "Outgoing Changes" : "Recents"}</span>
         <span className="rounded-full bg-muted px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-muted-foreground">{count}</span>
         {branch ? (
           <span className="ml-auto flex min-w-0 items-center gap-1 rounded-full border border-border/80 px-2 py-0.5 text-[11.5px] text-muted-foreground">

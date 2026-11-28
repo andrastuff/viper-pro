@@ -255,13 +255,14 @@ function PageLayout() {
         onOpenSettings={() => { setSettingsOpen(true); if (isMobile()) setSidebarOpen(false); }}
         onOpenSkills={() => { setSkillsOpen(true); if (isMobile()) setSidebarOpen(false); }}
         onOpenArtifacts={() => { setArtifactsOpen(true); if (isMobile()) setSidebarOpen(false); }}
-        onOpenSearch={() => { openSearch(); if (isMobile()) setSidebarOpen(false); }} />
+        onOpenSearch={() => { openSearch(); if (isMobile()) setSidebarOpen(false); }}
+        onRunSkill={(prompt) => fillComposer(prompt)} />
       <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} onSelect={select} onNewChat={newChat}
         onOpenSkills={() => setSkillsOpen(true)} onOpenArtifacts={() => setArtifactsOpen(true)} onOpenSettings={() => setSettingsOpen(true)} />
       <main className="flex min-w-0 flex-1 flex-col">
-        <ChatHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={newChat}
+        <ChatHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onToggleSidebar={() => setSidebarOpen((v) => !v)} onNewChat={newChat}
           artifactsOpen={artifactsOpen} hasCodeGraph={hasCodeGraph} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)}
-          terminalOpen={terminalOpen} onToggleTerminal={() => setTerminalOpen((v) => !v)} />
+          terminalOpen={terminalOpen} onToggleTerminal={() => setTerminalOpen((v) => !v)} onOpenSearch={() => openSearch()} />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <div className="flex flex-1 flex-col min-w-0">
             {projectsHome ? (

@@ -102,12 +102,12 @@ export function GitChanges() {
         body: JSON.stringify({ action, path: file, repo }),
       });
       const json = (await res.json()) as { error?: string; message?: string };
-      if (!res.ok) throw new Error(json.error ?? `${action} gagal`);
+      if (!res.ok) throw new Error(json.error ?? (isEn ? `${action} failed` : `${action} gagal`));
       if (action === "discard" && selectedFile === file) { setSelectedFile(null); setDiffText(null); }
-      setNotice(json.message ?? "Berhasil");
+      setNotice(json.message ?? (isEn ? "Done" : "Berhasil"));
       await refresh();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Aksi file gagal");
+      setNotice(err instanceof Error ? err.message : (isEn ? "File action failed" : "Aksi file gagal"));
     } finally {
       setBusy(false);
     }
@@ -123,12 +123,12 @@ export function GitChanges() {
         body: JSON.stringify({ message: message.trim(), repo }),
       });
       const json = (await res.json()) as { error?: string; hash?: string; committed?: number };
-      if (!res.ok) throw new Error(json.error ?? "Commit gagal");
+      if (!res.ok) throw new Error(json.error ?? (isEn ? "Commit failed" : "Commit gagal"));
       setMessage("");
       setNotice(`Commit ${json.hash} (${json.committed} file)`);
       await refresh();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Commit gagal");
+      setNotice(err instanceof Error ? err.message : (isEn ? "Commit failed" : "Commit gagal"));
     } finally {
       setBusy(false);
     }
@@ -142,7 +142,7 @@ export function GitChanges() {
     try {
       const diffRes = await fetch(`/api/git?repo=${encodeURIComponent(repo)}&diff=1`, { cache: "no-store" });
       const payload = (await diffRes.json()) as { error?: string; diff?: string; files?: string[]; recent?: string[] };
-      if (!diffRes.ok || !payload.diff?.trim()) throw new Error(payload.error ?? "Diff kosong");
+      if (!diffRes.ok || !payload.diff?.trim()) throw new Error(payload.error ?? (isEn ? "Empty diff" : "Diff kosong"));
       const token = readBrowserToken();
       const base = (process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api").replace(/\/$/, "");
       const res = await fetch(`${base}/api/v1/git/commit-message`, {
@@ -241,10 +241,12 @@ function FileList({ changes, selectedFile, busy, onSelect, onFileAction }: {
   readonly onSelect: (file: string) => void;
   readonly onFileAction: (action: "stage" | "unstage" | "discard", file: string) => void;
 }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   if (changes.length === 0) {
     return (
       <div className="flex items-center gap-2 rounded-xl border border-dashed border-border/80 px-3 py-3 text-[12.5px] text-muted-foreground">
-        <Check className="size-4 text-emerald-500" /> Tidak ada perubahan, semua sudah di-commit.
+        <Check className="size-4 text-emerald-500" /> {isEn ? "No changes, everything is committed." : "Tidak ada perubahan, semua sudah di-commit."}
       </div>
     );
   }
@@ -289,17 +291,19 @@ function FileList({ changes, selectedFile, busy, onSelect, onFileAction }: {
 function DiffPreview({ file, diff, loading, onClose }: {
   readonly file: string; readonly diff: string | null; readonly loading: boolean; readonly onClose: () => void;
 }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   return (
     <div className="overflow-hidden rounded-xl border border-border/80 bg-card">
       <div className="flex items-center justify-between border-b border-border/60 bg-muted/30 px-3 py-1.5 text-[11.5px]">
         <span className="truncate font-mono font-medium text-foreground" title={file}>{file}</span>
-        <button type="button" onClick={onClose} aria-label="Tutup diff" className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground">
+        <button type="button" onClick={onClose} aria-label={isEn ? "Close diff" : "Tutup diff"} className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground">
           <X className="size-3.5" />
         </button>
       </div>
       {loading ? (
         <div className="flex items-center gap-2 p-3 text-[12px] text-muted-foreground">
-          <Loader2 className="size-3.5 animate-spin" /> Memuat diff...
+          <Loader2 className="size-3.5 animate-spin" /> {isEn ? "Loading diff..." : "Memuat diff..."}
         </div>
       ) : (
         <pre className="max-h-56 overflow-auto p-2 font-mono text-[11px] leading-relaxed">

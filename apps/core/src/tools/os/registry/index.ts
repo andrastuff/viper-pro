@@ -18,6 +18,7 @@ import { takeScreenshot } from "../../../browser/screenshot.js";
 import type { ScreenshotOptions } from "../../../browser/screenshot.js";
 import { navigateCode } from "../code/language-service.js";
 import { buildRepoMap } from "../code/repo-graph.js";
+import { checkToolLoop } from "./loop-guard.js";
 /** `unrestricted`: the owner (super user) may use any host path; relative paths still start at the workspace root. */
 interface DispatchOptions { workspaceRoot?: string; signal?: AbortSignal; requireDocker?: boolean; isolation?: WorkspaceIsolation; unrestricted?: boolean }
 export const OS_REGISTRY = [
@@ -43,6 +44,7 @@ export async function dispatchOsTool(name: string, args: Record<string, unknown>
   if (name.startsWith("sandbox_")) return dispatchSandbox(name, tool.schema.parse(args), options);
   const input: Record<string, unknown> = { ...args };
   if (options.workspaceRoot) await scopePaths(name, input, options.workspaceRoot, options.unrestricted === true);
+  checkToolLoop(options.workspaceRoot ?? "global", name, input);
   if (name === "browser_screenshot") return takeScreenshot({ ...tool.schema.parse(input) as unknown as ScreenshotOptions,
     workspaceRoot: options.workspaceRoot ?? process.cwd(), signal: options.signal });
   if (name in BOUNDARY_HANDLERS) return dispatchBounded(name as keyof typeof BOUNDARY_HANDLERS, tool.schema.parse(input), options);

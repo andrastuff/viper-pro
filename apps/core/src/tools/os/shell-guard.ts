@@ -67,8 +67,40 @@ export function rewritePowerShellAndChain(platform: string, defaultShell: string
   return parts.join(`\n${guard}\n`);
 }
 
-/** Rejects common shell syntax mistakes immediately with a concrete repair hint instead of wasting a process call. */
+const RECURSIVE_LIST_RE = /\b(?:Get-ChildItem|gci)\b[^\n;|&]*\s-Recurse\b/i;
+const PYTHON_INLINE_RE = /\bpython(?:3)?(?:\.exe)?\s+-c\b/i;
+const PYTHON_DUMP_RE = /\bopen\s*\([\s\S]*(?:\.read\s*\(|sys\.stdout\.write\s*\()/i;
+const PYTHON_WRITE_OR_TEST_RE = /\b(?:write_text\s*\(|json\.dump|pytest|unittest|assert)\b|open\s*\([^)]*,\s*['"][wax]/i;
+const STANDALONE_READ_RE = /^(?:(?:cd|Set-Location|sl)\s+[^;\n]+;\s*)*(?:Get-Content|gc|cat|type|head|tail)\s+[^|>;\n]+$/i;
+
+/** Detects shell commands used as a read/listing bypass instead of structured file/grep tools. */
+export function findShellReadBypass(command: string): ShellPitfall | undefined {
+  const trimmed = command.trim();
+  if (RECURSIVE_LIST_RE.test(trimmed)) {
+    return {
+      stderr: "Recursive directory listing via shell (Get-ChildItem -Recurse) is blocked to prevent context flooding.",
+      suggestion: "Use os_directory_list, os_grep, or os_repo_map instead.",
+    };
+  }
+  if (PYTHON_INLINE_RE.test(trimmed) && PYTHON_DUMP_RE.test(trimmed) && !PYTHON_WRITE_OR_TEST_RE.test(trimmed)) {
+    return {
+      stderr: "Dumping file contents via 'python -c' in shell is blocked.",
+      suggestion: "Use os_file_read (with startLine/endLine or maxBytes) instead of reading files via python -c.",
+    };
+  }
+  if (STANDALONE_READ_RE.test(trimmed)) {
+    return {
+      stderr: "Reading files directly via shell dump command is blocked.",
+      suggestion: "Use os_file_read (with startLine/endLine or maxBytes) for bounded, structured output.",
+    };
+  }
+  return undefined;
+}
+
+/** Rejects common shell syntax mistakes and read-bypass patterns immediately with a concrete repair hint. */
 export function findShellPitfall(platform: string, defaultShell: string, command: string): ShellPitfall | undefined {
+  const bypass = findShellReadBypass(command);
+  if (bypass) return bypass;
   if (platform !== "win32") return undefined;
   const shellName = defaultShell.toLowerCase();
   if (shellName.endsWith("powershell.exe") && hasUnquotedPosixChain(command)) {

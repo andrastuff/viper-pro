@@ -16,6 +16,7 @@ import { lockProDatabase, openProDatabase } from "./database.js";
 import { startOsMcpHttpServer } from "../server/os-mcp-server.js";
 import { FollowupStore } from "../followups/store.js";
 import { registerFollowupRoutes } from "../followups/routes.js";
+import { loadOptimizationSettings, registerOptimizationRoutes } from "./optimization-settings.js";
 import { startupFingerprint } from "./fingerprint.js";
 import { WorkClaims, claimsFile } from "../coordination/claims.js";
 import { assertWorkspace } from "./workspace.js";
@@ -52,6 +53,7 @@ import { cachedBehaviorReport } from "../learning/behavior-source.js";
 import { wrapSmartModel, type SmartGatewayHooks } from "./smart-gateway.js";
 import { readLedger } from "../learning/ledger.js";
 import { ProjectMemoryStore } from "../memory/store.js";
+import { createProDreaming, type PersonalDreamRunner } from "../dreaming/runtime.js";
 
 function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
   let closing: Promise<void> | undefined;
@@ -88,13 +90,18 @@ function registerProRoutes(deps: RouteDeps) {
   if (deps.mcpHub) registerMcpRoutes(deps.app, deps.mcpHub);
   if (deps.projectMemoryStore) registerProjectMemoryRoutes(deps.app, { store: deps.projectMemoryStore, authenticate: deps.authenticate });
   registerAntigravityRoutes(deps.app, { accounts: deps.antigravity.accounts, tokens: deps.antigravity.service.tokens,
-    appId: deps.antigravity.appId, verify: deps.antigravity.service.verify });
+    appId: deps.antigravity.appId, verify: deps.antigravity.service.verify, resolveClient: deps.antigravity.service.resolveClient });
   registerChatGptRoutes(deps.app, deps.chatgpt);
   registerCodeGraphRoutes(deps.app, { authenticate: deps.authenticate, resolveRoot: scope => deps.rootFor(scope, "") });
   if (deps.followups) registerFollowupRoutes(deps.app, { store: deps.followups, authenticate: deps.authenticate });
+  registerOptimizationRoutes(deps.app, { authenticate: deps.authenticate, store: deps.antigravity.accounts });
 }
 
-export interface ProDependencies { readonly createModel?: typeof createProModelBinding; readonly authenticate?: Authenticate }
+export interface ProDependencies {
+  readonly createModel?: typeof createProModelBinding;
+  readonly authenticate?: Authenticate;
+  readonly dreamingRunner?: PersonalDreamRunner;
+}
 
 /** PLAN-CONVERSATION-SEARCH: owner-scoped chat history tools, on unless VIPER_CONVERSATION_HISTORY_ENABLED=false. */
 function historyOption(config: AppConfig, pool: ConstructorParameters<typeof ConversationHistoryReader>[0]) {
@@ -188,6 +195,21 @@ function createActiveModelReader(accounts: AuthStore, workspaceRoot: string, get
   };
 }
 
+function workspaceRouteOptions(pool: Awaited<ReturnType<typeof openProDatabase>>, appId: string, workspaces: WorkspaceResourcesPool) {
+  return {
+    rootFor: async (scope: TrustedScope, workspaceId: string) => (await workspaces.resolve(scope, workspaceId || undefined, false)).workspaceRoot,
+    onSkillsChanged: async () => { await workspaces.refreshAllSkills(); await touchConnectionRevision(pool, undefined, appId); },
+    onGoogleChanged: (actorId?: string) => touchConnectionRevision(pool, actorId, appId),
+  };
+}
+
+function startBackground(followups: FollowupStore, dreaming: ReturnType<typeof createProDreaming>,
+  channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"]) {
+  followups.start();
+  dreaming.start();
+  void channels.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));
+}
+
 export async function startPro(config: AppConfig, dependencies: ProDependencies = {}) {
   await assertWorkspace(config.workspaceRoot);
   const lock = await lockProDatabase(config.database, config.appId, config.singletonWaitMs);
@@ -197,10 +219,11 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
   let os: Awaited<ReturnType<typeof startOsMcpHttpServer>> | undefined;
   let host: Awaited<ReturnType<typeof startProEngineHost>> | undefined;
   let channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"] | undefined;
+  let dreaming: ReturnType<typeof createProDreaming> | undefined;
   const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor());
   const followups = new FollowupStore(pool);
   const close = createShutdown(() => [
-    () => chatgpt.close(), () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => os?.close(), () => workspaces.close(),
+    () => dreaming?.stop(), () => chatgpt.close(), () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => os?.close(), () => workspaces.close(),
     () => closeSharedBrowserPool(), () => pool.end(), () => lock.release(),
   ]);
   try {
@@ -222,28 +245,27 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     const osMcpUrl = os.url;
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);
     await initClaudeIntegration(config.workspaceRoot);
+    await loadOptimizationSettings(accounts);
     const antigravity = createAntigravityService(pool, accounts, antigravitySecret(config));
     const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool), antigravity.gateway, chatgpt.gateway);
+    dreaming = createProDreaming(pool, config.appId, accounts, workspaces, modelManager, dependencies.dreamingRunner);
     modelManagerRef = modelManager;
     const { models, getProactiveContext } = resolveSmartModels(dependencies, modelManager, config, pool, workspaces, procedures);
     const authenticate = createProAuthenticator(auth, pool, config.appId, osMcpUrl);
-    const rootFor = async (scope: TrustedScope, workspaceId: string) => (await workspaces.resolve(scope, workspaceId || undefined, false)).workspaceRoot;
-    const onSkillsChanged = async () => { await workspaces.refreshAllSkills(); await touchConnectionRevision(pool, undefined, config.appId); };
     const routes = (app: Parameters<typeof registerArtifactRoute>[0]) =>
-      registerProRoutes({ app, artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs), authenticate, rootFor, accountRuntime,
-        modelManager, skillsDir: config.skillsDir, onSkillsChanged, antigravity: { accounts, service: antigravity, appId: config.appId },
-        chatgpt: { accounts, service: chatgpt, appId: config.appId }, onGoogleChanged: actorId => touchConnectionRevision(pool, actorId, config.appId),
+      registerProRoutes({ app, artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs), authenticate, accountRuntime,
+        ...workspaceRouteOptions(pool, config.appId, workspaces), modelManager, skillsDir: config.skillsDir,
+        antigravity: { accounts, service: antigravity, appId: config.appId }, chatgpt: { accounts, service: chatgpt, appId: config.appId },
         mcpHub: { store: accounts, hub, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
         ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}), followups });
-    host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes, antigravity, chatgpt,
+    host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes: app => { routes(app); dreaming?.register(app); }, antigravity, chatgpt,
       notifySchedule: createScheduleNotifier({ accounts, telegram: accountRuntime.telegram, email: accountRuntime.email }),
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),
       engine: { ...createProEngineAdapters({ config, osMcpUrl, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope,
         activeModel: () => { const c = modelManager.getCatalog().current; return { provider: c.provider, model: c.model }; }, hub,
         getTelegramStatus: scope => telegramLiveStatus(accounts, accountRuntime.telegram, scope), getProactiveContext }), ...models } });
     channels = accountRuntime.telegram;
-    followups.start(); // after the engine worker runs: queued follow-ups are picked up like any other run
-    void channels.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));
+    startBackground(followups, dreaming, channels);
     void lock.lost.then(() => { process.exitCode = 1; return close(); }).catch(() => undefined);
     return { address: host.address, done: host.done, close };
   } catch (error) { await close().catch(() => undefined); throw error; }

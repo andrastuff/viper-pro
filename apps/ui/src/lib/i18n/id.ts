@@ -111,6 +111,13 @@ export const id: Dictionary = {
     clearTitle: "Hapus semua riwayat?",
     clearDesc: "Semua obrolan akan hilang dari riwayat dan tidak bisa dibuka lagi.",
     cleared: "Riwayat sudah dihapus.",
+    compactShellOutput: "Ringkas output shell (RTK)",
+    compactShellOutputDesc: "Kompresi output shell berulang (progress bar, baris duplikat) untuk menghemat token.",
+    observationMasking: "Observation masking",
+    observationMaskingDesc: "Ringkas hasil tool lama yang besar di riwayat konteks agar prompt tetap hemat.",
+    dreamingTitle: "Dreaming (konsolidasi memori)",
+    dreamingDesc: "Konsolidasi memori otomatis di latar belakang saat idle.",
+    dreamingPreviewNote: "UI Preview — pengaturan ini disimpan lokal dan siap dihubungkan ke engine Dreaming.",
   },
   approval: {
     title: "Perlu persetujuan Anda",

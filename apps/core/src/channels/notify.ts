@@ -24,6 +24,23 @@ export interface DirectNotification {
   readonly target?: string | null | undefined;
 }
 
+async function sendTelegramNotification(deps: NotificationRouterDeps, accountId: string, input: DirectNotification): Promise<boolean> {
+  const conn = await deps.telegram.connections.get(accountId);
+  if (!conn?.chat?.id) return false;
+  const api = new TelegramApi(conn.botToken);
+  await api.send(conn.chat.id, `${input.title}\n\n${input.message.slice(0, 3500)}`);
+  return true;
+}
+
+async function sendEmailNotification(deps: NotificationRouterDeps, accountId: string, input: DirectNotification): Promise<boolean> {
+  await deps.email.emails.send(accountId, {
+    ...(input.target ? { to: input.target } : {}),
+    subject: `[Viper Pro] ${input.title}`,
+    body: input.message,
+  });
+  return true;
+}
+
 export async function notifyUserChannel(
   deps: NotificationRouterDeps,
   actorId: string,
@@ -35,27 +52,8 @@ export async function notifyUserChannel(
 
   const wantsTelegram = input.channel === "telegram" || input.channel === "both";
   const wantsEmail = input.channel === "email" || input.channel === "both";
-  let telegramSent = false;
-  let emailSent = false;
-
-  if (wantsTelegram) {
-    const conn = await deps.telegram.connections.get(accountId);
-    if (conn?.chat?.id) {
-      const api = new TelegramApi(conn.botToken);
-      await api.send(conn.chat.id, `${input.title}\n\n${input.message.slice(0, 3500)}`);
-      telegramSent = true;
-    }
-  }
-
-  if (wantsEmail) {
-    await deps.email.emails.send(accountId, {
-      ...(input.target ? { to: input.target } : {}),
-      subject: `[Viper Pro] ${input.title}`,
-      body: input.message,
-    });
-    emailSent = true;
-  }
-
+  const telegramSent = wantsTelegram ? await sendTelegramNotification(deps, accountId, input) : false;
+  const emailSent = wantsEmail ? await sendEmailNotification(deps, accountId, input) : false;
   return { telegramSent, emailSent };
 }
 

@@ -126,52 +126,63 @@ export function parseSearxngJson(jsonText: string): SearchResultItem[] {
 
 type SearchEngine = "bing" | "duckduckgo" | "wikipedia" | "brave" | "tavily" | "searxng";
 
-async function searchWithEngine(engine: SearchEngine, query: string, maxResults: number, timeoutMs: number, signal?: AbortSignal): Promise<SearchResultItem[]> {
-  const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
-  if (engine === "brave") {
-    const key = process.env.VIPER_BRAVE_SEARCH_API_KEY?.trim();
-    if (!key) throw new Error("VIPER_BRAVE_SEARCH_API_KEY is not configured");
-    const res = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=${maxResults}`, {
-      headers: { Accept: "application/json", "X-Subscription-Token": key },
-      signal: deadline,
-    });
-    if (!res.ok) throw new Error(`Brave API HTTP ${res.status}`);
-    return parseBraveJson(await res.text());
-  }
-  if (engine === "tavily") {
-    const key = process.env.VIPER_TAVILY_API_KEY?.trim();
-    if (!key) throw new Error("VIPER_TAVILY_API_KEY is not configured");
-    const res = await fetch("https://api.tavily.com/search", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ api_key: key, query, max_results: maxResults }),
-      signal: deadline,
-    });
-    if (!res.ok) throw new Error(`Tavily API HTTP ${res.status}`);
-    return parseTavilyJson(await res.text());
-  }
-  if (engine === "searxng") {
-    const base = process.env.VIPER_SEARXNG_URL?.trim().replace(/\/+$/, "");
-    if (!base) throw new Error("VIPER_SEARXNG_URL is not configured");
-    const res = await fetch(`${base}/search?q=${encodeURIComponent(query)}&format=json`, {
-      headers: { Accept: "application/json" },
-      signal: deadline,
-    });
-    if (!res.ok) throw new Error(`SearXNG HTTP ${res.status}`);
-    return parseSearxngJson(await res.text());
-  }
-  if (engine === "wikipedia") {
-    const cleanQuery = query.replace(/site:\S+/g, " ").trim() || query;
-    const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&format=json&srlimit=${maxResults}`;
-    const page = await readHttp(searchUrl, { timeoutMs, signal });
-    return parseWikipediaJson(page.text);
-  }
+async function braveSearch(query: string, maxResults: number, deadline: AbortSignal): Promise<SearchResultItem[]> {
+  const key = process.env.VIPER_BRAVE_SEARCH_API_KEY?.trim();
+  if (!key) throw new Error("VIPER_BRAVE_SEARCH_API_KEY is not configured");
+  const res = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=${maxResults}`, {
+    headers: { Accept: "application/json", "X-Subscription-Token": key },
+    signal: deadline,
+  });
+  if (!res.ok) throw new Error(`Brave API HTTP ${res.status}`);
+  return parseBraveJson(await res.text());
+}
+
+async function tavilySearch(query: string, maxResults: number, deadline: AbortSignal): Promise<SearchResultItem[]> {
+  const key = process.env.VIPER_TAVILY_API_KEY?.trim();
+  if (!key) throw new Error("VIPER_TAVILY_API_KEY is not configured");
+  const res = await fetch("https://api.tavily.com/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ api_key: key, query, max_results: maxResults }),
+    signal: deadline,
+  });
+  if (!res.ok) throw new Error(`Tavily API HTTP ${res.status}`);
+  return parseTavilyJson(await res.text());
+}
+
+async function searxngSearch(query: string, maxResults: number, deadline: AbortSignal): Promise<SearchResultItem[]> {
+  const base = process.env.VIPER_SEARXNG_URL?.trim().replace(/\/+$/, "");
+  if (!base) throw new Error("VIPER_SEARXNG_URL is not configured");
+  const res = await fetch(`${base}/search?q=${encodeURIComponent(query)}&format=json`, {
+    headers: { Accept: "application/json" },
+    signal: deadline,
+  });
+  if (!res.ok) throw new Error(`SearXNG HTTP ${res.status}`);
+  return parseSearxngJson(await res.text());
+}
+
+async function wikipediaSearch(query: string, maxResults: number, timeoutMs: number, signal?: AbortSignal): Promise<SearchResultItem[]> {
+  const cleanQuery = query.replace(/site:\S+/g, " ").trim() || query;
+  const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&format=json&srlimit=${maxResults}`;
+  const page = await readHttp(searchUrl, { timeoutMs, signal });
+  return parseWikipediaJson(page.text);
+}
+
+async function htmlSearch(engine: SearchEngine, query: string, timeoutMs: number, signal?: AbortSignal): Promise<SearchResultItem[]> {
   const searchUrl = engine === "bing"
     ? `https://www.bing.com/search?q=${encodeURIComponent(query)}&form=QBLH&cc=US`
     : `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-
   const page = await readHttp(searchUrl, { timeoutMs, signal, browserLike: true });
   return engine === "bing" ? parseBingHtml(page.text) : parseDuckDuckGoHtml(page.text);
+}
+
+async function searchWithEngine(engine: SearchEngine, query: string, maxResults: number, timeoutMs: number, signal?: AbortSignal): Promise<SearchResultItem[]> {
+  const deadline = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+  if (engine === "brave") return braveSearch(query, maxResults, deadline);
+  if (engine === "tavily") return tavilySearch(query, maxResults, deadline);
+  if (engine === "searxng") return searxngSearch(query, maxResults, deadline);
+  if (engine === "wikipedia") return wikipediaSearch(query, maxResults, timeoutMs, signal);
+  return htmlSearch(engine, query, timeoutMs, signal);
 }
 
 const STOPWORDS = new Set(["the", "a", "an", "of", "and", "or", "to", "in", "for", "on", "is", "what", "how", "yang", "dan", "di", "ke", "dari", "apa", "itu", "cara"]);
@@ -219,24 +230,39 @@ async function tryEngine(engine: SearchEngine, query: string, userQuery: string,
   }
 }
 
+function isAutoEngine(engine: WebSearchOptions["engine"]): boolean {
+  return !engine || engine === "auto";
+}
+
+/** Returns an accepted result, or null when the engine's output is not relevant enough. */
+function acceptEngineResult(engine: SearchEngine, scored: ScoredResult, options: WebSearchOptions, warnings: string[]): WebSearchResult | null {
+  if (scored.score >= MIN_RELEVANCE) {
+    if (engine === "wikipedia" && isAutoEngine(options.engine)) {
+      warnings.push("Fallback to Wikipedia search because primary web engines failed or returned unrelated results.");
+    }
+    return { query: options.query, engine: scored.engine, results: scored.items, warnings };
+  }
+  warnings.push(`Engine ${engine} results look unrelated to the query (relevance ${scored.score.toFixed(2)})`);
+  return null;
+}
+
+function betterResult(current: ScoredResult | null, candidate: ScoredResult): ScoredResult {
+  return !current || candidate.score > current.score ? candidate : current;
+}
+
 export async function webSearch(options: WebSearchOptions): Promise<WebSearchResult> {
   const query = options.site ? `site:${options.site} ${options.query}` : options.query;
   const maxResults = Math.min(20, Math.max(1, options.maxResults || 8));
   const timeoutMs = options.timeoutMs || 30_000;
   const warnings: string[] = [];
-
   let best: ScoredResult | null = null;
+
   for (const engine of resolveEngines(options.engine, options.site)) {
     const res = await tryEngine(engine, query, options.query, maxResults, timeoutMs, options.signal);
     if (!res.ok) { warnings.push(res.warning); continue; }
-    if (res.scored.score >= MIN_RELEVANCE) {
-      if (engine === "wikipedia" && (!options.engine || options.engine === "auto")) {
-        warnings.push("Fallback to Wikipedia search because primary web engines failed or returned unrelated results.");
-      }
-      return { query: options.query, engine: res.scored.engine, results: res.scored.items, warnings };
-    }
-    warnings.push(`Engine ${engine} results look unrelated to the query (relevance ${res.scored.score.toFixed(2)})`);
-    if (!best || res.scored.score > best.score) best = res.scored;
+    const accepted = acceptEngineResult(engine, res.scored, options, warnings);
+    if (accepted) return accepted;
+    best = betterResult(best, res.scored);
   }
 
   return fallback(options.query, best, warnings);

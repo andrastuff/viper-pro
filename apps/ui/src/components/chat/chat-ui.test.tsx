@@ -236,7 +236,7 @@ describe("Settings", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Gelap/ }));
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     fireEvent.click(screen.getByRole("radio", { name: "English" }));
-    expect(await screen.findByRole("tab", { name: /Appearance|Tampilan/ })).toBeTruthy();
+    expect(await screen.findByRole("tab", { name: /General|Umum/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: /Data/ }));
     fireEvent.click(screen.getByRole("button", { name: "Delete all" }));
     expect(driver.clearAllConversations).not.toHaveBeenCalled();
@@ -299,7 +299,7 @@ describe("Error banner and approval", () => {
     });
     mount(driver, <><ContextWindowBadge /><ChatErrorBanner /></>);
 
-    expect(screen.getByText(/\/ 200k/i)).toBeTruthy();
+    expect(screen.getByText(/\/ 1\.0M/i)).toBeTruthy();
     const switchBtn = await screen.findByRole("button", { name: /Pindah ke API Key \(\.env\) & Coba Lagi/i });
     fireEvent.click(switchBtn);
     await waitFor(() => expect(switchSpy).toHaveBeenCalledWith("api_key"));

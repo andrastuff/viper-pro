@@ -144,6 +144,16 @@ describe("HttpChatDriver", () => {
     await b.send("Halo");
     expect((await settle(b, (s) => s.status === "failed")).error).toMatchObject({ kind: "network", message: expect.stringContaining("tidak dapat dihubungi") });
   });
+  it("describes a rejected model response for a run that fails without an answer", async () => {
+    const fake = fakeApi([[ev("run.failed", { revision: 3, reason: "invalid_model_response" })]]);
+    const driver = make(fake);
+    await driver.send("Lanjutkan tugas");
+    expect((await settle(driver, (s) => s.status === "failed")).error).toMatchObject({
+      kind: "provider",
+      message: expect.stringContaining("respons model yang tidak bisa diproses"),
+    });
+  });
+
   it("history: lists the user's conversations from the host; falls back to this session when listing fails", async () => {
     const listed = fakeApi([], { conversations: vi.fn(async () => ({ items: [
       { conversationId: "c9", title: "Jadwal Agus", messageCount: 4, createdAt: 1, updatedAt: 20 },

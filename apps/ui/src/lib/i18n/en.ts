@@ -111,6 +111,13 @@ export const en: Dictionary = {
     clearTitle: "Delete all history?",
     clearDesc: "All chats will disappear from your history and can't be opened again.",
     cleared: "History deleted.",
+    compactShellOutput: "Compact shell output (RTK)",
+    compactShellOutputDesc: "Compress repetitive shell output (progress bars, duplicate lines) to save tokens.",
+    observationMasking: "Observation masking",
+    observationMaskingDesc: "Summarize large older tool outputs in context history to keep prompts lean.",
+    dreamingTitle: "Dreaming (memory consolidation)",
+    dreamingDesc: "Automatic background memory consolidation while idle.",
+    dreamingPreviewNote: "UI Preview — saved locally and ready to connect to the Dreaming engine.",
   },
   approval: {
     title: "Needs your approval",

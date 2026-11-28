@@ -101,7 +101,7 @@ describe("ContextWindowBadge & ContextReminderBanner", () => {
     act(() => {
       driver.setState({
         conversationId: "conv-2",
-        messages: [makeMsg("m1", "user", "x".repeat(700_000))],
+        messages: [makeMsg("m1", "user", "x".repeat(3_400_000))],
       });
     });
     expect(screen.getByText(/Konteks mulai penuh|Riwayat melewati jendela model/i)).toBeTruthy();
@@ -116,7 +116,7 @@ describe("ContextWindowBadge & ContextReminderBanner", () => {
   it("allows dismissing the reminder banner for the current conversation and persists across remount", () => {
     window.localStorage.clear();
     const driver = new FakeDriver();
-    driver.setState({ conversationId: "conv-d1", messages: [makeMsg("m1", "user", "y".repeat(820_000))] });
+    driver.setState({ conversationId: "conv-d1", messages: [makeMsg("m1", "user", "y".repeat(3_400_000))] });
     const view = mount(driver, <ContextReminderBanner />);
     fireEvent.click(screen.getByRole("button", { name: "Tutup pengingat konteks" }));
     expect(screen.queryByRole("status")).toBeNull();
@@ -131,7 +131,7 @@ describe("ContextWindowBadge & ContextReminderBanner", () => {
     vi.useFakeTimers();
     try {
       const driver = new FakeDriver();
-      driver.setState({ conversationId: "conv-auto-hide", messages: [makeMsg("m1", "user", "z".repeat(820_000))] });
+      driver.setState({ conversationId: "conv-auto-hide", messages: [makeMsg("m1", "user", "z".repeat(3_400_000))] });
       const view = mount(driver, <ContextReminderBanner />);
       expect(screen.getByRole("status")).toBeTruthy();
 

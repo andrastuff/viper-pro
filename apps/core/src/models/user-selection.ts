@@ -109,7 +109,7 @@ function mergeCatalogProvider(provider: ReturnType<DynamicModelManager["getCatal
   }
   const enriched = [...models.values()].map(model => ({
     ...model,
-    contextWindow: model.contextWindow ?? resolveModelContextWindow(provider.id, model.id),
+    contextWindow: resolveModelContextWindow(provider.id, model.id),
   }));
   if (isScopedProvider(provider.id) && scopedModels.length) {
     const { disabledReason: _reason, ...connected } = provider;

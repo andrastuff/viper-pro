@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { executeShell,executeProgram } from '../src/tools/os/shell.ts';
+import { executeShell, executeProgram, compressShellOutput } from '../src/tools/os/shell.ts';
 test('native shell reports failures, UTF8, output bounds and owns cancellation',async()=>{
  const windows=process.platform==='win32';
  const good=await executeShell(windows?"Write-Output 'halo Ω'":"printf 'halo Ω'");assert.equal(good.exitCode,0,good.stderr);assert.match(good.stdout,/Ω/);
@@ -57,4 +57,23 @@ test('shell-runner keeps head+tail on truncation and strips ANSI/progress overwr
  const clean = await executeProgram(process.execPath, ['-e', ansiScript]);
  assert.equal(clean.exitCode, 0);
  assert.equal(clean.stdout.replace(/\r\n/g, '\n'), 'RED_ERR\nspin 100%\n');
+});
+
+test('compressShellOutput collapses repeated/progress lines while preserving JSON, small output, and errors', () => {
+  const small = 'line1\nline1\nline1\nline1';
+  assert.equal(compressShellOutput(small), small);
+
+  const json = JSON.stringify({ items: Array.from({ length: 60 }, (_, i) => ({ id: i, same: 'x'.repeat(40) })) }, null, 2);
+  assert.equal(compressShellOutput(json), json);
+
+  const noisy = [
+    ...Array.from({ length: 10 }, (_, i) => `Downloading package-${i} ${'x'.repeat(120)}`),
+    'ERROR: build failed at step 3',
+    ...Array.from({ length: 35 }, () => `WARN: duplicate warning ${'y'.repeat(60)}`),
+  ].join('\n');
+  const compressed = compressShellOutput(noisy);
+  assert.ok(compressed.length < noisy.length);
+  assert.match(compressed, /\[\.\.\. 10 progress lines collapsed \.\.\.\]/);
+  assert.match(compressed, /ERROR: build failed at step 3/);
+  assert.match(compressed, /\(x35\)/);
 });

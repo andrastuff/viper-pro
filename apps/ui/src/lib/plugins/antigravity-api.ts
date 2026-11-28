@@ -2,7 +2,13 @@ import { failureOf } from "@/lib/auth/pro-auth";
 import type { Result } from "@/lib/auth/account-api";
 import { readBrowserToken } from "@/lib/auth/session";
 
-export type AntigravityStatus = { readonly credentialSaved: boolean; readonly models?: readonly string[] };
+export type AntigravityStatus = {
+  readonly credentialSaved: boolean;
+  readonly email?: string;
+  readonly attempt?: "idle" | "waiting" | "connected" | "failed";
+  readonly url?: string;
+  readonly models?: readonly string[];
+};
 
 async function call(method: string, path = ""): Promise<Result<AntigravityStatus>> {
   try {
@@ -19,5 +25,6 @@ async function call(method: string, path = ""): Promise<Result<AntigravityStatus
 export const antigravityApi = {
   status: () => call("GET"),
   connect: () => call("POST", "/connect-local"),
+  connectBrowser: () => call("POST", "/connect"),
   disconnect: () => call("POST", "/disconnect"),
 };

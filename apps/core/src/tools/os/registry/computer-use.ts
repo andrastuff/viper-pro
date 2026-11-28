@@ -93,9 +93,43 @@ async function keyAction(keys?: string) {
   }
 }
 
-async function captureAction() {
+const lastCapturedElements = new Map<number, readonly [number, number]>();
+
+function extractElementCenter(item: unknown): readonly [number, readonly [number, number]] | null {
+  if (!item || typeof item !== "object") return null;
+  const rec = item as { id?: unknown; center?: unknown };
+  if (typeof rec.id !== "number" || !Array.isArray(rec.center) || rec.center.length < 2) return null;
+  const [cx, cy] = rec.center;
+  if (typeof cx !== "number" || typeof cy !== "number" || !Number.isFinite(cx) || !Number.isFinite(cy)) return null;
+  return [rec.id, [cx, cy]];
+}
+
+function cacheCapturedElements(elements: unknown): void {
+  if (!Array.isArray(elements)) return;
+  lastCapturedElements.clear();
+  for (const item of elements) {
+    const entry = extractElementCenter(item);
+    if (entry) lastCapturedElements.set(entry[0], entry[1]);
+  }
+}
+
+export function buildMacClickSwift(x: number, y: number, kind: "click" | "double_click" | "right_click"): string {
+  if (kind === "right_click") {
+    return `import CoreGraphics; let pt = CGPoint(x: ${x}, y: ${y}); let down = CGEvent(mouseEventSource: nil, mouseType: .rightMouseDown, mouseCursorPosition: pt, mouseButton: .right); down?.post(tap: .cghidEventTap); let up = CGEvent(mouseEventSource: nil, mouseType: .rightMouseUp, mouseCursorPosition: pt, mouseButton: .right); up?.post(tap: .cghidEventTap);`;
+  }
+  if (kind === "double_click") {
+    return `import CoreGraphics; let pt = CGPoint(x: ${x}, y: ${y}); for state in [1, 2] { let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: pt, mouseButton: .left); down?.setIntegerValueField(.mouseEventClickState, value: Int64(state)); down?.post(tap: .cghidEventTap); let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: pt, mouseButton: .left); up?.setIntegerValueField(.mouseEventClickState, value: Int64(state)); up?.post(tap: .cghidEventTap); }`;
+  }
+  return `import CoreGraphics; let pt = CGPoint(x: ${x}, y: ${y}); let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: pt, mouseButton: .left); down?.post(tap: .cghidEventTap); let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: pt, mouseButton: .left); up?.post(tap: .cghidEventTap);`;
+}
+
+async function captureAction(mode?: ComputerUseArgs["mode"]) {
   const platform = os.platform();
-  if (platform === "win32") return winCapture();
+  if (platform === "win32") {
+    const res = await winCapture(mode);
+    if (res.ok && "elements" in res) cacheCapturedElements(res.elements);
+    return res;
+  }
   if (platform !== "darwin") return unsupported(platform, "capture");
   const dir = appPath("output", "browser");
   await fs.mkdir(dir, { recursive: true });
@@ -113,17 +147,35 @@ async function captureAction() {
   }
 }
 
-async function clickAction(coordinate?: readonly [number, number], kind: "click" | "double_click" | "right_click" = "click") {
-  if (!coordinate) return { ok: false, error: `coordinate [x, y] is required for ${kind} action` };
-  const [x, y] = coordinate;
+function resolveClickCoordinate(
+  coordinate?: readonly [number, number],
+  element?: number,
+): readonly [number, number] | { error: string } {
+  if (coordinate) return coordinate;
+  if (typeof element === "number") {
+    const cached = lastCapturedElements.get(element);
+    if (cached) return cached;
+    return { error: `element #${element} not found in last capture; run action='capture' with mode='ax' or 'som' first, or pass coordinate [x, y]` };
+  }
+  return { error: "coordinate [x, y] or element id is required" };
+}
+
+async function clickAction(
+  coordinate?: readonly [number, number],
+  kind: "click" | "double_click" | "right_click" = "click",
+  element?: number,
+) {
+  const resolved = resolveClickCoordinate(coordinate, element);
+  if ("error" in resolved) return { ok: false, error: resolved.error };
+  const [x, y] = resolved;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, error: "coordinate values must be finite numbers" };
   const platform = os.platform();
   if (platform === "win32") return winClick(x, y, kind);
   if (platform !== "darwin") return unsupported(platform, kind);
-  const swiftCode = `import CoreGraphics; let pt = CGPoint(x: ${x}, y: ${y}); let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: pt, mouseButton: .left); down?.post(tap: .cghidEventTap); let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: pt, mouseButton: .left); up?.post(tap: .cghidEventTap);`;
+  const swiftCode = buildMacClickSwift(x, y, kind);
   try {
     await execFileAsync("swift", ["-e", swiftCode]);
-    return { ok: true, clicked: [x, y] };
+    return { ok: true, clicked: [x, y], kind };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -183,12 +235,12 @@ const ACTION_HANDLERS: Partial<Record<ComputerUseArgs["action"], (args: Computer
   focus_app: args => focusAppAction(args.app),
   type: args => typeAction(args.text),
   key: args => keyAction(args.keys),
-  click: args => clickAction(args.coordinate, "click"),
-  double_click: args => clickAction(args.coordinate, "double_click"),
-  right_click: args => clickAction(args.coordinate, "right_click"),
+  click: args => clickAction(args.coordinate, "click", args.element),
+  double_click: args => clickAction(args.coordinate, "double_click", args.element),
+  right_click: args => clickAction(args.coordinate, "right_click", args.element),
   scroll: args => scrollAction(args.deltaY, args.coordinate),
   open_url: args => openUrlAction(args.url, args.app),
-  capture: () => captureAction(),
+  capture: args => captureAction(args.mode),
   wait: args => waitAction(args.durationMs),
 };
 

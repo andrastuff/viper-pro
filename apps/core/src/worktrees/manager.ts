@@ -57,21 +57,24 @@ export class GitWorktrees {
       const exists = await fs.lstat(target).then(() => true, () => false);
       if (record.state === "ready" && exists) await this.owned(id);
       else if (!force) throw new Error("Managed worktree is not ready or missing; pass force=true to clean up metadata");
-      const linked = exists ? await findLinkedDependencies(target) : [];
       if (dryRun) {
+        const linked = exists ? await findLinkedDependencies(target) : [];
         return { dryRun: true, id, branch: record.branch, path: target, unlinkedDependencies: linked,
           wouldRemoveWorktree: exists, wouldDeleteBranch: true, wouldDeleteMetadata: true };
       }
-      const unlinkedDependencies = exists ? await unlinkDependencies(target) : [];
-      if (exists) {
-        await gitCommand(this.store.root, ["worktree", "remove", ...(force ? ["--force"] : []), "--", target], { raw: true });
-      } else {
-        await gitCommand(this.store.root, ["worktree", "prune"], { allowFail: true });
-      }
-      await gitCommand(this.store.root, ["branch", "-D", "--", record.branch], { allowFail: true });
-      await fs.unlink(await this.store.file(id)).catch(() => undefined);
-      return { dryRun: false, removed: true, id, branch: record.branch, path: target, unlinkedDependencies };
+      return this.executeRemove(id, record.branch, target, exists, force);
     } finally { locks.delete(key); }
+  }
+  private async executeRemove(id: string, branch: string, target: string, exists: boolean, force: boolean) {
+    const unlinkedDependencies = exists ? await unlinkDependencies(target) : [];
+    if (exists) {
+      await gitCommand(this.store.root, ["worktree", "remove", ...(force ? ["--force"] : []), "--", target], { raw: true });
+    } else {
+      await gitCommand(this.store.root, ["worktree", "prune"], { allowFail: true });
+    }
+    await gitCommand(this.store.root, ["branch", "-D", "--", branch], { allowFail: true });
+    await fs.unlink(await this.store.file(id)).catch(() => undefined);
+    return { dryRun: false, removed: true, id, branch, path: target, unlinkedDependencies };
   }
   private async owned(id: string) {
     const record = await this.store.load(id), target = await this.store.target(id);

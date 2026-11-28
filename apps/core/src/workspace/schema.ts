@@ -5,6 +5,9 @@ import type { ProPool } from "../runtime/database.js";
 import { assertProSqlite, migrateProSqlite } from "./sqlite-schema.js";
 import { MULTI_AGENT_TABLES, POSTGRES_MULTI_AGENT_DDL, POSTGRES_AGENT_PENDING_DDL, POSTGRES_AGENT_SCHEDULES_DDL } from "../multi-agent/schema.js";
 import { POSTGRES_FOLLOWUPS_DDL } from "../followups/schema.js";
+import { POSTGRES_DREAMING_DDL } from "../dreaming/schema.js";
+import { POSTGRES_DREAMING_SOURCES_DDL } from "../dreaming/evidence-schema.js";
+import { POSTGRES_DREAMING_PROPOSALS_DDL } from "../dreaming/proposals-schema.js";
 const DDL = `CREATE SCHEMA IF NOT EXISTS viper_pro;
 CREATE TABLE IF NOT EXISTS viper_pro.schema_version(version integer PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS viper_pro.workspaces(
@@ -36,15 +39,17 @@ export async function migrateProDatabase(pool: ProPool) {
   const tx = await pool.connect();
   try {
     await tx.query("BEGIN"); await tx.query("SELECT pg_advisory_xact_lock(731854298)"); await tx.query(DDL); await tx.query(AUTH_DDL); await tx.query(AUTH_DDL_V3); await tx.query(MEMORY_DDL);
-    await tx.query(POSTGRES_MULTI_AGENT_DDL); await tx.query(POSTGRES_AGENT_PENDING_DDL); await tx.query(POSTGRES_AGENT_SCHEDULES_DDL); await tx.query(POSTGRES_FOLLOWUPS_DDL); await tx.query("COMMIT");
+    await tx.query(POSTGRES_MULTI_AGENT_DDL); await tx.query(POSTGRES_AGENT_PENDING_DDL); await tx.query(POSTGRES_AGENT_SCHEDULES_DDL); await tx.query(POSTGRES_FOLLOWUPS_DDL);
+    await tx.query(POSTGRES_DREAMING_DDL); await tx.query(POSTGRES_DREAMING_SOURCES_DDL);
+    await tx.query(POSTGRES_DREAMING_PROPOSALS_DDL); await tx.query("COMMIT");
   } catch (error) { await tx.query("ROLLBACK"); throw error; } finally { tx.release(); }
 }
 export async function assertProSchema(pool: ProPool) {
   if (isSqlite(pool)) return assertProSqlite(pool);
   try {
-    const result = await pool.query("SELECT version FROM viper_pro.schema_version WHERE version IN (1,2,3,4,5,6,7)");
-    if (result.rowCount !== 7) throw new Error("Missing Pro schema");
-    const tables = await pool.query("SELECT bool_and(to_regclass('viper_pro.' || name) IS NOT NULL) AS ready FROM unnest($1::text[]) AS name", [["workspaces", "workspace_members", "progress", "progress_changes", "evolution", "evolution_changes", ...AUTH_TABLES, ...MEMORY_TABLES, ...MULTI_AGENT_TABLES, "agent_pending"]]);
+    const result = await pool.query("SELECT version FROM viper_pro.schema_version WHERE version IN (1,2,3,4,5,6,7,8,9,10,11)");
+    if (result.rowCount !== 11) throw new Error("Missing Pro schema");
+    const tables = await pool.query("SELECT bool_and(to_regclass('viper_pro.' || name) IS NOT NULL) AS ready FROM unnest($1::text[]) AS name", [["workspaces", "workspace_members", "progress", "progress_changes", "evolution", "evolution_changes", ...AUTH_TABLES, ...MEMORY_TABLES, ...MULTI_AGENT_TABLES, "agent_pending", "followups", "dreaming_settings", "dreaming_runs", "dreaming_sources", "dreaming_proposals"]]);
     if (tables.rows[0].ready !== true) throw new Error("Incomplete Pro schema");
   } catch { throw new Error("Pro workspace database is not migrated; run npm run db:migrate"); }
 }

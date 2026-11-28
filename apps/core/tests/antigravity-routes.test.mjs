@@ -34,3 +34,34 @@ test("failed verification does not save or replace a credential", async () => {
     assert.equal(response.statusCode, 400); assert.equal(saves, 0); assert.equal(response.body.includes('private response'), false);
   } finally { await app.close(); }
 });
+
+test("browser Google OAuth switch verifies, stores email + token, and returns status", async () => {
+  const app = Fastify(), saved = new Map(); let closed = 0;
+  const tokens = {
+    load: async scope => saved.get(scope.actorId)?.token ?? null,
+    status: async scope => saved.has(scope.actorId) ? { connected: true, email: saved.get(scope.actorId).email } : { connected: false },
+    save: async (scope, token, email) => { saved.set(scope.actorId, { token, email }); },
+    remove: async scope => saved.delete(scope.actorId),
+  };
+  let triggerConnect;
+  registerAntigravityRoutes(app, {
+    accounts: { identify: async () => ({ role: 'owner', onboarded: true, actorId: 'owner' }) },
+    tokens, appId: 'app',
+    resolveClient: async () => ({ clientId: 'cid.apps.googleusercontent.com', clientSecret: 'GOCSPX-secret' }),
+    verify: async () => ['gemini-4-hydrogen-sonar'],
+    startLogin: async ({ onConnected }) => {
+      triggerConnect = onConnected;
+      return { url: 'https://accounts.google.com/o/oauth2/v2/auth?state=abc', status: () => 'waiting', close: () => { closed++; } };
+    },
+  });
+  try {
+    const res = await app.inject({ method: 'POST', url: '/api/pro/integrations/antigravity/connect', headers: { authorization: 'Bearer vps_owner' } });
+    assert.equal(res.statusCode, 200);
+    assert.match(res.json().url, /^https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth/);
+    await triggerConnect({ refreshToken: '1//new-account-token-123456789012', email: 'ardiandra45@gmail.com' });
+    const status = await app.inject({ method: 'GET', url: '/api/pro/integrations/antigravity', headers: { authorization: 'Bearer vps_owner' } });
+    assert.deepEqual(status.json(), { credentialSaved: true, email: 'ardiandra45@gmail.com', attempt: 'waiting' });
+    await app.inject({ method: 'POST', url: '/api/pro/integrations/antigravity/disconnect', headers: { authorization: 'Bearer vps_owner' } });
+    assert.equal(closed, 1);
+  } finally { await app.close(); }
+});

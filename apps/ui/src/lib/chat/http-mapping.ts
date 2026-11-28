@@ -169,6 +169,7 @@ export function approvalFrom(view: ApprovalView): PendingApproval {
 }
 
 const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
+  INVALID_MODEL_RESPONSE: "Viper menerima respons model yang tidak bisa diproses. Coba lagi atau pilih model lain jika masalah berulang.",
   MODEL_KEY_NOT_CONFIGURED: "Model AI yang dipilih belum punya API key. Tambahkan di Pengaturan → Model AI (atau isi di .env lalu jalankan ulang launcher), lalu kirim pesan lagi.",
   MODEL_FAILURE: "Model AI gagal merespons (kemungkinan kuota/token habis, API key bermasalah, atau koneksi terputus). Pilih model/provider lain atau periksa Pengaturan → Model AI, lalu coba lagi.",
   BUDGET_EXCEEDED: "Pekerjaan mencapai batas waktu atau anggaran mode yang dipilih. Periksa hasil sementara, lalu lanjutkan dengan cakupan lebih kecil atau mode yang lebih mendalam.",

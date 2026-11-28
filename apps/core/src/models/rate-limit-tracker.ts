@@ -145,10 +145,19 @@ export class ModelRateLimitTracker {
     };
     this.modelEntries.set(this.key(input.provider, input.model), entry);
     this.providerEntries.set(input.provider, entry);
+    this.flush();
   }
 
   clear(provider: string, model?: string): void {
-    const hadModel = model ? this.modelEntries.delete(this.key(provider, model)) : false;
+    let hadModel = false;
+    if (model) {
+      hadModel = this.modelEntries.delete(this.key(provider, model));
+    } else {
+      const prefix = `${provider}::`;
+      for (const k of [...this.modelEntries.keys()]) {
+        if (k.startsWith(prefix)) { this.modelEntries.delete(k); hadModel = true; }
+      }
+    }
     const hadProv = this.providerEntries.delete(provider);
     if (hadModel || hadProv) this.flush();
   }

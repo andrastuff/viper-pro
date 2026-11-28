@@ -35,7 +35,10 @@ test('fuzzy hint never applies edits; batch failure remains atomic and hash guar
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'viper-hints-'));try{
   const file=path.join(root,'a.ts'),text='const value = 42;\nconst result = await run();\n';await fs.writeFile(file,text);
   await assert.rejects(editFilePrecision({path:file,edits:[{target:'const value = 42;',replacement:'changed'},{target:'const result = await  rn();',replacement:'x'}]}),e=>/line 2/.test(e.detail)&&/No changes/.test(e.detail));
-  assert.equal(await fs.readFile(file,'utf8'),text);await assert.rejects(editFilePrecision({path:file,target:'const value = 42;',replacement:'x',expectedSha256:'0'.repeat(64)}),/File changed/);
+  assert.equal(await fs.readFile(file,'utf8'),text);
+  await assert.rejects(editFilePrecision({path:file,target:'const value = 42;',replacement:'x',expectedSha256:'0'.repeat(64)}),e=>/File changed/.test(e.message)&&/currentSha256=[0-9a-f]{64}/.test(e.detail));
+  const dupFile=path.join(root,'dup.ts');await fs.writeFile(dupFile,'const x = 1;\nconst y = 2;\nconst x = 1;\n');
+  await assert.rejects(editFilePrecision({path:dupFile,target:'const x = 1;',replacement:'const x = 9;'}),e=>/Matched at lines: 1, 3/.test(e.detail));
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
 test('shell hints are conditional and never turn failures into success',()=>{

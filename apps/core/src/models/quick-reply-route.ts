@@ -219,6 +219,38 @@ async function readRunSnapshot(app: FastifyInstance, auth: AuthStore, ownerId: s
   };
 }
 
+async function getOrCreateWaConversation(app: FastifyInstance, auth: AuthStore, ownerId: string): Promise<string> {
+  const saved = await auth.setting("wa_assistant_conversation_id");
+  const tok = await getInternalOwnerToken(auth, ownerId);
+  if (saved) {
+    const chk = await app.inject({
+      method: "GET",
+      url: `/api/conversations/${encodeURIComponent(saved)}`,
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    if (chk.statusCode === 200) return saved;
+  }
+  const created = await app.inject({
+    method: "POST",
+    url: "/api/conversations",
+    headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" },
+    payload: { title: "WhatsApp Mahen Assistant" },
+  });
+  const body = created.json() as { conversationId?: string };
+  if (!body.conversationId) throw new Error("failed_to_create_wa_conversation");
+  await auth.saveSetting("wa_assistant_conversation_id", body.conversationId);
+  return body.conversationId;
+}
+
+function extractFinalText(snap: { finalMessage?: { content?: Array<{ type?: string; text?: string }> } } | null): string {
+  const blocks = snap?.finalMessage?.content ?? [];
+  return blocks
+    .filter(b => b.type === "text" && typeof b.text === "string")
+    .map(b => b.text!)
+    .join("\n")
+    .trim();
+}
+
 export function registerAgentRunRoute(
   app: FastifyInstance,
   deps: {
@@ -245,31 +277,12 @@ export function registerAgentRunRoute(
     if (!owner) {
       return reply.code(404).send({ ok: false, error: "owner_not_found" });
     }
-    const scope = scopeFromAuthenticatedIdentity({
-      actorId: owner.actorId as ActorId,
-      appId: "viper-pro" as AppId,
-    });
-    const model = await deps.resolveModel(scope);
-    if (!model) {
-      return reply.code(409).send({ ok: false, error: "model_not_configured" });
-    }
-    const WA_ASSISTANT_INSTRUCTIONS =
-      "Kamu asisten pribadi Rachmad Mahendra (Mahen) via WhatsApp. Gunakan semua skills dan tools yang tersedia (Gmail, Calendar, Drive, Sheets, Docs, Web Search, Browser, OS, Python) untuk menyelesaikan permintaan Mahen. PENTING: Karena tool discovery aktif, tool seperti web_search, browser_fetch, browser_extract, gmail, drive, sheets, dan skill lainnya mungkin belum dimuat di awal. Jika tool yang dibutuhkan belum terlihat, WAJIB panggil viper__search_tools (mis. query 'web_search' atau 'browser_fetch') atau os__skill_list terlebih dahulu sebelum menjawab tidak tersedia! Jawab singkat, padat, gaya santai-profesional (maks 1200 karakter) agar nyaman dibaca di WhatsApp.";
-    const agents = await deps.inbox.list(scope);
-    let agent = agents.find(a => a.name === "WhatsApp Mahen Assistant");
-    if (!agent) {
-      agent = await deps.inbox.create(scope, {
-        name: "WhatsApp Mahen Assistant",
-        instructions: WA_ASSISTANT_INSTRUCTIONS,
-      });
-    } else if (agent.instructions !== WA_ASSISTANT_INSTRUCTIONS) {
-      agent = await deps.inbox.edit(scope, agent.id, {
-        name: agent.name,
-        instructions: WA_ASSISTANT_INSTRUCTIONS,
-        revision: agent.revision,
-      });
-    }
-    const promptParts: string[] = [];
+    const tok = await getInternalOwnerToken(deps.auth, owner.id);
+    const conversationId = await getOrCreateWaConversation(app, deps.auth, owner.id);
+
+    const promptParts: string[] = [
+      "[Konteks: Permintaan ini datang dari Rachmad Mahendra (Mahen) via WhatsApp. Gunakan semua tools & skills yang tersedia (web_search, browser_fetch, Gmail, Calendar, Drive, Sheets, Python, OS, dll.) untuk menyelesaikannya. Jawab singkat, padat, gaya santai-profesional agar nyaman dibaca di WhatsApp.]",
+    ];
     if (parsed.data.history?.trim()) {
       promptParts.push(`[Konteks chat WA terakhir]\n${parsed.data.history.trim()}`);
     }
@@ -278,36 +291,49 @@ export function registerAgentRunRoute(
     }
     promptParts.push(`[Permintaan Mahen]\n${parsed.data.prompt}`);
 
-    const task = await deps.inbox.submit(scope, agent.id, {
-      requestId: crypto.randomUUID(),
-      prompt: promptParts.join("\n\n"),
-    }, model);
-    deps.triggerTick();
+    const startRes = await app.inject({
+      method: "POST",
+      url: `/api/conversations/${encodeURIComponent(conversationId)}/runs`,
+      headers: {
+        authorization: `Bearer ${tok}`,
+        "content-type": "application/json",
+        "idempotency-key": crypto.randomUUID(),
+      },
+      payload: { input: { content: [{ type: "text", text: promptParts.join("\n\n") }] } },
+    });
+    if (startRes.statusCode < 200 || startRes.statusCode >= 300) {
+      return reply.code(502).send({ ok: false, error: "start_run_failed", detail: startRes.body });
+    }
+    const started = startRes.json() as { runId?: string };
+    const runId = started.runId;
+    if (!runId) {
+      return reply.code(502).send({ ok: false, error: "missing_run_id" });
+    }
 
     const deadline = Date.now() + (parsed.data.timeoutMs ?? 90000);
     while (Date.now() < deadline) {
       await new Promise(r => setTimeout(r, 1500));
-      const res = await deps.inbox.result(scope, task.id);
-      if (res.status === "completed" || res.status === "failed" || res.status === "cancelled") {
+      const snap = await readRunSnapshot(app, deps.auth, owner.id, runId) as (Awaited<ReturnType<typeof readRunSnapshot>> & { finalMessage?: { content?: Array<{ type?: string; text?: string }> } }) | null;
+      if (!snap) continue;
+      if (snap.status === "completed" || snap.status === "partial" || snap.status === "failed" || snap.status === "cancelled") {
         return reply.code(200).send({
-          ok: res.status === "completed",
-          status: res.status,
-          answer: res.answer ?? "",
+          ok: snap.status === "completed" || snap.status === "partial",
+          status: snap.status,
+          answer: extractFinalText(snap),
         });
       }
-      if ((res.status === "waiting_for_approval" || res.status === "waiting_for_input") && res.runId) {
-        const snap = await readRunSnapshot(app, deps.auth, owner.id, res.runId);
+      if (snap.status === "waiting_for_approval" || snap.status === "waiting_for_input") {
         return reply.code(200).send({
           ok: false,
-          status: res.status,
-          taskId: task.id,
-          runId: res.runId,
-          approvals: snap?.pendingApprovals ?? [],
-          question: snap?.inputQuestion ?? "",
+          status: snap.status,
+          taskId: runId,
+          runId,
+          approvals: snap.pendingApprovals ?? [],
+          question: snap.inputQuestion ?? "",
         });
       }
     }
-    return reply.code(202).send({ ok: false, status: "timeout", taskId: task.id });
+    return reply.code(202).send({ ok: false, status: "timeout", taskId: runId });
   });
 
   app.get<{ Params: { taskId: string } }>("/api/internal/agent-run/:taskId", async (request, reply) => {
@@ -323,26 +349,24 @@ export function registerAgentRunRoute(
     if (!owner) {
       return reply.code(404).send({ ok: false, error: "owner_not_found" });
     }
-    const scope = scopeFromAuthenticatedIdentity({
-      actorId: owner.actorId as ActorId,
-      appId: "viper-pro" as AppId,
-    });
-    const res = await deps.inbox.result(scope, request.params.taskId);
-    if ((res.status === "waiting_for_approval" || res.status === "waiting_for_input") && res.runId) {
-      const snap = await readRunSnapshot(app, deps.auth, owner.id, res.runId);
+    const snap = await readRunSnapshot(app, deps.auth, owner.id, request.params.taskId) as (Awaited<ReturnType<typeof readRunSnapshot>> & { finalMessage?: { content?: Array<{ type?: string; text?: string }> } }) | null;
+    if (!snap) {
+      return reply.code(404).send({ ok: false, error: "run_not_found" });
+    }
+    if (snap.status === "waiting_for_approval" || snap.status === "waiting_for_input") {
       return reply.code(200).send({
         ok: false,
-        status: res.status,
+        status: snap.status,
         taskId: request.params.taskId,
-        runId: res.runId,
-        approvals: snap?.pendingApprovals ?? [],
-        question: snap?.inputQuestion ?? "",
+        runId: request.params.taskId,
+        approvals: snap.pendingApprovals ?? [],
+        question: snap.inputQuestion ?? "",
       });
     }
     return reply.code(200).send({
-      ok: res.status === "completed",
-      status: res.status,
-      answer: res.answer ?? "",
+      ok: snap.status === "completed" || snap.status === "partial",
+      status: snap.status ?? "running",
+      answer: extractFinalText(snap),
     });
   });
 
@@ -363,15 +387,7 @@ export function registerAgentRunRoute(
     if (!owner) {
       return reply.code(404).send({ ok: false, error: "owner_not_found" });
     }
-    const scope = scopeFromAuthenticatedIdentity({
-      actorId: owner.actorId as ActorId,
-      appId: "viper-pro" as AppId,
-    });
-    const res = await deps.inbox.result(scope, request.params.taskId);
-    if (!res.runId) {
-      return reply.code(409).send({ ok: false, error: "run_not_started" });
-    }
-    const snap = await readRunSnapshot(app, deps.auth, owner.id, res.runId);
+    const snap = await readRunSnapshot(app, deps.auth, owner.id, request.params.taskId);
     const pending = (snap?.pendingApprovals ?? []).filter(a => a.status === "pending");
     if (!pending.length) {
       return reply.code(200).send({ ok: true, decided: 0 });

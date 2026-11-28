@@ -10,6 +10,9 @@ import {
   Clock,
   CornerDownLeft,
   ChevronRight,
+  ChevronDown,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -31,7 +34,13 @@ const QUICK_COMMANDS = [
   "ls -la",
 ];
 
-export function TerminalPanel() {
+export interface TerminalPanelProps {
+  readonly onClose?: () => void;
+  readonly onToggleMaximize?: () => void;
+  readonly isMaximized?: boolean;
+}
+
+export function TerminalPanel({ onClose, onToggleMaximize, isMaximized = false }: TerminalPanelProps = {}) {
   const [command, setCommand] = React.useState("");
   const [history, setHistory] = React.useState<CommandEntry[]>([
     {
@@ -162,6 +171,30 @@ export function TerminalPanel() {
             <Trash2 className="size-3" />
             <span>Bersihkan</span>
           </button>
+
+          {onToggleMaximize ? (
+            <button
+              type="button"
+              onClick={onToggleMaximize}
+              title={isMaximized ? "Perkecil terminal" : "Perbesar terminal"}
+              className="flex items-center gap-1 rounded px-2 py-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 transition"
+            >
+              {isMaximized ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
+              <span>{isMaximized ? "Perkecil" : "Perbesar"}</span>
+            </button>
+          ) : null}
+
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              title="Sembunyikan panel terminal"
+              className="flex items-center gap-1 rounded bg-zinc-800/80 px-2 py-1 text-zinc-300 hover:bg-zinc-800 hover:text-white transition font-medium"
+            >
+              <ChevronDown className="size-3.5" />
+              <span>Sembunyikan</span>
+            </button>
+          ) : null}
         </div>
       </div>
 

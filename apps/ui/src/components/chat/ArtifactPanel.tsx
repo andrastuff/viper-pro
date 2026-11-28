@@ -11,7 +11,6 @@ import { ArtifactHeader, type PanelMode } from "./tool-views/artifacts/ArtifactH
 import { CodeGraphPanel } from "./CodeGraphPanel";
 import { GitChanges } from "./GitChanges";
 import { CodeEditorPanel } from "./tool-views/artifacts/CodeEditorPanel";
-import { TerminalPanel } from "./tool-views/artifacts/TerminalPanel";
 import { DiagnosticsPanel } from "./tool-views/artifacts/DiagnosticsPanel";
 import type { ActivePreviewDoc } from "@/lib/chat/preview-event";
 import { FilterBar, ItemList, type FilterTab } from "./ArtifactList";
@@ -77,13 +76,6 @@ function PanelBody({
       </div>
     );
   }
-  if (mode === "terminal") {
-    return (
-      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-        <TerminalPanel />
-      </div>
-    );
-  }
   if (mode === "diagnostics") {
     return (
       <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
@@ -122,16 +114,13 @@ export function ArtifactPanel({ open, onClose }: { readonly open: boolean; reado
         setMode("editor");
       }
     };
-    const handleOpenTerminal = () => setMode("terminal");
     const handleOpenDiagnostics = () => setMode("diagnostics");
 
     window.addEventListener("viper:open-editor", handleOpenEditor);
-    window.addEventListener("viper:open-terminal", handleOpenTerminal);
     window.addEventListener("viper:open-diagnostics", handleOpenDiagnostics);
 
     return () => {
       window.removeEventListener("viper:open-editor", handleOpenEditor);
-      window.removeEventListener("viper:open-terminal", handleOpenTerminal);
       window.removeEventListener("viper:open-diagnostics", handleOpenDiagnostics);
     };
   }, [setMode]);

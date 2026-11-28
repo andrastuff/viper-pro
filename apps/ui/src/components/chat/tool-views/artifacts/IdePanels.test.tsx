@@ -4,6 +4,7 @@ import * as React from "react";
 import { CodeEditorPanel } from "./CodeEditorPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
+import { BottomTerminal } from "@/components/chat/BottomTerminal";
 import { matchExactCommand, findMatchingCommands } from "@/components/chat/slash-commands";
 
 describe("IDE Mode Panels & Commands", () => {
@@ -74,6 +75,32 @@ describe("IDE Mode Panels & Commands", () => {
       await waitFor(() => {
         expect(screen.getByText(/total 4/i)).toBeDefined();
       });
+    });
+
+    it("triggers onClose and onToggleMaximize", () => {
+      const onClose = vi.fn();
+      const onToggleMaximize = vi.fn();
+      render(<TerminalPanel onClose={onClose} onToggleMaximize={onToggleMaximize} isMaximized={false} />);
+
+      const hideBtn = screen.getByTitle("Sembunyikan panel terminal");
+      fireEvent.click(hideBtn);
+      expect(onClose).toHaveBeenCalled();
+
+      const maxBtn = screen.getByTitle("Perbesar terminal");
+      fireEvent.click(maxBtn);
+      expect(onToggleMaximize).toHaveBeenCalled();
+    });
+  });
+
+  describe("BottomTerminal", () => {
+    it("renders when open is true and does not render when open is false", () => {
+      const { rerender } = render(
+        <BottomTerminal open={true} onClose={vi.fn()} maximized={false} onToggleMaximize={vi.fn()} />
+      );
+      expect(screen.getByRole("region", { name: /Panel Terminal Bawah/i })).toBeDefined();
+
+      rerender(<BottomTerminal open={false} onClose={vi.fn()} maximized={false} onToggleMaximize={vi.fn()} />);
+      expect(screen.queryByRole("region", { name: /Panel Terminal Bawah/i })).toBeNull();
     });
   });
 

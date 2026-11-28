@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronRight, FolderClosed, Layers, PanelLeftOpen, Pin, SquarePen } from "lucide-react";
+import { ChevronRight, FolderClosed, Layers, PanelLeftOpen, Pin, SquarePen, Terminal } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { usePrefs } from "@/lib/prefs";
@@ -18,13 +18,24 @@ export interface ChatHeaderProps {
   readonly artifactsOpen: boolean;
   readonly hasCodeGraph?: boolean;
   readonly onToggleArtifacts: () => void;
+  readonly terminalOpen?: boolean;
+  readonly onToggleTerminal?: () => void;
 }
 
 /**
  * Top bar of /chat (Claude-style): sidebar controls when the sidebar is hidden, a breadcrumb
  * "Project › Chat title" in the middle, and the context meter + artifacts toggle grouped on the right.
  */
-export function ChatHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpen, hasCodeGraph = false, onToggleArtifacts }: ChatHeaderProps) {
+export function ChatHeader({
+  sidebarOpen,
+  onOpenSidebar,
+  onNewChat,
+  artifactsOpen,
+  hasCodeGraph = false,
+  onToggleArtifacts,
+  terminalOpen = false,
+  onToggleTerminal,
+}: ChatHeaderProps) {
   const { t } = useI18n();
   return (
     <header className="sticky top-0 z-10 grid h-12 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center md:grid-cols-[minmax(0,1fr)_auto] gap-2 border-b border-border/40 px-3 glass-bar">
@@ -39,6 +50,15 @@ export function ChatHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpe
       <Breadcrumb />
       <div className="flex items-center gap-1.5">
         <ContextWindowBadge />
+        {onToggleTerminal ? (
+          <IconButton
+            label={terminalOpen ? "Sembunyikan Terminal (⌘`)" : "Tampilkan Terminal (⌘`)"}
+            onClick={onToggleTerminal}
+            className={cn(terminalOpen && "bg-[var(--brand-viper)]/12 text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/18 hover:text-[var(--brand-viper)]")}
+          >
+            <Terminal className="size-4" />
+          </IconButton>
+        ) : null}
         <div className="relative">
           <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts}
             className={cn(artifactsOpen && "bg-[var(--brand-viper)]/12 text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/18 hover:text-[var(--brand-viper)]")}>

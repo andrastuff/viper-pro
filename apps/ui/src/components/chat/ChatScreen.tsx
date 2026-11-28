@@ -26,6 +26,7 @@ import { SkillsDialog } from "./SkillsDialog";
 import { SystemStatusDialog } from "./SystemStatusDialog";
 import { ContextReminderBanner } from "./ContextReminderBanner";
 import { ChatHeader } from "./ChatHeader";
+import { BottomTerminal } from "./BottomTerminal";
 import { ProjectPage } from "./ProjectPage";
 import { ProjectsHome } from "./ProjectsHome";
 import { moveConversation, PROJECTS_HOME, setOpenProject, setPendingProject, takePendingProject, useOpenProjectId, useProjects } from "@/lib/projects";
@@ -180,6 +181,8 @@ function PageLayout() {
   const [skillsOpen, setSkillsOpen] = React.useState(false);
   const [statusOpen, setStatusOpen] = React.useState(false);
   const [searchOpen, setSearchOpen] = React.useState(false);
+  const [terminalOpen, setTerminalOpen] = React.useState(false);
+  const [terminalMaximized, setTerminalMaximized] = React.useState(false);
   const openSearch = React.useCallback(() => setSearchOpen(true), []);
   const isMobile = () => !isDesktop();
 
@@ -198,17 +201,31 @@ function PageLayout() {
 
   React.useEffect(() => {
     const onOpen = () => setArtifactsOpen(true);
+    const onOpenTerm = () => setTerminalOpen(true);
+    const onToggleTerm = () => setTerminalOpen((v) => !v);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "`") {
+        e.preventDefault();
+        setTerminalOpen((v) => !v);
+      }
+    };
+
     window.addEventListener("viper:open-preview", onOpen);
     window.addEventListener("viper:open-artifacts", onOpen);
     window.addEventListener("viper:open-editor", onOpen);
-    window.addEventListener("viper:open-terminal", onOpen);
     window.addEventListener("viper:open-diagnostics", onOpen);
+    window.addEventListener("viper:open-terminal", onOpenTerm);
+    window.addEventListener("viper:toggle-terminal", onToggleTerm);
+    window.addEventListener("keydown", onKey);
+
     return () => {
       window.removeEventListener("viper:open-preview", onOpen);
       window.removeEventListener("viper:open-artifacts", onOpen);
       window.removeEventListener("viper:open-editor", onOpen);
-      window.removeEventListener("viper:open-terminal", onOpen);
       window.removeEventListener("viper:open-diagnostics", onOpen);
+      window.removeEventListener("viper:open-terminal", onOpenTerm);
+      window.removeEventListener("viper:toggle-terminal", onToggleTerm);
+      window.removeEventListener("keydown", onKey);
     };
   }, []);
 
@@ -243,7 +260,8 @@ function PageLayout() {
         onOpenSkills={() => setSkillsOpen(true)} onOpenArtifacts={() => setArtifactsOpen(true)} onOpenSettings={() => setSettingsOpen(true)} />
       <main className="flex min-w-0 flex-1 flex-col">
         <ChatHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={newChat}
-          artifactsOpen={artifactsOpen} hasCodeGraph={hasCodeGraph} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)} />
+          artifactsOpen={artifactsOpen} hasCodeGraph={hasCodeGraph} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)}
+          terminalOpen={terminalOpen} onToggleTerminal={() => setTerminalOpen((v) => !v)} />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <div className="flex flex-1 flex-col min-w-0">
             {projectsHome ? (
@@ -259,6 +277,14 @@ function PageLayout() {
                 <Dock compact={false} />
               </>
             )}
+
+            {/* Bottom Terminal Drawer */}
+            <BottomTerminal
+              open={terminalOpen}
+              onClose={() => setTerminalOpen(false)}
+              maximized={terminalMaximized}
+              onToggleMaximize={() => setTerminalMaximized((m) => !m)}
+            />
           </div>
         </div>
       </main>

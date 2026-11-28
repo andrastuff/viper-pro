@@ -25,6 +25,7 @@ import { SkillsDialog } from "./SkillsDialog";
 import { SystemStatusDialog } from "./SystemStatusDialog";
 import { ContextReminderBanner } from "./ContextReminderBanner";
 import { ContextWindowBadge } from "./ContextWindowBadge";
+import { EmptyHero } from "./EmptyHero";
 
 export interface ChatScreenProps {
   /** `page` = full page (/chat), `embed` = narrow panel inside another app (/embed). */
@@ -219,8 +220,14 @@ function PageLayout() {
           artifactsOpen={artifactsOpen} hasCodeGraph={hasCodeGraph} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)} t={t} />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <div className="flex flex-1 flex-col min-w-0">
-            <Thread onSuggestion={onSuggestion} />
-            <Dock compact={false} />
+            {state.messages.length === 0 ? (
+              <EmptyHero onSuggestion={onSuggestion} dock={<Dock compact={false} />} />
+            ) : (
+              <>
+                <Thread onSuggestion={onSuggestion} />
+                <Dock compact={false} />
+              </>
+            )}
           </div>
           <ArtifactPanel open={artifactsOpen} onClose={() => setArtifactsOpen(false)} />
         </div>

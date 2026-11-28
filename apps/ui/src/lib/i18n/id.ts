@@ -33,10 +33,10 @@ export const id: Dictionary = {
     ],
     proSubtitle: "Asisten agen AI profesional untuk otomatisasi, coding, analisis data, dan riset web.",
     proSuggestions: [
-      { title: "Cek kenapa laptop lambat", prompt: "Cari tahu proses apa yang memakan banyak CPU atau RAM dan jelaskan penyebabnya." },
-      { title: "Analisis file CSV", prompt: "Periksa file CSV di folder kerja dan buat ringkasan datanya." },
-      { title: "Rapikan folder proyek", prompt: "Identifikasi file-file yang tidak terpakai atau duplikat dalam folder proyek." },
-      { title: "Buat ringkasan dari halaman web", prompt: "Buka halaman web dan buatkan rangkuman poin-poin pentingnya." },
+      { title: "Cek kesehatan sistem", prompt: "Periksa penggunaan CPU, RAM, disk, dan proses aktif di sistem ini lalu jelaskan kondisinya." },
+      { title: "Audit folder proyek", prompt: "Petakan struktur folder proyek dan identifikasi file yang tidak terpakai atau perlu dirapikan." },
+      { title: "Analisis file data", prompt: "Periksa file data (CSV, JSON, atau Excel) di workspace dan buat ringkasannya." },
+      { title: "Riset & ringkas web", prompt: "Buka halaman web dan buatkan rangkuman poin-poin pentingnya." },
     ],
   },
   composer: {

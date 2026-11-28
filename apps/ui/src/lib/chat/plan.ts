@@ -11,6 +11,76 @@ export interface PlanData {
   readonly blockers: readonly string[];
   readonly currentStep: number;
   readonly totalSteps: number;
+  readonly project?: string;
+  readonly task?: string;
+}
+
+/**
+ * Parse markdown checklist format into completed and next task arrays.
+ * Handles formats like:
+ * - [x] Done item
+ * - [ ] Pending item
+ * * [X] Done item
+ * 1. [x] Done numbered
+ */
+export function parseMarkdownChecklist(markdown: string): {
+  readonly completed: string[];
+  readonly next: string[];
+  readonly title?: string;
+} {
+  const completed: string[] = [];
+  const next: string[] = [];
+  let title: string | undefined;
+
+  const lines = markdown.split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    if (!title && trimmed.startsWith("#")) {
+      title = trimmed.replace(/^#+\s*/, "").trim();
+      continue;
+    }
+
+    const match = trimmed.match(/^(?:[-*+]|\d+\.)\s*\[([ xX])\]\s*(.+)$/);
+    if (match) {
+      const isDone = match[1].toLowerCase() === "x";
+      const taskText = match[2].trim();
+      if (isDone) {
+        completed.push(taskText);
+      } else {
+        next.push(taskText);
+      }
+    }
+  }
+
+  return { completed, next, title };
+}
+
+/**
+ * Format plan data back into markdown checklist string
+ */
+export function formatPlanToMarkdown(plan: Pick<PlanData, "goal" | "completed" | "next" | "blockers" | "status">): string {
+  const lines: string[] = [`# ${plan.goal || "Development Plan"}\n`];
+  lines.push(`Status: **${plan.status}**\n`);
+
+  if (plan.blockers.length > 0) {
+    lines.push(`### Blockers`);
+    for (const b of plan.blockers) {
+      lines.push(`- ⚠️ ${b}`);
+    }
+    lines.push("");
+  }
+
+  lines.push(`### Tasks`);
+  for (const item of plan.completed) {
+    lines.push(`- [x] ${item}`);
+  }
+  for (const item of plan.next) {
+    lines.push(`- [ ] ${item}`);
+  }
+
+  return lines.join("\n");
 }
 
 interface RawProgressBody {
@@ -72,6 +142,24 @@ export function extractPlan(tools: readonly ToolActivity[]): PlanData | null {
 
     const { currentStep, totalSteps } = calculateSteps(completed.length, next.length, status);
 
+    let project: string | undefined;
+    let task: string | undefined;
+    if (typeof tool.arguments === "object" && tool.arguments !== null) {
+      const rec = tool.arguments as Record<string, unknown>;
+      if (typeof rec.project === "string") project = rec.project;
+      if (typeof rec.task === "string") task = rec.task;
+    } else if (typeof tool.arguments === "string") {
+      try {
+        const parsed = JSON.parse(tool.arguments);
+        if (parsed && typeof parsed === "object") {
+          if (typeof parsed.project === "string") project = parsed.project;
+          if (typeof parsed.task === "string") task = parsed.task;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
     return {
       goal,
       status,
@@ -80,6 +168,8 @@ export function extractPlan(tools: readonly ToolActivity[]): PlanData | null {
       blockers,
       currentStep,
       totalSteps,
+      project,
+      task,
     };
   }
   return null;

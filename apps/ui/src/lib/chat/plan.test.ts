@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractPlan } from "./plan";
+import { extractPlan, parseMarkdownChecklist, formatPlanToMarkdown } from "./plan";
 import type { ToolActivity } from "./types";
 
 describe("extractPlan", () => {
@@ -85,5 +85,37 @@ describe("extractPlan", () => {
     expect(plan?.next).toEqual([]);
     expect(plan?.totalSteps).toBe(2);
     expect(plan?.currentStep).toBe(2);
+  });
+
+  it("parses markdown checklist correctly", () => {
+    const md = `
+# Project Plan: Build Feature
+Status: in progress
+
+- [x] Initial setup
+- [ ] Create UI components
+* [X] Configure routing
+2. [ ] Write unit tests
+`;
+    const res = parseMarkdownChecklist(md);
+    expect(res.title).toBe("Project Plan: Build Feature");
+    expect(res.completed).toEqual(["Initial setup", "Configure routing"]);
+    expect(res.next).toEqual(["Create UI components", "Write unit tests"]);
+  });
+
+  it("formats plan to markdown checklist", () => {
+    const md = formatPlanToMarkdown({
+      goal: "Implement Todo Planner",
+      status: "working",
+      completed: ["Step A"],
+      next: ["Step B"],
+      blockers: ["Waiting for review"],
+    });
+
+    expect(md).toContain("# Implement Todo Planner");
+    expect(md).toContain("Status: **working**");
+    expect(md).toContain("- ⚠️ Waiting for review");
+    expect(md).toContain("- [x] Step A");
+    expect(md).toContain("- [ ] Step B");
   });
 });

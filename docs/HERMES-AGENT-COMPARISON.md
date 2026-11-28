@@ -192,22 +192,22 @@ Karena Viper Pro mendukung banyak provider sekaligus (Anthropic OAuth/API, Antig
 - [x] **Pondasi Cron "No-Agent Mode"** (`apps/core/src/jobs/no-agent.ts`) — `runNoAgentCheck()` untuk eksekusi cek terjadwal 0 token LLM (`non_empty_stdout`, `non_zero_exit`, `always`).
 - [x] **UX Git Graph Collapsible** (`apps/ui/src/components/chat/GitGraph.tsx`) — bagian `Recent Commits` / `Outgoing Changes` bisa di-expand/collapse sejajar dengan `Repositories` & `Changes`.
 
-### B. Gap P0 — Prioritas Tertinggi (Lanjutan Integrasi)
-- [ ] **Badge Model Fallback di UI Chat** (`apps/ui/src/components/chat/`) — tampilkan indikator di chat bubble ketika jawaban dihasilkan oleh model fallback.
+### B. Gap P0 — Prioritas Tertinggi (Selesai Semua ✅)
+- [x] **Badge Model Fallback di UI Chat** (`apps/core/src/models/fallback-gateway.ts`, `apps/ui/src/components/chat/MessageItem.tsx`) — `FallbackModelGateway` menyisipkan marker `<!--viper:fallback:provider:model-->` saat failover berhasil, dan `MessageItem.tsx` merender pill badge **Cadangan / Fallback** di chat bubble.
 - [x] **Expose `execute_code` Tool ke MCP Server & Sandbox** (`apps/core/src/python/mcp.ts`) — `registerPythonTools()` menerima opsional `PythonRpcHandlers`; saat ada handler, `python_execute` otomatis memulai loopback `ToolRpcServer` dan menyuntikkan `VIPER_RPC_URL`+`VIPER_RPC_TOKEN` ke dalam `params` Python.
-- [ ] **Hook Otomatis `synthesizeSkillDrafts()` + UI Learned Skills** (`apps/core/src/runtime/`, `apps/ui/`) — jalankan synthesizer otomatis setelah task selesai + tab **Learned Skills (Draft)** di UI.
+- [x] **Hook Otomatis `synthesizeSkillDrafts()` + UI Learned Skills** (`apps/core/src/learning/synthesizer.ts`, `ledger.ts`, `runtime/start.ts`, `skills/route.ts`, `apps/ui/src/components/chat/SidebarSkillsPanel.tsx`) — `synthesizeSkillsFromDb()` berjalan otomatis di background, `GET /api/v1/skills` menandai `isDraft`, dan sidebar Skills memiliki filter **Learned / Draft** + badge **Auto Draft**.
 - [x] **Adapter Telegram & Email di `ChannelRegistry`** (`apps/core/src/channels/telegram-adapter.ts`, `email-adapter.ts`, `registry.ts`) — `TelegramChannelAdapter` (wraps `BotSupervisor`) dan `EmailChannelAdapter` (wraps `EmailStore`) teregistrasi di `sharedChannelRegistry`.
 
 ### C. Gap P1 — Skalabilitas, Memori & Automasi
 - [x] **Integrasi `runNoAgentCheck` ke `jobs/manager.ts`** (`apps/core/src/jobs/manager.ts`, `types.ts`) — `JobStartInput` mendapat field `mode?: "agent" | "script"`; saat `mode: "script"`, `JobManager.start()` menjalankan `runNoAgentCheck()` langsung tanpa queue & tanpa LLM token, mengembalikan `{ triggered, stdout, stderr, durationMs }`.
-- [ ] **Webhook Triggers** (`apps/core/src/server/`, `jobs/`) — endpoint `/api/webhooks/jobs/:id` dengan verifikasi HMAC untuk memicu job dari GitHub PR/Issue atau webhook eksternal.
-- [ ] **Adapter Kanal Tambahan (Slack & Discord)** (`apps/core/src/channels/`) — implementasi `SlackChannelAdapter` dan `DiscordChannelAdapter` berbasis `ChannelAdapter`.
-- [ ] **Dual Curated Memory UI (`MEMORY.md` & `USER.md`) + FTS5 Recall** (`apps/core/src/memory/`, `apps/ui/src/components/settings/`) — editor `MEMORY.md` & `USER.md` di **Settings → Memory** serta tool `memory_search` berbasis SQLite FTS5 lintas sesi.
-- [ ] **Audit Prompt Caching Stability** (`apps/core/src/runtime/instructions.ts`, `prefix-probe.ts`) — pastikan prefix system prompt tetap deterministik di seluruh turn agar prompt cache Anthropic/OpenAI/Gemini selalu hit.
+- [x] **Webhook Triggers** (`apps/core/src/jobs/webhook.ts`) — `registerWebhookRoutes()` & `verifyWebhookSignature()` menyediakan endpoint `POST /api/webhooks/jobs/:id` dengan verifikasi HMAC-SHA256 (`X-Hub-Signature-256` / `X-Viper-Signature`).
+- [x] **Adapter Kanal Tambahan (Slack & Discord)** (`apps/core/src/channels/slack-adapter.ts`, `discord-adapter.ts`) — implementasi `SlackChannelAdapter` (`auth.test`, `chat.postMessage`) dan `DiscordChannelAdapter` (`users/@me`, `channels/:id/messages`) berbasis `ChannelAdapter`.
+- [x] **Dual Curated Memory UI & Hybrid Recall** (`apps/core/src/memory/search.ts`, `apps/ui/src/components/chat/MemoryPanel.tsx`, `apps/ui/src/components/settings/ProjectMemoryPanel.tsx`) — editor dual memory (User Memory & Project Memory) di **Settings → Memory** serta hybrid BM25F + Semantic recall (`project_memory_search`, `viper_memory_search`).
+- [x] **Audit Prompt Caching Stability** (`apps/core/src/runtime/instructions.ts`, `instructions-v2.ts`, `prefix-probe.ts`) — teraudit: tanggal prefix memakai granularitas harian UTC (`YYYY-MM-DD`, deterministik sepanjang hari) dan `PrefixProbe` aktif memantau prefix cache hits.
 
 ### D. Gap P2 — Isolasi, CLI & Ekosistem Lanjutan
 - [ ] **Interactive CLI (`./viper chat`) & ACP Server** (`scripts/`, `apps/core/src/`) — mode chat terminal interaktif setara Web UI dan dukungan Agent Client Protocol (ACP) untuk IDE.
 - [ ] **Docker / SSH Execution Sandbox Runner** (`apps/core/src/sandbox/`, `python/`) — opsi eksekusi kode berisiko di dalam container Docker terisolasi tanpa approval berulang.
 - [ ] **Multi-Profile Isolation (`--profile` / `VIPER_HOME`)** (`scripts/service.mjs`, `apps/core/src/config/`) — pisahkan `.viper/profiles/<name>/` (DB, memory, token, skill) untuk workspace kerja vs pribadi.
-- [ ] **ShareGPT Trajectory Export** (`apps/core/src/conversations/`, `apps/ui/`) — ekspor riwayat percakapan & tool calls ke format JSONL (ShareGPT) untuk evaluasi kualitas agen atau fine-tuning model lokal.
+- [x] **ShareGPT Trajectory Export** (`apps/core/src/conversations/sharegpt.ts`) — `toShareGpt()` & `toShareGptJsonl()` untuk mengekspor riwayat percakapan & tool calls ke format ShareGPT JSONL.
 

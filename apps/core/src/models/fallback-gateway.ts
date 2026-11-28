@@ -89,6 +89,18 @@ export class FallbackModelGateway implements Gateway {
       const attempt = await target.gateway.generate(nextReq, trackedOptions);
       if (attempt.ok) {
         sharedRateLimitTracker.clear(target.provider, target.model);
+        if (attempt.decision.kind === "final") {
+          const marker = `<!--viper:fallback:${target.provider}:${target.model}-->\n`;
+          let injected = false;
+          const content = attempt.decision.content.map((block) => {
+            if (!injected && block.type === "text" && block.text && !block.text.startsWith("<!--viper:fallback:")) {
+              injected = true;
+              return { ...block, text: `${marker}${block.text}` };
+            }
+            return block;
+          });
+          if (injected) return { ...attempt, decision: { ...attempt.decision, content } };
+        }
         return attempt;
       }
       if (attempt.error.code === "rate_limited") {

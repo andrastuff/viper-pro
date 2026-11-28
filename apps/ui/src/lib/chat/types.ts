@@ -166,6 +166,8 @@ export interface ChatDriver {
   steer(text: string, options?: SendOptions): Promise<void>;
   /** Drops a queued message before it is sent. */
   removeQueued(id: string): void;
+  /** Immediately sends a queued message (or all queued messages) now. */
+  sendQueuedNow?(id?: string): Promise<void>;
   /** Cancels the running run; closing the panel must NOT call this. */
   stop(): Promise<void>;
   open(conversationId: string): Promise<void>;

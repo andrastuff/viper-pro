@@ -14,6 +14,7 @@ export interface SkillSummary {
   readonly version?: string;
   readonly tags?: readonly string[];
   readonly isBuiltin?: boolean;
+  readonly isDraft?: boolean;
 }
 
 export interface SkillDetail {

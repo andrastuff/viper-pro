@@ -24,7 +24,7 @@ export function SidebarSkillsPanel({
   const [reloadKey, setReloadKey] = React.useState(0);
   const [tab, setTab] = React.useState<"installed" | "upload">("installed");
   const [filter, setFilter] = React.useState("");
-  const [sourceFilter, setSourceFilter] = React.useState<"all" | "custom" | "builtin">("all");
+  const [sourceFilter, setSourceFilter] = React.useState<"all" | "custom" | "draft" | "builtin">("all");
   const [selectedSkill, setSelectedSkill] = React.useState<SkillDetail | null>(null);
   const [uploading, setUploading] = React.useState(false);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
@@ -97,7 +97,9 @@ export function SidebarSkillsPanel({
 
   const needle = filter.trim().toLowerCase();
   const filtered = skills.filter((s) => {
+    const isDraft = Boolean(s.isDraft || s.name.startsWith("auto-"));
     if (sourceFilter === "custom" && s.isBuiltin) return false;
+    if (sourceFilter === "draft" && !isDraft) return false;
     if (sourceFilter === "builtin" && !s.isBuiltin) return false;
     if (!needle) return true;
     return (
@@ -157,7 +159,7 @@ export function SidebarSkillsPanel({
               ) : null}
             </div>
             <div className="flex items-center gap-1">
-              {(["all", "custom", "builtin"] as const).map((key) => (
+              {(["all", "custom", "draft", "builtin"] as const).map((key) => (
                 <button
                   key={key}
                   type="button"
@@ -173,7 +175,9 @@ export function SidebarSkillsPanel({
                     ? (isEn ? "All" : "Semua")
                     : key === "custom"
                       ? (isEn ? "Custom" : "Kustom")
-                      : (isEn ? "Built-in" : "Bawaan")}
+                      : key === "draft"
+                        ? (isEn ? "Learned" : "Draft")
+                        : (isEn ? "Built-in" : "Bawaan")}
                 </button>
               ))}
               <span className="ml-auto text-[10.5px] tabular-nums text-muted-foreground">
@@ -254,6 +258,11 @@ export function SidebarSkillsPanel({
                       >
                         {!skill.isBuiltin ? (isEn ? "Custom" : "Kustom") : (isEn ? "Built-in" : "Bawaan")}
                       </span>
+                      {(skill.isDraft || skill.name.startsWith("auto-")) ? (
+                        <span className="rounded bg-amber-500/10 px-1.5 py-0.5 font-medium text-amber-700 dark:text-amber-300">
+                          {isEn ? "Auto Draft" : "Draft Otomatis"}
+                        </span>
+                      ) : null}
                       {skill.scriptCount > 0 ? (
                         <span className="rounded bg-muted px-1.5 py-0.5 font-medium">Script</span>
                       ) : (

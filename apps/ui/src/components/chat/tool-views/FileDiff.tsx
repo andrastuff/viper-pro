@@ -55,9 +55,20 @@ function FileDiffHeader({ diff }: { readonly diff: FileDiffData }) {
 
   return (
     <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs">
-      <FileCode2 className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="truncate font-mono font-medium text-foreground" title={diff.path}>{diff.path}</span>
-      <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{diff.label}</span>
+      <button
+        type="button"
+        onClick={() => {
+          window.dispatchEvent(
+            new CustomEvent("viper:open-diff-review", { detail: { path: diff.path } }),
+          );
+        }}
+        className="flex items-center gap-1.5 min-w-0 flex-1 text-left hover:underline group"
+        title="Buka Code Review Panel (Accept/Reject)"
+      >
+        <FileCode2 className="size-3.5 shrink-0 text-muted-foreground group-hover:text-[var(--brand-viper)]" />
+        <span className="truncate font-mono font-medium text-foreground group-hover:text-[var(--brand-viper)]" title={diff.path}>{diff.path}</span>
+        <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{diff.label}</span>
+      </button>
       <div className="ml-auto flex items-center gap-2">
         <AdditionsDeletions additions={diff.totalAdditions} deletions={diff.totalDeletions} />
         <button type="button" onClick={() => void copy()} aria-label={copied ? t.diff.copiedDiff : t.diff.copyDiff}

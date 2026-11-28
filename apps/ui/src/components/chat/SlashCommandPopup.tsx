@@ -16,6 +16,7 @@ import {
   Code2,
   Terminal,
   CheckCircle2,
+  ListTodo,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
@@ -36,6 +37,7 @@ const ICONS: Record<SlashCommand["iconName"], React.ReactNode> = {
   code: <Code2 className="size-4 text-[var(--brand-viper)]" />,
   terminal: <Terminal className="size-4 text-emerald-500" />,
   check: <CheckCircle2 className="size-4 text-emerald-500" />,
+  listtodo: <ListTodo className="size-4 text-[var(--brand-viper)]" />,
 };
 
 interface SlashCommandPopupProps {

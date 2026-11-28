@@ -153,7 +153,7 @@ test('rate-limit tracker persists cooldowns to disk and surfaces Antigravity ser
         }),
       },
     };
-    const cat = await userModelSelection(emptyStore, mgr, agySvc).catalog({ appId: 'app', actorId: 'u1' });
+    const cat = await userModelSelection(emptyStore, mgr, agySvc, undefined, t2).catalog({ appId: 'app', actorId: 'u1' });
     const agy = cat.providers.find(p => p.id === 'antigravity');
     assert.equal(agy?.quota?.remainingPercent, 1);
     assert.equal(agy?.rateLimit?.exactReset, true);

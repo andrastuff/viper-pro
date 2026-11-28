@@ -377,12 +377,23 @@ async function fileAction(action: string, target: unknown): Promise<NextResponse
     else await git(["checkout", "HEAD", "--", file]).catch(() => git(["restore", "--staged", "--worktree", "--", file]));
     return NextResponse.json({ ok: true, message: `Perubahan ${path.basename(file)} dibatalkan` });
   }
+  if (action === "approve") {
+    // Approve means staging the approved file changes into the git index
+    await git(["add", "-A", "--", file]);
+    return NextResponse.json({ ok: true, message: `Disetujui: ${path.basename(file)}` });
+  }
+  if (action === "reject") {
+    // Reject means discarding changes and restoring original file
+    if (entry.status === "U") await unlink(abs);
+    else await git(["checkout", "HEAD", "--", file]).catch(() => git(["restore", "--staged", "--worktree", "--", file]));
+    return NextResponse.json({ ok: true, message: `Ditolak & dipulihkan: ${path.basename(file)}` });
+  }
   return NextResponse.json({ error: `Aksi tidak dikenal: ${action}` }, { status: 400 });
 }
 
 async function postInRepo(body: { message?: unknown; paths?: unknown; action?: unknown; branch?: unknown; path?: unknown }) {
   try {
-    if (body.action === "stage" || body.action === "unstage" || body.action === "discard") {
+    if (body.action === "stage" || body.action === "unstage" || body.action === "discard" || body.action === "approve" || body.action === "reject") {
       return await fileAction(body.action, body.path);
     }
     if (typeof body.action === "string") return await gitAction(body.action, body);

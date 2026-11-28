@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { bearer, fail, viaNetwork } from "../../auth/http.js";
 import type { Account, AuthStore } from "../../auth/store.js";
 import type { AntigravityTokenStore } from "./token-store.js";
+import type { AntigravityClient } from "./client.js";
 import { readLocalIdeRefreshToken } from "./ide.js";
 import { lookupGoogleEmail, startAntigravityLogin } from "./oauth-flow.js";
 import { sharedRateLimitTracker } from "../rate-limit-tracker.js";
@@ -15,6 +16,7 @@ interface Deps {
   readonly tokens: Pick<AntigravityTokenStore, "save" | "load" | "remove"> & Partial<Pick<AntigravityTokenStore, "status">>;
   readonly appId: string;
   readonly verify: (scope: TrustedScope, refreshToken: string) => Promise<readonly string[]>;
+  readonly client?: Pick<AntigravityClient, "modelsWithQuota">;
   readonly readLocal?: () => string;
   readonly resolveClient?: () => Promise<OAuthClient>;
   readonly startLogin?: typeof startAntigravityLogin;
@@ -61,9 +63,30 @@ export function registerAntigravityRoutes(app: FastifyInstance, deps: Deps) {
   const closeAttempt = (actorId: string) => { attempts.get(actorId)?.close(); attempts.delete(actorId); };
 
   app.get(base, authorized(deps, async account => {
-    const info = await readTokenStatus(deps, scope(account, deps.appId));
+    const identity = scope(account, deps.appId);
+    const info = await readTokenStatus(deps, identity);
     const attempt = attempts.get(account.actorId)?.status() ?? "idle";
-    return { credentialSaved: info.connected, ...(info.email ? { email: info.email } : {}), attempt };
+    let modelQuotas: Record<string, { remainingPercent?: number; resetAt?: number }> | undefined;
+    if (info.connected && deps.client?.modelsWithQuota) {
+      try {
+        const res = await deps.client.modelsWithQuota(identity);
+        modelQuotas = {};
+        for (const [id, q] of res.quotas.entries()) {
+          modelQuotas[id] = {
+            ...(q.remainingFraction !== undefined ? { remainingPercent: Math.round(q.remainingFraction * 100) } : {}),
+            ...(q.resetAt !== undefined ? { resetAt: q.resetAt } : {}),
+          };
+        }
+      } catch {
+        // Non-fatal if Google API is temporarily unreachable
+      }
+    }
+    return {
+      credentialSaved: info.connected,
+      ...(info.email ? { email: info.email } : {}),
+      attempt,
+      ...(modelQuotas ? { modelQuotas } : {}),
+    };
   }));
 
   app.post(`${base}/connect`, authorized(deps, async (account, request, reply) => {

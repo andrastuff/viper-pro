@@ -80,7 +80,7 @@ function useAntigravity(id: boolean, open: boolean) {
   const connectLocal = async () => {
     setBusy(true); setError("");
     const res = await antigravityApi.connect();
-    if (res.ok) { setStatus(res.data); setTab("models"); notifyModelChanged(); }
+    if (res.ok) { setStatus(res.data); setTab("models"); }
     else setError(connectError(res.code, id));
     setBusy(false);
   };
@@ -117,10 +117,27 @@ function formatCardSubtitle(status: AntigravityStatus | null, labels: Antigravit
   return status.email ? `${labels.cardActive} · ${status.email}` : labels.cardActive;
 }
 
-function findAntigravityModels(providers: ReturnType<typeof useModelConfig>["catalog"]["providers"], id: boolean) {
+function findAntigravityModels(
+  providers: ReturnType<typeof useModelConfig>["catalog"]["providers"],
+  status: AntigravityStatus | null,
+  id: boolean,
+) {
   const provider = providers.find(p => p.id === "antigravity");
-  if (provider && provider.models.length > 0) return provider.models;
-  return defaultAntigravityModels(id);
+  const baseModels = provider && provider.models.length > 0 ? provider.models : defaultAntigravityModels(id);
+  if (!status?.modelQuotas) return baseModels;
+  return baseModels.map(m => {
+    const q = status.modelQuotas?.[m.id];
+    if (q && q.remainingPercent !== undefined) {
+      return {
+        ...m,
+        quota: {
+          remainingPercent: q.remainingPercent,
+          ...(q.resetAt !== undefined ? { resetAt: q.resetAt } : {}),
+        },
+      };
+    }
+    return m;
+  });
 }
 
 function resolveViewData(
@@ -131,7 +148,7 @@ function resolveViewData(
 ) {
   const connected = Boolean(status?.credentialSaved);
   const subtitle = formatCardSubtitle(status, labels);
-  const models = findAntigravityModels(catalog.providers, id);
+  const models = findAntigravityModels(catalog.providers, status, id);
   const activeModelId = catalog.current.provider === "antigravity" ? catalog.current.model : undefined;
   return { connected, subtitle, models, activeModelId };
 }
@@ -154,6 +171,7 @@ export function AntigravityPlugin() {
   const openModal = () => {
     if (state.status) state.setTab(state.status.credentialSaved ? "models" : "auth");
     setOpen(true);
+    notifyModelChanged();
   };
 
   return (

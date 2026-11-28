@@ -7,19 +7,49 @@ import { historyVersion, subscribeHistory } from "@/lib/chat/history-events";
 
 export { refreshHistory } from "@/lib/chat/history-events";
 
+/** Per-driver cache so remounting the sidebar/tabs renders immediately without flashing the skeleton. */
+const driverCache = new WeakMap<ChatDriver, readonly ConversationSummary[]>();
+
 /**
- * The user's conversations from the host. Loads when `enabled`, after a run settles and after
- * refreshHistory(). A failed load keeps the previous list.
+ * The user's conversations from the host. Loads when `enabled`, immediately on first mount (even while
+ * a run is active) and refreshes after a run settles or refreshHistory(). Retries if the initial load fails,
+ * and preserves the last known list across background refresh failures or tab switches.
  */
 export function useConversations(driver: ChatDriver, conversationId: string | null, status: RunStatus, enabled = true) {
-  const [list, setList] = useState<readonly ConversationSummary[] | null>(null);
+  const cached = driverCache.get(driver) ?? null;
+  const [list, setList] = useState<readonly ConversationSummary[] | null>(cached);
   const settled = !BUSY_STATUSES.includes(status);
   const revision = useSyncExternalStore(subscribeHistory, historyVersion, () => 0);
   useEffect(() => {
-    if (!enabled || !settled) return;
+    const currentCached = driverCache.get(driver);
+    if (currentCached && list === null) setList(currentCached);
+  }, [driver, list]);
+  useEffect(() => {
+    if (!enabled) return;
+    // Allow initial load even if a run is currently active; only defer background refreshes until settled.
+    if (!settled && driverCache.has(driver)) return;
     let active = true;
-    driver.listConversations().then((items) => { if (active) setList(items); }, () => undefined);
-    return () => { active = false; };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    const load = () => {
+      driver.listConversations().then(
+        (items) => {
+          if (!active) return;
+          driverCache.set(driver, items);
+          setList(items);
+        },
+        () => {
+          if (!active || driverCache.has(driver)) return;
+          const delayMs = Math.min(8_000, 1_500 * Math.pow(2, attempt++));
+          timer = setTimeout(load, delayMs);
+        },
+      );
+    };
+    load();
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
   }, [driver, conversationId, settled, enabled, revision]);
   // A continued chat's first prompt is the handoff brief: never show that as its title.
   return useMemo(() => list?.map((item) => {

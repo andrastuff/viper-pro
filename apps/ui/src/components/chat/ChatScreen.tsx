@@ -31,6 +31,7 @@ import { ProjectPage } from "./ProjectPage";
 import { ProjectsHome } from "./ProjectsHome";
 import { moveConversation, PROJECTS_HOME, setOpenProject, setPendingProject, takePendingProject, useOpenProjectId, useProjects } from "@/lib/projects";
 import { EmptyHero } from "./EmptyHero";
+import { CodeReviewDrawer } from "./CodeReviewDrawer";
 
 export interface ChatScreenProps {
   /** `page` = full page (/chat), `embed` = narrow panel inside another app (/embed). */
@@ -94,6 +95,7 @@ function OpenFromUrl() {
     if (id && driver.getState().conversationId !== id) {
       void driver.open(id);
     } else if (!id && typeof window !== "undefined") {
+      setOpenProject(null);
       try {
         const lastId = localStorage.getItem("viper:last_conversation_id");
         if (lastId && driver.getState().conversationId !== lastId) {
@@ -183,6 +185,19 @@ function PageLayout() {
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [terminalOpen, setTerminalOpen] = React.useState(false);
   const [terminalMaximized, setTerminalMaximized] = React.useState(false);
+
+  useEffect(() => {
+    const handleOpenReview = (e: Event) => {
+      const custom = e as CustomEvent<{ path: string }>;
+      if (custom.detail?.path) {
+        setArtifactsOpen(true);
+      }
+    };
+    window.addEventListener("viper:open-diff-review", handleOpenReview);
+    return () => {
+      window.removeEventListener("viper:open-diff-review", handleOpenReview);
+    };
+  }, []);
   const openSearch = React.useCallback(() => setSearchOpen(true), []);
   const isMobile = () => !isDesktop();
 

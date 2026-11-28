@@ -7,7 +7,7 @@ export interface SlashCommand {
   readonly description: string;
   readonly descriptionEn?: string;
   readonly category: "system" | "session" | "config";
-  readonly iconName: "activity" | "plus" | "trash" | "sparkles" | "puzzle" | "bot" | "zap" | "shield" | "help" | "gitfork" | "users" | "code" | "terminal" | "check";
+  readonly iconName: "activity" | "plus" | "trash" | "sparkles" | "puzzle" | "bot" | "zap" | "shield" | "help" | "gitfork" | "users" | "code" | "terminal" | "check" | "listtodo";
   readonly standaloneOnly?: boolean;
 }
 
@@ -90,6 +90,18 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     descriptionEn: "Delegate task to a permanent agent",
     category: "config",
     iconName: "bot",
+    standaloneOnly: true,
+  },
+  {
+    id: "plan",
+    name: "/plan",
+    aliases: ["/planner", "/todo", "/roadmap"],
+    label: "Dev Planner & Task",
+    labelEn: "Dev Planner & Tasks",
+    description: "Buka rencana pengembangan repo aktif untuk review & eksekusi langsung",
+    descriptionEn: "Open dev planner of active repo to review & execute tasks directly",
+    category: "config",
+    iconName: "listtodo",
     standaloneOnly: true,
   },
   {

@@ -114,6 +114,25 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   removeQueued(id: string): void { this.set({ queued: this.queue.remove(id) }); }
 
+  async sendQueuedNow(id?: string): Promise<void> {
+    const queued = this.getState().queued ?? [];
+    if (queued.length === 0) return;
+    let textToSend: string | null = null;
+    if (id) {
+      const target = queued.find((q) => q.id === id);
+      if (target) {
+        textToSend = target.text;
+        this.set({ queued: this.queue.remove(id) });
+      }
+    } else {
+      textToSend = this.queue.take();
+      this.set({ queued: [] });
+    }
+    if (textToSend) {
+      await this.send(textToSend, this.lastOptions);
+    }
+  }
+
   async decideApproval(decision: ApprovalDecision): Promise<void> {
     const taken = this.getState().status === "waiting_for_approval" ? this.approvals.take() : null;
     if (taken === null) return;

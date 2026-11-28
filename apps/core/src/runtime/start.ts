@@ -33,6 +33,7 @@ import { artifactSigner } from "../artifacts/links.js";
 import { registerArtifactRoute } from "../artifacts/route.js";
 import { SkillLoader } from "../skills/loader.js";
 import { registerSkillsRoutes } from "../skills/route.js";
+import { synthesizeSkillsFromDb } from "../learning/synthesizer.js";
 import { status as fetchTelegramStatus } from "../channels/telegram/routes.js";
 import { claudeAuthSource, initClaudeIntegration } from "../integrations/claude/routes.js";
 import { userModelSelection } from "../models/user-selection.js";
@@ -91,7 +92,8 @@ function registerProRoutes(deps: RouteDeps) {
   if (deps.mcpHub) registerMcpRoutes(deps.app, deps.mcpHub);
   if (deps.projectMemoryStore) registerProjectMemoryRoutes(deps.app, { store: deps.projectMemoryStore, authenticate: deps.authenticate });
   registerAntigravityRoutes(deps.app, { accounts: deps.antigravity.accounts, tokens: deps.antigravity.service.tokens,
-    appId: deps.antigravity.appId, verify: deps.antigravity.service.verify, resolveClient: deps.antigravity.service.resolveClient });
+    appId: deps.antigravity.appId, verify: deps.antigravity.service.verify, resolveClient: deps.antigravity.service.resolveClient,
+    client: deps.antigravity.service.client });
   registerChatGptRoutes(deps.app, deps.chatgpt);
   registerCodeGraphRoutes(deps.app, { authenticate: deps.authenticate, resolveRoot: scope => deps.rootFor(scope, "") });
   if (deps.followups) registerFollowupRoutes(deps.app, { store: deps.followups, authenticate: deps.authenticate });
@@ -205,11 +207,22 @@ function workspaceRouteOptions(pool: Awaited<ReturnType<typeof openProDatabase>>
   };
 }
 
-function startBackground(followups: FollowupStore, dreaming: ReturnType<typeof createProDreaming>,
-  channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"]) {
+function startBackground(
+  followups: FollowupStore,
+  dreaming: ReturnType<typeof createProDreaming>,
+  channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"],
+  synthesizer?: { readonly pool: Awaited<ReturnType<typeof openProDatabase>>; readonly skillsDir: string },
+) {
   followups.start();
   dreaming.start();
   void channels.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));
+  if (synthesizer) {
+    const db = { query: (sql: string, values?: readonly unknown[]) => synthesizer.pool.query(sql, values ? [...values] : undefined),
+      ...("dialect" in synthesizer.pool ? { dialect: synthesizer.pool.dialect } : {}) };
+    const runSynth = () => void synthesizeSkillsFromDb(db, synthesizer.skillsDir).catch(() => undefined);
+    setTimeout(runSynth, 15_000).unref();
+    setInterval(runSynth, 10 * 60_000).unref();
+  }
 }
 
 export async function startPro(config: AppConfig, dependencies: ProDependencies = {}) {
@@ -267,7 +280,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
         activeModel: () => { const c = modelManager.getCatalog().current; return { provider: c.provider, model: c.model }; }, hub,
         getTelegramStatus: scope => telegramLiveStatus(accounts, accountRuntime.telegram, scope), getProactiveContext }), ...models } });
     channels = accountRuntime.telegram;
-    startBackground(followups, dreaming, channels);
+    startBackground(followups, dreaming, channels, { pool, skillsDir: config.skillsDir });
     void lock.lost.then(() => { process.exitCode = 1; return close(); }).catch(() => undefined);
     return { address: host.address, done: host.done, close };
   } catch (error) { await close().catch(() => undefined); throw error; }

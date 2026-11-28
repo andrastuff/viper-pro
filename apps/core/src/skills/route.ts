@@ -45,6 +45,7 @@ function handleGetSkills(loader: SkillLoader) {
     const skills = loader.list().map((s) => ({
       ...s,
       isBuiltin: BUILTIN_SKILLS.has(s.name),
+      isDraft: s.name.startsWith("auto-") || (s.tags?.includes("draft") ?? false),
     }));
     return reply.code(200).send({ ok: true, skills });
   };

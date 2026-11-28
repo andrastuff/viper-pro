@@ -1,0 +1,165 @@
+import { NextResponse } from "next/server";
+import fs from "node:fs";
+import path from "node:path";
+import { parseMarkdownChecklist, formatPlanToMarkdown } from "@/lib/chat/plan";
+
+function findWorkspaceRoot(): string {
+  let cur = process.cwd();
+  for (let i = 0; i < 6; i++) {
+    if (fs.existsSync(path.join(cur, "pnpm-workspace.yaml")) || fs.existsSync(path.join(cur, ".git"))) {
+      return cur;
+    }
+    const up = path.dirname(cur);
+    if (up === cur) break;
+    cur = up;
+  }
+  return process.cwd();
+}
+
+export interface PlanTaskItem {
+  id: string;
+  project: string;
+  task: string;
+  goal: string;
+  status: "planned" | "working" | "blocked" | "done";
+  completed: string[];
+  next: string[];
+  blockers: string[];
+  updatedAt?: string;
+}
+
+export async function GET(request: Request) {
+  try {
+    const root = findWorkspaceRoot();
+    const url = new URL(request.url);
+    const filterProject = url.searchParams.get("project");
+    const activeRepo = url.searchParams.get("repo");
+    const projectsDir = path.join(root, "projects");
+
+    // Determine current target project
+    let targetProject = filterProject;
+    if (!targetProject && activeRepo) {
+      targetProject = path.basename(activeRepo);
+    }
+    if (!targetProject) {
+      try {
+        const pkgPath = path.join(root, "package.json");
+        if (fs.existsSync(pkgPath)) {
+          const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
+          if (pkg.name) {
+            targetProject = String(pkg.name).replace(/^@[^/]+\//, "");
+          }
+        }
+      } catch {}
+    }
+
+    const plans: PlanTaskItem[] = [];
+
+    if (fs.existsSync(projectsDir)) {
+      const projectDirs = fs.readdirSync(projectsDir, { withFileTypes: true });
+      for (const pDir of projectDirs) {
+        if (!pDir.isDirectory() || pDir.name.startsWith(".")) continue;
+        if (targetProject && pDir.name !== targetProject) continue;
+
+        const tasksDir = path.join(projectsDir, pDir.name, "tasks");
+        if (!fs.existsSync(tasksDir)) continue;
+
+        const taskDirs = fs.readdirSync(tasksDir, { withFileTypes: true });
+        for (const tDir of taskDirs) {
+          if (!tDir.isDirectory() || tDir.name.startsWith(".")) continue;
+          const progressMd = path.join(tasksDir, tDir.name, "PROGRESS.md");
+          if (!fs.existsSync(progressMd)) continue;
+
+          try {
+            const content = fs.readFileSync(progressMd, "utf8");
+            const stat = fs.statSync(progressMd);
+            const jsonMatch = content.match(/\{[\s\S]*\}/);
+            let parsedJson: any = null;
+            if (jsonMatch) {
+              try {
+                parsedJson = JSON.parse(jsonMatch[0]);
+              } catch {
+                // ignore
+              }
+            }
+
+            if (parsedJson && parsedJson.goal) {
+              plans.push({
+                id: `${pDir.name}/${tDir.name}`,
+                project: pDir.name,
+                task: tDir.name,
+                goal: String(parsedJson.goal || tDir.name),
+                status: parsedJson.status || "planned",
+                completed: Array.isArray(parsedJson.completed) ? parsedJson.completed : [],
+                next: Array.isArray(parsedJson.next) ? parsedJson.next : [],
+                blockers: Array.isArray(parsedJson.blockers) ? parsedJson.blockers : [],
+                updatedAt: stat.mtime.toISOString(),
+              });
+            } else {
+              const parsedMd = parseMarkdownChecklist(content);
+              plans.push({
+                id: `${pDir.name}/${tDir.name}`,
+                project: pDir.name,
+                task: tDir.name,
+                goal: parsedMd.title || tDir.name,
+                status: "planned",
+                completed: parsedMd.completed,
+                next: parsedMd.next,
+                blockers: [],
+                updatedAt: stat.mtime.toISOString(),
+              });
+            }
+          } catch {
+            // ignore bad task file
+          }
+        }
+      }
+    }
+
+    return NextResponse.json({ ok: true, plans });
+  } catch (err: any) {
+    return NextResponse.json({ ok: false, error: err.message }, { status: 500 });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const root = findWorkspaceRoot();
+    const body = await request.json();
+    const { project, task, goal, status, completed, next, blockers } = body;
+
+    if (!project || !task) {
+      return NextResponse.json({ ok: false, error: "Project and task slug are required" }, { status: 400 });
+    }
+
+    const taskDir = path.join(root, "projects", String(project), "tasks", String(task));
+    fs.mkdirSync(taskDir, { recursive: true });
+
+    const progressMd = path.join(taskDir, "PROGRESS.md");
+    const payload = {
+      goal: goal || task,
+      status: status || "planned",
+      completed: Array.isArray(completed) ? completed : [],
+      next: Array.isArray(next) ? next : [],
+      blockers: Array.isArray(blockers) ? blockers : [],
+      evidence: [],
+    };
+
+    const mdContent = `# Project progress: ${project} / ${task}\n\n` +
+      `Built-in Dev Planner sync.\n\n` +
+      JSON.stringify(payload, null, 2) + "\n\n" +
+      formatPlanToMarkdown({
+        goal: payload.goal,
+        status: payload.status,
+        completed: payload.completed,
+        next: payload.next,
+        blockers: payload.blockers,
+      });
+
+    fs.writeFileSync(progressMd, mdContent, "utf8");
+
+    return NextResponse.json({ ok: true, updated: payload });
+  } catch (err: any) {
+    return NextResponse.json({ ok: false, error: err.message }, { status: 500 });
+  }
+}

@@ -5,6 +5,7 @@ import {
   FolderClosed,
   FolderKanban,
   GitBranch,
+  ListTodo,
   MessageSquare,
   Plug,
   Plus,
@@ -22,10 +23,11 @@ import { GitChanges } from "./GitChanges";
 import { HistoryList } from "./HistoryList";
 import { ProfileMenu } from "./ProfileMenu";
 import { SidebarExplorerPanel } from "./SidebarExplorerPanel";
+import { SidebarPlannerPanel } from "./SidebarPlannerPanel";
 import { SidebarSkillsPanel } from "./SidebarSkillsPanel";
 import { useConversations } from "./use-conversations";
 
-export type SidebarView = "chats" | "search" | "git" | "explorer" | "skills" | "plugins";
+export type SidebarView = "chats" | "planner" | "search" | "git" | "explorer" | "skills" | "plugins";
 
 export interface SidebarProps {
   readonly open: boolean;
@@ -130,7 +132,21 @@ export function Sidebar({
   const gitCount = useGitChangeCount();
   const { width, dragging, startResize, resetWidth } = useResizableSidebarWidth();
 
+  React.useEffect(() => {
+    const onOpenPlan = () => {
+      setActiveView("planner");
+      if (!open) onOpen?.();
+    };
+    window.addEventListener("viper:open-plan", onOpenPlan);
+    return () => {
+      window.removeEventListener("viper:open-plan", onOpenPlan);
+    };
+  }, [open, onOpen]);
+
   const selectView = (view: SidebarView) => {
+    if (view === "chats") {
+      setOpenProject(null);
+    }
     if (open && activeView === view) {
       onClose();
       return;
@@ -192,6 +208,8 @@ export function Sidebar({
                   <GitChanges />
                 </div>
               </>
+            ) : activeView === "planner" ? (
+              <SidebarPlannerPanel enabled={open && activeView === "planner"} />
             ) : activeView === "search" ? (
               <SidebarSearchPanel
                 enabled={open && activeView === "search"}
@@ -219,9 +237,14 @@ export function Sidebar({
                   <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     {t.history.title}
                   </span>
-                  <IconButton label={t.nav.newChat} onClick={onNewChat}>
-                    <Plus />
-                  </IconButton>
+                  <div className="flex items-center gap-0.5">
+                    <IconButton label={t.nav.search} onClick={() => selectView("search")}>
+                      <Search />
+                    </IconButton>
+                    <IconButton label={t.nav.newChat} onClick={onNewChat}>
+                      <Plus />
+                    </IconButton>
+                  </div>
                 </div>
                 <div className="min-h-0 flex-1 flex flex-col px-2 pb-2 pt-2">
                   <HistoryList onSelect={onSelect} onActiveDeleted={onNewChat} enabled={open && activeView === "chats"} />
@@ -282,11 +305,11 @@ function ActivityBar({
         <FolderKanban />
       </ActivityButton>
       <ActivityButton
-        label={t.nav.search}
-        active={open && activeView === "search"}
-        onClick={() => onSelectView("search")}
+        label={isEn ? "Dev Planner" : "Rencana Dev"}
+        active={open && activeView === "planner"}
+        onClick={() => onSelectView("planner")}
       >
-        <Search />
+        <ListTodo />
       </ActivityButton>
       <ActivityButton
         label={isEn ? "Source Control" : "Kontrol Sumber"}

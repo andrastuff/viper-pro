@@ -8,6 +8,7 @@ export type AntigravityStatus = {
   readonly attempt?: "idle" | "waiting" | "connected" | "failed";
   readonly url?: string;
   readonly models?: readonly string[];
+  readonly modelQuotas?: Readonly<Record<string, { readonly remainingPercent?: number; readonly resetAt?: number }>>;
 };
 
 async function call(method: string, path = ""): Promise<Result<AntigravityStatus>> {

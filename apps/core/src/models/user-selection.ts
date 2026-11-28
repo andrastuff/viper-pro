@@ -8,8 +8,7 @@ import type { AntigravityTokenStore } from "./antigravity/token-store.js";
 import type { AntigravityClient } from "./antigravity/client.js";
 import { curateAntigravityModels } from "./antigravity/catalog.js";
 import type { ChatGptService } from "./chatgpt/service.js";
-import type { QuotaStatus } from "./rate-limit-tracker.js";
-import { sharedRateLimitTracker } from "./rate-limit-tracker.js";
+import { sharedRateLimitTracker, type ModelRateLimitTracker, type QuotaStatus } from "./rate-limit-tracker.js";
 import { resolveModelContextBudget, resolveModelContextWindow } from "./context-window.js";
 
 type AntigravityClientWithQuota = Pick<AntigravityClient, "models"> & Partial<Pick<AntigravityClient, "modelsWithQuota">>;
@@ -87,17 +86,22 @@ function providerQuotaFrom(models: readonly ModelInfo[]): QuotaStatus | undefine
   return { remainingPercent: minPct, ...(resetAt !== undefined ? { resetAt } : {}) };
 }
 
-function attachRateLimits(provider: ReturnType<DynamicModelManager["getCatalog"]>["providers"][number]) {
+function attachRateLimits(provider: ReturnType<DynamicModelManager["getCatalog"]>["providers"][number], tracker: ModelRateLimitTracker = sharedRateLimitTracker) {
   const models = provider.models.map(model => {
-    const rateLimit = sharedRateLimitTracker.getModelLimit(provider.id, model.id);
+    const rateLimit = tracker.getModelLimit(provider.id, model.id);
     return rateLimit ? { ...model, rateLimit } : model;
   });
-  const providerLimit = sharedRateLimitTracker.getProviderLimit(provider.id);
+  const providerLimit = tracker.getProviderLimit(provider.id);
   const quota = providerQuotaFrom(models);
   return { ...provider, ...(providerLimit ? { rateLimit: providerLimit } : {}), ...(quota ? { quota } : {}), models };
 }
 
-function mergeCatalogProvider(provider: ReturnType<DynamicModelManager["getCatalog"]>["providers"][number], saved: SavedModel[], scopedModels: readonly ModelInfo[]) {
+function mergeCatalogProvider(
+  provider: ReturnType<DynamicModelManager["getCatalog"]>["providers"][number],
+  saved: SavedModel[],
+  scopedModels: readonly ModelInfo[],
+  tracker: ModelRateLimitTracker = sharedRateLimitTracker,
+) {
   const allowedIds = scopedModels.map(m => m.id);
   const source = isScopedProvider(provider.id) ? scopedModels : provider.models;
   const models = new Map<string, ModelInfo>(source.map(model => [model.id, model]));
@@ -113,15 +117,19 @@ function mergeCatalogProvider(provider: ReturnType<DynamicModelManager["getCatal
   }));
   if (isScopedProvider(provider.id) && scopedModels.length) {
     const { disabledReason: _reason, ...connected } = provider;
-    return attachRateLimits({ ...connected, enabled: true, models: enriched });
+    return attachRateLimits({ ...connected, enabled: true, models: enriched }, tracker);
   }
-  return attachRateLimits({ ...provider, models: enriched });
+  return attachRateLimits({ ...provider, models: enriched }, tracker);
 }
 
 function isScopedProvider(provider: string) { return provider === "antigravity" || provider === "chatgpt"; }
 function excludedModel(provider: string, model: string, available: string[]) { return isScopedProvider(provider) && !available.includes(model); }
 
-async function antigravityModels(scope: TrustedScope, service?: AntigravitySelection): Promise<readonly ModelInfo[]> {
+async function antigravityModels(
+  scope: TrustedScope,
+  service?: AntigravitySelection,
+  tracker: ModelRateLimitTracker = sharedRateLimitTracker,
+): Promise<readonly ModelInfo[]> {
   if (!service || !await service.tokens.load(scope)) return [];
   const res = service.client.modelsWithQuota
     ? await service.client.modelsWithQuota(scope).catch(() => ({ ids: [] as readonly string[], quotas: new Map() }))
@@ -132,9 +140,9 @@ async function antigravityModels(scope: TrustedScope, service?: AntigravitySelec
     if (!q || q.remainingFraction === undefined) return model;
     const remainingPercent = Math.round(q.remainingFraction * 100);
     if (q.remainingFraction <= 0.02 && q.resetAt && q.resetAt > now) {
-      sharedRateLimitTracker.recordExhaustedQuota({ provider: "antigravity", model: model.id, resetAt: q.resetAt, remainingPercent });
+      tracker.recordExhaustedQuota({ provider: "antigravity", model: model.id, resetAt: q.resetAt, remainingPercent });
     } else if (q.remainingFraction > 0.05) {
-      sharedRateLimitTracker.clear("antigravity", model.id);
+      tracker.clear("antigravity", model.id);
     }
     return { ...model, quota: { remainingPercent, ...(q.resetAt !== undefined ? { resetAt: q.resetAt } : {}) } };
   });
@@ -201,7 +209,13 @@ function chooseModel(provider: string, previous: { provider: string; model: stri
   return resolveModelChoice(input.model, previous.model, provider === previous.provider, toRemove, provider, manager);
 }
 
-export function userModelSelection(store: AuthStore, manager: DynamicModelManager, antigravity?: AntigravitySelection, chatgpt?: ChatGptService) {
+export function userModelSelection(
+  store: AuthStore,
+  manager: DynamicModelManager,
+  antigravity?: AntigravitySelection,
+  chatgpt?: ChatGptService,
+  tracker: ModelRateLimitTracker = sharedRateLimitTracker,
+) {
   async function current(scope: TrustedScope) {
     const defaults = manager.getCatalog().current;
     const raw = await store.setting(key(scope));
@@ -221,7 +235,7 @@ export function userModelSelection(store: AuthStore, manager: DynamicModelManage
       const base = manager.getCatalog();
       const savedSelection = await current(scope);
       const saved = (await store.settingsWithPrefix(modelPrefix(scope))).map(modelIdentity);
-      const agyModels = await antigravityModels(scope, antigravity);
+      const agyModels = await antigravityModels(scope, antigravity, tracker);
       const chatgptCatalog = await chatGptModels(scope, chatgpt);
       const selected = savedSelection.provider === "antigravity" && agyModels.length > 0 && !agyModels.some(m => m.id === savedSelection.model)
         ? { ...savedSelection, model: agyModels[0]!.id }
@@ -232,7 +246,7 @@ export function userModelSelection(store: AuthStore, manager: DynamicModelManage
         targetWindow: resolveModelContextBudget(selected.provider, selected.model).windowTokens,
       };
       return { ...base, current: currentWithWindow, providers: base.providers.map(provider => mergeCatalogProvider(provider, [...saved, selected],
-        provider.id === "chatgpt" ? chatgptCatalog : agyModels)) };
+        provider.id === "chatgpt" ? chatgptCatalog : agyModels, tracker)) };
     },
     async select(scope: TrustedScope, input: SelectionInput) {
       return selectForUser(store, manager, scope, input, await current(scope), antigravity, chatgpt);

@@ -108,10 +108,8 @@ export function ArtifactHeader(props: ArtifactHeaderProps) {
   const options = [
     ...(activeDoc ? [{ id: "preview" as const, label: isEn ? "Preview" : "Pratinjau" }] : []),
     { id: "editor" as const, label: "Editor" },
-    { id: "diagnostics" as const, label: isEn ? "Diagnostics" : "Diagnostik" },
     { id: "graph" as const, label: hasCodeGraph
       ? <>Graph <span aria-hidden className="inline-block size-1.5 rounded-full bg-[var(--brand-viper)]" /></> : "Graph" },
-    { id: "git" as const, label: "Git" },
     { id: "artifacts" as const, label: <>{t.artifacts.heading} <span className="tabular-nums text-muted-foreground">{count}</span></> },
   ];
   const showDoc = mode === "preview" && activeDoc;

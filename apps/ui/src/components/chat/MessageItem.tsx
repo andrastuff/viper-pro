@@ -221,12 +221,41 @@ function UserMessage({ message }: { readonly message: ChatMessage }) {
   );
 }
 
+const FALLBACK_MARKER_RE = /^<!--viper:fallback:([^>]+)-->\n?/;
+
+function parseFallbackMarker(text: string): { readonly fallbackModel: string | null; readonly cleanText: string } {
+  const match = FALLBACK_MARKER_RE.exec(text);
+  if (!match) return { fallbackModel: null, cleanText: text };
+  const raw = match[1] ?? "";
+  const colonIdx = raw.indexOf(":");
+  const model = colonIdx >= 0 ? raw.slice(colonIdx + 1) : raw;
+  return { fallbackModel: model || null, cleanText: text.slice(match[0].length) };
+}
+
+function FallbackBadge({ model }: { readonly model: string }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
+  return (
+    <span
+      title={isEn
+        ? `Primary model reached its rate limit; answered using fallback model ${model}`
+        : `Model utama mencapai batas kuota; dijawab menggunakan model cadangan ${model}`}
+      className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300"
+    >
+      <span>↩</span>
+      <span>{isEn ? "Fallback:" : "Cadangan:"} {model}</span>
+    </span>
+  );
+}
+
 function MessageContent({ message, compact, isLimit }: { readonly message: ChatMessage; readonly compact: boolean; readonly isLimit: boolean }) {
   if (isLimit) return <QuotaLimitAlert message={message} compact={compact} />;
   if (!message.text) return null;
+  const { fallbackModel, cleanText } = parseFallbackMarker(message.text);
   return (
     <div className={cn("break-words text-foreground", compact ? "text-sm leading-6" : "text-[15px] leading-7")}>
-      <MarkdownRenderer content={message.text} />
+      {fallbackModel ? <div className="mb-1.5"><FallbackBadge model={fallbackModel} /></div> : null}
+      <MarkdownRenderer content={cleanText} />
       {message.streaming ? <span aria-hidden className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-foreground/60" /> : null}
     </div>
   );

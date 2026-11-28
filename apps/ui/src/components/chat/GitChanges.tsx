@@ -62,7 +62,22 @@ function useGitChanges(repo: string) {
 export function GitChanges() {
   const { locale } = useI18n();
   const isEn = locale === "en";
-  const [repo, setRepo] = React.useState("");
+  const [repo, setRepoState] = React.useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        return localStorage.getItem("viper:active-repo") || "";
+      } catch {}
+    }
+    return "";
+  });
+
+  const setRepo = React.useCallback((next: string) => {
+    setRepoState(next);
+    try {
+      localStorage.setItem("viper:active-repo", next);
+      window.dispatchEvent(new CustomEvent("viper:repo-changed", { detail: { repo: next } }));
+    } catch {}
+  }, []);
   const { git, error, refresh } = useGitChanges(repo);
   const [open, setOpen] = React.useState(true);
   const [message, setMessage] = React.useState("");
@@ -74,21 +89,11 @@ export function GitChanges() {
   const [diffLoading, setDiffLoading] = React.useState(false);
   const changes = git?.changes ?? [];
 
-  const openDiff = async (file: string) => {
-    if (selectedFile === file) { setSelectedFile(null); setDiffText(null); return; }
+  const openDiff = (file: string) => {
     setSelectedFile(file);
-    setDiffLoading(true);
-    setDiffText(null);
-    try {
-      const res = await fetch(`/api/git?repo=${encodeURIComponent(repo)}&file=${encodeURIComponent(file)}`, { cache: "no-store" });
-      const json = (await res.json()) as { diff?: string; error?: string };
-      if (!res.ok) throw new Error(json.error ?? "Gagal memuat diff");
-      setDiffText(json.diff?.trim() ? json.diff : "(Tidak ada diff teks)");
-    } catch (err) {
-      setDiffText(err instanceof Error ? err.message : "Gagal memuat diff");
-    } finally {
-      setDiffLoading(false);
-    }
+    window.dispatchEvent(
+      new CustomEvent("viper:open-diff-review", { detail: { path: file } }),
+    );
   };
 
   const runFileAction = async (action: "stage" | "unstage" | "discard", file: string) => {

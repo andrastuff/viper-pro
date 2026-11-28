@@ -1,6 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { pitfallCandidates, skillCandidates, type LedgerRow } from "./candidates.js";
+import { readRecentLedger } from "./ledger.js";
+import type { QueryableDb } from "../runtime/provisioning.js";
 
 export interface SynthesizedSkill {
   readonly slug: string;
@@ -85,4 +87,18 @@ export async function synthesizeSkillDrafts(
   }
 
   return results;
+}
+
+/**
+ * Periodic / post-task closed-loop synthesizer backed by the engine's tool_calls ledger.
+ * Safe to call repeatedly: existing SKILL.md files are never overwritten.
+ */
+export async function synthesizeSkillsFromDb(
+  db: QueryableDb,
+  skillsDir: string,
+  days = 14,
+): Promise<readonly SynthesizedSkill[]> {
+  const rows = await readRecentLedger(db, days);
+  if (rows.length < 4) return [];
+  return synthesizeSkillDrafts(rows, skillsDir);
 }

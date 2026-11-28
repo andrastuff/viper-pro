@@ -33,7 +33,7 @@ test("FallbackModelGateway falls back on HTTP 429 rate_limited and records coold
     capabilities: caps,
     generate: async (req) => {
       seenModel = req.model;
-      return { ok: true, output: { text: "ok-from-flash", toolCalls: [] }, finishReason: "stop", usage: emptyUsage };
+      return { ok: true, decision: { kind: "final", content: [{ type: "text", text: "ok-from-flash" }] }, usage: emptyUsage };
     },
   };
 
@@ -46,6 +46,7 @@ test("FallbackModelGateway falls back on HTTP 429 rate_limited and records coold
     const res = await gw.generate({ model: "gemini-4-hydrogen-sonar", messages: [], tools: [] });
     assert.equal(res.ok, true);
     assert.equal(seenModel, "gemini-3.8-flash-tiered");
+    assert.match(res.decision.content[0]?.text ?? "", /^<!--viper:fallback:antigravity:gemini-3\.8-flash-tiered-->\nok-from-flash$/);
     assert.equal(sharedRateLimitTracker.getModelLimit("antigravity", "gemini-4-hydrogen-sonar")?.limited, true);
     assert.equal(sharedRateLimitTracker.getModelLimit("antigravity", "gemini-3.8-flash-tiered"), undefined);
   } finally {
@@ -183,4 +184,63 @@ test("startToolRpcServer authenticates and dispatches programmatic tool calls", 
   } finally {
     await rpc.close();
   }
+});
+
+test("verifyWebhookSignature validates HMAC-SHA256 headers in constant time", async () => {
+  const crypto = await import("node:crypto");
+  const { verifyWebhookSignature } = await import("../src/jobs/webhook.ts");
+  const secret = "whsec_test_secret_123";
+  const body = JSON.stringify({ event: "push", ref: "refs/heads/main" });
+  const digest = crypto.createHmac("sha256", secret).update(body).digest("hex");
+
+  assert.equal(verifyWebhookSignature(body, `sha256=${digest}`, secret), true);
+  assert.equal(verifyWebhookSignature(body, digest, secret), true);
+  assert.equal(verifyWebhookSignature(body, "sha256=" + "0".repeat(64), secret), false);
+  assert.equal(verifyWebhookSignature(body, undefined, secret), false);
+});
+
+test("SlackChannelAdapter and DiscordChannelAdapter report health and send messages", async () => {
+  const { SlackChannelAdapter } = await import("../src/channels/slack-adapter.ts");
+  const { DiscordChannelAdapter } = await import("../src/channels/discord-adapter.ts");
+
+  const slack = new SlackChannelAdapter({
+    botToken: "xoxb-test",
+    fetcher: async (url) => new Response(JSON.stringify(
+      String(url).endsWith("/auth.test") ? { ok: true, team: "ViperTeam" } : { ok: true, ts: "1700.1" },
+    )),
+  });
+  const sHealth = await slack.status();
+  assert.equal(sHealth.connected, true);
+  assert.equal(sHealth.detail, "ViperTeam");
+  const sSend = await slack.sendMessage({ chatId: "C123" }, { text: "hi slack" });
+  assert.equal(sSend.ok, true);
+  assert.equal(sSend.id, "1700.1");
+
+  const discord = new DiscordChannelAdapter({
+    botToken: "disc-test",
+    fetcher: async (url) => new Response(JSON.stringify(
+      String(url).endsWith("/users/@me") ? { id: "u1", username: "ViperBot" } : { id: "m1" },
+    )),
+  });
+  const dHealth = await discord.status();
+  assert.equal(dHealth.connected, true);
+  assert.equal(dHealth.detail, "ViperBot");
+  const dSend = await discord.sendMessage({ chatId: "999" }, { text: "hi discord" });
+  assert.equal(dSend.ok, true);
+  assert.equal(dSend.id, "m1");
+});
+
+test("toShareGpt and toShareGptJsonl export trajectories in ShareGPT JSONL format", async () => {
+  const { toShareGpt, toShareGptJsonl } = await import("../src/conversations/sharegpt.ts");
+  const entry = toShareGpt("conv-1", [
+    { role: "user", content: "Check disk usage" },
+    { role: "assistant", content: [{ type: "tool_use", name: "os_shell_exec", input: { command: "df -h" } }, { type: "text", text: "Disk is 42% used." }] },
+  ], "Disk check");
+  assert.equal(entry.conversations.length, 2);
+  assert.equal(entry.conversations[0]?.from, "human");
+  assert.equal(entry.conversations[1]?.from, "gpt");
+  assert.match(entry.conversations[1]?.value ?? "", /\[tool_use:os_shell_exec\]/);
+  const jsonl = toShareGptJsonl([entry]);
+  assert.equal(jsonl.trim().split("\n").length, 1);
+  assert.equal(JSON.parse(jsonl).id, "conv-1");
 });

@@ -107,6 +107,13 @@ export function ArtifactPanel({ open, onClose }: { readonly open: boolean; reado
   const [editorPath, setEditorPath] = React.useState("apps/core/src/main.ts");
 
   React.useEffect(() => {
+    const handleOpenDiffReview = (e: Event) => {
+      const custom = e as CustomEvent<{ path: string }>;
+      if (custom.detail?.path) {
+        setEditorPath(custom.detail.path);
+        setMode("editor");
+      }
+    };
     const handleOpenEditor = (e: Event) => {
       const custom = e as CustomEvent<{ path?: string; line?: number }>;
       if (custom.detail?.path) {
@@ -116,10 +123,12 @@ export function ArtifactPanel({ open, onClose }: { readonly open: boolean; reado
     };
     const handleOpenDiagnostics = () => setMode("diagnostics");
 
+    window.addEventListener("viper:open-diff-review", handleOpenDiffReview);
     window.addEventListener("viper:open-editor", handleOpenEditor);
     window.addEventListener("viper:open-diagnostics", handleOpenDiagnostics);
 
     return () => {
+      window.removeEventListener("viper:open-diff-review", handleOpenDiffReview);
       window.removeEventListener("viper:open-editor", handleOpenEditor);
       window.removeEventListener("viper:open-diagnostics", handleOpenDiagnostics);
     };

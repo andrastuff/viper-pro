@@ -107,7 +107,8 @@ test('rate-limit tracker parses reset delays, auto-expires, clears on success, a
   tracker.record({ provider: 'antigravity', model: 'gemini-4-hydrogen-sonar', message: 'Individual quota reached. Resets in 10m.' });
   assert.equal(tracker.getProviderLimit('antigravity')?.exactReset, true);
   assert.equal(tracker.getProviderLimit('antigravity')?.retryAfterSec, 600);
-  assert.equal(tracker.getModelLimit('antigravity', 'gemini-3.8-flash-tiered')?.retryAfterSec, 600);
+  assert.equal(tracker.getModelLimit('antigravity', 'gemini-4-hydrogen-sonar')?.retryAfterSec, 600);
+  assert.equal(tracker.getModelLimit('antigravity', 'gemini-3.8-flash-tiered'), undefined);
 
   now += 600_001;
   assert.equal(tracker.getProviderLimit('antigravity'), undefined, 'expired cooldown disappears');

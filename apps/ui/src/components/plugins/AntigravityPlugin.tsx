@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import {
   AntigravityConnectView,
   AntigravityModelsView,
-  DEFAULT_ANTIGRAVITY_MODELS,
+  defaultAntigravityModels,
 } from "./AntigravityConnectView";
 import { antigravityCopy, type AntigravityCopy } from "./antigravity-labels";
 
@@ -117,20 +117,21 @@ function formatCardSubtitle(status: AntigravityStatus | null, labels: Antigravit
   return status.email ? `${labels.cardActive} · ${status.email}` : labels.cardActive;
 }
 
-function findAntigravityModels(providers: ReturnType<typeof useModelConfig>["catalog"]["providers"]) {
+function findAntigravityModels(providers: ReturnType<typeof useModelConfig>["catalog"]["providers"], id: boolean) {
   const provider = providers.find(p => p.id === "antigravity");
   if (provider && provider.models.length > 0) return provider.models;
-  return DEFAULT_ANTIGRAVITY_MODELS;
+  return defaultAntigravityModels(id);
 }
 
 function resolveViewData(
   catalog: ReturnType<typeof useModelConfig>["catalog"],
   status: AntigravityStatus | null,
   labels: AntigravityCopy,
+  id: boolean,
 ) {
   const connected = Boolean(status?.credentialSaved);
   const subtitle = formatCardSubtitle(status, labels);
-  const models = findAntigravityModels(catalog.providers);
+  const models = findAntigravityModels(catalog.providers, id);
   const activeModelId = catalog.current.provider === "antigravity" ? catalog.current.model : undefined;
   return { connected, subtitle, models, activeModelId };
 }
@@ -142,7 +143,7 @@ export function AntigravityPlugin() {
   const state = useAntigravity(id, open);
   const { catalog, selectModel } = useModelConfig();
   const labels = antigravityCopy(id);
-  const { connected, subtitle, models, activeModelId } = resolveViewData(catalog, state.status, labels);
+  const { connected, subtitle, models, activeModelId } = resolveViewData(catalog, state.status, labels, id);
 
   const activateModel = async (model: string) => {
     state.setError("");
@@ -159,7 +160,7 @@ export function AntigravityPlugin() {
     <>
       <AntigravityCard onOpen={openModal} connected={connected} subtitle={subtitle} labels={labels} />
       <AntigravityDialog open={open} onClose={() => setOpen(false)} state={state} models={models}
-        activeModelId={activeModelId} labels={labels} onActivateModel={(m) => void activateModel(m)} />
+        activeModelId={activeModelId} labels={labels} id={id} onActivateModel={(m) => void activateModel(m)} />
     </>
   );
 }
@@ -187,24 +188,25 @@ function ModalTabs({ tab, setTab, modelCount, labels }: {
   readonly labels: AntigravityCopy;
 }) {
   const cls = (active: boolean) => cn(
-    "border-b-2 px-3 pb-2 transition-colors",
-    active ? "border-[var(--brand-viper)] font-semibold text-[var(--brand-viper)]" : "border-transparent text-muted-foreground hover:text-foreground",
+    "flex-1 rounded-lg px-3 py-1.5 text-center transition-all",
+    active ? "bg-background font-semibold text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
   );
   return (
-    <div className="mb-4 flex border-b border-border/70 text-xs font-medium">
+    <div className="mb-4 flex rounded-xl bg-muted/60 p-1 text-xs font-medium">
       <button type="button" onClick={() => setTab("models")} className={cls(tab === "models")}>{labels.tabModels(modelCount)}</button>
       <button type="button" onClick={() => setTab("auth")} className={cls(tab === "auth")}>{labels.tabAuth}</button>
     </div>
   );
 }
 
-function AntigravityDialog({ open, onClose, state, models, activeModelId, labels, onActivateModel }: {
+function AntigravityDialog({ open, onClose, state, models, activeModelId, labels, id, onActivateModel }: {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly state: ReturnType<typeof useAntigravity>;
-  readonly models: typeof DEFAULT_ANTIGRAVITY_MODELS;
+  readonly models: ReturnType<typeof defaultAntigravityModels>;
   readonly activeModelId?: string;
   readonly labels: AntigravityCopy;
+  readonly id: boolean;
   readonly onActivateModel: (modelId: string) => void;
 }) {
   const { status, tab, setTab, busy, error, connectLocal, disconnect, loginGoogle } = state;
@@ -215,7 +217,7 @@ function AntigravityDialog({ open, onClose, state, models, activeModelId, labels
         <ModalTabs tab={tab} setTab={setTab} modelCount={models.length} labels={labels} />
         {error ? <p role="alert" className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">{error}</p> : null}
         {tab === "models" && status ? (
-          <AntigravityModelsView status={status} models={models} activeModelId={activeModelId} busy={busy} labels={labels}
+          <AntigravityModelsView status={status} models={models} activeModelId={activeModelId} busy={busy} labels={labels} id={id}
             onActivateModel={onActivateModel} onDisconnect={() => void disconnect()} onSwitchToAuth={() => setTab("auth")} />
         ) : (
           <AntigravityConnectView status={status} busy={busy} labels={labels}

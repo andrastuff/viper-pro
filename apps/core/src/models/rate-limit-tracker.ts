@@ -173,10 +173,6 @@ export class ModelRateLimitTracker {
     const entry = this.modelEntries.get(k);
     if (entry && entry.resetAt <= this.now()) this.modelEntries.delete(k);
     if (entry && entry.resetAt > this.now()) return this.toView(entry);
-    if (provider === "antigravity") {
-      const prov = this.getProviderLimit(provider);
-      if (prov?.exactReset) return prov;
-    }
     return undefined;
   }
 }

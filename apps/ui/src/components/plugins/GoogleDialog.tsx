@@ -14,15 +14,20 @@ import { pluginLabels, SERVICE_ICONS } from "./plugin-labels";
 type Phase = { readonly kind: "pick" } | { readonly kind: "waiting"; readonly cancel: () => void } | { readonly kind: "paste"; readonly authUrl: string };
 
 /** Google plugin window: own OAuth client first (once), then choose services and connect (popup consent). */
-export function GoogleDialog({ open, status, onClose, onChange }: {
-  readonly open: boolean; readonly status: GoogleStatus; readonly onClose: () => void; readonly onChange: (status: GoogleStatus) => void;
+export function GoogleDialog({ open, status, onClose, onChange, onDisconnect }: {
+  readonly open: boolean; readonly status: GoogleStatus; readonly onClose: () => void; readonly onChange: (status: GoogleStatus) => void; readonly onDisconnect?: () => void;
 }) {
   const { locale } = useI18n();
   const l = pluginLabels(locale);
   const configured = status.client.configured;
   return (
     <Modal open={open} onClose={onClose} title={configured ? l.pickTitle : l.setupTitle} description={configured ? l.pickDesc : l.setupDesc}
-      closeLabel={l.cancel} className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
+      closeLabel={l.cancel} className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto"
+      footer={status.connection.connected && onDisconnect ? (
+        <Button type="button" variant="ghost" size="sm" onClick={onDisconnect} className="text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700">
+          {l.disconnect}
+        </Button>
+      ) : undefined}>
       {configured ? <ServicePicker status={status} onChange={onChange} /> : <GoogleClientSetup callbackPath={status.callbackPath} onSaved={onChange} />}
     </Modal>
   );

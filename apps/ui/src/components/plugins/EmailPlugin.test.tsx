@@ -24,7 +24,7 @@ describe("EmailPlugin", () => {
     const testSpy = vi.spyOn(emailApi, "test").mockResolvedValue({ ok: true, data: { sent: true, to: "me@gmail.com" } });
 
     render(<EmailPlugin />);
-    fireEvent.click(await screen.findByRole("button", { name: "Hubungkan" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Email SMTP/i }));
     fireEvent.click(screen.getByRole("button", { name: "Gmail (App Password)" }));
 
     fireEvent.change(screen.getByLabelText("Username / Akun Email"), { target: { value: "bot@gmail.com" } });

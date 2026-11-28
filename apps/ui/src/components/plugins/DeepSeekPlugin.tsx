@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useI18n } from "@/lib/i18n";
 import { DeepSeekLogo, OpenAILogo } from "./BrandIcons";
 import { PluginRow } from "./plugin-ui";
 import { ProviderKeyModal, type ProviderKeyTarget } from "./ProviderKeyModal";
@@ -15,12 +16,17 @@ function KeyRow({ target, configured, onSaved, logo, label }: {
   readonly logo: React.ReactNode;
   readonly label: string;
 }) {
+  const { locale } = useI18n();
+  const id = locale === "id";
   const [open, setOpen] = React.useState(false);
   return (
     <>
       <PluginRow logo={logo} name={target.title}
-        detail={configured ? "API key terhubung · klik untuk mengganti" : `Masukkan API key (atau isi ${target.envName} di .env)`}
-        state={configured ? "connected" : "off"} stateLabel={configured ? "Terhubung" : "Hubungkan"}
+        detail={configured
+          ? (id ? "API key terhubung · klik untuk mengganti" : "API key connected · click to replace")
+          : (id ? `Masukkan API key (atau isi ${target.envName} di .env)` : `Enter API key (or set ${target.envName} in .env)`)}
+        state={configured ? "connected" : "off"}
+        stateLabel={configured ? (id ? "Terhubung" : "Connected") : (id ? "Hubungkan" : "Connect")}
         label={label} onClick={() => setOpen(true)} />
       <ProviderKeyModal target={target} open={open} onClose={() => setOpen(false)} onSaved={onSaved} />
     </>

@@ -59,7 +59,7 @@ const COPY_ID: AntigravityCopy = {
   failed: "Login Google gagal atau dibatalkan. Coba lagi.",
   subtitle: "Gunakan Antigravity via OAuth Bridge",
   cardActive: "OAuth Bridge Aktif",
-  active: "Aktif",
+  active: "Terhubung",
   close: "Tutup",
   quotaLabel: "Kuota",
 };
@@ -92,7 +92,7 @@ const COPY_EN: AntigravityCopy = {
   failed: "Google sign-in failed or was cancelled. Retry.",
   subtitle: "Use Antigravity via OAuth Bridge",
   cardActive: "OAuth Bridge Active",
-  active: "Active",
+  active: "Connected",
   close: "Close",
   quotaLabel: "Quota",
 };

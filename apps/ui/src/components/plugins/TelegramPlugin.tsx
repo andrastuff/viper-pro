@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { telegramLabels, type TelegramLabels } from "./telegram-labels";
 import { TelegramLogo } from "./BrandIcons";
 import { PluginGroup, PluginList, PluginRow } from "./plugin-ui";
+import { WhatsAppRow } from "./WhatsAppPlugin";
 
 type Connected = Extract<TelegramStatus, { connected: true }>;
 
@@ -28,9 +29,17 @@ export function TelegramPlugin() {
   return (
     <PluginGroup title={l.group} description={l.groupDesc}>
       {status === null ? <div className="h-16 animate-pulse rounded-xl bg-muted/60" aria-label={l.loading} /> : null}
-      {status === "failed" ? <p className="rounded-xl border border-border p-4 text-sm text-muted-foreground">{l.failed}</p> : null}
+      {status === "failed" ? (
+        <div className="space-y-2">
+          <p className="rounded-xl border border-border p-4 text-sm text-muted-foreground">{l.failed}</p>
+          <PluginList><WhatsAppRow /></PluginList>
+        </div>
+      ) : null}
       {status && status !== "failed" ? (
-        <PluginList><TelegramCard status={status} l={l} onOpen={() => setOpen(true)} /></PluginList>
+        <PluginList>
+          <TelegramCard status={status} l={l} onOpen={() => setOpen(true)} />
+          <WhatsAppRow />
+        </PluginList>
       ) : null}
       {status && status !== "failed" ? (
         <Modal open={open} onClose={() => setOpen(false)} title={status.connected ? l.manageTitle : l.title}

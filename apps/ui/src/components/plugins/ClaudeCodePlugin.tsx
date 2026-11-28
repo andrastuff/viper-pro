@@ -9,34 +9,37 @@ import { ModelListView, OAuthConnectView } from "./ClaudeProConnectView";
 import { AntigravityPlugin } from "./AntigravityPlugin";
 import { ChatGPTPlugin, DeepSeekPlugin } from "./DeepSeekPlugin";
 import { accountApi } from "@/lib/auth/account-api";
+import { useI18n } from "@/lib/i18n";
 import { PluginGroup, PluginList, PluginRow, type PluginState } from "./plugin-ui";
 
-function cardSubtitle(status: ClaudeStatus | null): string {
+function cardSubtitle(status: ClaudeStatus | null, id: boolean): string {
   if (status?.proConnected && status.activeAuthSource === "api_key") {
-    return "OAuth Bridge tersimpan · Memakai API Key (.env)";
+    return id ? "OAuth Bridge tersimpan · Memakai API Key (.env)" : "OAuth Bridge saved · Using API Key (.env)";
   }
-  if (status?.proConnected) return "OAuth Bridge Proxy Aktif · Prioritas Utama";
-  if (status?.detected) return "Kredensial OAuth terdeteksi · 1-Klik Hubungkan";
-  return "Gunakan Claude Pro via OAuth Bridge Proxy";
+  if (status?.proConnected) return id ? "OAuth Bridge Proxy Aktif · Prioritas Utama" : "OAuth Bridge Proxy Active · Primary";
+  if (status?.detected) return id ? "Kredensial OAuth terdeteksi · 1-Klik Hubungkan" : "OAuth credentials detected · 1-Click Connect";
+  return id ? "Gunakan Claude Pro via OAuth Bridge Proxy" : "Use Claude Pro via OAuth Bridge Proxy";
 }
 
-function cardBadge(status: ClaudeStatus | null): { text: string; state: PluginState } {
+function cardBadge(status: ClaudeStatus | null, id: boolean): { text: string; state: PluginState } {
   if (status?.proConnected && status.activeAuthSource === "api_key") return { text: "API key", state: "attention" };
-  if (status?.proConnected) return { text: "Terhubung", state: "connected" };
-  if (status?.detected) return { text: "Terdeteksi", state: "attention" };
-  return { text: "Hubungkan", state: "off" };
+  if (status?.proConnected) return { text: id ? "Terhubung" : "Connected", state: "connected" };
+  if (status?.detected) return { text: id ? "Terdeteksi" : "Detected", state: "attention" };
+  return { text: id ? "Hubungkan" : "Connect", state: "off" };
 }
 
 function ClaudeCard({
   status,
+  id,
   onOpen,
 }: {
   readonly status: ClaudeStatus | null;
+  readonly id: boolean;
   readonly onOpen: () => void;
 }) {
-  const badge = cardBadge(status);
+  const badge = cardBadge(status, id);
   return (
-    <PluginRow logo={<ClaudeLogo />} name="Claude Pro" detail={cardSubtitle(status)} onClick={onOpen} label="Claude Pro Integration"
+    <PluginRow logo={<ClaudeLogo />} name="Claude Pro" detail={cardSubtitle(status, id)} onClick={onOpen} label="Claude Pro Integration"
       state={badge.state} stateLabel={badge.text} />
   );
 }
@@ -45,36 +48,24 @@ function ModalTabs({
   tab,
   setTab,
   modelCount,
+  id,
 }: {
   readonly tab: "models" | "auth";
   readonly setTab: (t: "models" | "auth") => void;
   readonly modelCount: number;
+  readonly id: boolean;
 }) {
+  const cls = (active: boolean) => cn(
+    "flex-1 rounded-lg px-3 py-1.5 text-center transition-all",
+    active ? "bg-background font-semibold text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+  );
   return (
-    <div className="flex border-b border-border/70 mb-4 text-xs font-medium">
-      <button
-        type="button"
-        onClick={() => setTab("models")}
-        className={cn(
-          "pb-2 px-3 border-b-2 transition-colors",
-          tab === "models"
-            ? "border-[var(--brand-viper)] text-[var(--brand-viper)] font-semibold"
-            : "border-transparent text-muted-foreground hover:text-foreground"
-        )}
-      >
-        Model Tersedia ({modelCount})
+    <div className="mb-4 flex rounded-xl bg-muted/60 p-1 text-xs font-medium">
+      <button type="button" onClick={() => setTab("models")} className={cls(tab === "models")}>
+        {id ? `Model Tersedia (${modelCount})` : `Available Models (${modelCount})`}
       </button>
-      <button
-        type="button"
-        onClick={() => setTab("auth")}
-        className={cn(
-          "pb-2 px-3 border-b-2 transition-colors",
-          tab === "auth"
-            ? "border-[var(--brand-viper)] text-[var(--brand-viper)] font-semibold"
-            : "border-transparent text-muted-foreground hover:text-foreground"
-        )}
-      >
-        Otorisasi & Akun Baru
+      <button type="button" onClick={() => setTab("auth")} className={cls(tab === "auth")}>
+        {id ? "Otorisasi & Akun Baru" : "Authorization & Account"}
       </button>
     </div>
   );
@@ -147,6 +138,8 @@ function useClaudeModalState(open: boolean) {
 }
 
 export function ClaudeCodeModal({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }) {
+  const { locale } = useI18n();
+  const id = locale === "id";
   const { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect, handleActivateModel } =
     useClaudeModalState(open);
 
@@ -157,12 +150,14 @@ export function ClaudeCodeModal({ open, onClose }: { readonly open: boolean; rea
       open={open}
       onClose={onClose}
       title="Claude Pro (OAuth Bridge Proxy)"
-      description="Hubungkan akun Claude Pro melalui OAuth Bridge Proxy lokal dan kelola prioritas terhadap API Key (.env)."
-      closeLabel="Tutup"
+      description={id
+        ? "Hubungkan akun Claude Pro melalui OAuth Bridge Proxy lokal dan kelola prioritas terhadap API Key (.env)."
+        : "Connect your Claude Pro account via local OAuth Bridge Proxy and manage priority over API Key (.env)."}
+      closeLabel={id ? "Tutup" : "Close"}
       className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto"
     >
       <div className="py-1">
-        <ModalTabs tab={tab} setTab={setTab} modelCount={status?.models?.length ?? 5} />
+        <ModalTabs tab={tab} setTab={setTab} modelCount={status?.models?.length ?? 5} id={id} />
         {error ? <p role="alert" className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">{error}</p> : null}
         {tab === "models" && status ? (
           <ModelListView
@@ -181,6 +176,8 @@ export function ClaudeCodeModal({ open, onClose }: { readonly open: boolean; rea
 }
 
 export function ClaudeCodePlugin({ defaultOpen = false }: { readonly defaultOpen?: boolean } = {}) {
+  const { locale } = useI18n();
+  const id = locale === "id";
   const [status, setStatus] = React.useState<ClaudeStatus | null>(null);
   const [open, setOpen] = React.useState(defaultOpen);
   const [deepseekReady, setDeepseekReady] = React.useState(false);
@@ -201,9 +198,12 @@ export function ClaudeCodePlugin({ defaultOpen = false }: { readonly defaultOpen
   }, [open, reload]);
 
   return (
-    <PluginGroup title="Akun model AI" description="Pakai langganan model Anda sendiri langsung dari Viper.">
+    <PluginGroup
+      title={id ? "Akun model AI" : "AI model accounts"}
+      description={id ? "Pakai langganan model Anda sendiri langsung dari Viper." : "Use your own model subscriptions directly from Viper."}
+    >
       <PluginList>
-        <ClaudeCard status={status} onOpen={() => setOpen(true)} />
+        <ClaudeCard status={status} id={id} onOpen={() => setOpen(true)} />
         <AntigravityPlugin />
         <ChatGPTPlugin configured={openaiReady} onSaved={() => setReload((n) => n + 1)} />
         <DeepSeekPlugin configured={deepseekReady} onSaved={() => setReload((n) => n + 1)} />

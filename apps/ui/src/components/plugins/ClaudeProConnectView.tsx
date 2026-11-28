@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Check, CheckCircle2, ExternalLink, KeyRound, Loader2, ShieldCheck, Sparkles, Unplug, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { ClaudeAuthMode, ClaudeModelItem, ClaudeStatus } from "@/lib/plugins/claude-api";
 
@@ -19,11 +20,13 @@ function ModelRow({
   m,
   active,
   busy,
+  id,
   onActivate,
 }: {
   readonly m: ClaudeModelItem;
   readonly active: boolean;
   readonly busy: boolean;
+  readonly id: boolean;
   readonly onActivate: () => void;
 }) {
   return (
@@ -41,7 +44,7 @@ function ModelRow({
       </div>
       {active ? (
         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
-          <Check className="size-3" /> Aktif di Chat
+          <Check className="size-3" /> {id ? "Aktif di Chat" : "Active in Chat"}
         </span>
       ) : (
         <Button
@@ -52,7 +55,7 @@ function ModelRow({
           onClick={onActivate}
           className="h-7 text-xs shrink-0 hover:bg-[var(--brand-viper)] hover:text-white"
         >
-          Gunakan
+          {id ? "Gunakan" : "Use"}
         </Button>
       )}
     </div>
@@ -125,6 +128,8 @@ export function ModelListView({
   onSwitchAuth,
   onDisconnect,
 }: Pick<ViewProps, "status" | "busy" | "onActivateModel" | "onSwitchAuth" | "onDisconnect">) {
+  const { locale } = useI18n();
+  const id = locale === "id";
   const models = status.models ?? [];
   return (
     <div className="space-y-4">
@@ -140,6 +145,7 @@ export function ModelListView({
             m={m}
             active={status.activeModel === m.id}
             busy={busy}
+            id={id}
             onActivate={() => void onActivateModel(m.id)}
           />
         ))}
@@ -149,7 +155,7 @@ export function ModelListView({
         <div className="flex items-center justify-between pt-2 border-t border-border/60">
           <span className="text-[11px] text-muted-foreground flex items-center gap-1">
             <ShieldCheck className="size-3.5 text-emerald-500" />
-            Sumber: {status.source === "manual" ? "OAuth Token" : "Kredensial Lokal"}
+            {id ? "Sumber" : "Source"}: {status.source === "manual" ? "OAuth Token" : (id ? "Kredensial Lokal" : "Local Credential")}
           </span>
           <Button
             type="button"
@@ -160,7 +166,7 @@ export function ModelListView({
             className="text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700 h-8 gap-1"
           >
             {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Unplug className="size-3.5" />}
-            Putuskan Sambungan
+            {id ? "Putuskan Sambungan" : "Disconnect"}
           </Button>
         </div>
       ) : null}

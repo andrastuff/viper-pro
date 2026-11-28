@@ -17,40 +17,18 @@ import { McpHubPlugin } from "./McpHubPlugin";
 import { ConnectorPlugins } from "./ConnectorPlugins";
 import { PluginGroup, PluginList, PluginRow } from "./plugin-ui";
 
-function GoogleRowActions({ connected, l, onOpen, onDisconnect }: {
-  readonly connected: boolean;
-  readonly l: ReturnType<typeof pluginLabels>;
-  readonly onOpen: () => void;
-  readonly onDisconnect: () => void;
-}) {
-  if (!connected) return undefined;
-  return (
-    <div className="flex items-center gap-2">
-      <span className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-foreground/80">
-        <span aria-hidden className="size-1.5 rounded-full bg-emerald-500" />{l.connected}
-      </span>
-      <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs font-normal"
-        onClick={(e) => { e.stopPropagation(); onOpen(); }}>{l.manage}</Button>
-      <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
-        onClick={(e) => { e.stopPropagation(); onDisconnect(); }}>{l.disconnect}</Button>
-    </div>
-  );
-}
-
-function WorkspaceList({ ready, l, onOpenGoogle, onDisconnect }: {
+function WorkspaceList({ ready, l, onOpenGoogle }: {
   readonly ready: GoogleStatus | null;
   readonly l: ReturnType<typeof pluginLabels>;
   readonly onOpenGoogle: () => void;
-  readonly onDisconnect: () => void;
 }) {
   const isGoogleConnected = Boolean(ready?.connection.connected);
   const detail = ready?.connection.email ? `${l.connectedAs(ready.connection.email)} · ${l.workspaceGoogleDesc}` : l.workspaceGoogleDesc;
   return (
     <PluginList>
       <PluginRow logo={<GoogleLogo />} name={l.workspaceGoogle} detail={detail} onClick={onOpenGoogle}
-        label={`${l.workspaceGoogle}: ${isGoogleConnected ? l.manage : l.add}`} state={isGoogleConnected ? "connected" : "off"}
-        stateLabel={isGoogleConnected ? l.manage : l.add}
-        trailing={isGoogleConnected ? <GoogleRowActions connected={isGoogleConnected} l={l} onOpen={onOpenGoogle} onDisconnect={onDisconnect} /> : undefined} />
+        label={`${l.workspaceGoogle}: ${isGoogleConnected ? l.connected : l.add}`} state={isGoogleConnected ? "connected" : "off"}
+        stateLabel={isGoogleConnected ? l.connected : l.add} />
       <PluginRow logo={<MicrosoftLogo />} name={l.workspaceMicrosoft} detail={l.workspaceMicrosoftDesc} state="soon" stateLabel={l.soon} />
       <PluginRow logo={<DuluinLogo />} name={l.workspaceDuluin} detail={l.workspaceDuluinDesc} state="soon" stateLabel={l.soon} />
     </PluginList>
@@ -82,9 +60,10 @@ export function PluginsSection({ hideCardWrapper = false }: { readonly hideCardW
       <PluginGroup title={l.workspaceGroup} description={l.workspaceGroupDesc}>
         {status === null ? <div className="h-32 animate-pulse rounded-xl bg-muted/60" aria-label={l.loading} /> : null}
         {status === "failed" ? <Failed text={l.failed} /> : null}
-        {ready ? <WorkspaceList ready={ready} l={l} onOpenGoogle={() => setDialog(true)} onDisconnect={() => setConfirming(true)} /> : null}
+        {ready ? <WorkspaceList ready={ready} l={l} onOpenGoogle={() => setDialog(true)} /> : null}
       </PluginGroup>
-      {ready ? <GoogleDialog open={dialog} status={ready} onClose={() => setDialog(false)} onChange={setStatus} /> : null}
+      {ready ? <GoogleDialog open={dialog} status={ready} onClose={() => setDialog(false)} onChange={setStatus}
+        onDisconnect={() => { setDialog(false); setConfirming(true); }} /> : null}
       <ConfirmModal open={confirming} onClose={() => setConfirming(false)} onConfirm={() => void disconnect()} title={l.disconnect}
         description={l.googleGroupDesc} confirmLabel={l.disconnect} cancelLabel={l.cancel} />
       <TelegramPlugin />

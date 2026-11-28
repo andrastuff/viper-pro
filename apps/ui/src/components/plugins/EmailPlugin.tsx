@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import { Loader2, Mail, Send } from "lucide-react";
-import { PluginGroup, PluginList, PluginRow, StateLabel } from "./plugin-ui";
+import { PluginGroup, PluginList, PluginRow } from "./plugin-ui";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { useI18n } from "@/lib/i18n";
 import { emailApi, type EmailStatus } from "@/lib/plugins/email-api";
 
 const PRESETS = [
@@ -17,6 +18,8 @@ const fieldCls = "w-full rounded-xl border border-border bg-background px-3 py-1
 
 /** Settings → Plugins: Email SMTP configuration card + setup dialog. */
 export function EmailPlugin() {
+  const { locale } = useI18n();
+  const id = locale === "id";
   const [status, setStatus] = React.useState<EmailStatus | null | "failed">(null);
   const [open, setOpen] = React.useState(false);
 
@@ -27,14 +30,22 @@ export function EmailPlugin() {
   }, []);
 
   return (
-    <PluginGroup title="Email (SMTP)" description="Kirim laporan otomatis dan balas tugas lewat email.">
+    <PluginGroup
+      title="Email (SMTP)"
+      description={id ? "Kirim laporan otomatis dan balas tugas lewat email." : "Send automated reports and reply to tasks via email."}
+    >
       {status === null ? <div className="h-16 animate-pulse rounded-xl bg-muted/60" /> : null}
-      {status === "failed" ? <p className="rounded-xl border border-border p-4 text-xs text-muted-foreground">Gagal memuat status Email SMTP.</p> : null}
-      {status && status !== "failed" ? <EmailCard status={status} onOpen={() => setOpen(true)} /> : null}
+      {status === "failed" ? (
+        <p className="rounded-xl border border-border p-4 text-xs text-muted-foreground">
+          {id ? "Gagal memuat status Email SMTP." : "Failed to load Email SMTP status."}
+        </p>
+      ) : null}
+      {status && status !== "failed" ? <EmailCard status={status} id={id} onOpen={() => setOpen(true)} /> : null}
       {status && status !== "failed" ? (
-        <Modal open={open} onClose={() => setOpen(false)} title="Pengaturan Email SMTP"
-          description="Kredensial disimpan terenkripsi di server. Untuk Gmail, gunakan App Password."
-          closeLabel="Tutup" className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
+        <Modal open={open} onClose={() => setOpen(false)}
+          title={id ? "Pengaturan Email SMTP" : "Email SMTP Settings"}
+          description={id ? "Kredensial disimpan terenkripsi di server. Untuk Gmail, gunakan App Password." : "Credentials are stored encrypted on the server. For Gmail, use an App Password."}
+          closeLabel={id ? "Tutup" : "Close"} className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
           <EmailForm status={status} onUpdated={setStatus} onDone={() => setOpen(false)} />
         </Modal>
       ) : null}
@@ -42,18 +53,21 @@ export function EmailPlugin() {
   );
 }
 
-function EmailCard({ status, onOpen }: { readonly status: EmailStatus; readonly onOpen: () => void }) {
+function EmailCard({ status, id, onOpen }: { readonly status: EmailStatus; readonly id: boolean; readonly onOpen: () => void }) {
+  const detail = status.connected
+    ? `${status.from} (${status.host}:${status.port})`
+    : (id ? "Host SMTP atau Gmail App Password" : "SMTP host or Gmail App Password");
   return (
     <PluginList>
-      <PluginRow logo={<span className="flex size-7 items-center justify-center rounded-[7px] bg-gradient-to-b from-sky-400 to-blue-600 text-white"><Mail className="size-4" /></span>}
-        name="Email SMTP" detail={status.connected ? `${status.from} (${status.host}:${status.port})` : "Host SMTP atau Gmail App Password"}
-        state={status.connected ? "connected" : "off"} stateLabel=""
-        trailing={
-          <span className="flex shrink-0 items-center gap-3">
-            {status.connected ? <StateLabel state="connected" text="Aktif" /> : null}
-            <Button type="button" size="sm" variant="outline" onClick={onOpen} className="h-8 text-xs">{status.connected ? "Kelola" : "Hubungkan"}</Button>
-          </span>
-        } />
+      <PluginRow
+        logo={<span className="flex size-7 items-center justify-center rounded-[7px] bg-gradient-to-b from-sky-400 to-blue-600 text-white"><Mail className="size-4" /></span>}
+        name="Email SMTP"
+        detail={detail}
+        state={status.connected ? "connected" : "off"}
+        stateLabel={status.connected ? (id ? "Terhubung" : "Connected") : (id ? "Hubungkan" : "Connect")}
+        label={`Email SMTP: ${detail}`}
+        onClick={onOpen}
+      />
     </PluginList>
   );
 }

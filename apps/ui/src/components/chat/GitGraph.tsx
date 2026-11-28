@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Cloud, GitBranch } from "lucide-react";
+import { ChevronDown, Cloud, GitBranch } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface GitCommit {
@@ -36,21 +36,35 @@ function Row({ commit, branch, first, last }: { readonly commit: GitCommit; read
   );
 }
 
-/** VS Code-style commit graph: a dotted "Outgoing Changes" header followed by one dot per commit. */
+/** VS Code-style commit graph: collapsible "Outgoing Changes" / "Recent Commits" section followed by one dot per commit. */
 export function GitGraph({ commits, branch }: { readonly commits: readonly GitCommit[]; readonly branch: string }) {
+  const [open, setOpen] = React.useState(true);
   if (commits.length === 0) return null;
   const outgoing = commits.filter((c) => c.outgoing).length;
+  const count = outgoing > 0 ? outgoing : commits.length;
   return (
-    <div className="flex min-h-0 flex-col">
-      <div className="mb-1 flex items-center gap-2 text-[12.5px] font-semibold text-foreground">
-        <span aria-hidden className="size-[11px] rounded-full border border-dashed border-sky-500" />
-        {outgoing > 0 ? "Outgoing Changes" : "Recent Commits"}
-        <span className="min-w-0 truncate text-[11.5px] font-normal text-muted-foreground">{branch}</span>
-        {outgoing > 0 ? <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground">{outgoing}</span> : null}
-      </div>
-      <ul className="max-h-[38vh] overflow-y-auto">
-        {commits.map((c, i) => <Row key={c.hash} commit={c} branch={branch} first={i === 0} last={i === commits.length - 1} />)}
-      </ul>
+    <div className="flex min-h-0 flex-col pt-1">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
+        <span className="text-[14px] font-semibold text-foreground">{outgoing > 0 ? "Outgoing Changes" : "Recent Commits"}</span>
+        <span className="rounded-full bg-muted px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-muted-foreground">{count}</span>
+        {branch ? (
+          <span className="ml-auto flex min-w-0 items-center gap-1 rounded-full border border-border/80 px-2 py-0.5 text-[11.5px] text-muted-foreground">
+            <GitBranch className="size-3 shrink-0" />
+            <span className="truncate">{branch}</span>
+          </span>
+        ) : null}
+      </button>
+      {open ? (
+        <ul className="mt-2 max-h-[38vh] overflow-y-auto">
+          {commits.map((c, i) => <Row key={c.hash} commit={c} branch={branch} first={i === 0} last={i === commits.length - 1} />)}
+        </ul>
+      ) : null}
     </div>
   );
 }

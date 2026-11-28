@@ -12,7 +12,7 @@ import { workspacePath } from "./workspace.js";
  * so they never interfere with the user's (or another agent's) git workflow. Ignored files such as .env are never captured.
  */
 const PREFIX = "refs/viper/checkpoints/";
-export { git as gitCommand, top as gitRoot };
+export { git as gitCommand, top as gitRoot, snapshotTree };
 const IDENTITY = { GIT_AUTHOR_NAME: "Viper Pro", GIT_AUTHOR_EMAIL: "viper@localhost", GIT_COMMITTER_NAME: "Viper Pro",
   GIT_COMMITTER_EMAIL: "viper@localhost", GIT_TERMINAL_PROMPT: "0" };
 

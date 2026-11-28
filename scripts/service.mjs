@@ -3,7 +3,7 @@
 //   start             start what is not running, in the background (logs: .viper/logs/<app>.log)
 //   stop              stop core/UI (only processes verified to be Viper: launcher state or matching command line)
 //   restart           safe for Viper itself to call: a detached worker outside Viper's process tree waits
-//                     --delay seconds (default 5, so the agent can finish its reply), stops, starts, waits for health
+//                     --delay seconds (default 10, so the agent can finish its reply), stops, starts, waits for health
 //   --dry-run         show what would be stopped/started, change nothing
 // In a container the host cannot be managed from inside; see containerRestart() for what happens there.
 import { spawn } from "node:child_process";
@@ -11,9 +11,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { ROOT, paint, readEnv } from "./lib/launch.mjs";
 import { databaseDriver, migrateDatabase, requireDatabaseDriver } from "./lib/database-config.mjs";
-import { WINDOWS, alive, commandLine, inContainer, listeners, sleep, stopTree } from "./lib/service-process.mjs";
+import { WINDOWS, alive, commandLine, inContainer, listeners, sleep, stopTree, unixParentPid } from "./lib/service-process.mjs";
 import { PRODUCTION_PROCESS, ensureBuild, productionCommand } from "./lib/production.mjs";
-import { appMatches } from "./lib/process-match.mjs";
+import { verifiedListener } from "./lib/process-match.mjs";
+import { devCommand } from "./lib/dev-command.mjs";
 import { requestRestart, runningSupervisor } from "./lib/supervisor-control.mjs";
 import { listModelsCli, setModelCli, showModelStatus } from "./lib/model-cli.mjs";
 
@@ -35,7 +36,7 @@ const target = ["core", "ui", "all"].includes(targetArg) ? targetArg : "all";
 const dryRun = args.includes("--dry-run");
 // `--delay abc` used to become NaN: the restart then fired immediately (before the agent's reply was sent).
 const delayOption = option("--delay");
-const delay = delayOption === undefined ? 5 : Number(delayOption);
+const delay = delayOption === undefined ? 10 : Number(delayOption);
 const delayValid = Number.isFinite(delay) && delay >= 0 && delay <= 3600;
 const apps = target === "all" ? ["core", "ui"] : [target];
 
@@ -83,14 +84,29 @@ async function uiHealthy() {
  */
 function owned(app, foreign = []) {
   const found = [];
+  const verify = (pid, line) => verifiedListener(ROOT, app, pid, line, {
+    platform: process.platform, execPath: process.execPath, readParent: unixParentPid, readCommand: commandLine,
+  });
   const recorded = readState()[app];
-  if (recorded?.pid && alive(recorded.pid) && appMatches(ROOT, app, commandLine(recorded.pid))) found.push({ pid: recorded.pid, group: !WINDOWS, why: "started by viper service" });
+  if (recorded?.pid && alive(recorded.pid)) {
+    const verified = verify(recorded.pid, commandLine(recorded.pid));
+    if (verified && !verified.parent) found.push({ pid: recorded.pid, group: !WINDOWS, why: "started by viper service", production: PRODUCTION_PROCESS.test(verified.command) });
+  }
   for (const pid of listeners(APPS[app].port)) {
     if (found.some((item) => item.pid === pid)) continue;
     const line = commandLineSettled(pid);
     if (line === null) continue; // exited while we looked: nothing to stop
-    if (appMatches(ROOT, app, line)) found.push({ pid, group: false, why: `listens on :${APPS[app].port}`, production: PRODUCTION_PROCESS.test(line) });
-    else foreign.push(`pid ${pid} on :${APPS[app].port} (${line.slice(0, 80) || "command line unavailable"})`);
+    const verified = verify(pid, line);
+    if (!verified) {
+      foreign.push(`pid ${pid} on :${APPS[app].port} (${line.slice(0, 80) || "command line unavailable"})`);
+      continue;
+    }
+    const production = PRODUCTION_PROCESS.test(verified.command);
+    // Stop the verified launcher first so it cannot respawn the worker while the port is draining.
+    if (verified.parent && !found.some((item) => item.pid === verified.parent)) {
+      found.push({ pid: verified.parent, group: false, why: "verified UI launcher", production });
+    }
+    found.push({ pid, group: false, why: `listens on :${APPS[app].port}`, production });
   }
   return found;
 }
@@ -146,21 +162,13 @@ async function stop(plan) {
   }
 }
 
-/** Same commands as each app's `npm run dev`, without the npm/cmd wrappers (fewer processes, no shell). */
-function devCommand(app) {
-  const cwd = path.join(ROOT, "apps", app);
-  const args = app === "core" ? ["--env-file-if-exists=../../.env", "--import", "tsx", path.join(cwd, "src", "main.ts")]
-    : [path.join(cwd, "scripts", "next.mjs"), "dev"];
-  return { cmd: process.execPath, args, cwd, env };
-}
-
 /**
  * Dev servers or the production build (`npm start` mode, scripts/lib/production.mjs), detached so they outlive a
  * restart worker. On Windows through hidden-console.mjs: a detached process has no console, and every console program
  * below it would otherwise open its own visible window (and write there instead of the log).
  */
 function spawnApp(app, production, out) {
-  const spec = production ? productionCommand(app, env) : devCommand(app);
+  const spec = production ? productionCommand(app, env) : devCommand(app, env);
   const options = { cwd: spec.cwd, env: spec.env, detached: true, windowsHide: true, stdio: ["ignore", out, out] };
   if (!WINDOWS) return spawn(spec.cmd, spec.args, options);
   return spawn(process.execPath, [path.join(ROOT, "scripts", "lib", "hidden-console.mjs"), spec.cmd, ...spec.args], options);
@@ -249,7 +257,7 @@ async function worker() {
     if (!dryRun) verifyRestarted(before);
     log(`restart ${target}: done`);
   } catch (error) {
-    log(`restart ${target}: failed (${error.message}); Viper Pro is not running. Fix the cause, then run "viper start".`);
+    log(`restart ${target}: failed (${error.message}); run "viper status" to check the services.`);
     throw error;
   } finally {
     if (!dryRun) fs.rmSync(RESTART_MARKER, { force: true }); // a failed restart must not hide a later real crash

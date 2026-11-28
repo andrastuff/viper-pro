@@ -14,9 +14,15 @@ import type { ActivePreviewDoc } from "@/lib/chat/preview-event";
 import { FilterBar, ItemList, type FilterTab } from "./ArtifactList";
 import { ResizeHandle, useResizableWidth } from "./use-resizable-width";
 
-function useActivePreviewDoc() {
+const CODE_ACTIVITY_RE = /^os_(?:file_(?:read|write|edit)|code_(?:outline|navigate)|repo_map|project_check)$/;
+
+function useActivePreviewDoc(convId: string | null, fallback: PanelMode) {
   const [activeDoc, setActiveDoc] = React.useState<ActivePreviewDoc | null>(null);
-  const [mode, setMode] = React.useState<PanelMode>("artifacts");
+  const [override, setOverride] = React.useState<{ readonly convId: string | null; readonly mode: PanelMode } | null>(null);
+  const convRef = React.useRef(convId);
+  React.useEffect(() => { convRef.current = convId; }, [convId]);
+  const mode: PanelMode = override && override.convId === convId ? override.mode : fallback;
+  const setMode = (next: PanelMode) => setOverride({ convId, mode: next });
   const [zoom, setZoom] = React.useState(1);
 
   React.useEffect(() => {
@@ -24,7 +30,7 @@ function useActivePreviewDoc() {
       const custom = e as CustomEvent<ActivePreviewDoc>;
       if (custom.detail) {
         setActiveDoc(custom.detail);
-        setMode("preview");
+        setOverride({ convId: convRef.current, mode: "preview" });
         setZoom(1);
       }
     };
@@ -70,13 +76,14 @@ function PanelBody({
 export function ArtifactPanel({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }) {
   const { state } = useChat();
   const { t } = useI18n();
-  const { activeDoc, mode, setMode, zoom, setZoom } = useActivePreviewDoc();
   const [filter, setFilter] = React.useState<FilterTab>("all");
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
   const { width, startDrag, reset } = useResizableWidth();
   const desktop = typeof window !== "undefined" && window.innerWidth >= 768;
 
   const artifacts = React.useMemo(() => extractConversationArtifacts(state.messages), [state.messages]);
+  const hasCodeGraph = React.useMemo(() => state.messages.some((m) => m.tools.some((tool) => CODE_ACTIVITY_RE.test(tool.name))), [state.messages]);
+  const { activeDoc, mode, setMode, zoom, setZoom } = useActivePreviewDoc(state.conversationId, artifacts.length === 0 && hasCodeGraph ? "graph" : "artifacts");
   const filtered = React.useMemo(() => {
     if (filter === "all") return artifacts;
     if (filter === "file") return artifacts.filter((a) => a.kind === "file" || a.kind === "image");
@@ -104,6 +111,7 @@ export function ArtifactPanel({ open, onClose }: { readonly open: boolean; reado
         <ResizeHandle onPointerDown={startDrag} onReset={reset} />
         <ArtifactHeader
           count={artifacts.length}
+          hasCodeGraph={hasCodeGraph}
           mode={mode}
           onMode={setMode}
           onClose={onClose}

@@ -152,17 +152,39 @@ ${move}
   }
 }
 
-export async function winType(text: string) {
+export function buildWinTypeScript(text: string): { mode: "clipboard" | "sendkeys"; script: string } {
+  if (text.length > 80 || /[\r\n]/.test(text)) {
+    const b64 = Buffer.from(text, "utf8").toString("base64");
+    return {
+      mode: "clipboard",
+      script: `
+Add-Type -AssemblyName System.Windows.Forms
+$prev = $null
+try { if ([System.Windows.Forms.Clipboard]::ContainsText()) { $prev = [System.Windows.Forms.Clipboard]::GetText() } } catch {}
+$txt = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))
+[System.Windows.Forms.Clipboard]::SetText($txt)
+[System.Windows.Forms.SendKeys]::SendWait('^v')
+Start-Sleep -Milliseconds 120
+if ($null -ne $prev) { try { [System.Windows.Forms.Clipboard]::SetText($prev) } catch {} }`,
+    };
+  }
   const b64 = Buffer.from(escapeWindowsSendKeys(text), "utf8").toString("base64");
-  const script = `
+  return {
+    mode: "sendkeys",
+    script: `
 Add-Type -AssemblyName System.Windows.Forms
 $txt = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))
-[System.Windows.Forms.SendKeys]::SendWait($txt)`;
+[System.Windows.Forms.SendKeys]::SendWait($txt)`,
+  };
+}
+
+export async function winType(text: string) {
+  const { mode, script } = buildWinTypeScript(text);
   try {
     await runPowerShell(script);
-    return { ok: true, platform: "win32", typedLength: text.length };
+    return { ok: true, platform: "win32", mode, typedLength: text.length };
   } catch (error) {
-    return { ok: false, platform: "win32", error: error instanceof Error ? error.message : String(error) };
+    return { ok: false, platform: "win32", mode, error: error instanceof Error ? error.message : String(error) };
   }
 }
 

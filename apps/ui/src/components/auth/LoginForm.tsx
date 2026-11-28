@@ -5,11 +5,10 @@ import { ArrowRight, Info, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import type { AuthLabels } from "@/lib/auth/labels";
-import { fetchSetupStatus, safeNext, signIn, startWorkspaceSso, storeSession, type Failure, type SetupStatus, type WorkspaceProvider } from "@/lib/auth/pro-auth";
+import { fetchSetupStatus, safeNext, signIn, startWorkspaceSso, storeSession, verifySession, type Failure, type SetupStatus, type WorkspaceProvider } from "@/lib/auth/pro-auth";
+import { clearNavLedger, safeNavigate } from "@/lib/nav/safe-navigate";
 import { AuthShell, Field, FormError } from "./AuthShell";
 import { WorkspaceLoginOptions } from "./WorkspaceLoginOptions";
-
-const go = (path: string) => window.location.assign(new URL(path, window.location.origin).toString());
 
 function noticeFor(status: SetupStatus | null, reason: string | null, t: AuthLabels): string | null {
   if (status === null) return t.serverDown;
@@ -57,7 +56,7 @@ function LoginButton({
           {workingLabel}
         </span>
       ) : (
-        <span className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-2">
           {label}
           <ArrowRight className="size-4 opacity-70 transition-transform group-hover:translate-x-0.5" aria-hidden />
         </span>
@@ -82,11 +81,51 @@ function useLoginNotice(t: AuthLabels): string | null {
   React.useEffect(() => {
     const reason = new URLSearchParams(window.location.search).get("reason");
     void fetchSetupStatus().then((status) => {
-      if (status?.phase === "account") return go("/setup");
+      if (status?.phase === "account") return setNotice(navigateOrExplain("/setup", t));
       setNotice(noticeFor(status, reason, t));
     });
   }, [t]);
   return notice;
+}
+
+/**
+ * Where to go after a successful sign-in.
+ *
+ * The server answered 200, so the session cookie should be set — but a cookie that was not stored (an unusable expiry,
+ * a blocked cookie, a proxy that strips Set-Cookie) makes the guard send the visitor straight back here, and repeating
+ * that is the "page reloads forever" symptom. Ask once whether the session is real, and refuse to bounce when the
+ * destination was already visited moments ago.
+ */
+async function afterSignIn(destination: string, t: AuthLabels): Promise<string | null> {
+  const session = await verifySession();
+  if (session === "rejected") return t.sessionEnded;
+  return navigateOrExplain(destination, t);
+}
+
+/**
+ * Leave /login, but never in a loop. /login -> /setup -> /login is the same failure as /chat -> /login, only with the
+ * setup pages; the guard also redirects to /setup from here, so this hop needs the same protection.
+ */
+function navigateOrExplain(destination: string, t: AuthLabels): string | null {
+  const outcome = safeNavigate(destination);
+  if (outcome.kind === "blocked") return t.loopBlocked;
+  return outcome.kind === "invalid" ? t.genericError : null;
+}
+
+/**
+ * Sign in, then move on. Returns the message to show, or null when the browser was sent to the next page.
+ *
+ * Kept out of the component so the whole path (credentials -> cookie -> session check -> navigation) reads in one
+ * place; the query string is read here because it cannot change without a page load.
+ */
+async function attemptSignIn(email: string, password: string, t: AuthLabels): Promise<string | null> {
+  const result = await signIn(email.trim().toLowerCase(), password);
+  if (!result.ok) return result.code === "SETUP_REQUIRED" ? navigateOrExplain("/setup", t) : loginError(result, t);
+  storeSession(result.token, result.expiresAt);
+  clearNavLedger();
+  // An owner whose onboarding is unfinished continues it in the wizard; everyone else goes to ?next= (default /chat).
+  const destination = result.account?.onboarded === false ? "/setup" : safeNext(new URLSearchParams(window.location.search).get("next"));
+  return afterSignIn(destination, t);
 }
 
 /**
@@ -105,15 +144,8 @@ export function LoginForm() {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true); setError(null);
-    const result = await signIn(email.trim().toLowerCase(), password);
-    if (!result.ok) {
-      setBusy(false);
-      if (result.code === "SETUP_REQUIRED") return go("/setup");
-      return setError(loginError(result, t.auth));
-    }
-    storeSession(result.token, result.expiresAt);
-    const next = safeNext(new URLSearchParams(window.location.search).get("next"));
-    go(result.account?.onboarded === false ? "/setup" : next);
+    setError(await attemptSignIn(email, password, t.auth));
+    setBusy(false);
   };
 
   const startSso = async (provider: WorkspaceProvider) => {
@@ -140,8 +172,8 @@ export function LoginForm() {
         <Field
           label={t.auth.password}
           type="password"
-          reveal={{ show: t.auth.showPassword, hide: t.auth.hidePassword }}
           value={password}
+          reveal={{ show: t.auth.showPassword, hide: t.auth.hidePassword }}
           onChange={(e) => setPassword(e.target.value)}
           autoComplete="current-password"
           placeholder="••••••••"

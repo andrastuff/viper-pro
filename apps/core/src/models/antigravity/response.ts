@@ -19,24 +19,42 @@ function usage(value: unknown): Usage {
   if (![input, output, total].every(item => typeof item === "number" && Number.isSafeInteger(item) && item >= 0)) return unavailable;
   if ((total as number) < (input as number) + (output as number)) return unavailable;
   // Google totals may also include reasoning tokens; include them in output so run budgets are not understated.
+  // cachedContentTokenCount is the part of the prompt served from Gemini's (implicit) context cache; it was dropped
+  // before, so every Antigravity call showed a 0 % cache hit in viper_usage even when the provider reused the prefix.
   const cached = row.cachedContentTokenCount;
-  // Gemini reports implicit-cache hits as a subset of promptTokenCount; surface it so the ledger can show cache hits.
-  const cacheReadTokens = typeof cached === "number" && Number.isSafeInteger(cached) && cached >= 0 && cached <= (input as number) ? cached : undefined;
+  const cacheReadTokens = typeof cached === "number" && Number.isSafeInteger(cached) && cached >= 0 && cached <= (input as number) ? cached : null;
   return { source: "provider", inputTokens: input as number, outputTokens: (total as number) - (input as number), totalTokens: total as number,
-    ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}) };
+    ...(cacheReadTokens === null ? {} : { cacheReadTokens }) };
 }
 
+function ownSignature(part: ObjectValue): string | null {
+  const value = part.thoughtSignature;
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/**
+ * Signature resolution, in order: the call's own signature; one Gemini put on an earlier part of the same response
+ * (a thought or text part); a parallel sibling of an already signed call. A call with none of these used to fail the
+ * whole step ("tool signature missing", seen repeatedly on 2026-11-27). It now still runs, but nothing is stored, so
+ * history replays that call and its result as plain text, the same path calls from other providers take; no
+ * functionCall or functionResponse without a valid signature is ever sent back to Google.
+ */
 async function toolCall(part: ObjectValue, scope: TrustedScope, conversationId: string,
-  signatures: Pick<AntigravitySignatureStore, "save">, allowBatchSibling: boolean) {
-  const fn = object(part.functionCall), signature = part.thoughtSignature;
-  const hasOwnSig = typeof signature === "string" && signature.length > 0;
-  if (!hasOwnSig && !allowBatchSibling) throw new Error("Antigravity tool signature missing");
+  signatures: Pick<AntigravitySignatureStore, "save">, inherited: string | null, allowBatchSibling: boolean) {
+  const fn = object(part.functionCall), signature = ownSignature(part) ?? inherited;
   const id = `agy-${randomUUID()}`;
   const call = parseToolCall({ id, name: fn.name, arguments: fn.args });
   const providerId = typeof fn.id === "string" ? fn.id : null;
-  const meta = hasOwnSig ? { signature, providerId } : { signature: null, batchSibling: true, providerId };
-  await signatures.save(scope, conversationId, id, JSON.stringify(meta));
-  return { call, signed: hasOwnSig };
+  if (signature) {
+    await signatures.save(scope, conversationId, id, JSON.stringify({ signature, providerId }));
+    return { call, signed: true, usedInherited: ownSignature(part) === null };
+  }
+  if (allowBatchSibling) {
+    await signatures.save(scope, conversationId, id, JSON.stringify({ signature: null, batchSibling: true, providerId }));
+    return { call, signed: false, usedInherited: false };
+  }
+  console.log(JSON.stringify({ event: "antigravity_unsigned_call", tool: call.name }));
+  return { call, signed: false, usedInherited: false };
 }
 
 function responseParts(raw: unknown) {
@@ -49,19 +67,22 @@ function responseParts(raw: unknown) {
   return { response, parts };
 }
 
-/** Never dispatch a partial, blocked, malformed, or unsigned tool call. Parallel siblings inherit validity from the signed first call. */
+/** Never dispatch a partial, blocked or malformed response. Signature handling: see toolCall(). */
 export async function interpretAntigravityResponse(raw: unknown, scope: TrustedScope, conversationId: string,
   signatures: Pick<AntigravitySignatureStore, "save">): Promise<Result> {
   const { response, parts } = responseParts(raw);
   const text: string[] = [], calls = [];
-  let hasSignedCall = false;
+  let hasSignedCall = false, pending: string | null = null;
   for (const rawPart of parts) {
     const part = object(rawPart);
     if (typeof part.text === "string" && !part.thought) text.push(part.text);
     if (part.functionCall !== undefined) {
-      const saved = await toolCall(part, scope, conversationId, signatures, hasSignedCall);
+      const saved = await toolCall(part, scope, conversationId, signatures, pending, hasSignedCall);
+      if (saved.usedInherited) pending = null; // a signature belongs to one call only
       if (saved.signed) hasSignedCall = true;
       calls.push(saved.call);
+    } else if (ownSignature(part)) {
+      pending = ownSignature(part);
     }
   }
   const content = parseContent(text.map(value => ({ type: "text", text: value })));

@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { executeComputerUse } from "../src/tools/os/registry/computer-use.ts";
-import { escapeWindowsSendKeys, resolveWindowsSendKeys } from "../src/tools/os/windows-desktop.ts";
+import { buildWinTypeScript, escapeWindowsSendKeys, resolveWindowsSendKeys } from "../src/tools/os/windows-desktop.ts";
+
+test("buildWinTypeScript uses clipboard paste for long or multiline text and SendKeys for short single-line text", () => {
+  const short = buildWinTypeScript("hello (world)");
+  assert.equal(short.mode, "sendkeys");
+  assert.ok(short.script.includes("SendWait($txt)"));
+
+  const multiline = buildWinTypeScript("baris 1\nbaris 2");
+  assert.equal(multiline.mode, "clipboard");
+  assert.ok(multiline.script.includes("Clipboard]::SetText($txt)"));
+  assert.ok(multiline.script.includes("SendWait('^v')"));
+
+  const longText = "a".repeat(120);
+  const longRes = buildWinTypeScript(longText);
+  assert.equal(longRes.mode, "clipboard");
+});
 
 test("Windows SendKeys escaping and shortcut translation handle special characters safely", () => {
   assert.equal(escapeWindowsSendKeys("a+b^(c)%~{[}]"), "a{+}b{^}{(}c{)}{%}{~}{{}{[}{}}{]}");

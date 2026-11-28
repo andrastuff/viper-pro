@@ -170,11 +170,11 @@ export function approvalFrom(view: ApprovalView): PendingApproval {
 
 const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
   MODEL_KEY_NOT_CONFIGURED: "Model AI yang dipilih belum punya API key. Tambahkan di Pengaturan → Model AI (atau isi di .env lalu jalankan ulang launcher), lalu kirim pesan lagi.",
-  MODEL_FAILURE: "Model AI tidak menjawab. Periksa API key dan model di Pengaturan → Model AI, atau koneksi internet, lalu coba lagi.",
+  MODEL_FAILURE: "Model AI gagal merespons (kemungkinan kuota/token habis, API key bermasalah, atau koneksi terputus). Pilih model/provider lain atau periksa Pengaturan → Model AI, lalu coba lagi.",
   BUDGET_EXCEEDED: "Pekerjaan mencapai batas waktu atau anggaran mode yang dipilih. Periksa hasil sementara, lalu lanjutkan dengan cakupan lebih kecil atau mode yang lebih mendalam.",
   CONNECTION_UNAVAILABLE: "Aplikasi yang dibutuhkan sedang tidak dapat dihubungi. Coba lagi sebentar.",
   OUTCOME_UNKNOWN: "Hasil sebuah aksi tidak dapat dipastikan. Periksa datanya di aplikasi sebelum mencoba lagi.",
-  RATE_LIMITED: "Terlalu banyak permintaan. Coba lagi sebentar.",
+  RATE_LIMITED: "Kuota atau batas pemakaian token model AI sudah habis (HTTP 429). Tunggu hingga kuota reset atau pilih model/provider lain, lalu coba lagi.",
   APPROVAL_EXPIRED: "Waktu persetujuan sudah habis. Kirim ulang permintaannya bila masih diperlukan.",
 };
 

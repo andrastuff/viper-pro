@@ -41,11 +41,15 @@ import { loadMcpHub } from "../integrations/mcp/config.js";
 import { McpHub } from "../integrations/mcp/hub.js";
 import { registerMcpRoutes } from "../integrations/mcp/routes.js";
 import { registerProjectMemoryRoutes } from "../memory/routes.js";
+import { peekActiveRepoMapSummary } from "../tools/os/code/memory-graph-store.js";
 import { registerCodeGraphRoutes } from "../tools/os/code/routes.js";
 import { createScheduleNotifier } from "../channels/notify.js";
 import { createAntigravityService } from "../models/antigravity/service.js";
 import { registerAntigravityRoutes } from "../models/antigravity/routes.js";
+import { ChatGptService } from "../models/chatgpt/service.js";
+import { registerChatGptRoutes } from "../models/chatgpt/routes.js";
 import { buildProactiveContext, recordRecoveredPitfall } from "./proactive-context.js";
+import { cachedBehaviorReport } from "../learning/behavior-source.js";
 import { wrapSmartModel, type SmartGatewayHooks } from "./smart-gateway.js";
 import { readLedger } from "../learning/ledger.js";
 import { ProjectMemoryStore } from "../memory/store.js";
@@ -74,6 +78,7 @@ interface RouteDeps {
   readonly projectMemoryStore?: WorkspaceStore;
   readonly mcpHub?: { readonly store: AuthStore; readonly hub: McpHub; readonly workspaceRoot: string; readonly onChanged: () => Promise<unknown> };
   readonly antigravity: { readonly accounts: AuthStore; readonly service: ReturnType<typeof createAntigravityService>; readonly appId: string };
+  readonly chatgpt: { readonly accounts: AuthStore; readonly service: ChatGptService; readonly appId: string };
   readonly followups?: FollowupStore;
 }
 
@@ -85,6 +90,7 @@ function registerProRoutes(deps: RouteDeps) {
   if (deps.projectMemoryStore) registerProjectMemoryRoutes(deps.app, { store: deps.projectMemoryStore, authenticate: deps.authenticate });
   registerAntigravityRoutes(deps.app, { accounts: deps.antigravity.accounts, tokens: deps.antigravity.service.tokens,
     appId: deps.antigravity.appId, verify: deps.antigravity.service.verify });
+  registerChatGptRoutes(deps.app, deps.chatgpt);
   registerCodeGraphRoutes(deps.app, { authenticate: deps.authenticate, resolveRoot: scope => deps.rootFor(scope, "") });
   if (deps.followups) registerFollowupRoutes(deps.app, { store: deps.followups, authenticate: deps.authenticate });
   if (deps.accountRuntime.google) registerGoogleSummaryRoute(deps.app, { auth: deps.antigravity.accounts, googleDeps: { accounts: deps.antigravity.accounts, google: deps.accountRuntime.google } });
@@ -123,7 +129,9 @@ function createProactiveHelpers(
     if (!ctx) return undefined;
     const memory = userMemory ? new ProjectMemoryStore(pool, ctx.workspace.id) : undefined;
     return buildProactiveContext({ progress: ctx.progress, ...(memory ? { memory } : {}), ...(procedures ? { procedures } : {}),
-      listSkills: () => ctx.skills.listSkills(), readLedger: days => readLedger(pool, scope, days) }, scope, history);
+      listSkills: () => ctx.skills.listSkills(), readLedger: days => readLedger(pool, scope, days),
+      readCodeMap: () => peekActiveRepoMapSummary(ctx.workspaceRoot),
+      ...(userMemory ? { readBehavior: () => cachedBehaviorReport(pool, scope) } : {}) }, scope, history);
   };
   const onPitfallRecovered: SmartGatewayHooks["onPitfallRecovered"] = async (scope, pitfall) => {
     if (!userMemory) return;
@@ -186,7 +194,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
   await assertWorkspace(config.workspaceRoot);
   const lock = await lockProDatabase(config.database, config.appId, config.singletonWaitMs);
   const pool = await openProDatabase(config.database).catch(async error => { await lock.release(); throw error; });
-  const accounts = new AuthStore(pool);
+  const accounts = new AuthStore(pool), chatgpt = new ChatGptService(accounts, antigravitySecret(config));
   const auth = authentication(config.access, dependencies.authenticate, accounts, legacyLocalAllowed(config));
   let os: Awaited<ReturnType<typeof startOsMcpHttpServer>> | undefined;
   let host: Awaited<ReturnType<typeof startProEngineHost>> | undefined;
@@ -194,14 +202,11 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
   const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor());
   const followups = new FollowupStore(pool);
   const close = createShutdown(() => [
-    () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => os?.close(), () => workspaces.close(),
+    () => chatgpt.close(), () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => os?.close(), () => workspaces.close(),
     () => closeSharedBrowserPool(), () => pool.end(), () => lock.release(),
   ]);
   try {
-    await upgradeSchema(pool, config.autoMigrate, config.appId);
-    await assertSchemaReady(pool);
-    await assertProSchema(pool);
-    await followups.ensureSchema();
+    await prepareDatabase(pool, config, followups);
     const accountRuntime = await prepareAccounts(accounts, config); // before the model binding: loads saved keys
     const hub = new McpHub(await loadMcpHub(config.workspaceRoot), pool, scope => workspaces.operator(scope), accounts, accountRuntime.google);
     const procedures = config.proceduresEnabled ? new ProcedureBank(createEngineRecall(pool), createEngineLearning(pool), new ProcedureEvidenceReader(pool)) : undefined;
@@ -220,7 +225,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);
     await initClaudeIntegration(config.workspaceRoot);
     const antigravity = createAntigravityService(pool, accounts, antigravitySecret(config));
-    const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool), antigravity.gateway);
+    const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool), antigravity.gateway, chatgpt.gateway);
     modelManagerRef = modelManager;
     const { models, getProactiveContext } = resolveSmartModels(dependencies, modelManager, config, pool, workspaces, procedures);
     const authenticate = createProAuthenticator(auth, pool, config.appId, osMcpUrl);
@@ -229,10 +234,10 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     const routes = (app: Parameters<typeof registerArtifactRoute>[0]) =>
       registerProRoutes({ app, artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs), authenticate, rootFor, accountRuntime,
         modelManager, skillsDir: config.skillsDir, onSkillsChanged, antigravity: { accounts, service: antigravity, appId: config.appId },
-        onGoogleChanged: actorId => touchConnectionRevision(pool, actorId, config.appId),
+        chatgpt: { accounts, service: chatgpt, appId: config.appId }, onGoogleChanged: actorId => touchConnectionRevision(pool, actorId, config.appId),
         mcpHub: { store: accounts, hub, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
         ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}), followups });
-    host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes, antigravity,
+    host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes, antigravity, chatgpt,
       notifySchedule: createScheduleNotifier({ accounts, telegram: accountRuntime.telegram, email: accountRuntime.email }),
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),
       engine: { ...createProEngineAdapters({ config, osMcpUrl, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope,
@@ -244,6 +249,13 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     void lock.lost.then(() => { process.exitCode = 1; return close(); }).catch(() => undefined);
     return { address: host.address, done: host.done, close };
   } catch (error) { await close().catch(() => undefined); throw error; }
+}
+
+async function prepareDatabase(pool: Awaited<ReturnType<typeof openProDatabase>>, config: AppConfig, followups: FollowupStore) {
+  await upgradeSchema(pool, config.autoMigrate, config.appId);
+  await assertSchemaReady(pool);
+  await assertProSchema(pool);
+  await followups.ensureSchema();
 }
 
 function antigravitySecret(config: AppConfig) { return process.env.VIPER_SECRET_KEY?.trim() || config.cursorSecret; }

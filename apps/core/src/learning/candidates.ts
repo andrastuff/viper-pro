@@ -11,7 +11,7 @@ export interface LedgerRow { readonly runId: string; readonly tool: string; read
 
 /** Bookkeeping and read-only lookups say nothing about a reusable workflow. */
 const META = new Set(["progress_read", "progress_update", "progress_list", "project_memory_search", "project_memory_read", "project_memory_save",
-  "project_memory_forget", "workspace_briefing", "tool_learning_candidates", "skill_list", "skill_read", "viper_status", "job_status", "job_list",
+  "project_memory_forget", "workspace_briefing", "tool_learning_candidates", "behavior_learning_candidates", "skill_list", "skill_read", "viper_status", "job_status", "job_list",
   "work_claim", "work_claims", "python_environment_info", "procedure_search", "procedure_read", "os_info", "sandbox_info", "os_mcp_reload"]);
 /** Looking around is not a workflow: a skill candidate must contain at least one step that produces or changes something. */
 const EXPLORE = new Set(["os_file_read", "os_grep", "os_directory_list", "os_code_outline", "os_git_status", "os_git_diff", "os_process_list",

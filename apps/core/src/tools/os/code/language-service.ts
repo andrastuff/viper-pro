@@ -4,7 +4,7 @@ import path from "node:path";
 import ts from "typescript";
 import { normalizeOsPath } from "../paths.js";
 
-const MARKERS = ["tsconfig.json", "package.json", "pyproject.toml", ".git"] as const;
+const MARKERS = ["tsconfig.json", "package.json", "pyproject.toml", "go.mod", "Cargo.toml", "composer.json", "pom.xml", ".git"] as const;
 const IGNORED = new Set(["node_modules", ".git", ".next", ".venv", "venv", "dist", "build", ".viper", ".viper-cache", "coverage"]);
 const CODE_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/i;
 const MAX_PROJECTS = 4;
@@ -183,41 +183,25 @@ function readMtimeMs(file: string): number | undefined {
 
 export class PersistentTsPool {
   private readonly projects = new Map<string, ProjectServiceState>();
-
   private evictOldest(): void {
-    let oldestKey: string | undefined;
-    let oldestTime = Infinity;
-    for (const [k, v] of this.projects) {
-      if (v.touchedAt < oldestTime) { oldestTime = v.touchedAt; oldestKey = k; }
-    }
-    if (oldestKey) {
-      this.projects.get(oldestKey)?.service.dispose();
-      this.projects.delete(oldestKey);
-    }
+    let oldestKey: string | undefined, oldestTime = Infinity;
+    for (const [k, v] of this.projects) if (v.touchedAt < oldestTime) { oldestTime = v.touchedAt; oldestKey = k; }
+    if (!oldestKey) return;
+    this.projects.get(oldestKey)?.service.dispose();
+    this.projects.delete(oldestKey);
   }
-
   async getProject(projectRoot: string): Promise<ProjectServiceState> {
-    const key = canon(projectRoot);
-    const existing = this.projects.get(key);
+    const key = canon(projectRoot), existing = this.projects.get(key);
     if (existing) { existing.touchedAt = Date.now(); return existing; }
     if (this.projects.size >= MAX_PROJECTS) this.evictOldest();
-    const root = path.resolve(projectRoot);
-    const { options, fileNames } = parseProjectConfig(root);
-    const versions = new Map<string, number>();
-    const mtimes = new Map<string, number>();
+    const root = path.resolve(projectRoot), { options, fileNames } = parseProjectConfig(root);
+    const versions = new Map<string, number>(), mtimes = new Map<string, number>();
     const snapshots = new Map<string, { readonly version: number; readonly snapshot: ts.IScriptSnapshot }>();
     const fileSet = new Set(fileNames.map(f => path.resolve(f)));
-    for (const f of fileSet) {
-      const k = canon(f);
-      versions.set(k, 1);
-      const mtime = readMtimeMs(f);
-      if (mtime !== undefined) mtimes.set(k, mtime);
-    }
+    for (const f of fileSet) { const k = canon(f), m = readMtimeMs(f); versions.set(k, 1); if (m !== undefined) mtimes.set(k, m); }
     const host = makeServiceHost(root, options, fileSet, versions, snapshots);
-    const state: ProjectServiceState = {
-      projectRoot: root, compilerOptions: options, versions, mtimes, snapshots, fileSet,
-      service: ts.createLanguageService(host, ts.createDocumentRegistry()), touchedAt: Date.now(),
-    };
+    const state: ProjectServiceState = { projectRoot: root, compilerOptions: options, versions, mtimes, snapshots, fileSet,
+      service: ts.createLanguageService(host, ts.createDocumentRegistry()), touchedAt: Date.now() };
     this.projects.set(key, state);
     return state;
   }
@@ -280,6 +264,12 @@ function findRefs(state: ProjectServiceState, target: string, offset: number) {
   return refs;
 }
 
+function diagnosticsForTarget(state: ProjectServiceState, target: string) {
+  if (!fs.statSync(target).isFile()) return collectProjectDiagnostics(state);
+  state.fileSet.add(target);
+  return state.service.getProgram()?.getSourceFile(target) ? collectDiagnostics(state, target) : [];
+}
+
 /** Semantic navigation via persistent in-memory TypeScript LanguageService (definition, references, live diagnostics). */
 export async function navigateCode(options: NavigateOptions) {
   const target = normalizeOsPath(options.path);
@@ -287,7 +277,7 @@ export async function navigateCode(options: NavigateOptions) {
   const state = await sharedTsPool.getProject(projectRoot);
   sharedTsPool.syncDiskChanges(state);
   if (options.mode === "diagnostics") {
-    const diagnostics = fs.statSync(target).isFile() ? collectDiagnostics(state, target) : collectProjectDiagnostics(state);
+    const diagnostics = diagnosticsForTarget(state, target);
     return { mode: options.mode, projectRoot, count: diagnostics.length, diagnostics };
   }
   state.fileSet.add(target);

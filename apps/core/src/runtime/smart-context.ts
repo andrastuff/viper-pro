@@ -9,12 +9,14 @@ import {
 
 export type { RecoveredPitfall, ToolStepRecord };
 
-export const KEEP_RECENT_TOOL_MESSAGES = 6;
+export const KEEP_RECENT_TOOL_MESSAGES = 4;
 const MAX_PRUNE_MIN_CHARS = 500;
 const MAX_READ_SUPERSEDE_MIN_CHARS = 160;
 const NOISY_OBSERVATION_TOOLS = new Set([
-  "os_file_read", "os_grep", "os_directory_list", "os_code_outline", "os_shell_exec",
-  "os_git_diff", "os_project_check", "browser_fetch", "browser_extract", "web_search",
+  "os_file_read", "os_grep", "os_directory_list", "os_code_outline", "os_repo_map", "os_code_navigate",
+  "os_shell_exec", "sandbox_exec", "os_git_diff", "os_project_check", "os_docker_logs", "os_process_list",
+  "browser_fetch", "browser_extract", "browser_snapshot", "web_search", "web_read_document",
+  "viper_usage", "workspace_briefing",
 ]);
 const FILE_READ_TOOLS = new Set(["os_file_read"]);
 const FILE_WRITE_TOOLS = new Set(["os_file_write", "os_file_edit"]);
@@ -152,7 +154,7 @@ function compactedMessage(msg: ToolResultMessage, note: string): ToolResultMessa
  * change at coarse boundaries: pruning happens in batches of PRUNE_BATCH steps, and steering notes are attached once, permanently,
  * to the tool result that triggered them instead of being rewritten into the system message each step.
  */
-export const PRUNE_BATCH = 8;
+export const PRUNE_BATCH = 4;
 
 /** Highest step number that may be pruned: moves only in PRUNE_BATCH jumps, always at least KEEP_RECENT_TOOL_MESSAGES behind the tail. */
 function frozenBoundary(totalSteps: number): number {

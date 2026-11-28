@@ -9,7 +9,16 @@ type Signatures = Pick<AntigravitySignatureStore, "load"> & { readonly loadMany?
 function text(block: ContentBlock): string {
   if (block.type === "text") return block.text;
   if (block.type === "json") return JSON.stringify(block.data);
-  throw new Error("Antigravity media content is not supported by this adapter");
+  return `[${block.type}: ${block.source.mediaType}]`;
+}
+
+function contentPart(block: ContentBlock): ObjectValue {
+  if (block.type === "text") return { text: block.text };
+  if (block.type === "json") return { text: JSON.stringify(block.data) };
+  if (block.source.kind === "inline") {
+    return { inlineData: { mimeType: block.source.mediaType, data: block.source.data } };
+  }
+  return { fileData: { mimeType: block.source.mediaType, fileUri: block.source.uri } };
 }
 
 function body(message: Message): string { return message.content.map(text).join("\n"); }
@@ -94,7 +103,8 @@ function toolResultContent(message: Extract<Message, { role: "tool" }>, sigMap: 
 function content(message: Message, sigMap: ReadonlyMap<string, string | null>, names: Map<string, string>) {
   if (message.role === "assistant") return { role: "model", parts: assistantParts(message, sigMap) };
   if (message.role === "tool") return toolResultContent(message, sigMap, names);
-  return { role: "user", parts: [{ text: body(message) }] };
+  const parts = message.content.map(contentPart);
+  return { role: "user", parts: parts.length ? parts : [{ text: "" }] };
 }
 
 /** Canonical Viper history stays authoritative; unknown provider signatures fail closed. */

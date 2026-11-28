@@ -1,8 +1,19 @@
 // node --test scripts/service.test.mjs  (plain Node, no dependencies)
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inContainer, parseLsof, parseNetstat, parseSs } from "./lib/service-process.mjs";
-import { appMatches } from "./lib/process-match.mjs";
+import { commandLine, inContainer, parseLsof, parseNetstat, parseSs, unixParentPid } from "./lib/service-process.mjs";
+import { appMatches, verifiedListener } from "./lib/process-match.mjs";
+import { devCommand } from "./lib/dev-command.mjs";
+import { ROOT as repoRoot } from "./lib/launch.mjs";
+
+test("development launcher and restart use verifiable app entry points", () => {
+  for (const app of ["core", "ui"]) {
+    const spec = devCommand(app);
+    const commandLine = [spec.cmd, ...spec.args].map((arg) => `"${arg}"`).join(" ");
+    assert.equal(appMatches(repoRoot, app, commandLine), true);
+  }
+  assert.equal(appMatches(repoRoot, "core", "node --env-file-if-exists=../../.env --import tsx src/main.ts"), false);
+});
 
 test("parseNetstat finds LISTENING pids on the exact port (IPv4 and IPv6), ignores other ports and states", () => {
   const text = [
@@ -62,6 +73,44 @@ test("appMatches is case-sensitive off Windows", () => {
   // a path that merely starts with the same characters is a different install
   assert.equal(appMatches(root, "core", `/usr/bin/node ${root}-backup/apps/core/dist/main.js`, { caseInsensitive: false }), false);
   assert.equal(appMatches(root, "ui", `/usr/bin/node ${root}/apps/ui/node_modules/next/dist/bin/next start`, { caseInsensitive: false }), true);
+});
+
+test("macOS Next workers are verified through the dev CLI or production launcher of the same checkout", () => {
+  const root = "/Users/aria/Viper Pro";
+  const title = "next-server (v16.4.6)";
+  const execPath = "/opt/homebrew/bin/node";
+  const dev = `${execPath} ${root}/apps/ui/node_modules/next/dist/bin/next dev -p 3100`;
+  const production = `${execPath} ${root}/scripts/lib/ui-production.mjs ${root}/.viper/releases/ui-123/server.js`;
+  const verify = (parentCommand, readParent = () => 23, readListener = () => title) =>
+    verifiedListener(root, "ui", 24, title, {
+      platform: "darwin",
+      execPath,
+      readParent,
+      readCommand: (pid) => pid === 23 ? parentCommand : readListener(),
+    });
+  assert.deepEqual(verify(dev), { command: dev, parent: 23 });
+  assert.deepEqual(verify(production), { command: production, parent: 23 });
+  assert.equal(verify(dev.replace(root, "/Users/aria/Other Next App")), null);
+  assert.equal(verify(production.replace(`${root}/.viper`, "/tmp/unrelated/.viper")), null);
+  assert.equal(verify(`${execPath} /tmp/other.js ${root}/apps/ui/node_modules/next/dist/bin/next dev`), null);
+  assert.equal(verify(dev, () => 1), null);
+  const parents = [23, 38];
+  assert.equal(verify(dev, () => parents.shift()), null);
+  assert.equal(verify(dev, () => 23, () => ""), null);
+});
+
+test("macOS ps can omit the quotes in a core entry path containing spaces", () => {
+  const root = "/Users/aria/Viper Pro";
+  const execPath = "/opt/homebrew/bin/node";
+  const command = `${execPath} --env-file-if-exists=../../.env --import tsx ${root}/apps/core/src/main.ts`;
+  const options = { platform: "darwin", execPath };
+  assert.deepEqual(verifiedListener(root, "core", 25, command, options), { command });
+  assert.equal(verifiedListener(root, "core", 25, command.replace(root, "/Users/aria/Viper Pro Copy"), options), null);
+});
+
+test("Unix ps can read the running test process and its parent PID", { skip: !["darwin", "linux"].includes(process.platform) }, () => {
+  assert.equal(unixParentPid(process.pid), process.ppid);
+  assert.match(commandLine(process.pid), /service\.test\.mjs/);
 });
 
 test("container detection matches core: marker files, overridable by VIPER_CONTAINER", () => {

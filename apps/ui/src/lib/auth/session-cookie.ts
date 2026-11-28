@@ -29,8 +29,25 @@ export function sessionToken(cookies: CookieReader): string | undefined {
   return undefined;
 }
 
+/** Fallback lifetime when core sends no usable expiry (the session itself is still valid server-side). */
+export const DEFAULT_SESSION_SECONDS = 30 * 24 * 3600;
+
+/**
+ * Cookie lifetime in seconds. An unparsable or already-past expiry used to become Math.max(0, NaN or negative) — that
+ * serialises as `Max-Age=NaN` or drops the cookie immediately, so a successful sign-in left the browser without a session
+ * and the route guard bounced /chat -> /login -> /chat forever. Core is the authority on the token; keep the cookie for
+ * the default lifetime and let a real 401 clear it.
+ */
+export function sessionMaxAge(expiresAt: string | null | undefined, now: number = Date.now()): number {
+  if (!expiresAt) return DEFAULT_SESSION_SECONDS;
+  const at = Date.parse(expiresAt);
+  if (!Number.isFinite(at)) return DEFAULT_SESSION_SECONDS;
+  const seconds = Math.floor((at - now) / 1000);
+  return seconds > 0 ? seconds : DEFAULT_SESSION_SECONDS;
+}
+
 export function setSession(cookies: CookieWriter, token: string, expiresAt: string | null, https: boolean): void {
-  const maxAge = expiresAt ? Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000)) : 30 * 24 * 3600;
+  const maxAge = sessionMaxAge(expiresAt);
   cookies.set(https ? SESSION_COOKIE_SECURE : SESSION_COOKIE_PLAIN, token, { httpOnly: true, secure: https, sameSite: "lax", path: "/", maxAge });
   cookies.set(SIGNED_IN_MARKER, "1", { httpOnly: false, secure: https, sameSite: "lax", path: "/", maxAge });
 }

@@ -16,6 +16,7 @@ export interface ChatHeaderProps {
   readonly onOpenSidebar: () => void;
   readonly onNewChat: () => void;
   readonly artifactsOpen: boolean;
+  readonly hasCodeGraph?: boolean;
   readonly onToggleArtifacts: () => void;
 }
 
@@ -23,7 +24,7 @@ export interface ChatHeaderProps {
  * Top bar of /chat (Claude-style): sidebar controls when the sidebar is hidden, a breadcrumb
  * "Project › Chat title" in the middle, and the context meter + artifacts toggle grouped on the right.
  */
-export function ChatHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpen, onToggleArtifacts }: ChatHeaderProps) {
+export function ChatHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpen, hasCodeGraph = false, onToggleArtifacts }: ChatHeaderProps) {
   const { t } = useI18n();
   return (
     <header className="sticky top-0 z-10 grid h-12 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center md:grid-cols-[minmax(0,1fr)_auto] gap-2 border-b border-border/40 px-3 glass-bar">
@@ -38,10 +39,13 @@ export function ChatHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpe
       <Breadcrumb />
       <div className="flex items-center gap-1.5">
         <ContextWindowBadge />
-        <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts}
-          className={cn(artifactsOpen && "bg-[var(--brand-viper)]/12 text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/18 hover:text-[var(--brand-viper)]")}>
-          <Layers />
-        </IconButton>
+        <div className="relative">
+          <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts}
+            className={cn(artifactsOpen && "bg-[var(--brand-viper)]/12 text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/18 hover:text-[var(--brand-viper)]")}>
+            <Layers />
+          </IconButton>
+          {hasCodeGraph && !artifactsOpen ? <span aria-hidden title="Code Graph aktif tersedia" className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-[var(--brand-viper)]" /> : null}
+        </div>
       </div>
     </header>
   );

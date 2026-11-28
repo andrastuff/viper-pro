@@ -50,7 +50,8 @@ test('a child run without a pinned model gets its profile tier from the parent m
   assert.equal((await pick(undefined, 'run-root')).model, 'claude-opus-5-5');
   assert.equal((await pick({ provider: 'anthropic', model: 'claude-sonnet-5-5' }, 'run-child')).model, 'claude-sonnet-5-5', 'a pinned model is kept on resume');
   assert.deepEqual(subAgentEngineOptions({}), {}, 'off by default');
-  assert.deepEqual(subAgentEngineOptions({ VIPER_SUB_AGENTS: 'on' }).subAgents.profiles().map(p => p.name).slice(0, 5), ['explorer', 'tester', 'reviewer', 'implementer', 'general']);
+  assert.deepEqual(subAgentEngineOptions({ VIPER_SUB_AGENTS: 'on' }).subAgents.profiles().map(p => p.name),
+    ['explorer', 'tester', 'verifier', 'reviewer', 'worktree_worker', 'implementer', 'general']);
 });
 
 test('agent_spawn tier escalates a child above its profile, never below', async () => {
@@ -66,9 +67,11 @@ test('agent_spawn tier escalates a child above its profile, never below', async 
 
 test('read-only profiles never include tools that always ask for approval (git, shell, checks)', async () => {
   const { NATIVE_EXECUTION_TOOLS } = await import('../src/sandbox/policy.ts');
-  for (const profile of AGENT_PROFILES.filter(p => !p.writes && p.name !== 'tester')) {
+  for (const profile of AGENT_PROFILES.filter(p => !p.writes && p.name !== 'tester' && p.name !== 'verifier')) {
     assert.deepEqual(profile.tools.filter(tool => NATIVE_EXECUTION_TOOLS.has(tool)), [], profile.name);
   }
+  const verifier = AGENT_PROFILES.find(p => p.name === 'verifier');
+  assert.ok(verifier && !verifier.tools.includes('os_shell_exec'), 'verifier stays free of arbitrary shell execution');
 });
 
 test('VIPER_SUB_AGENT_MODEL=parent: sub-agents and sub-sub-agents keep the parent model, even with a tier request', async () => {

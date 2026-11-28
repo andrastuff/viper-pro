@@ -51,6 +51,21 @@ const promptOf = async (db, runId) => {
   return blocks?.[0]?.text ?? "";
 };
 
+test("previously queued ChatGPT plan follow-ups fail closed", async () => {
+  const { db, store, cleanup } = await setup();
+  try {
+    const scope = scopeOf("actor-chatgpt");
+    const conv = await conversation(db, scope, "conversation-chatgpt");
+    const caller = await run(db, scope, conv);
+    const created = await store.create(scope, { prompt: "continue later" });
+    await db.query("UPDATE viper_pro.followups SET provider=$2, model=$3 WHERE id=$1", [created.id, "chatgpt", "model"]);
+    await db.query("UPDATE viper_engine.runs SET status='completed' WHERE id=$1", [caller]);
+    assert.equal(await store.enqueueDue(), 0);
+    assert.equal((await store.list(scope))[0].status, "failed");
+    assert.equal((await runsOf(db, conv)).length, 1);
+  } finally { await cleanup(); }
+});
+
 test("due time: delay, absolute time, and invalid input", () => {
   assert.equal(resolveDueAt({ delayMinutes: 2 }, T0), T0 + 120_000);
   assert.equal(resolveDueAt({}, T0), T0, "no delay = as soon as the conversation is idle");

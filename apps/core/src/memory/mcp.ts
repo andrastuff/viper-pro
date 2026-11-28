@@ -26,10 +26,10 @@ async function memoryResult(work: () => Promise<unknown>) {
 export function registerMemoryTools(server: McpServer, pool: WorkspaceResourcesPool, scope: TrustedScope, workspaceId: string,
   { hub, projectMemoryEnabled = true, loginHealth, budgetProfiles }: AwarenessOptions = {}) {
   const store = async (write: boolean) => { await pool.resolve(scope, workspaceId, write); return new ProjectMemoryStore(pool.store.pool, workspaceId); };
-  const project = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
+  const project = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).describe("Optional lowercase project slug matching ^[a-z0-9][a-z0-9_-]{0,47}$ (e.g. 'viper-pro').");
   server.registerTool("workspace_briefing", {
     description: "Awareness snapshot of this workspace: open and blocked tasks (progress), recent decisions, known pitfalls and facts (project memory), background jobs, plus suggestions. Call at the start of a session, after 'lanjut/continue', or before planning multi-step work. Optional project narrows it. Stored state, not live verification.",
-    inputSchema: z.object({ project: project.optional() }).strict(), annotations: { readOnlyHint: true },
+    inputSchema: z.object({ project: project.optional().describe("Optional lowercase project slug matching ^[a-z0-9][a-z0-9_-]{0,47}$ (e.g. 'viper-pro').") }).strict(), annotations: { readOnlyHint: true },
   }, args => memoryResult(async () => {
     const resources = await pool.resolve(scope, workspaceId);
     return workspaceBriefing({

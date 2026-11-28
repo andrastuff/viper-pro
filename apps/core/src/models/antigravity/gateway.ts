@@ -3,6 +3,7 @@ import type { AntigravityClient } from "./client.js";
 import type { AntigravitySignatureStore } from "./signatures.js";
 import { toAntigravityRequest } from "./request.js";
 import { interpretAntigravityResponse } from "./response.js";
+import { sharedRateLimitTracker } from "../rate-limit-tracker.js";
 
 type Gateway = EngineModel["gateway"];
 type Request = Parameters<Gateway["generate"]>[0];
@@ -10,10 +11,11 @@ type Options = NonNullable<Parameters<Gateway["generate"]>[1]>;
 type Result = Awaited<ReturnType<Gateway["generate"]>>;
 const unavailable: Result["usage"] = { source: "unavailable", inputTokens: null, outputTokens: null, totalTokens: null };
 
-function failure(error: unknown, signal?: AbortSignal): Result {
+function failure(error: unknown, signal: AbortSignal | undefined, model: string): Result {
   const message = error instanceof Error ? error.message : "";
   const code = signal?.aborted ? "cancelled" : failureCode(error, message);
   const reason = /^Antigravity /.test(message) ? message.slice(0, 340) : "request failed";
+  if (code === "rate_limited") sharedRateLimitTracker.record({ provider: "antigravity", model, message: reason });
   if (code !== "cancelled") console.log(JSON.stringify({ event: "antigravity_failure", code, reason }));
   return { ok: false, error: { code, message: `Antigravity model request failed: ${reason}`, retryable: code === "rate_limited" || code === "timeout" || code === "transport" }, usage: unavailable };
 }
@@ -30,7 +32,7 @@ function failureCode(error: unknown, message: string) {
 
 /** Direct model adapter; Viper remains responsible for tool authorization and execution. */
 export class AntigravityGateway implements Gateway {
-  readonly capabilities: Gateway["capabilities"] = { toolCalling: true, streaming: false, structuredOutput: false, contentTypes: ["text", "json"] };
+  readonly capabilities: Gateway["capabilities"] = { toolCalling: true, streaming: false, structuredOutput: false, contentTypes: ["text", "json", "image", "audio"] };
   constructor(private readonly client: Pick<AntigravityClient, "generate">,
     private readonly signatures: Pick<AntigravitySignatureStore, "load" | "save">) {}
 
@@ -43,7 +45,8 @@ export class AntigravityGateway implements Gateway {
       options.signal?.throwIfAborted();
       const interpreted = await interpretAntigravityResponse(result, request.scope, request.conversationId, this.signatures);
       options.signal?.throwIfAborted();
+      if (interpreted.ok) sharedRateLimitTracker.clear("antigravity", request.model);
       return interpreted;
-    } catch (error) { return failure(error, options.signal); }
+    } catch (error) { return failure(error, options.signal, request.model); }
   }
 }

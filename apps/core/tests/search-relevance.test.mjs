@@ -41,3 +41,36 @@ test('junk results that share no query term are distinguished from low-relevance
   assert.equal(sharesAnyTerm('Anthropic Claude API prompt caching', junk), false);
   assert.equal(sharesAnyTerm('PostgreSQL pg_stat_user_tables relname', generic), true);
 });
+
+test('parseWikipediaJson extracts clean titles, URLs, and decoded snippets', async () => {
+  const { parseWikipediaJson } = await import('../src/browser/search.ts');
+  const payload = JSON.stringify({
+    query: {
+      search: [
+        { title: 'Software as a service', pageid: 2262333, snippet: '<span class="searchmatch">SaaS</span> &amp; &quot;cloud&quot; software&#039;s model' },
+        { title: '', snippet: 'ignored' },
+      ],
+    },
+  });
+  const items = parseWikipediaJson(payload);
+  assert.deepEqual(items, [
+    {
+      title: 'Software as a service',
+      url: 'https://en.wikipedia.org/wiki/Software_as_a_service',
+      snippet: 'SaaS & "cloud" software\'s model',
+    },
+  ]);
+});
+
+test('parseBraveJson, parseTavilyJson, and parseSearxngJson extract valid HTTP results', async () => {
+  const { parseBraveJson, parseTavilyJson, parseSearxngJson } = await import('../src/browser/search.ts');
+  assert.deepEqual(parseBraveJson(JSON.stringify({
+    web: { results: [{ title: 'Brave Hit', url: 'https://example.com/b', description: 'desc' }, { title: 'Bad', url: 'ftp://x' }] },
+  })), [{ title: 'Brave Hit', url: 'https://example.com/b', snippet: 'desc' }]);
+  assert.deepEqual(parseTavilyJson(JSON.stringify({
+    results: [{ title: 'Tavily Hit', url: 'https://example.com/t', content: 'body' }],
+  })), [{ title: 'Tavily Hit', url: 'https://example.com/t', snippet: 'body' }]);
+  assert.deepEqual(parseSearxngJson(JSON.stringify({
+    results: [{ title: 'SearXNG Hit', url: 'https://example.com/s', content: 'info' }],
+  })), [{ title: 'SearXNG Hit', url: 'https://example.com/s', snippet: 'info' }]);
+});

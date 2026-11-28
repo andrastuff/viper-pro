@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, Check, Cpu, Sparkles, Zap } from "lucide-react";
+import { AlertCircle, Check, Clock, Cpu, Sparkles, Zap } from "lucide-react";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import type { ProviderInfo } from "@/lib/viper/types";
 import { cn } from "@/lib/utils";
+import { formatResetIndicator, type ResetIndicator } from "./rate-limit-format";
 
 function ProviderIcon({ provider }: { readonly provider: string }) {
   if (provider === "gemini") return <Zap className="size-4 text-amber-500 fill-amber-500/20" />;
@@ -82,14 +83,28 @@ function ModelsGrid({
               <Check className="size-3 text-[var(--brand-viper)]" />
             ) : null}
           </div>
-          {model.badge ? (
-            <span className={cn(
-              "rounded px-1 py-0.5 text-[9px] font-semibold",
-              model.isCustom ? "bg-amber-500/10 text-amber-600 dark:text-amber-400" : "bg-[var(--brand-viper)]/10 text-[var(--brand-viper)]",
-            )}>
-              {model.badge}
-            </span>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-1">
+            {model.badge ? (
+              <span className={cn(
+                "rounded px-1 py-0.5 text-[9px] font-semibold",
+                model.isCustom ? "bg-amber-500/10 text-amber-600 dark:text-amber-400" : "bg-[var(--brand-viper)]/10 text-[var(--brand-viper)]",
+              )}>
+                {model.badge}
+              </span>
+            ) : null}
+            {(() => {
+              const reset = formatResetIndicator(model.rateLimit, Date.now(), model.quota);
+              return reset ? (
+                <span title={reset.title} className={cn(
+                  "inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-semibold",
+                  reset.tone === "limit" ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+                )}>
+                  <Clock className="size-2.5" />
+                  {reset.badge}
+                </span>
+              ) : null;
+            })()}
+          </div>
         </button>
       ))}
     </div>
@@ -108,6 +123,7 @@ function ProviderCard({
   readonly onSelect: (modelId: string) => void;
 }) {
   const isCurrentProvider = provider.id === activeProvider;
+  const reset = formatResetIndicator(provider.rateLimit, Date.now(), provider.quota);
 
   return (
     <div
@@ -122,7 +138,7 @@ function ProviderCard({
           <ProviderIcon provider={provider.id} />
           <span className="text-xs font-semibold text-foreground">{provider.name}</span>
         </div>
-        <StatusBadge enabled={provider.enabled} active={isCurrentProvider} />
+        <StatusBadge enabled={provider.enabled} active={isCurrentProvider} reset={reset} />
       </div>
 
       {provider.enabled ? (
@@ -142,9 +158,20 @@ function ProviderCard({
   );
 }
 
-function StatusBadge({ enabled, active }: { readonly enabled: boolean; readonly active: boolean }) {
+function StatusBadge({ enabled, active, reset }: { readonly enabled: boolean; readonly active: boolean; readonly reset: ResetIndicator | null }) {
   if (!enabled) {
     return <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">Tidak aktif</span>;
+  }
+  if (reset) {
+    return (
+      <span title={reset.title} className={cn(
+        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium",
+        reset.tone === "limit" ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+      )}>
+        <Clock className="size-2.5" />
+        {reset.badge}
+      </span>
+    );
   }
   if (active) {
     return <span className="rounded-full bg-[var(--brand-viper)]/20 px-2 py-0.5 text-[10px] font-medium text-[var(--brand-viper)]">Sedang Digunakan</span>;

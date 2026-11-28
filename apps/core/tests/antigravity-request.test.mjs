@@ -59,3 +59,25 @@ test("replays parallel sibling calls without duplicating thoughtSignature", asyn
   assert.deepEqual(result.contents[0].parts[1].functionCall, { name: 'os_process_list', args: {}, id: 'id-2' });
   assert.deepEqual(result.contents[2].parts[0].functionResponse, { name: 'os_process_list', id: 'id-2', response: { outcome: 'success', output: 'pids' } });
 });
+
+test("maps inline image and reference audio blocks to Gemini inlineData and fileData parts", async () => {
+  const result = await toAntigravityRequest({
+    scope: { actorId: 'a', appId: 'app' },
+    conversationId: 'conv-media',
+    maxOutputTokens: 100,
+    tools: [],
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Lihat gambar ini' },
+        { type: 'image', source: { kind: 'inline', mediaType: 'image/png', encoding: 'base64', data: 'AQID' } },
+        { type: 'audio', source: { kind: 'reference', mediaType: 'audio/mp3', uri: 'https://example.com/a.mp3' } },
+      ],
+    }],
+  }, { load: async () => null });
+  assert.deepEqual(result.contents[0].parts, [
+    { text: 'Lihat gambar ini' },
+    { inlineData: { mimeType: 'image/png', data: 'AQID' } },
+    { fileData: { mimeType: 'audio/mp3', fileUri: 'https://example.com/a.mp3' } },
+  ]);
+});

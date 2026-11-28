@@ -22,6 +22,10 @@ const nextConfig: NextConfig = {
   compress: false,
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // Reusing the dev cache across a restart can leave Turbopack sending repeated "HMR hash mismatch" reloads.
+    turbopackFileSystemCacheForDev: false,
+  },
   // Public values (not secrets) that both the proxy (server) and the browser need under their own names.
   env: {
     LAUNCHPAD_URL: process.env.LAUNCHPAD_URL ?? "http://localhost:3003",

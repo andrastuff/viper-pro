@@ -57,6 +57,6 @@ export function subAgentsEnabled(env: NodeJS.ProcessEnv = process.env): boolean 
 export function subAgentEngineOptions(env: NodeJS.ProcessEnv = process.env) {
   if (!subAgentsEnabled(env)) return {};
   // A function: the engine reads it per delivery, so profiles edited in settings apply without a restart.
-  return { subAgents: { profiles: () => allProfiles().map(({ name, description, instructions, tools, writes }) =>
-    ({ name, description, instructions, ...(tools ? { tools } : {}), ...(writes ? { writes } : {}) })) } };
+  return { subAgents: { profiles: () => allProfiles().map(({ name, description, instructions, tools, writes, isolated }) =>
+    ({ name, description, instructions, ...(tools ? { tools } : {}), ...(writes ? { writes } : {}), ...(isolated ? { isolated } : {}) })) } };
 }

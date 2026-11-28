@@ -39,7 +39,7 @@ export const modelInput = z.object({ provider: z.string().max(40), model: z.stri
 export async function checkModel(input: ModelInput, deps: Pick<AuthRouteDeps, "models">, manual = false): Promise<{ provider: Provider } | { error: string; message: string }> {
   const { provider, model } = input;
   if (!validIdentity(provider, model)) return { error: "INVALID_MODEL", message: "Invalid model or provider." };
-  if (provider === "ollama" || provider === "antigravity") return checkSpecialProvider(provider, input, deps.models);
+  if (isSpecialProvider(provider)) return checkSpecialProvider(provider, input, deps.models);
   if (!manual && !acceptsModel(deps.models, provider, model)) {
     return { error: "INVALID_MODEL", message: `Unknown model ${model}` };
   }
@@ -52,8 +52,13 @@ export async function checkModel(input: ModelInput, deps: Pick<AuthRouteDeps, "m
 
 function validIdentity(provider: string, model: string): provider is Provider { return isProvider(provider) && validModelId(model); }
 
-function checkSpecialProvider(provider: "ollama" | "antigravity", input: ModelInput, models: AuthRouteDeps["models"]) {
+function isSpecialProvider(provider: Provider): provider is "ollama" | "antigravity" | "chatgpt" {
+  return provider === "ollama" || provider === "antigravity" || provider === "chatgpt";
+}
+
+function checkSpecialProvider(provider: "ollama" | "antigravity" | "chatgpt", input: ModelInput, models: AuthRouteDeps["models"]) {
   if (provider === "ollama") return checkOllama(input, models);
+  if (provider === "chatgpt") return { error: "CHATGPT_SETUP_REQUIRED", message: "Connect ChatGPT in settings after onboarding." };
   return { error: "ANTIGRAVITY_SETUP_REQUIRED", message: "Connect Antigravity in settings after onboarding." };
 }
 

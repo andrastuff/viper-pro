@@ -7,7 +7,9 @@ import Fastify from "fastify";
 import { parseId, scopeFromAuthenticatedIdentity } from "viper-engine";
 import { findProjectRoot, navigateCode, sharedTsPool } from "../src/tools/os/code/language-service.js";
 import { buildRepoMap } from "../src/tools/os/code/repo-graph.js";
-import { getActiveWorkspaceGraph, invalidateWorkspaceGraph, touchActiveCodeFile } from "../src/tools/os/code/memory-graph-store.js";
+import { getActiveWorkspaceGraph, invalidateWorkspaceGraph, peekActiveRepoMapSummary, touchActiveCodeFile } from "../src/tools/os/code/memory-graph-store.js";
+import { checkEditedFileDiagnostics } from "../src/tools/os/code/post-edit-check.js";
+import { buildProactiveContext } from "../src/runtime/proactive-context.js";
 import { registerCodeGraphRoutes } from "../src/tools/os/code/routes.js";
 import { dispatchOsTool } from "../src/tools/os/registry/index.js";
 
@@ -110,6 +112,22 @@ test("memory-graph-store and /api/pro/code-graph stay idle until a code file is 
       invalidateWorkspaceGraph(workspace);
       const refreshed = await app.inject({ url: "/api/pro/code-graph", headers: { authorization: "Bearer ok-token" } });
       assert.equal(refreshed.json().graph.nodes[0].status, "error");
+
+      // Post-edit diagnostics catches broken edit silently when broken, returns undefined when clean
+      const brokenDiags = await checkEditedFileDiagnostics(workspace, path.join(workspace, "app", "src", "index.ts"));
+      assert.ok(brokenDiags && brokenDiags.length > 0);
+      await fs.writeFile(path.join(workspace, "app", "src", "index.ts"), "export const hello: string = 'fixed';\n");
+      assert.equal(await checkEditedFileDiagnostics(workspace, path.join(workspace, "app", "src", "index.ts")), undefined);
+
+      // Proactive context stays silent for greetings, injects repo-map summary only for coding prompts
+      assert.match(peekActiveRepoMapSummary(workspace) ?? "", /\[repo-map:app\]/);
+      assert.equal(await buildProactiveContext({ readCodeMap: () => peekActiveRepoMapSummary(workspace) }, actor, [
+        { role: "user", content: [{ type: "text", text: "halo" }] },
+      ]), undefined);
+      const codeCtx = await buildProactiveContext({ readCodeMap: () => peekActiveRepoMapSummary(workspace) }, actor, [
+        { role: "user", content: [{ type: "text", text: "tolong fix bug di module index.ts" }] },
+      ]);
+      assert.match(codeCtx ?? "", /\[repo-map:app\]/);
     } finally {
       await app.close();
     }

@@ -6,7 +6,7 @@ import { useChat } from "@/lib/chat/use-chat";
 import { usePrefs } from "@/lib/prefs";
 import { useSendOptions } from "@/lib/chat/use-send-options";
 import type { ChatMessage } from "@/lib/chat/types";
-import { AUTO_CONTINUE_DELAY_MS, CONTINUE_TEXT, autoContinueAllowed, claimAutoContinue, isFreshLimit } from "@/lib/chat/auto-continue";
+import { AUTO_CONTINUE_DELAY_MS, CONTINUE_TEXT, autoContinueAllowed, claimAutoContinue, isFreshLimit, limitNoticeDetails } from "@/lib/chat/auto-continue";
 
 export { isLimitNotice } from "@/lib/chat/auto-continue";
 
@@ -64,8 +64,9 @@ export function QuotaLimitAlert({ message, compact = false }: { readonly message
     setClicked(true);
     void driver.send(CONTINUE_TEXT, options);
   }, [driver, options]);
+  const detail = limitNoticeDetails(message.text);
   const [fresh] = React.useState(() => isFreshLimit(message.createdAt));
-  const auto = fresh && !continued && !busy && autoContinueAllowed(message.id, state.messages, autoContinue);
+  const auto = detail.retrySafe && fresh && !continued && !busy && autoContinueAllowed(message.id, state.messages, autoContinue);
   const autoFire = React.useCallback(() => { if (claimAutoContinue(message.id)) handleContinue(); }, [message.id, handleContinue]);
   const [secondsLeft, cancelAuto] = useAutoCountdown(auto, autoFire);
 
@@ -77,9 +78,9 @@ export function QuotaLimitAlert({ message, compact = false }: { readonly message
           <PauseCircle className="size-4" />
         </span>
         <div className="flex flex-wrap items-center gap-1.5 truncate" role="status">
-          <span className="font-medium text-foreground">Batas langkah tercapai</span>
+          <span className="font-medium text-foreground">{detail.label}</span>
           <span className="text-muted-foreground">
-            {secondsLeft !== null ? `· Lanjut otomatis dalam ${secondsLeft} dtk` : "· Progres tersimpan"}
+            {secondsLeft !== null ? `· Lanjut otomatis dalam ${secondsLeft} dtk` : detail.subtitle}
           </span>
         </div>
       </div>

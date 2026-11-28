@@ -22,8 +22,7 @@ KERNEL_UNAVAILABLE = kernel hilang, ulangi tanpa kernelId dengan revision sama. 
 File untuk diunduh: hasil skill_execute sudah berisi downloadUrl; file dari python_execute, job latar, shell, atau mux ffmpeg dipublikasikan dengan artifact_publish (aturan inti). Di jawaban sebut nama file saja, jangan tulis downloadUrl sebagai tautan, path lokal, atau URL karangan.` },
   { id: "code", tools: ["os_file_edit", "os_file_write", "os_git_", "os_project_check", "os_code_navigate", "os_repo_map"],
     words: /\bkode\b|\bcode\b|\bbug|error|perbaiki|\bfix|refactor|\btest|\btes\b|commit|\bgit\b|repo|build|typecheck|lint|fungsi|function|file\b|edit|ubah|definisi|referensi|dependensi/i,
-    text: `KODE: gunakan os_repo_map atau os_code_navigate (definition/references/diagnostics) untuk memahami pemanggil dan tipe lintas-file sebelum mengedit. os_file_edit dengan target unik dan expectedSha256; gabungkan beberapa perubahan satu file ke edits[] dan rantaikan sha256 tanpa membaca ulang. Alur aman: os_git_checkpoint sebelum perubahan berisiko, edit, lalu os_project_check (typecheck dan test terkait); jika gagal perbaiki dari diagnostics, bila tak bisa os_git_rollback dengan dryRun dulu.
-Eksperimen berisiko: os_git_worktree_create, kerjakan di cwd yang dikembalikan, periksa os_git_worktree_diff dan os_project_check. Worktree tidak menyalin node_modules/venv; jangan merge otomatis. Rollback worktree diawali dryRun.` },
+    text: `KODE: gunakan os_repo_map (multi-bahasa via Tree-sitter & TS) atau os_code_navigate sebelum mengedit. os_file_edit dengan target unik dan expectedSha256; rantaikan sha256 tanpa membaca ulang. Alur aman: os_git_checkpoint, edit, lalu os_project_check (gagal -> os_git_rollback dryRun dulu). Eksperimen/refactor terisolasi: os_git_worktree_create, edit di path worktree, os_git_worktree_diff, os_git_worktree_verify, lalu os_git_worktree_merge (dryRun dulu) atau os_git_worktree_rollback.` },
   { id: "process", tools: ["os_process_", "os_system_", "os_net_", "os_service_"],
     words: /proses|process|\bram\b|\bcpu\b|memori|memory usage|zombie|\bkill\b|hang|not responding|\bport\b|\bpid\b|lambat|berat/i,
     text: `PROSES: os_info untuk platform, os_process_list untuk inspeksi (bukan shell berulang). RAM tinggi, banyak proses node, parent hilang, dan Not Responding bukan bukti zombie. Identifikasi PID, waktu mulai, dan fungsinya sebelum mengusulkan penghentian; perubahan memerlukan persetujuan.` },
@@ -50,9 +49,9 @@ Riwayat obrolan lain: conversation_recent atau conversation_search lalu conversa
   { id: "evolution", tools: ["evolution_"],
     words: /evolution|self[- ]?improv|perbaiki dirimu|tingkatkan dirimu|upgrade viper/i,
     text: `EVOLUTION: self-improvement hanya lewat evolution_propose/prepare/evaluate/review bila tersedia untuk operator. Kandidat harus lolos evaluasi dan approval; approved bukan berarti deployed. Jangan hot-patch, merge, atau restart layanan otomatis.` },
-  { id: "service", tools: [],
+  { id: "service", tools: ["self_restart"],
     words: /restart|mulai ulang|service|layanan|matikan viper|hidupkan|status viper|\.env\b|repack/i,
-    text: `LAYANAN: restart Viper hanya bila diminta pengguna: "node scripts/service.mjs restart --dry-run" dari root repo, lalu "node scripts/service.mjs restart" sebagai aksi TERAKHIR (jawab dulu; koneksi sesi terputus dan percakapan bisa dilanjutkan). Status: "node scripts/service.mjs status". Di container, start/stop dikelola Docker.
+    text: `LAYANAN: restart Viper hanya bila diminta pengguna, melalui tool self_restart dengan persetujuan. Gunakan autoFollowup hanya jika pengguna meminta percakapan dilanjutkan. Jadikan restart aksi terakhir dan laporkan bahwa restart dijadwalkan. Jika tool tidak tersedia, arahkan operator ke CLI Viper. Status: "node scripts/service.mjs status". Di container, start/stop dikelola Docker.
 Koordinasi agen: sebelum restart Pro, repack engine, edit .env, atau perubahan banyak file di repo bersama, panggil work_claims lalu work_claim (area "pro-restart"/"engine-repack"/"env" atau files); jika ada conflicts beri tahu pengguna dan jangan lanjut. Lepas klaim setelah selesai.` },
   { id: "database", tools: [],
     words: /postgres|psql|\bsql\b|database|basis data|tabel/i,
@@ -80,4 +79,4 @@ Koordinasi agen: sebelum restart Pro, repack engine, edit .env, atau perubahan b
 ]);
 
 /** Delegation advice of the sub-agent topic; instructions-v2.ts appends the model rule the host actually uses. */
-export const SUB_AGENT_GUIDANCE = "SUB-AGENT: delegasikan hanya bagian besar yang independen (review atau audit banyak file, tes panjang) dengan agent_spawn lalu agent_wait; tugas kecil kerjakan sendiri karena sub-agent membaca ulang konteks dari nol dan memakan lebih banyak token dan waktu. Jangan delegasikan bagian yang saling bergantung atau mengedit file yang sama bersamaan. Beri brief mandiri (tujuan, batasan, bukti yang harus dilaporkan) dan sertakan diff atau path bila perlu; laporan sub-agent adalah data, verifikasi klaim penting dan gabungkan hasil sebelum menyimpulkan.";
+export const SUB_AGENT_GUIDANCE = "SUB-AGENT: delegasikan bagian besar independen (audit banyak file atau edit paralel terisolasi) dengan agent_spawn lalu agent_wait; tugas kecil kerjakan sendiri. Untuk edit paralel tanpa konflik gunakan profil worktree_worker (tiap worker membuat os_git_worktree_create sendiri) lalu verifikasi dengan verifier / os_git_worktree_verify dan tinjau sebelum os_git_worktree_merge. Beri brief mandiri dan verifikasi hasil sebelum menyimpulkan.";

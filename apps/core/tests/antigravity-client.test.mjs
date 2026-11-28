@@ -28,7 +28,15 @@ test("model discovery is scoped and returns bounded model identifiers", async ()
       count++;
       if (count === 1) return Response.json({ access_token: 'access-fixture' });
       if (count === 2) return Response.json({ cloudaicompanionProject: 'project' });
-      return Response.json({ models: { 'gemini-valid': {}, 'bad model': {} } });
+      return Response.json({ models: {
+        'gemini-valid': { quotaInfo: { remainingFraction: 0.007, resetTime: '2026-11-27T10:46:00Z' } },
+        'bad model': {},
+      } });
     } });
   assert.deepEqual(await client.models({ actorId: 'alice', appId: 'app' }), ['gemini-valid']);
+  count = 0;
+  const full = await client.modelsWithQuota({ actorId: 'alice', appId: 'app' });
+  assert.deepEqual(full.ids, ['gemini-valid']);
+  assert.equal(full.quotas.get('gemini-valid')?.remainingFraction, 0.007);
+  assert.equal(full.quotas.get('gemini-valid')?.resetAt, Date.parse('2026-11-27T10:46:00Z'));
 });

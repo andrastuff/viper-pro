@@ -2,7 +2,7 @@ import type { AppConfig } from "../config/env.js";
 import { NATIVE_EXECUTION_TOOLS } from "../sandbox/policy.js";
 import { GOOGLE_WRITE_TOOLS } from "../integrations/google/tools.js";
 import { workspaceReadOnly, workspaceTarget } from "../workspace/mcp.js";
-const REVIEW = new Set(["workspace_member_set", "procedure_feedback", "procedure_review", "skill_propose", "project_memory_save", "project_memory_forget", "email_send", ...GOOGLE_WRITE_TOOLS]);
+const REVIEW = new Set(["workspace_member_set", "procedure_feedback", "procedure_review", "skill_propose", "project_memory_save", "project_memory_forget", "email_send", "self_restart", ...GOOGLE_WRITE_TOOLS]);
 const EXECUTION = new Set(["python_execute", "job_start", "sandbox_exec", "skill_execute", "skill_dryrun"]);
 export function decideProTool(config: AppConfig, readOnly: ReadonlySet<string>, name: string, inner?: unknown, rendered = false) {
   const privileged = privilegedPolicy(config, readOnly, name, rendered); if (privileged) return privileged;

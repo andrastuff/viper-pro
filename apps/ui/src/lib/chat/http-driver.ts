@@ -1,5 +1,6 @@
 import { isViperApiError, type EventStreamItem, type ViperClient } from "@/lib/viper/client";
 import type { ApprovalView, ConversationSnapshot, DurableEvent, RunSnapshot } from "@/lib/viper/types";
+import { handoffConversationTitle } from "./context-handoff";
 import { approvalFrom, chatError, endError, isTerminalStatus, messagesFromHistory, resolveStreamDelay, TerminalAnswer } from "./http-mapping";
 import type { HttpDriverOptions } from "./http-driver-options";
 import { ClientToolRunner, withClientActivity } from "./client-tool-runner";
@@ -34,6 +35,7 @@ function isRunConflict(error: unknown): boolean {
 export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private run: { id: string; revision: number; cursor: string | undefined; lastSequence: number } | null = null;
   private watcher: AbortController | null = null;
+  private openGeneration = 0;
   private recoveryWatcher: AbortController | null = null;
   private autoResumedKey: string | null = null;
   private readonly readyPollMs: number;
@@ -157,16 +159,19 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   async open(conversationId: string): Promise<void> {
     this.detach();
+    const generation = this.openGeneration;
     this.replace({ ...EMPTY_CHAT, conversationId, queued: this.queue.load(conversationId) });
     try {
       const snapshot = await this.api.conversation(conversationId);
-      this.history.remember(conversationId, snapshot.title ?? "Percakapan", snapshot.updatedAt);
+      if (generation !== this.openGeneration) return;
+      this.history.remember(conversationId, handoffConversationTitle(snapshot.title ?? "Percakapan"), snapshot.updatedAt);
       const messages = messagesFromHistory(snapshot.messages);
       // The active run's own steps are replayed from its events (with timings), so they are not shown twice.
       this.set({ messages: snapshot.activeRun ? beforeActiveTurn(messages, snapshot.activeRun.firstMessageId) : messages });
       this.seenMessages = snapshot.activeRun ? undefined : snapshot.messages.length;
       if (snapshot.activeRun) this.attach(snapshot.activeRun);
     } catch (error) {
+      if (generation !== this.openGeneration) return;
       this.set({ error: chatError(error) });
     }
     this.ensureIdleWatch();
@@ -195,6 +200,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     try {
       const { followups } = await list(id);
       if (this.getState().conversationId !== id) return;
+      this.clearNetworkError();
       const before = this.getState().followups ?? [];
       if (!sameFollowups(before, followups)) this.set({ followups });
     } catch (error) {
@@ -216,6 +222,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     if (id === null || !idle()) return;
     const snapshot = await this.api.conversation(id);
     if (signal.aborted || this.getState().conversationId !== id || !idle()) return; // the user acted meanwhile: their run wins
+    this.clearNetworkError();
     this.applyIdleSnapshot(snapshot);
   }
 
@@ -229,8 +236,12 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
       return;
     }
     // A short run that started and ended between two checks: show what it added.
-    if (this.seenMessages !== undefined && snapshot.messages.length !== this.seenMessages) {
-      this.set({ messages: messagesFromHistory(snapshot.messages) });
+    if (!active && this.seenMessages !== undefined && snapshot.messages.length !== this.seenMessages) {
+      this.set({
+        messages: messagesFromHistory(snapshot.messages),
+        error: null,
+        ...(this.getState().status === "failed" ? { status: "idle" } : {}),
+      });
     }
     this.seenMessages = snapshot.messages.length;
   }
@@ -256,10 +267,11 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   /** Rides out a backend restart/outage: retries keep one idempotency key, so a run is never started twice. */
   private async startRun(text: string, options: SendOptions): Promise<void> {
     const existing = this.getState().conversationId; const key = `run-${this.newId()}`; const on = this.connectionHook;
-    const conversationId = existing ?? (await withReconnect(() => this.api.createConversation(text), on)).conversationId;
+    const title = handoffConversationTitle(text);
+    const conversationId = existing ?? (await withReconnect(() => this.api.createConversation(title), on)).conversationId;
     this.set({ conversationId });
     this.queue.adopt(conversationId);
-    this.history.remember(conversationId, text, Date.now(), existing === null);
+    this.history.remember(conversationId, title, Date.now(), existing === null);
     const accepted = await withReconnect(() => this.api.startRun(conversationId, text, key, this.getContext(),
       { ...(options.effort ? { effort: options.effort } : {}), ...(options.delegation ? { delegation: options.delegation } : {}), clientTools: this.clientTools?.names ?? [],
         ...(options.image ? { image: options.image } : {}), ...(options.images ? { images: options.images } : {}) }), on);
@@ -419,7 +431,15 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
       if (BUSY_STATUSES.includes(this.getState().status)) return;
       if (await this.attachToActiveRun()) return;
       if (this.getState().status === "failed") await this.retry();
+      else this.clearNetworkError();
     });
+  }
+
+  private clearNetworkError(): void {
+    const { error, status } = this.getState();
+    if (error?.kind === "network") {
+      this.set({ error: null, ...(status === "failed" ? { status: "idle" } : {}) });
+    }
   }
 
   /** Steering the run never read (cancelled or failed first) is not lost: it waits in the queue. */
@@ -437,6 +457,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     setTimeout(() => void this.send(text, this.lastOptions), 0);
   }
   private detach(): void {
+    this.openGeneration += 1;
     this.cancelRecovery();
     this.idleWatcher?.abort(); this.idleWatcher = null; this.seenMessages = undefined; this.followupsSupported = true;
     this.typewriter.cancel(); this.live.reset(); this.watcher?.abort();

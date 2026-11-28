@@ -7,13 +7,23 @@ import type { AuthLabels } from "@/lib/auth/labels";
 import { readBrowserToken } from "@/lib/auth/session";
 import { completeOnboarding, fetchOnboarding, fetchSetupStatus, saveModel, storeSession, submitSetup, takeCodeFromHash,
   type Failure, type OnboardingState } from "@/lib/auth/pro-auth";
+import { safeNavigate } from "@/lib/nav/safe-navigate";
 import { AuthShell, FormError } from "./AuthShell";
 import { AccountStep, ModelStep, ProfileStep, StepIndicator, type SetupForm } from "./SetupSteps";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const EMPTY: SetupForm = { code: "", email: "", password: "", confirm: "", provider: "", model: "", apiKey: "", displayName: "", skipped: false, accepted: false };
-const go = (path: string) => window.location.assign(new URL(path, window.location.origin).toString());
 const CONTINUE_LOGIN = "/login?reason=continue&next=%2Fsetup";
+
+/**
+ * Move away from the wizard, but never to a place it just came from: /setup -> /chat -> /setup is the loop the
+ * server-side bounce guard cannot see. Returns the message to show when the destination was refused.
+ */
+function navigateOrExplain(path: string, t: AuthLabels): string | null {
+  const outcome = safeNavigate(path);
+  if (outcome.kind === "blocked") return t.loopBlocked;
+  return outcome.kind === "invalid" ? t.genericError : null;
+}
 
 export function accountError(form: SetupForm, codeRequired: boolean, t: AuthLabels): string | null {
   if (codeRequired && !form.code.trim()) return t.codeHint;
@@ -54,14 +64,16 @@ function useSetupWizard(t: AuthLabels) {
   // The hash is consumed once. React Strict Mode and language changes can rerun the effect.
   const setupCode = React.useRef<string | null>(null);
   const change = React.useCallback((patch: Partial<SetupForm>) => setForm((current) => ({ ...current, ...patch })), []);
+  // A refused navigation (the destination was already opened moments ago) becomes a visible message, not a reload loop.
+  const goOrShow = React.useCallback((path: string): void => { const problem = navigateOrExplain(path, t); if (problem) setError(problem); }, [t]);
 
   const resume = React.useCallback(async (token: string, resumed: boolean) => {
     const result = await fetchOnboarding(token);
-    if (!result.ok) return result.code === "AUTHENTICATION_REQUIRED" ? go(CONTINUE_LOGIN) : setError(failureMessage(result, t));
-    if (result.data.step === "done") return go("/chat");
+    if (!result.ok) return result.code === "AUTHENTICATION_REQUIRED" ? goOrShow(CONTINUE_LOGIN) : setError(failureMessage(result, t));
+    if (result.data.step === "done") return goOrShow("/chat");
     setState(result.data); change(prefill(result.data)); setStep(stepIndex(result.data.step));
     if (resumed) setNotice(t.resumed);
-  }, [change, t]);
+  }, [change, goOrShow, t]);
 
   React.useEffect(() => {
     if (setupCode.current === null) setupCode.current = takeCodeFromHash();
@@ -70,16 +82,16 @@ function useSetupWizard(t: AuthLabels) {
     void fetchSetupStatus().then((status) => {
       if (cancelled) return;
       if (status === null) return setError(t.serverDown);
-      if (!status.needsSetup) return go("/chat");
-      if (status.phase === "continue") { const token = readBrowserToken(); return token ? void resume(token, true) : go(CONTINUE_LOGIN); }
+      if (!status.needsSetup) return goOrShow("/chat");
+      if (status.phase === "continue") { const token = readBrowserToken(); return token ? void resume(token, true) : goOrShow(CONTINUE_LOGIN); }
       setCodeRequired(Boolean(status.codeRequired));
       if (code) change({ code });
       setError(null); setStep(0);
     });
     return () => { cancelled = true; };
-  }, [change, resume, t]);
+  }, [change, goOrShow, resume, t]);
 
-  const submitStep = useStepActions({ form, state, codeRequired, t, resume, setStep, setError, setNotice, change });
+  const submitStep = useStepActions({ form, state, codeRequired, t, resume, go: goOrShow, setStep, setError, setNotice, change });
   const run = async (action: number | "skip") => { setBusy(true); setError(null); await submitStep(action); setBusy(false); };
   return { form, step, state, codeRequired, busy, error, notice, change, next: () => run(step), skip: () => run("skip") };
 }
@@ -87,6 +99,7 @@ function useSetupWizard(t: AuthLabels) {
 interface StepDeps {
   readonly form: SetupForm; readonly state: OnboardingState | null; readonly codeRequired: boolean; readonly t: AuthLabels;
   readonly resume: (token: string, resumed: boolean) => Promise<void>;
+  readonly go: (path: string) => void;
   readonly setStep: (step: number) => void; readonly setError: (error: string | null) => void; readonly setNotice: (notice: string | null) => void;
   readonly change: (patch: Partial<SetupForm>) => void;
 }
@@ -121,7 +134,8 @@ async function finish(token: string, deps: StepDeps) {
   if (!form.displayName.trim()) return deps.setError(t.displayNameRequired);
   if (!form.accepted) return deps.setError(t.termsRequired);
   const done = await completeOnboarding(token, form.displayName.trim(), deps.state?.termsVersion ?? "");
-  return done.ok ? go("/chat") : deps.setError(failureMessage(done, t));
+  if (done.ok) return deps.go("/chat");
+  return deps.setError(failureMessage(done, t));
 }
 
 async function createAccount(deps: StepDeps) {
@@ -129,7 +143,7 @@ async function createAccount(deps: StepDeps) {
   const problem = accountError(form, deps.codeRequired, t);
   if (problem) return deps.setError(problem);
   const result = await submitSetup({ email: form.email.trim().toLowerCase(), password: form.password, ...(form.code.trim() ? { code: form.code.trim() } : {}) });
-  if (!result.ok) return result.code === "SETUP_DONE" ? go(CONTINUE_LOGIN) : deps.setError(failureMessage(result, t));
+  if (!result.ok) return result.code === "SETUP_DONE" ? deps.go(CONTINUE_LOGIN) : deps.setError(failureMessage(result, t));
   storeSession(result.token, result.expiresAt);
   deps.setNotice(null);
   await deps.resume(result.token, false);
@@ -138,11 +152,16 @@ async function createAccount(deps: StepDeps) {
 /** /setup: owner account → AI model → name, each saved on the server, then the chat (only after the last step). */
 export function SetupWizard() {
   const { t } = useI18n();
-  const wizard = useSetupWizard(t.auth);
+  return <SetupScreen labels={t.auth} />;
+}
+
+/** The wizard body, separating the labels hook from the page shell to keep each function small and single-purpose. */
+function SetupScreen({ labels }: { readonly labels: AuthLabels }) {
+  const wizard = useSetupWizard(labels);
   return (
-    <AuthShell title={t.auth.setupTitle} subtitle={t.auth.setupSubtitle}>
-      <StepIndicator step={Math.max(0, wizard.step)} t={t.auth} />
-      {wizard.step < 0 ? <FormError message={wizard.error} /> : <WizardForm wizard={wizard} t={t.auth} />}
+    <AuthShell title={labels.setupTitle} subtitle={labels.setupSubtitle}>
+      <StepIndicator step={Math.max(0, wizard.step)} t={labels} />
+      {wizard.step < 0 ? <FormError message={wizard.error} /> : <WizardForm wizard={wizard} t={labels} />}
     </AuthShell>
   );
 }

@@ -152,7 +152,9 @@ export function productionCommand(app, env) {
   if (app === "core") return { cmd: process.execPath, args: [CORE_MAIN], cwd: CORE_DIR, env: values };
   const server = uiServer();
   if (!server) throw new Error("the UI has no production build yet: run npm run build");
-  return { cmd: process.execPath, args: [server], cwd: path.dirname(server),
+  // Keep an identifiable parent when Next replaces the process title on Unix.
+  const args = process.platform === "win32" ? [server] : [path.join(ROOT, "scripts", "lib", "ui-production.mjs"), server];
+  return { cmd: process.execPath, args, cwd: path.dirname(server),
     env: { ...values, PORT: env.VIPER_UI_PORT?.trim() || "3100", HOSTNAME: env.VIPER_UI_HOST?.trim() || "127.0.0.1" } };
 }
 

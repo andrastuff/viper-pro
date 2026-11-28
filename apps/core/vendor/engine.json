@@ -4,7 +4,7 @@
   "source": "https://github.com/devduluin/viper-engine.git",
   "commit": "230bc4427dd475ffb5e43d54a234eb305385d903",
   "artifact": "viper-engine-0.1.0-37b1dff314229f21.tgz",
-  "sha256": "37b1dff314229f21a09cfeb446d088e7d6c9568f20a00bd2a8f27a494bd46",
+  "sha256": "37b1dff314229f21f97a09cfeb446d088e7d6c9568f20a00bd2a8f27a494bd46",
   "integrity": "sha512-HK8RXkXOWAfQj7CDwIte0sYeT8QIyhpGlXDdvtbaPD8ea0Ly2ppcZuC75CF1tgchCDrE/x0REXslwYXWcRbtzA==",
   "files": 1134,
   "previous": "viper-engine-0.1.0-96f0aa850aaaaed0.tgz"

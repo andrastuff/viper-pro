@@ -47,6 +47,30 @@ const settle = async (driver: HttpChatDriver, done: (s: ReturnType<HttpChatDrive
 const make = (fake: ReturnType<typeof fakeApi>, streamDelayMs = 0) => new HttpChatDriver(fake.api, { reconnectDelaysMs: [0, 0], newId: () => `id${++seq}`, streamDelayMs });
 
 describe("HttpChatDriver", () => {
+  it("ignores a late 401 from a conversation the user has left", async () => {
+    const old = Promise.withResolvers<ConversationSnapshot>();
+    const fake = fakeApi([]);
+    fake.raw.conversation.mockReturnValueOnce(old.promise);
+    const driver = make(fake);
+    const pending = driver.open("old");
+    await driver.open("c1");
+    old.reject(new ViperApiError(401, "UNAUTHORIZED", "Session expired", false));
+    await pending;
+    expect(driver.getState()).toMatchObject({ conversationId: "c1", error: null });
+  });
+
+  it("ignores old history after opening a new chat", async () => {
+    const old = Promise.withResolvers<ConversationSnapshot>();
+    const fake = fakeApi([]);
+    fake.raw.conversation.mockReturnValueOnce(old.promise);
+    const driver = make(fake);
+    const pending = driver.open("old");
+    driver.reset();
+    old.resolve({ conversationId: "old", revision: 1, updatedAt: 1, messages: [assistant("old history")] });
+    await pending;
+    expect(driver.getState()).toMatchObject({ conversationId: null, messages: [] });
+  });
+
   it("answer: creates the conversation, shows tool activity and the final text, ends completed", async () => {
     const fake = fakeApi([[ev("run.started", { revision: 2 }), ev("message.completed", { message: assistant("", [{ id: "t1", name: "workin__hris_employees_get_profile" }]) }),
       ev("tool.started", { tool: { name: "hris_employees_get_profile" } }, "t1"), ev("tool.completed", { outcome: "success" }, "t1"),

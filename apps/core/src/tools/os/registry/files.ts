@@ -5,12 +5,12 @@ import { codeOutline } from "../files/outline.js";
 import { navigateCode } from "../code/language-service.js";
 import { buildRepoMap } from "../code/repo-graph.js";
 export const fileTools = [
-  define("os_code_outline", "Inspect TypeScript, JavaScript, Python (.py) and Markdown (.md) symbols/headings with line numbers and source hash. Query filters names; syntaxErrors/truncated mean the outline may be incomplete. Read exact lines before editing.",
+  define("os_code_outline", "Inspect AST symbols/headings with line numbers and source hash via Tree-sitter & TypeScript (TS/JS, Python, Go, Rust, PHP, Java, C/C++, C#, Ruby, Kotlin, Swift, Dart, Markdown). Read exact lines before editing.",
     { path: location, query: z.string().max(128).optional(), limit: z.number().int().min(1).max(200).optional() }, true, codeOutline),
   define("os_code_navigate", "Semantic TypeScript/JavaScript navigation via persistent in-memory LanguageService: find exact definitions, all callers/references across the active project, or instant live diagnostics without spawning tsc.",
     { path: location, mode: z.enum(["definition", "references", "diagnostics"]), line: z.number().int().positive().optional(),
       column: z.number().int().positive().optional(), symbol: z.string().min(1).max(128).optional() }, true, navigateCode),
-  define("os_repo_map", "Build a PageRank-ordered Aider-style Repo Graph Map + connected dependency graph (nodes, edges, diagnostics) scoped to the active project root containing path.",
+  define("os_repo_map", "Build a PageRank-ordered multi-language Repo Graph Map + connected dependency graph (TS/JS LanguageService + Tree-sitter AST for Python, Go, Rust, PHP, Java, C/C++, Ruby, etc.) scoped to the active project root containing path.",
     { path: location.optional(), query: z.string().max(200).optional(), focusFiles: z.array(location).max(12).optional(),
       maxNodes: z.number().int().min(5).max(60).optional() }, true, buildRepoMap),
   define("os_file_read", "Read bounded workspace text with line numbers (lineNumbers=false for raw text); truncated means partial. sha256 identifies a complete source for guarded edits.",

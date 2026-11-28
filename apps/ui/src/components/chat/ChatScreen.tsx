@@ -220,6 +220,10 @@ function PageLayout() {
     if (isMobile()) setSidebarOpen(false);
   };
 
+  const hasCodeGraph = React.useMemo(() => state.messages.some((m) =>
+    m.tools.some((tool) => /^os_(?:file_(?:read|write|edit)|code_(?:outline|navigate)|repo_map|project_check)$/.test(tool.name)),
+  ), [state.messages]);
+
   return (
     <div className="flex h-dvh overflow-hidden text-foreground">
       <Suspense fallback={null}><OpenFromUrl /></Suspense>
@@ -232,7 +236,7 @@ function PageLayout() {
         onOpenSkills={() => setSkillsOpen(true)} onOpenArtifacts={() => setArtifactsOpen(true)} onOpenSettings={() => setSettingsOpen(true)} />
       <main className="flex min-w-0 flex-1 flex-col">
         <ChatHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={newChat}
-          artifactsOpen={artifactsOpen} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)} />
+          artifactsOpen={artifactsOpen} hasCodeGraph={hasCodeGraph} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)} />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <div className="flex flex-1 flex-col min-w-0">
             {projectsHome ? (

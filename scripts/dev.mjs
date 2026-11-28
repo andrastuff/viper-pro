@@ -9,16 +9,17 @@ import path from "node:path";
 import { LaunchError, ROOT, WINDOWS, markSetupDone, ok, openBrowser, paint, readEnv, run, setupDone, step, waitFor, warn, workspaceRoot } from "./lib/launch.mjs";
 import { databaseDriver, migrateDatabase, requireDatabaseDriver } from "./lib/database-config.mjs";
 import { startDatabaseWizard } from "./lib/database-wizard.mjs";
+import { devCommand } from "./lib/dev-command.mjs";
 
 const children = [];
 let stopping = false;
 
-/** Starts `npm run dev` of an app with prefixed, colored output lines. */
+/** Starts an app with prefixed, colored output lines. */
 function start(app, label, tint) {
-  const child = spawn("npm", ["--prefix", `apps/${app}`, "run", "dev"], {
-    cwd: ROOT, shell: WINDOWS, detached: !WINDOWS, stdio: ["ignore", "pipe", "pipe"],
-    // Keep colors through the pipe in a real terminal, but never fight an explicit NO_COLOR.
-    env: process.stdout.isTTY && !process.env.NO_COLOR ? { ...process.env, FORCE_COLOR: "1" } : process.env,
+  const env = process.stdout.isTTY && !process.env.NO_COLOR ? { ...process.env, FORCE_COLOR: "1" } : process.env;
+  const spec = devCommand(app, env);
+  const child = spawn(spec.cmd, spec.args, {
+    cwd: spec.cwd, env: spec.env, detached: !WINDOWS, stdio: ["ignore", "pipe", "pipe"],
   });
   for (const stream of [child.stdout, child.stderr]) {
     readline.createInterface({ input: stream }).on("line", (line) => console.log(`${tint(label)} ${line}`));

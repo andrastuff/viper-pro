@@ -37,6 +37,7 @@ export const authId = {
   workspaceGoogle: "Workspace Google",
   workspaceMicrosoft: "Workspace Microsoft",
   workspaceDuluin: "Workspace Duluin",
+  loopBlocked: "Halaman ini terus mengarahkan ulang. Navigasi dihentikan; muat ulang sekali atau periksa apakah server Viper Pro berjalan.",
 };
 export type AuthLabels = { readonly [K in keyof typeof authId]: (typeof authId)[K] extends string[] ? readonly string[] : (typeof authId)[K] };
 
@@ -78,4 +79,5 @@ export const authEn: AuthLabels = {
   workspaceGoogle: "Workspace Google",
   workspaceMicrosoft: "Workspace Microsoft",
   workspaceDuluin: "Workspace Duluin",
+  loopBlocked: "This page keeps redirecting. Navigation was stopped; reload once or check that the Viper Pro server is running.",
 };

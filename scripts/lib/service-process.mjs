@@ -56,7 +56,11 @@ export function commandLine(pid) {
     return capture("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
       `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}").CommandLine`]).trim();
   }
-  return capture("ps", ["-o", "command=", "-p", String(pid)]).trim();
+  return capture("ps", ["-ww", "-o", "command=", "-p", String(pid)]).trim();
+}
+
+export function unixParentPid(pid) {
+  return Number(capture("ps", ["-o", "ppid=", "-p", String(pid)]).trim());
 }
 
 /** Stops a process and its children. Unix: SIGTERM to the group (or the pid), SIGKILL after `graceMs`. */

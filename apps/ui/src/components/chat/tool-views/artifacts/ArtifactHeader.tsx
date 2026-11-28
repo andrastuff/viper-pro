@@ -11,6 +11,7 @@ export type PanelMode = "preview" | "artifacts" | "graph";
 
 interface ArtifactHeaderProps {
   readonly count: number;
+  readonly hasCodeGraph?: boolean;
   readonly mode: PanelMode;
   readonly onMode: (m: PanelMode) => void;
   readonly onClose: () => void;
@@ -100,11 +101,12 @@ function DocActions({ activeDoc, zoom, onZoomChange, onDownloadDoc, onExpandModa
 
 /** One compact header row: view tabs, the open file, zoom, download, fullscreen and close. */
 export function ArtifactHeader(props: ArtifactHeaderProps) {
-  const { count, mode, onMode, onClose, activeDoc } = props;
+  const { count, mode, onMode, onClose, activeDoc, hasCodeGraph } = props;
   const options = [
     ...(activeDoc ? [{ id: "preview" as const, label: "Pratinjau" }] : []),
     { id: "artifacts" as const, label: <>Perubahan <span className="tabular-nums text-muted-foreground">{count}</span></> },
-    { id: "graph" as const, label: "Graph" },
+    { id: "graph" as const, label: hasCodeGraph
+      ? <>Graph <span aria-hidden className="inline-block size-1.5 rounded-full bg-[var(--brand-viper)]" /></> : "Graph" },
   ];
   const showDoc = mode === "preview" && activeDoc;
   return (

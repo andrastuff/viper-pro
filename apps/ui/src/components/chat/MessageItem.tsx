@@ -98,13 +98,37 @@ function UserDocumentAttachment({ name, src, mimeType }: { readonly name: string
   );
 }
 
-function UserAttachment({ image }: { readonly image: NonNullable<ChatMessage["image"]> }) {
+function attachmentSrc(image: NonNullable<ChatMessage["image"]>): string {
+  const raw = image.data;
+  return /^(?:data:|blob:|https?:|\/)/.test(raw) ? raw : `data:${image.mimeType};base64,${raw}`;
+}
+
+function ImageAttachmentButton({ src, name, mime, onFail }: {
+  readonly src: string; readonly name: string; readonly mime: string; readonly onFail: () => void;
+}) {
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setLightboxOpen(true)} aria-label={`Lihat gambar ${name}`} title={`Klik untuk perbesar ${name}`}
+        className="group/thumb relative overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-xs max-w-xs max-h-72 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={name} onError={onFail} className="h-auto w-auto max-h-72 object-contain transition-transform duration-150 group-hover/thumb:scale-[1.02]" />
+        <span aria-hidden className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-full bg-black/65 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-sm backdrop-blur-xs transition-opacity group-hover/thumb:opacity-100 group-focus-visible/thumb:opacity-100">
+          <Maximize2 className="size-3" /><span>Lihat</span>
+        </span>
+      </button>
+      {lightboxOpen ? (
+        <ArtifactLightbox item={{ toolId: "user-attachment", name, path: name, mime: mime || "image/png", bytes: 0, downloadUrl: src }}
+          blobUrl={src} onClose={() => setLightboxOpen(false)} onDownload={() => triggerAttachmentDownload(src, name)} />
+      ) : null}
+    </>
+  );
+}
+
+function UserAttachment({ image }: { readonly image: NonNullable<ChatMessage["image"]> }) {
   const [failed, setFailed] = React.useState(false);
   const isVideo = image.mimeType.startsWith("video/") || /\.(mp4|webm|mov|mkv|avi)$/i.test(image.name || "");
-  const src = image.data.startsWith("data:") || image.data.startsWith("blob:") || image.data.startsWith("http") || image.data.startsWith("/")
-    ? image.data
-    : `data:${image.mimeType};base64,${image.data}`;
+  const src = attachmentSrc(image);
   const name = image.name || (isVideo ? "video.mp4" : "lampiran.png");
 
   if (failed) {
@@ -115,7 +139,6 @@ function UserAttachment({ image }: { readonly image: NonNullable<ChatMessage["im
       </div>
     );
   }
-
   if (isVideo) {
     return (
       <div className="overflow-hidden rounded-2xl border border-border/70 bg-black shadow-xs max-w-sm max-h-80">
@@ -127,42 +150,7 @@ function UserAttachment({ image }: { readonly image: NonNullable<ChatMessage["im
   if (!image.mimeType.startsWith("image/")) {
     return <UserDocumentAttachment name={name} src={src} mimeType={image.mimeType} />;
   }
-
-  const lightboxItem = {
-    toolId: "user-attachment",
-    name,
-    path: name,
-    mime: image.mimeType || "image/png",
-    bytes: 0,
-    downloadUrl: src,
-  };
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => setLightboxOpen(true)}
-        aria-label={`Lihat gambar ${name}`}
-        title={`Klik untuk perbesar ${name}`}
-        className="group/thumb relative overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-xs max-w-xs max-h-72 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={name} onError={() => setFailed(true)} className="h-auto w-auto max-h-72 object-contain transition-transform duration-150 group-hover/thumb:scale-[1.02]" />
-        <span aria-hidden className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-full bg-black/65 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-sm backdrop-blur-xs transition-opacity group-hover/thumb:opacity-100 group-focus-visible/thumb:opacity-100">
-          <Maximize2 className="size-3" />
-          <span>Lihat</span>
-        </span>
-      </button>
-      {lightboxOpen ? (
-        <ArtifactLightbox
-          item={lightboxItem}
-          blobUrl={src}
-          onClose={() => setLightboxOpen(false)}
-          onDownload={() => triggerAttachmentDownload(src, name)}
-        />
-      ) : null}
-    </>
-  );
+  return <ImageAttachmentButton src={src} name={name} mime={image.mimeType} onFail={() => setFailed(true)} />;
 }
 
 function UserHandoffBadge({ summary }: { readonly summary: string }) {

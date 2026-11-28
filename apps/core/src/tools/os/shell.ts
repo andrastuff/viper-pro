@@ -3,7 +3,7 @@ import { spawnShell } from "./shell-runner.js";
 import { TOOL_TIMEOUT_DEFAULT_MS, TOOL_TIMEOUT_MAX_MS } from "../../config/limits.js";
 import type { ShellExecOptions, ShellExecResult } from "./types.js";
 import { shellHint } from "./shell-hints.js";
-import { findShellPitfall, type ShellPitfall } from "./shell-guard.js";
+import { findShellPitfall, rewritePowerShellAndChain, type ShellPitfall } from "./shell-guard.js";
 
 function shellArgs(platform: string, command: string): string[] {
   if (platform !== "win32") return ["-c", command];
@@ -22,6 +22,12 @@ export async function executeShell(command: string, options: ShellExecOptions = 
   if (options.signal?.aborted) return { command, stdout: "", stderr: "Execution cancelled before launch", exitCode: 130,
     durationMs: 0, timedOut: false, cancelled: true, truncated: false };
   const os = await detectOs();
+  const rewritten = rewritePowerShellAndChain(os.platform, os.defaultShell, command);
+  if (rewritten) {
+    const result = addHint({ ...(await spawnShell(os.defaultShell, shellArgs(os.platform, rewritten), command, options)), shell: os.defaultShell });
+    const note = "'&&' was run as PowerShell 5.1 stop-on-failure steps (next time use '; if (-not $?) { exit 1 }; ').";
+    return { ...result, suggestion: result.suggestion ? `${note} ${result.suggestion}` : note };
+  }
   const pitfall = findShellPitfall(os.platform, os.defaultShell, command);
   if (pitfall) return pitfallResult(os.defaultShell, command, pitfall);
   return addHint({ ...(await spawnShell(os.defaultShell, shellArgs(os.platform, command), command, options)), shell: os.defaultShell });

@@ -1,8 +1,8 @@
 import path from "node:path";
 import { findProjectRoot, sharedTsPool } from "./language-service.js";
 import { buildRepoMap, type CodeGraph } from "./repo-graph.js";
+import { isSupportedCodeFile } from "./tree-sitter.js";
 
-const CODE_FILE_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/i;
 const MAX_RECENT_TOUCHED = 12;
 
 interface WorkspaceMemoryEntry {
@@ -37,7 +37,7 @@ export async function touchActiveCodeFile(
   allowDir = false,
 ): Promise<void> {
   if (!workspaceRoot) return;
-  const isCodeFile = CODE_FILE_EXT.test(filePath);
+  const isCodeFile = isSupportedCodeFile(filePath);
   if (!isCodeFile && !allowDir) return;
   const abs = resolveAbsTarget(workspaceRoot, filePath, mutated && isCodeFile);
   const projectRoot = await findProjectRoot(abs, workspaceRoot);
@@ -55,6 +55,25 @@ export function invalidateWorkspaceGraph(workspaceRoot: string | undefined): voi
   if (!workspaceRoot) return;
   const entry = activeByWorkspace.get(normRoot(workspaceRoot));
   if (entry) delete entry.cachedGraph;
+}
+
+/** Zero-I/O peek of the active project's repo map for bounded proactive context injection. */
+export function peekActiveRepoMapSummary(workspaceRoot: string | undefined, maxChars = 460): string | undefined {
+  if (!workspaceRoot) return undefined;
+  const entry = activeByWorkspace.get(normRoot(workspaceRoot));
+  if (!entry) return undefined;
+  if (!entry.cachedGraph) {
+    const name = path.basename(entry.activeProjectRoot);
+    const touched = entry.touchedFiles.slice(0, 5).join(", ");
+    const line = `- [repo-map:${name}] file aktif: ${touched || "."} (pakai os_code_navigate / os_repo_map untuk detail caller & tipe)`;
+    return line.length > maxChars ? `${line.slice(0, maxChars - 1)}…` : line;
+  }
+  const top = entry.cachedGraph.nodes.slice(0, 5).map(n => {
+    const flag = n.status === "clean" ? "" : `[${n.status}]`;
+    return `${n.path}${flag}(in:${n.inDegree}/out:${n.outDegree})`;
+  });
+  const line = `- [repo-map:${entry.cachedGraph.projectName}] ${top.join(", ")}`;
+  return line.length > maxChars ? `${line.slice(0, maxChars - 1)}…` : line;
 }
 
 /** Returns the cached in-memory code graph for the workspace's actively touched project, or null if none touched yet. */

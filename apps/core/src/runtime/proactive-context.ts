@@ -1,5 +1,6 @@
 import type { TrustedScope } from "viper-engine";
 import { pitfallCandidates, reliability, type LedgerRow } from "../learning/candidates.js";
+import { behaviorHintLine, type BehaviorReport } from "../learning/behavior.js";
 import type { ProjectMemoryStore } from "../memory/store.js";
 import type { ProcedureBank } from "../procedures/bank.js";
 import { searchRelevantSkills } from "../skills/search.js";
@@ -12,6 +13,8 @@ export interface ProactiveSources {
   readonly procedures?: Pick<ProcedureBank, "search">;
   readonly listSkills?: () => Promise<readonly SkillSummary[]>;
   readonly readLedger?: (days: number) => Promise<LedgerRow[]>;
+  readonly readCodeMap?: () => string | undefined;
+  readonly readBehavior?: () => Promise<BehaviorReport>;
 }
 
 interface HistoryTextMessage {
@@ -21,6 +24,7 @@ interface HistoryTextMessage {
 
 const MAX_CONTEXT_CHARS = 1500;
 const GREETING = /^(hi|hai|halo|hello|hey|ok|oke|sip|test|tes|makasih|thanks|lanjut)$/i;
+const CODE_QUERY = /\b(?:kode|code|bug|error|fix|perbaiki|refactor|edit|ubah|ts|tsx|js|jsx|fungsi|function|file|import|modul|class|type|interface|build|test|referensi|definisi|dependensi|compile|typecheck|gagal|fail|lanjut|coba lagi)\b/i;
 
 const clip = (text: string, limit = 140) => {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -40,14 +44,16 @@ export function extractPromptQuery(history: readonly HistoryTextMessage[]): stri
 async function taskLines(progress: NonNullable<ProactiveSources["progress"]>): Promise<string[]> {
   const rows = await progress.recent(8) as readonly (Record<string, unknown> & { body: Record<string, unknown> })[];
   return rows
-    .filter(row => row.body?.status === "blocked" || row.body?.status === "in_progress")
+    .filter(row => row.body?.status === "blocked" || row.body?.status === "working" || row.body?.status === "in_progress")
     .slice(0, 3)
     .map(row => `- [task:${String(row.body.status)}] ${String(row.project_id)}/${String(row.task_id)}: ${clip(String(row.body.goal ?? ""), 100)}`);
 }
 
 async function memoryLines(memory: NonNullable<ProactiveSources["memory"]>, query: string): Promise<string[]> {
   const res = await memory.search(query, { limit: 6 });
-  const prioritized = [...res.items].sort((a, b) => Number(b.kind === "pitfall") - Number(a.kind === "pitfall"));
+  const now = Date.now();
+  const active = res.items.filter(item => !item.expiresAt || Date.parse(item.expiresAt) > now);
+  const prioritized = [...active].sort((a, b) => Number(b.kind === "pitfall") - Number(a.kind === "pitfall"));
   return prioritized.slice(0, 3)
     .map(item => `- [memori:${item.kind}] ${clip(item.title, 60)}: ${clip(item.snippet, 110)}`);
 }
@@ -80,6 +86,25 @@ function settled<T>(promise: Promise<T>): Promise<T | []> {
   return promise.catch(() => [] as unknown as T);
 }
 
+const PREFERENCE_QUERY = /\b(preferensi|kebiasaan|behavior|ingat|pelajari|memori|memory)\b/i;
+
+/**
+ * The preference hint appears only on the first user message of a chat or when the user talks about preferences,
+ * so it does not repeat every turn; the report itself is cached for 30 minutes per user.
+ */
+async function behaviorLines(readBehavior: NonNullable<ProactiveSources["readBehavior"]>, history: readonly HistoryTextMessage[],
+  query: string): Promise<string[]> {
+  const firstTurn = history.filter(message => message.role === "user").length <= 1;
+  if (!firstTurn && !PREFERENCE_QUERY.test(query)) return [];
+  const line = behaviorHintLine(await readBehavior());
+  return line ? [line] : [];
+}
+
+function codeMapLines(readCodeMap: ProactiveSources["readCodeMap"], query: string): string[] {
+  const line = readCodeMap && CODE_QUERY.test(query) ? readCodeMap() : undefined;
+  return line ? [line] : [];
+}
+
 /**
  * Builds a bounded proactive context block (active tasks, relevant pitfalls/decisions, procedures, ledger warnings)
  * for injection into the per-run dynamic system message without busting the static system prompt cache.
@@ -91,14 +116,15 @@ export async function buildProactiveContext(
 ): Promise<string | undefined> {
   const query = extractPromptQuery(history);
   if (!query) return undefined;
-  const [tasks, memories, procs, skills, ledger] = await Promise.all([
+  const [tasks, memories, procs, skills, ledger, behavior] = await Promise.all([
     sources.progress ? settled(taskLines(sources.progress)) : Promise.resolve([]),
     sources.memory ? settled(memoryLines(sources.memory, query)) : Promise.resolve([]),
     sources.procedures ? settled(procedureLines(sources.procedures, scope, query)) : Promise.resolve([]),
     sources.listSkills ? settled(skillLines(sources.listSkills, query)) : Promise.resolve([]),
     sources.readLedger ? settled(ledgerLines(sources.readLedger)) : Promise.resolve([]),
+    sources.readBehavior ? settled(behaviorLines(sources.readBehavior, history, query)) : Promise.resolve([]),
   ]);
-  const lines = [...tasks, ...memories, ...procs, ...skills, ...ledger];
+  const lines = [...tasks, ...memories, ...procs, ...skills, ...ledger, ...behavior, ...codeMapLines(sources.readCodeMap, query)];
   if (!lines.length) return undefined;
   const header = "KONTEKS PROAKTIF (catatan workspace — verifikasi ulang sebelum bertindak):";
   const body = `${header}\n${lines.join("\n")}`;
@@ -106,8 +132,9 @@ export async function buildProactiveContext(
 }
 
 const SECRET_TEXT = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|xox[bp]|vps)_[A-Za-z0-9]{16,}/i;
+const TRANSIENT_NOISE = /Call this tool separately; it was not executed/i;
 
-/** Auto-records a concise recovered tool pitfall into project memory (idempotent upsert, 30-day TTL). */
+/** Auto-records a concise recovered tool pitfall into project memory (idempotent upsert, 7-day TTL). */
 export async function recordRecoveredPitfall(
   memory: Pick<ProjectMemoryStore, "save">,
   scope: TrustedScope,
@@ -117,8 +144,8 @@ export async function recordRecoveredPitfall(
 ): Promise<boolean> {
   const cleanErr = clip(errorSnippet, 220);
   const cleanOk = clip(recoverySnippet, 220);
-  if (!cleanErr || SECRET_TEXT.test(cleanErr) || SECRET_TEXT.test(cleanOk)) return false;
-  const expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+  if (!cleanErr || TRANSIENT_NOISE.test(cleanErr) || SECRET_TEXT.test(cleanErr) || SECRET_TEXT.test(cleanOk)) return false;
+  const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
   try {
     await memory.save(scope, {
       project: "workspace",

@@ -46,6 +46,30 @@ test('worktree tool dispatch denies an enclosing repository outside the configur
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'viper-worktree-boundary-'));
  try{git(root,'init','--quiet');await fs.mkdir(path.join(root,'child'));
   await assert.rejects(dispatchOsTool('os_git_worktree_create',{}, {workspaceRoot:path.join(root,'child')}),/outside/);
-  await assert.rejects(dispatchOsTool('os_git_worktree_create',{}, {workspaceRoot:root,requireDocker:true}),/native execution disabled/);
+   await assert.rejects(dispatchOsTool('os_git_worktree_create',{}, {workspaceRoot:root,requireDocker:true}),/native execution disabled/);
+   await assert.rejects(dispatchOsTool('os_git_worktree_remove',{worktreeId:'abcdef123456'}, {workspaceRoot:root,requireDocker:true}),/native execution disabled/);
+  }finally{await fs.rm(root,{recursive:true,force:true});}
+});
+
+test('os_git_worktree_remove unlinks node_modules junctions first without touching source node_modules',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'viper-worktree-remove-'));
+ try{
+  git(root,'init','--quiet');
+  await fs.writeFile(path.join(root,'.gitignore'),'node_modules/\n');
+  await fs.writeFile(path.join(root,'package.json'),'{}');
+  git(root,'add','.');git(root,'commit','--quiet','-m','init');
+  await fs.mkdir(path.join(root,'node_modules','dep'),{recursive:true});
+  await fs.writeFile(path.join(root,'node_modules','dep','index.js'),'keep-me');
+  const manager=await GitWorktrees.at(root),created=await manager.create({label:'cleanup test'});
+  assert.deepEqual(created.dependencies,['.']);
+  const preview=await dispatchOsTool('os_git_worktree_remove',{cwd:root,worktreeId:created.id},{workspaceRoot:root});
+  assert.equal(preview.dryRun,true);assert.deepEqual(preview.unlinkedDependencies,['.']);
+  assert.equal((await manager.list()).items.length,1);
+  const removed=await dispatchOsTool('os_git_worktree_remove',{cwd:root,worktreeId:created.id,dryRun:false,force:true},{workspaceRoot:root});
+  assert.equal(removed.dryRun,false);assert.equal(removed.removed,true);assert.deepEqual(removed.unlinkedDependencies,['.']);
+  assert.equal((await manager.list()).items.length,0);
+  await assert.rejects(fs.access(created.path));
+  assert.equal(await fs.readFile(path.join(root,'node_modules','dep','index.js'),'utf8'),'keep-me');
+  assert.equal(git(root,'branch','--list',created.branch).trim(),'');
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });

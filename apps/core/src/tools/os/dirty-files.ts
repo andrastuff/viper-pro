@@ -1,6 +1,6 @@
 import path from "node:path";
 
-const TRACKED_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx|py|json)$/i;
+const TRACKED_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx|py|go|rs|php|java|rb|cs|c|cpp|h|hpp|kt|swift|dart|json)$/i;
 
 function canonical(filePath: string): string {
   const resolved = path.resolve(filePath);

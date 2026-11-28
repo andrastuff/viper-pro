@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { MULTI_AGENT_DDL, SQLITE_AGENT_PENDING_DDL, SQLITE_AGENT_SCHEDULES_DDL } from "../multi-agent/schema.js";
 import { SQLITE_FOLLOWUPS_DDL } from "../followups/schema.js";
+import { SQLITE_DREAMING_DDL } from "../dreaming/schema.js";
+import { SQLITE_DREAMING_SOURCES_DDL } from "../dreaming/evidence-schema.js";
+import { SQLITE_DREAMING_PROPOSALS_DDL } from "../dreaming/proposals-schema.js";
 import type { SqlitePool } from "viper-engine";
 import { SQLITE_AUTH_SCHEMA } from "../auth/sqlite-schema.js";
 import { SQLITE_MEMORY_SCHEMA } from "../memory/schema.js";
@@ -41,9 +44,9 @@ CREATE TABLE viper_pro.evolution_changes (
 ) STRICT;
 `;
 
-const NAMES = ["workspaces", "accounts", "project-memory", "persistent-agents", "agent-pending", "agent-schedules", "followups"];
+const NAMES = ["workspaces", "accounts", "project-memory", "persistent-agents", "agent-pending", "agent-schedules", "followups", "dreaming", "dreaming-sources", "dreaming-proposals"];
 /** Ordered Pro SQLite migrations; exported so tests can recreate a database from an earlier release. */
-export const MIGRATIONS = [SCHEMA, SQLITE_AUTH_SCHEMA, SQLITE_MEMORY_SCHEMA, MULTI_AGENT_DDL, SQLITE_AGENT_PENDING_DDL, SQLITE_AGENT_SCHEDULES_DDL, SQLITE_FOLLOWUPS_DDL].map((source, index) => {
+export const MIGRATIONS = [SCHEMA, SQLITE_AUTH_SCHEMA, SQLITE_MEMORY_SCHEMA, MULTI_AGENT_DDL, SQLITE_AGENT_PENDING_DDL, SQLITE_AGENT_SCHEDULES_DDL, SQLITE_FOLLOWUPS_DDL, SQLITE_DREAMING_DDL, SQLITE_DREAMING_SOURCES_DDL, SQLITE_DREAMING_PROPOSALS_DDL].map((source, index) => {
   const sql = source.replace(/\r\n/g, "\n");
   return { version: index + 1, name: NAMES[index] ?? `migration-${index + 1}`, sql,
     checksum: createHash("sha256").update(sql).digest("hex") };

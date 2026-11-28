@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bot, Brain, ChevronRight, Cpu, Database, Info, KeyRound, KeySquare, Palette, Puzzle, RefreshCw, UserRound, X } from "lucide-react";
+import { Bot, Brain, ChevronRight, Cpu, Database, Info, KeyRound, KeySquare, Puzzle, RefreshCw, SlidersHorizontal, UserRound, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { ViperBadge } from "@/components/ui/viper-icon";
@@ -73,7 +73,7 @@ function useNavGroups(standalone: boolean): readonly NavGroup[] {
   const { t, locale } = useI18n();
   const l = t.account;
   const app: NavItem[] = [
-    { id: "general", label: l.generalTitle, icon: <Palette /> },
+    { id: "general", label: l.generalTitle, icon: <SlidersHorizontal /> },
     ...(standalone || isMultiModelEnabled() ? [{ id: "model" as const, label: l.navModel, icon: <Cpu /> }] : []),
     ...(standalone ? [{ id: "agents" as const, label: t.agentTeam.title, icon: <Bot /> }] : []),
     { id: "data", label: t.settings.data, icon: <Database /> },

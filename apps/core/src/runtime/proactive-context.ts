@@ -53,7 +53,11 @@ async function memoryLines(memory: NonNullable<ProactiveSources["memory"]>, quer
   const res = await memory.search(query, { limit: 6 });
   const now = Date.now();
   const active = res.items.filter(item => !item.expiresAt || Date.parse(item.expiresAt) > now);
-  const prioritized = [...active].sort((a, b) => Number(b.kind === "pitfall") - Number(a.kind === "pitfall"));
+  const prioritized = [...active].sort((a, b) => {
+    const pitfallDiff = Number(b.kind === "pitfall") - Number(a.kind === "pitfall");
+    if (pitfallDiff !== 0) return pitfallDiff;
+    return Number(!b.title.startsWith("Auto-pitfall:")) - Number(!a.title.startsWith("Auto-pitfall:"));
+  });
   return prioritized.slice(0, 3)
     .map(item => `- [memori:${item.kind}] ${clip(item.title, 60)}: ${clip(item.snippet, 110)}`);
 }
@@ -134,6 +138,46 @@ export async function buildProactiveContext(
 const SECRET_TEXT = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|xox[bp]|vps)_[A-Za-z0-9]{16,}/i;
 const TRANSIENT_NOISE = /Call this tool separately; it was not executed/i;
 
+function extractJsonSummary(parsed: unknown): string | undefined {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  const obj = parsed as Record<string, unknown>;
+  const err = obj.error && typeof obj.error === "object" && !Array.isArray(obj.error)
+    ? (obj.error as Record<string, unknown>)
+    : undefined;
+  const src = err ?? obj;
+  const msg = typeof src.message === "string" ? src.message
+    : typeof obj.error === "string" ? obj.error
+    : typeof src.detail === "string" ? src.detail
+    : typeof src.reason === "string" ? src.reason
+    : typeof src.summary === "string" ? src.summary
+    : typeof src.status === "string" ? src.status
+    : undefined;
+  const code = typeof src.code === "string" ? src.code : undefined;
+  const field = typeof src.field === "string" ? src.field : undefined;
+  if (msg) {
+    const prefix = [code, field].filter(Boolean).join("/");
+    return prefix ? `${prefix}: ${msg}` : msg;
+  }
+  const keys = Object.keys(obj).slice(0, 4);
+  return keys.length ? `keys: ${keys.join(", ")}` : undefined;
+}
+
+/** Distills raw or truncated JSON tool output into a concise readable snippet for Auto-pitfall memory. */
+export function summarizeToolSnippet(raw: string, limit = 180): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      const summary = extractJsonSummary(JSON.parse(trimmed));
+      if (summary) return clip(summary, limit);
+    } catch {
+      const msgMatch = trimmed.match(/"(?:message|error|detail|reason)"\s*:\s*"([^"]{3,200})"/);
+      if (msgMatch?.[1]) return clip(msgMatch[1], limit);
+    }
+  }
+  return clip(trimmed, limit);
+}
+
 /** Auto-records a concise recovered tool pitfall into project memory (idempotent upsert, 7-day TTL). */
 export async function recordRecoveredPitfall(
   memory: Pick<ProjectMemoryStore, "save">,
@@ -142,16 +186,16 @@ export async function recordRecoveredPitfall(
   errorSnippet: string,
   recoverySnippet: string,
 ): Promise<boolean> {
-  const cleanErr = clip(errorSnippet, 220);
-  const cleanOk = clip(recoverySnippet, 220);
-  if (!cleanErr || TRANSIENT_NOISE.test(cleanErr) || SECRET_TEXT.test(cleanErr) || SECRET_TEXT.test(cleanOk)) return false;
+  const cleanErr = summarizeToolSnippet(errorSnippet, 180);
+  const cleanOk = summarizeToolSnippet(recoverySnippet, 180);
+  if (!cleanErr || TRANSIENT_NOISE.test(errorSnippet) || SECRET_TEXT.test(errorSnippet) || SECRET_TEXT.test(recoverySnippet)) return false;
   const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
   try {
     await memory.save(scope, {
       project: "workspace",
       kind: "pitfall",
       title: `Auto-pitfall: ${tool}`,
-      body: `Kegagalan sebelumnya: ${cleanErr}. Pemulihan berhasil: ${cleanOk}.`,
+      body: `Kegagalan sebelumnya: ${cleanErr}. Pemulihan berhasil: ${cleanOk || "argumen valid"}.`,
       tags: ["auto-learned", tool.toLowerCase().slice(0, 36)],
       expiresAt,
     });

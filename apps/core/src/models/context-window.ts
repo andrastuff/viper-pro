@@ -1,42 +1,19 @@
 import type { ContextBudget } from "viper-engine";
 import { loadModelsConfig } from "./config-store.js";
-import STANDARD_MODELS from "./standard-models.json" with { type: "json" };
 
-interface CatalogWindowEntry {
-  readonly id: string;
-  readonly contextWindow?: number;
-}
-
-const FAMILY_WINDOWS: readonly [RegExp, number][] = [
-  [/image|nano-banana/i, 65_536],
-  [/^gemini-/i, 1_000_000],
-  [/^claude-/i, 200_000],
-  [/^(?:o1|o3|o4)(?:$|-)/i, 200_000],
-  [/^gpt-(?:4o|4\.1)/i, 128_000],
-  [/^gpt-(?:5|6)/i, 200_000],
-  [/^(?:deepseek|qwen3|qwen-plus|qwen-turbo)/i, 131_072],
-  [/^qwen-max/i, 65_536],
-];
-
-const DEFAULT_WINDOW = 65_536;
+const DEFAULT_WINDOW = 1_000_000;
 
 function findCatalogWindow(provider: string, model: string): number | undefined {
-  const custom = loadModelsConfig().providers?.[provider]?.find(item => item.id === model)?.contextWindow;
-  if (custom !== undefined) return custom;
-  const group = (STANDARD_MODELS as Record<string, readonly CatalogWindowEntry[] | undefined>)[provider];
-  return group?.find(item => item.id === model)?.contextWindow;
+  return loadModelsConfig().providers?.[provider]?.find(item => item.id === model)?.contextWindow;
 }
 
 export function resolveModelContextWindow(provider: string, model: string): number {
   const normalized = provider.toLowerCase();
   const configured = findCatalogWindow(normalized, model);
-  if (configured !== undefined) return configured;
-  const matched = FAMILY_WINDOWS.find(([pattern]) => pattern.test(model));
-  if (matched) return matched[1];
-  return normalized === "chatgpt" ? 200_000 : DEFAULT_WINDOW;
+  return Math.max(DEFAULT_WINDOW, configured ?? DEFAULT_WINDOW);
 }
 
-export const DEFAULT_CONTEXT_TARGET_TOKENS = 65_536;
+export const DEFAULT_CONTEXT_TARGET_TOKENS = 1_000_000;
 
 /**
  * VIPER_CONTEXT_TARGET_TOKENS (optional, min 32768, or "off"/"full"): the engine only compacts history once the request

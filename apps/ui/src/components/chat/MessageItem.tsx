@@ -30,7 +30,18 @@ import { BrowserHandoverCard } from "./tool-views/browser/BrowserHandoverCard";
 import { ScheduledPromptCard } from "./ScheduledFollowups";
 import { parseScheduledPrompt } from "@/lib/chat/followup-text";
 
+function isAutoContinueTrigger(message: ChatMessage, messages: readonly ChatMessage[]): boolean {
+  if (message.role !== "user" || message.image) return false;
+  if (message.text.trim().toLowerCase() !== "lanjut") return false;
+  const idx = messages.findIndex((m) => m.id === message.id);
+  if (idx <= 0) return false;
+  const prev = messages[idx - 1];
+  return prev?.role === "assistant" && isLimitNotice(prev.text);
+}
+
 export function MessageItem({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
+  const { state } = useChat();
+  if (isAutoContinueTrigger(message, state.messages)) return null;
   if (message.role === "user" && parseScheduledPrompt(message.text)) return <ScheduledPromptCard message={message} compact={compact} />;
   return message.role === "user" ? <UserMessage message={message} /> : <AssistantMessage message={message} compact={compact} />;
 }

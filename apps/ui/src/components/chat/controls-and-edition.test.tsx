@@ -79,6 +79,29 @@ describe("UX-07 Controls and Navigation Polish", () => {
     expect(screen.queryByRole("button", { name: "Lanjutkan" })).toBeNull();
   });
 
+  it("hides redundant lanjut user bubble immediately following a limit notice", () => {
+    const driver = new MockDriver();
+    const limitMsg: ChatMessage = {
+      id: "a-limit",
+      role: "assistant",
+      text: "Pekerjaan dihentikan karena mencapai batas langkah. Ketik **lanjut** untuk melanjutkan.",
+      createdAt: 1000,
+      streaming: false,
+      tools: [],
+    };
+    const continueMsg: ChatMessage = {
+      id: "u-lanjut",
+      role: "user",
+      text: "lanjut",
+      createdAt: 2000,
+      streaming: false,
+      tools: [],
+    };
+    driver.patch({ messages: [limitMsg, continueMsg] });
+    const { container } = mountWithDriver(driver, <MessageItem message={continueMsg} />);
+    expect(container.textContent).toBe("");
+  });
+
   it("refills composer with last user message on ArrowUp when composer is empty", () => {
     const driver = new MockDriver();
     driver.patch({

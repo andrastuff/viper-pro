@@ -169,6 +169,7 @@ export function approvalFrom(view: ApprovalView): PendingApproval {
 }
 
 const FAILURE_MESSAGES: Readonly<Record<string, string>> = {
+  INVALID_MODEL_RESPONSE: "Viper menerima respons model yang tidak bisa diproses. Coba lagi atau pilih model lain jika masalah berulang.",
   MODEL_KEY_NOT_CONFIGURED: "Model AI yang dipilih belum punya API key. Tambahkan di Pengaturan → Model AI (atau isi di .env lalu jalankan ulang launcher), lalu kirim pesan lagi.",
   MODEL_FAILURE: "Model AI gagal merespons (kemungkinan kuota/token habis, API key bermasalah, atau koneksi terputus). Pilih model/provider lain atau periksa Pengaturan → Model AI, lalu coba lagi.",
   BUDGET_EXCEEDED: "Pekerjaan mencapai batas waktu atau anggaran mode yang dipilih. Periksa hasil sementara, lalu lanjutkan dengan cakupan lebih kecil atau mode yang lebih mendalam.",
@@ -205,12 +206,22 @@ export class TerminalAnswer {
   }
 }
 
+const LIMIT_DETAIL_RE = /quota|kuota|rate.?limit|429|credit|balance|insufficient|exhausted|too many requests/i;
+
+function isQuotaFailure(code: string, reason: Failure | undefined): boolean {
+  if (code === "RATE_LIMITED") return true;
+  const detail = (reason as { readonly message?: unknown } | undefined)?.message;
+  return typeof detail === "string" && LIMIT_DETAIL_RE.test(detail);
+}
+
 /** Run-level failure (run.failed / run.partial reason) → user-facing error. */
 export function runFailure(reason: Failure | undefined): ChatError {
-  if (reason?.code === "BUDGET_EXCEEDED" && reason.limit === "deadline_exceeded") return { kind: "provider",
+  const code = typeof reason?.code === "string" ? reason.code.toUpperCase() : "";
+  if (code === "BUDGET_EXCEEDED" && reason?.limit === "deadline_exceeded") return { kind: "provider",
     message: "Waktu eksekusi pekerjaan habis. Waktu menunggu persetujuan juga termasuk. Periksa hasil sementara sebelum melanjutkan." };
-  const message = FAILURE_MESSAGES[reason?.code ?? ""] ?? "Viper tidak dapat menyelesaikan permintaan ini. Coba lagi.";
-  return { kind: reason?.code === "CONNECTION_UNAVAILABLE" ? "network" : "provider", message };
+  if (isQuotaFailure(code, reason)) return { kind: "provider", message: FAILURE_MESSAGES.RATE_LIMITED! };
+  const message = FAILURE_MESSAGES[code] ?? "Viper tidak dapat menyelesaikan permintaan ini. Coba lagi.";
+  return { kind: code === "CONNECTION_UNAVAILABLE" ? "network" : "provider", message };
 }
 
 /**

@@ -3,21 +3,14 @@ import fs from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { appPath } from "../../config/app-root.js";
+import {
+  WIN32_MOUSE_TYPE,
+  buildWinCaptureScript,
+  buildWinComboScript,
+  resolveWinComboVirtualKeys,
+} from "./windows-desktop-scripts.js";
 
 const execFileAsync = promisify(execFile);
-
-const WIN32_MOUSE_TYPE = `
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public static class ViperWinMouse {
-  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
-  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, UIntPtr dwExtraInfo);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
-}
-"@`;
 
 async function runPowerShell(script: string): Promise<string> {
   const encoded = Buffer.from(script, "utf16le").toString("base64");
@@ -79,39 +72,80 @@ export async function winFocusApp(app: string) {
   const script = `${WIN32_MOUSE_TYPE}
 $target = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64Target}')).ToLowerInvariant()
 $proc = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.ProcessName.ToLowerInvariant() -like "*$target*" -or $_.MainWindowTitle.ToLowerInvariant() -like "*$target*") } | Select-Object -First 1
-if (-not $proc) { Write-Output "NOT_FOUND"; exit 0 }
-[ViperWinMouse]::ShowWindow($proc.MainWindowHandle, 9) | Out-Null
-[ViperWinMouse]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
-Write-Output ("OK:" + $proc.ProcessName + ":" + $proc.MainWindowTitle)`;
+if (-not $proc) { Write-Output '{"found":false}'; exit 0 }
+$hwnd = $proc.MainWindowHandle
+if ([ViperWinMouse]::IsIconic($hwnd)) { [ViperWinMouse]::ShowWindow($hwnd, 9) | Out-Null }
+[ViperWinMouse]::SetForegroundWindow($hwnd) | Out-Null
+$fg = [ViperWinMouse]::GetForegroundWindow()
+if ($fg -ne $hwnd) {
+  $curTid = [ViperWinMouse]::GetCurrentThreadId()
+  $fgPid = [uint32]0
+  $fgTid = [ViperWinMouse]::GetWindowThreadProcessId($fg, [ref]$fgPid)
+  if ($fgTid -ne 0 -and $fgTid -ne $curTid) {
+    [ViperWinMouse]::AttachThreadInput($curTid, $fgTid, $true) | Out-Null
+    [ViperWinMouse]::BringWindowToTop($hwnd) | Out-Null
+    [ViperWinMouse]::SetForegroundWindow($hwnd) | Out-Null
+    [ViperWinMouse]::AttachThreadInput($curTid, $fgTid, $false) | Out-Null
+  } else {
+    [ViperWinMouse]::BringWindowToTop($hwnd) | Out-Null
+    [ViperWinMouse]::SetForegroundWindow($hwnd) | Out-Null
+  }
+  Start-Sleep -Milliseconds 80
+  $fg = [ViperWinMouse]::GetForegroundWindow()
+}
+$afterPid = [uint32]0
+[void][ViperWinMouse]::GetWindowThreadProcessId($fg, [ref]$afterPid)
+$verified = ($fg -eq $hwnd) -or ($afterPid -eq [uint32]$proc.Id)
+[pscustomobject]@{
+  found = $true
+  verified = $verified
+  pid = $proc.Id
+  foregroundPid = $afterPid
+  focused = ($proc.ProcessName + ":" + $proc.MainWindowTitle)
+} | ConvertTo-Json -Compress`;
   try {
     const res = await runPowerShell(script);
-    if (res === "NOT_FOUND") return { ok: false, platform: "win32", error: `Window not found matching '${clean}'` };
-    return { ok: true, platform: "win32", focused: res.replace(/^OK:/, "") };
+    const parsed = JSON.parse(res) as { found: boolean; verified?: boolean; pid?: number; foregroundPid?: number; focused?: string };
+    if (!parsed.found) return { ok: false, platform: "win32", error: `Window not found matching '${clean}'` };
+    if (!parsed.verified) {
+      return {
+        ok: false,
+        platform: "win32",
+        verified: false,
+        pid: parsed.pid,
+        foregroundPid: parsed.foregroundPid,
+        focused: parsed.focused,
+        error: `Window '${parsed.focused}' found (pid ${parsed.pid}), but Windows kept foreground focus on pid ${parsed.foregroundPid}. Use click on window coordinates instead.`,
+      };
+    }
+    return { ok: true, platform: "win32", verified: true, pid: parsed.pid, focused: parsed.focused };
   } catch (error) {
     return { ok: false, platform: "win32", error: error instanceof Error ? error.message : String(error) };
   }
 }
 
-export async function winCapture() {
+export async function winCapture(mode?: "som" | "vision" | "ax") {
   const dir = appPath("output", "browser");
   await fs.mkdir(dir, { recursive: true });
   const filename = `desktop_${Date.now()}.png`;
   const fullPath = path.join(dir, filename);
   const b64Path = Buffer.from(fullPath, "utf8").toString("base64");
-  const script = `
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-$out = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64Path}'))
-$vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
-$bmp = New-Object System.Drawing.Bitmap($vs.Width, $vs.Height)
-$g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.CopyFromScreen($vs.Left, $vs.Top, 0, 0, $bmp.Size)
-$bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
-$g.Dispose()
-$bmp.Dispose()`;
+  const includeAx = mode === "ax" || mode === "som";
+  const script = buildWinCaptureScript(b64Path, includeAx);
   try {
-    await runPowerShell(script);
-    return { ok: true, platform: "win32", action: "capture", path: fullPath, filename };
+    const out = await runPowerShell(script);
+    const meta = out ? JSON.parse(out) as { screen?: number[]; foregroundWindow?: unknown; elements?: unknown[] } : {};
+    return {
+      ok: true,
+      platform: "win32",
+      action: "capture",
+      mode: mode ?? "vision",
+      path: fullPath,
+      filename,
+      screen: meta.screen,
+      foregroundWindow: meta.foregroundWindow ?? null,
+      ...(includeAx ? { elements: meta.elements ?? [] } : {}),
+    };
   } catch (error) {
     return { ok: false, platform: "win32", error: error instanceof Error ? error.message : String(error) };
   }
@@ -189,12 +223,10 @@ export async function winType(text: string) {
 }
 
 export async function winKey(keys: string) {
-  if (keys.trim().toLowerCase() === "win") {
-    const script = `${WIN32_MOUSE_TYPE}
-[ViperWinMouse]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero)
-[ViperWinMouse]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero)`;
+  const winCombo = resolveWinComboVirtualKeys(keys);
+  if (winCombo) {
     try {
-      await runPowerShell(script);
+      await runPowerShell(buildWinComboScript(winCombo));
       return { ok: true, platform: "win32", key: keys };
     } catch (error) {
       return { ok: false, platform: "win32", error: error instanceof Error ? error.message : String(error) };

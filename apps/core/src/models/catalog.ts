@@ -161,7 +161,7 @@ export function getProviderCatalog(
     const customModels = config.providers?.[provider.id];
     const models = mergeProviderModels(provider.models, customModels).map((model) => ({
       ...model,
-      contextWindow: model.contextWindow ?? resolveModelContextWindow(provider.id, model.id),
+      contextWindow: resolveModelContextWindow(provider.id, model.id),
     }));
     return {
       ...provider,

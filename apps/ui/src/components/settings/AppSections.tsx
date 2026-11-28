@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Brain, Cpu, Database, Monitor, Moon, Palette, ShieldCheck, Sun, Zap } from "lucide-react";
+import { Brain, Cpu, Database, Monitor, Moon, ShieldCheck, SlidersHorizontal, Sun, Zap } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n, type Locale } from "@/lib/i18n";
-import { updatePrefs, usePrefs, type Theme } from "@/lib/prefs";
+import { AUTO_CONTINUE_DEFAULT, updatePrefs, usePrefs, type Theme } from "@/lib/prefs";
+import { readBrowserToken } from "@/lib/auth/session";
 import { AUTO_CONTINUE_CHOICES } from "@/lib/chat/auto-continue";
 import { Button } from "@/components/ui/button";
 import { ConfirmModal } from "@/components/ui/modal";
@@ -55,26 +56,75 @@ function Segmented<T extends string>({ value, options, onChange, label }: {
   );
 }
 
+function ToggleSwitch({ checked, onChange, label }: {
+  readonly checked: boolean;
+  readonly onChange: (next: boolean) => void;
+  readonly label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        checked ? "bg-[var(--brand-viper)]" : "bg-muted-foreground/30",
+      )}
+    >
+      <span
+        className={cn(
+          "pointer-events-none block size-5 rounded-full bg-background shadow-sm transition-transform",
+          checked ? "translate-x-5" : "translate-x-0.5",
+        )}
+      />
+    </button>
+  );
+}
+
+function optimizationApiBase() {
+  return `${(process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api").replace(/\/$/, "")}/api/pro/runtime/optimization`;
+}
+
 /** Theme and interface language (stored per browser). */
-export function GeneralSection() {
+function SectionGroup({ title, children }: { readonly title: string; readonly children: React.ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <h3 className="px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
+      <div className="rounded-xl border border-border/60 bg-muted/15 px-4 py-1">{children}</div>
+    </div>
+  );
+}
+
+function AppearanceGroup() {
   const { t, locale } = useI18n();
-  const { theme, autoContinue, approvalMode } = usePrefs();
+  const { theme } = usePrefs();
   const themes: { value: Theme; label: string; icon: React.ReactNode }[] = [
     { value: "system", label: t.settings.themeSystem, icon: <Monitor className="size-3.5" /> },
     { value: "light", label: t.settings.themeLight, icon: <Sun className="size-3.5" /> },
     { value: "dark", label: t.settings.themeDark, icon: <Moon className="size-3.5" /> },
   ];
   const locales: { value: Locale; label: string }[] = [{ value: "id", label: "Indonesia" }, { value: "en", label: "English" }];
-  const continues = AUTO_CONTINUE_CHOICES.map((count) => ({ value: String(count), label: count === 0 ? t.settings.autoContinueOff : t.settings.autoContinueTimes(count) }));
-  const continueValue = AUTO_CONTINUE_CHOICES.includes(autoContinue as (typeof AUTO_CONTINUE_CHOICES)[number]) ? String(autoContinue) : "3";
   return (
-    <SettingsCard id="general" icon={<Palette />} title={t.account.generalTitle} description={t.account.generalDesc}>
+    <SectionGroup title={locale === "id" ? "Tampilan & Bahasa" : "Appearance & Language"}>
       <Row label={t.settings.theme}>
         <Segmented label={t.settings.theme} value={theme} options={themes} onChange={(value) => updatePrefs({ theme: value })} />
       </Row>
       <Row label={t.settings.language}>
         <Segmented label={t.settings.language} value={locale} options={locales} onChange={(value) => updatePrefs({ locale: value })} />
       </Row>
+    </SectionGroup>
+  );
+}
+
+function BehaviorGroup() {
+  const { t, locale } = useI18n();
+  const { autoContinue, approvalMode } = usePrefs();
+  const continues = AUTO_CONTINUE_CHOICES.map((count) => ({ value: String(count), label: count === 0 ? t.settings.autoContinueOff : t.settings.autoContinueTimes(count) }));
+  const continueValue = AUTO_CONTINUE_CHOICES.includes(autoContinue as (typeof AUTO_CONTINUE_CHOICES)[number]) ? String(autoContinue) : String(AUTO_CONTINUE_DEFAULT);
+  return (
+    <SectionGroup title={locale === "id" ? "Perilaku & Persetujuan" : "Behavior & Approval"}>
       <Row label={t.settings.autoContinue}>
         <Segmented label={t.settings.autoContinue} value={continueValue} options={continues} onChange={(value) => updatePrefs({ autoContinue: Number(value) })} />
       </Row>
@@ -89,6 +139,67 @@ export function GeneralSection() {
           onChange={(value) => updatePrefs({ approvalMode: value })}
         />
       </Row>
+    </SectionGroup>
+  );
+}
+
+function ContextOptimizationGroup({ onUpdate }: { readonly onUpdate: (patch: { compactShellOutput?: boolean; observationMasking?: boolean }) => void }) {
+  const { t, locale } = useI18n();
+  const { compactShellOutput, observationMasking } = usePrefs();
+  return (
+    <SectionGroup title={locale === "id" ? "Optimasi Konteks" : "Context Optimization"}>
+      <Row label={t.settings.compactShellOutput} description={t.settings.compactShellOutputDesc}>
+        <ToggleSwitch label={t.settings.compactShellOutput} checked={compactShellOutput} onChange={(next) => onUpdate({ compactShellOutput: next })} />
+      </Row>
+      <Row label={t.settings.observationMasking} description={t.settings.observationMaskingDesc}>
+        <ToggleSwitch label={t.settings.observationMasking} checked={observationMasking} onChange={(next) => onUpdate({ observationMasking: next })} />
+      </Row>
+    </SectionGroup>
+  );
+}
+
+export function GeneralSection() {
+  const { t } = useI18n();
+
+  React.useEffect(() => {
+    const token = readBrowserToken();
+    if (!token) return;
+    const controller = new AbortController();
+    void fetch(optimizationApiBase(), {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { compactShellOutput?: boolean; observationMasking?: boolean } | null) => {
+        if (!data) return;
+        updatePrefs({
+          ...(typeof data.compactShellOutput === "boolean" ? { compactShellOutput: data.compactShellOutput } : {}),
+          ...(typeof data.observationMasking === "boolean" ? { observationMasking: data.observationMasking } : {}),
+        });
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+
+  const updateOptimization = (patch: { compactShellOutput?: boolean; observationMasking?: boolean }) => {
+    updatePrefs(patch);
+    const token = readBrowserToken();
+    if (!token) return;
+    void fetch(optimizationApiBase(), {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }).catch(() => undefined);
+  };
+
+  return (
+    <SettingsCard id="general" icon={<SlidersHorizontal />} title={t.account.generalTitle} description={t.account.generalDesc}>
+      <div className="space-y-5">
+        <AppearanceGroup />
+        <BehaviorGroup />
+        <ContextOptimizationGroup onUpdate={updateOptimization} />
+      </div>
     </SettingsCard>
   );
 }
@@ -126,11 +237,23 @@ export function DataSection() {
 }
 
 export function MemorySection() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const { dreamingEnabled } = usePrefs();
   return (
     <SettingsCard id="memory" icon={<Brain />} title={t.memory.title} description={t.account.memoryDesc}>
-      <MemoryPanel />
-      <ProjectMemoryPanel />
+      <div className="space-y-5">
+        <SectionGroup title={locale === "id" ? "Konsolidasi Memori" : "Memory Consolidation"}>
+          <Row label={t.settings.dreamingTitle} description={`${t.settings.dreamingDesc} ${t.settings.dreamingPreviewNote}`}>
+            <ToggleSwitch
+              label={t.settings.dreamingTitle}
+              checked={dreamingEnabled}
+              onChange={(next) => updatePrefs({ dreamingEnabled: next })}
+            />
+          </Row>
+        </SectionGroup>
+        <MemoryPanel />
+        <ProjectMemoryPanel />
+      </div>
     </SettingsCard>
   );
 }

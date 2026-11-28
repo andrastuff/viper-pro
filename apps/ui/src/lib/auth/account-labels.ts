@@ -2,7 +2,7 @@
 export const accountId = {
   title: "Pengaturan", subtitle: "Kelola profil, keamanan, model AI, dan akses API Viper Pro Anda.",
   groupAccount: "Akun", groupApp: "Aplikasi", accountUnavailable: "Data akun tidak bisa dimuat. Coba buka ulang pengaturan.",
-  generalTitle: "Tampilan & bahasa", generalDesc: "Atur tema dan bahasa antarmuka di browser ini.",
+  generalTitle: "Umum", generalDesc: "Atur tampilan, bahasa, perilaku chat, dan optimasi konteks.",
   dataDesc: "Kelola riwayat percakapan yang tersimpan.", memoryDesc: "Hal yang diingat Viper tentang Anda dan pekerjaan Anda.",
   backToChat: "Kembali ke chat", loading: "Memuat pengaturanâ€¦", loadFailed: "Pengaturan tidak bisa dimuat.", retry: "Coba lagi",
   navProfile: "Profil", navSecurity: "Keamanan", navModel: "Model AI", navTokens: "Token API", navAbout: "Tentang",
@@ -50,7 +50,7 @@ export type AccountLabels = typeof accountId;
 export const accountEn: AccountLabels = {
   title: "Settings", subtitle: "Manage your Viper Pro profile, security, AI model and API access.",
   groupAccount: "Account", groupApp: "App", accountUnavailable: "Account data could not be loaded. Reopen settings to try again.",
-  generalTitle: "Appearance & language", generalDesc: "Theme and interface language in this browser.",
+  generalTitle: "General", generalDesc: "Appearance, language, chat behavior, and context optimization.",
   dataDesc: "Manage the saved conversation history.", memoryDesc: "What Viper remembers about you and your work.",
   backToChat: "Back to chat", loading: "Loading settingsâ€¦", loadFailed: "Settings could not be loaded.", retry: "Try again",
   navProfile: "Profile", navSecurity: "Security", navModel: "AI model", navTokens: "API tokens", navAbout: "About",

@@ -160,6 +160,12 @@ test('rate-limit tracker persists cooldowns to disk and surfaces Antigravity ser
     assert.equal(agy?.models[0]?.contextWindow, 1_000_000);
     assert.equal(cat.current.contextWindow, 1_000_000);
     assert.ok((cat.current.targetWindow ?? 0) >= 32_768);
+
+    t2.record({ provider: 'antigravity', model: 'gemini-4-hydrogen-sonar', message: 'resets in 1h' });
+    assert.ok(t2.getModelLimit('antigravity', 'gemini-4-hydrogen-sonar')?.limited);
+    t2.clear('antigravity');
+    assert.equal(t2.getModelLimit('antigravity', 'gemini-4-hydrogen-sonar'), undefined);
+    assert.equal(t2.getProviderLimit('antigravity'), undefined);
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

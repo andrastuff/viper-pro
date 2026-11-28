@@ -102,3 +102,94 @@ test("without an engine-issued scope the tool fails closed", async () => {
   assert.equal(result.structuredContent.error.code, "USAGE_FAILED");
   assert.equal(database.queries.length, 0, "no query without a scope");
 });
+
+test("runId with includeEvents=true returns run status, chronological events, and call failure details", async () => {
+  const server = fakeServer();
+  const database = {
+    dialect: "sqlite",
+    queries: [],
+    query: async function (sql, values) {
+      this.queries.push({ sql, values });
+      if (sql.includes("FROM viper_engine.model_calls")) {
+        return { rows: [{ id: "mc-1", outcome: "failed", started_ms: "1000", ended_ms: "2000", input_tokens: "100", output_tokens: "0", cache_read_tokens: "0", cache_write_tokens: "0", failure_code: "PROVIDER_ERROR", failure_detail: "rate limit" }] };
+      }
+      if (sql.includes("FROM viper_engine.runs")) {
+        return { rows: [{ id: "run-fail", status: "failed", revision: 3 }] };
+      }
+      if (sql.includes("FROM viper_engine.run_events")) {
+        // Returned DESC by SQL, reversed to chronological by runDiagnostics
+        return { rows: [
+          { sequence: 2, type: "run.failed", step_id: "s1", model_call_id: "mc-1", tool_call_id: null, payload: JSON.stringify({ reason: "rate limit" }) },
+          { sequence: 1, type: "run.started", step_id: null, model_call_id: null, tool_call_id: null, payload: { ok: true } },
+        ] };
+      }
+      return { rows: [] };
+    },
+  };
+  registerUsageTool(server, database, scope);
+  const result = await server.tools.get("viper_usage").handler({ days: 3, topRuns: 8, runId: "run-fail", includeEvents: true });
+  assert.equal(result.isError, undefined);
+  const data = result.structuredContent;
+  assert.equal(data.calls[0].failureCode, "PROVIDER_ERROR");
+  assert.equal(data.calls[0].failureDetail, "rate limit");
+  assert.equal(data.calls[0].outputTokens, 0);
+  assert.deepEqual(data.run, { id: "run-fail", status: "failed", revision: 3 });
+  assert.equal(data.events.length, 2);
+  assert.equal(data.events[0].sequence, 1);
+  assert.equal(data.events[1].type, "run.failed");
+  assert.deepEqual(data.events[1].payload, { reason: "rate limit" });
+  assert.ok(database.queries.every(({ values }) => values[0] === "actor-1"), "all diagnostic queries are scoped to caller");
+});
+
+test("runId with includeEvents=true handles missing run and malformed event payload safely", async () => {
+  const server = fakeServer();
+  const database = {
+    dialect: "sqlite",
+    queries: [],
+    query: async function (sql, values) {
+      this.queries.push({ sql, values });
+      if (sql.includes("FROM viper_engine.run_events")) {
+        return { rows: [{ sequence: 1, type: "run.failed", step_id: null, model_call_id: null, tool_call_id: null, payload: "{not-json" }] };
+      }
+      return { rows: [] };
+    },
+  };
+  registerUsageTool(server, database, scope);
+  const result = await server.tools.get("viper_usage").handler({ days: 3, topRuns: 8, runId: "missing-run", includeEvents: true });
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(result.structuredContent.calls, []);
+  assert.equal(result.structuredContent.run, null);
+  assert.equal(result.structuredContent.events[0].payload, "{not-json");
+});
+
+test("runId with includeTools=true returns chronological tool_calls with bounded outcomeSummary", async () => {
+  const server = fakeServer();
+  const longErr = "E".repeat(400);
+  const database = {
+    dialect: "postgres",
+    queries: [],
+    query: async function (sql, values) {
+      this.queries.push({ sql, values });
+      if (sql.includes("FROM viper_engine.tool_calls")) {
+        return {
+          rows: [
+            { id: "tc-2", step_id: "step-2", tool_name: "os_shell_exec", status: "failed", attempts: 1, outcome: { error: longErr } },
+            { id: "tc-1", step_id: "step-1", tool_name: "os_grep", status: "succeeded", attempts: 1, outcome: { ok: true } },
+          ],
+        };
+      }
+      return { rows: [] };
+    },
+  };
+  registerUsageTool(server, database, scope);
+  const result = await server.tools.get("viper_usage").handler({ days: 3, topRuns: 8, runId: "run-1", includeTools: true });
+  assert.equal(result.isError, undefined);
+  const tools = result.structuredContent.tools;
+  assert.equal(tools.length, 2);
+  assert.equal(tools[0].id, "tc-1");
+  assert.equal(tools[1].id, "tc-2");
+  assert.equal(tools[1].toolName, "os_shell_exec");
+  assert.equal(tools[1].status, "failed");
+  assert.ok(tools[1].outcomeSummary.length <= 300);
+  assert.ok(database.queries.every(({ values }) => values[0] === "actor-1"));
+});

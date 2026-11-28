@@ -17,13 +17,21 @@ export interface RecoveredPitfall {
 
 const FILE_WRITE_TOOLS = new Set(["os_file_write", "os_file_edit"]);
 const VERIFY_FAIL_TOOLS = new Set(["os_shell_exec", "os_project_check"]);
+const SHELL_EXEC_TOOLS = new Set(["os_shell_exec", "sandbox_exec"]);
+
+function hasTool(set: ReadonlySet<string>, name: string): boolean {
+  if (set.has(name)) return true;
+  const sep = name.indexOf("__");
+  return sep !== -1 && set.has(name.slice(sep + 2));
+}
 
 export function normalizedPath(raw: unknown): string | undefined {
   if (typeof raw !== "string" || !raw.trim()) return undefined;
   return raw.trim().replace(/\\/g, "/");
 }
 
-export function stableArgs(args: Record<string, unknown>): string {
+export function stableArgs(args: Record<string, unknown> | null | undefined): string {
+  if (!args || typeof args !== "object") return "{}";
   const keys = Object.keys(args).sort();
   return JSON.stringify(Object.fromEntries(keys.map(k => [k, args[k]])));
 }
@@ -74,11 +82,23 @@ function detectConsecutiveErrors(recent: readonly ToolStepRecord[]): string | un
   return undefined;
 }
 
+function detectShellFailureStreak(recent: readonly ToolStepRecord[]): string | undefined {
+  const tail = recent.slice(-3);
+  if (tail.length < 3) return undefined;
+  if (tail.every(step => !step.logicalOk && hasTool(SHELL_EXEC_TOOLS, step.call.name))) {
+    const multiLineHint = process.platform === "win32"
+      ? "here-string (@' ... '@ | node --input-type=module -)"
+      : "heredoc (node --input-type=module - <<'EOF' ... EOF)";
+    return `os_shell_exec/sandbox_exec gagal 3x berturut-turut. Hentikan one-liner/tebakan: periksa file/skema dengan os_grep atau os_file_read, atau gunakan ${multiLineHint} / file skrip.`;
+  }
+  return undefined;
+}
+
 /** Detects doom-loops and repeated tool/edit failures in recent run steps. */
 export function detectThrashing(steps: readonly ToolStepRecord[]): string | undefined {
   const recent = steps.slice(-10);
   if (recent.length < 2) return undefined;
-  return detectRepeatedCall(recent) ?? detectEditThrashing(recent) ?? detectConsecutiveErrors(recent);
+  return detectRepeatedCall(recent) ?? detectEditThrashing(recent) ?? detectConsecutiveErrors(recent) ?? detectShellFailureStreak(recent);
 }
 
 /** Collects direct tool failures that recovered without intervening code edits (avoiding TDD false positives). */

@@ -106,6 +106,13 @@ export interface Dictionary {
     readonly clearTitle: string;
     readonly clearDesc: string;
     readonly cleared: string;
+    readonly compactShellOutput: string;
+    readonly compactShellOutputDesc: string;
+    readonly observationMasking: string;
+    readonly observationMaskingDesc: string;
+    readonly dreamingTitle: string;
+    readonly dreamingDesc: string;
+    readonly dreamingPreviewNote: string;
   };
   readonly approval: {
     readonly title: string;

@@ -5,26 +5,24 @@ import { codeOutline } from '../src/tools/os/files/outline.ts';
 import { rank, stem } from '../src/memory/search.ts';
 import { extractPageContent } from '../src/browser/extract.ts';
 
-test('context window per model: catalog, family heuristics and a conservative default; budget scales with it', () => {
-  assert.equal(resolveModelContextWindow('qwen', 'qwen3.8-flash'), 131072);
-  assert.equal(resolveModelContextWindow('qwen', 'qwen-image-3.0'), 65536);
-  assert.equal(resolveModelContextWindow('anthropic', 'claude-sonnet-9'), 200000, 'family heuristic for unlisted models');
-  assert.equal(resolveModelContextWindow('', 'something-unknown'), 65536, 'unknown models get the conservative default');
-  const small = resolveModelContextBudget('qwen', 'qwen3.8-flash', { VIPER_CONTEXT_TARGET_TOKENS: 'off' }), large = resolveModelContextBudget('gemini', 'gemini-4-hydrogen', { VIPER_CONTEXT_TARGET_TOKENS: 'off' });
-  assert.ok(small.windowTokens < large.windowTokens && small.maxInputBytes <= large.maxInputBytes);
+test('context window defaults globally to 1M tokens for all models; budget scales with VIPER_CONTEXT_TARGET_TOKENS', () => {
+  assert.equal(resolveModelContextWindow('qwen', 'qwen3.8-flash'), 1_000_000);
+  assert.equal(resolveModelContextWindow('qwen', 'qwen-image-3.0'), 1_000_000);
+  assert.equal(resolveModelContextWindow('anthropic', 'claude-sonnet-9'), 1_000_000);
+  assert.equal(resolveModelContextWindow('', 'something-unknown'), 1_000_000);
 });
 
-test('VIPER_CONTEXT_TARGET_TOKENS defaults to 65536, can be overridden or turned off, and never raises above model window', () => {
+test('VIPER_CONTEXT_TARGET_TOKENS defaults to 1_000_000, can be overridden or turned off, and never raises above model window', () => {
   const defaulted = resolveModelContextBudget('gemini', 'gemini-4-hydrogen', {});
-  assert.equal(defaulted.windowTokens, 65_536, 'unset = default target 65536');
+  assert.equal(defaulted.windowTokens, 1_000_000, 'unset = default target 1M');
   const real = resolveModelContextBudget('gemini', 'gemini-4-hydrogen', { VIPER_CONTEXT_TARGET_TOKENS: 'off' });
   assert.equal(real.windowTokens, 1_000_000, 'off = real window');
   const capped = resolveModelContextBudget('gemini', 'gemini-4-hydrogen', { VIPER_CONTEXT_TARGET_TOKENS: '100000' });
   assert.equal(capped.windowTokens, 100_000);
   assert.ok(capped.framingReserveTokens < capped.windowTokens);
-  assert.equal(resolveModelContextBudget('qwen', 'qwen3.8-flash', { VIPER_CONTEXT_TARGET_TOKENS: '900000' }).windowTokens, 131072, 'never above the model window');
+  assert.equal(resolveModelContextBudget('qwen', 'qwen3.8-flash', { VIPER_CONTEXT_TARGET_TOKENS: '900000' }).windowTokens, 900_000);
   for (const bad of ['abc', '1000', '-5', '', '1.5e5x']) {
-    assert.equal(resolveModelContextBudget('gemini', 'gemini-4-hydrogen', { VIPER_CONTEXT_TARGET_TOKENS: bad }).windowTokens, 65_536, `ignored -> default: ${bad}`);
+    assert.equal(resolveModelContextBudget('gemini', 'gemini-4-hydrogen', { VIPER_CONTEXT_TARGET_TOKENS: bad }).windowTokens, 1_000_000, `ignored -> default: ${bad}`);
   }
 });
 

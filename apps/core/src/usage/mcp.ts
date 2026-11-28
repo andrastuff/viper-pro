@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { TrustedScope } from "viper-engine";
-import { usageByCall, usageByRun, usageByTool, usageSummary } from "./summary.js";
+import { runDiagnostics, runToolDiagnostics, usageByCall, usageByRun, usageByTool, usageSummary } from "./summary.js";
 import { parseToolDiscoveryConfig } from "viper-engine";
 import { withCorePinned } from "../config/core-tools.js";
 import { sharedPrefixProbe } from "../runtime/prefix-probe.js";
@@ -31,20 +31,27 @@ export function isPinned(tool: string, pinned: readonly string[]): boolean {
 export function registerUsageTool(server: McpServer, db: Queryable, scope?: TrustedScope) {
   server.registerTool("viper_usage", {
     description: "Token usage of this user's own runs from the engine ledger: totals per model (calls, input/output/cache tokens, cache hit ratio) and the most expensive runs "
-      + "(avg/max input per call = context size; many calls with small input = looping). Use it to decide token optimisations from numbers, and to check them after a change. order=recent lists the newest runs first (find the run you just did, e.g. after a restart; each run has lastCallAt). Pass runId (one of `runs`) to get that run's calls in order with the gap since the previous call and the cache-write share: a full rewrite after a long gap = cache TTL expired, a rewrite on every step = unstable prompt prefix. `prefix` (calls made since the last restart) names the first message that differed from the previous request: id/role, rewritten vs replaced, share of the request before it, and whether the tool list changed. topTools>0 adds tool usage (runs and share of runs using each tool, marked pinned or not): with tool discovery on, calling an unpinned tool changes the tool list and invalidates the prompt cache, so pin what many runs use. Read-only.",
+      + "(avg/max input per call = context size; many calls with small input = looping). Use it to decide token optimisations from numbers, and to check them after a change. order=recent lists the newest runs first (find the run you just did, e.g. after a restart; each run has lastCallAt). Pass runId (one of `runs`) to get that run's calls in order with the gap since the previous call and the cache-write share: a full rewrite after a long gap = cache TTL expired, a rewrite on every step = unstable prompt prefix. Pass includeEvents=true with runId to also inspect run status and recent run_events (e.g. run.failed reason), and includeTools=true to inspect recent tool_calls (status, attempts, outcomeSummary) in one call. `prefix` (calls made since the last restart) names the first message that differed from the previous request: id/role, rewritten vs replaced, share of the request before it, and whether the tool list changed. topTools>0 adds tool usage (runs and share of runs using each tool, marked pinned or not): with tool discovery on, calling an unpinned tool changes the tool list and invalidates the prompt cache, so pin what many runs use. Read-only.",
     inputSchema: z.object({ days: z.number().int().min(1).max(90).default(3), topRuns: z.number().int().min(0).max(20).default(8),
-      runId: z.string().min(1).max(128).optional(), order: z.enum(["cost", "recent"]).default("cost"),
-      topTools: z.number().int().min(0).max(100).default(0) }).strict(),
+      runId: z.string().trim().min(1).max(128).optional(), includeEvents: z.boolean().default(false), includeTools: z.boolean().default(false),
+      order: z.enum(["cost", "recent"]).default("cost"), topTools: z.number().int().min(0).max(100).default(0) }).strict(),
     annotations: { readOnlyHint: true },
   }, async (args) => {
     try {
       if (!scope) throw new Error("Usage requires an engine-issued scoped credential");
       if (args.runId) {
-        const { runId, calls } = await usageByCall(db, scope, { runId: args.runId });
+        const [{ runId, calls }, diag, toolDiag] = await Promise.all([
+          usageByCall(db, scope, { runId: args.runId }),
+          args.includeEvents ? runDiagnostics(db, scope, { runId: args.runId }) : Promise.resolve(undefined),
+          args.includeTools ? runToolDiagnostics(db, scope, { runId: args.runId }) : Promise.resolve(undefined),
+        ]);
         // Which message first differed from the previous request (this process only; absent for calls made before the last restart).
         const probe = new Map(sharedPrefixProbe.forRun(args.runId).map(change => [change.modelCallId, change]));
         const merged = calls.map(call => { const prefix = probe.get(call.modelCallId); return prefix ? { ...call, prefix } : call; });
-        return { structuredContent: { kind: "viper_usage_v1", runId, calls: merged }, content: [{ type: "text" as const, text: "Usage attached." }] };
+        return { structuredContent: { kind: "viper_usage_v1", runId, calls: merged,
+          ...(diag ? { run: diag.run, events: diag.events } : {}),
+          ...(toolDiag ? { tools: toolDiag.tools } : {}) },
+          content: [{ type: "text" as const, text: "Usage attached." }] };
       }
       const [byModel, byRun, byTool] = await Promise.all([usageSummary(db, scope, { days: args.days }),
         args.topRuns > 0 ? usageByRun(db, scope, { days: args.days, limit: args.topRuns, order: args.order }) : Promise.resolve({ runs: [] }),

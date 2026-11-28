@@ -23,12 +23,19 @@ export interface Prefs {
   readonly autoContinue: number;
   /** Tool execution approval mode: "ask" (prompt every time) or "always_allow" (auto-approve). */
   readonly approvalMode: ApprovalMode;
+  /** Compact repetitive shell output (RTK-style) to save context tokens. */
+  readonly compactShellOutput: boolean;
+  /** Mask large older tool observations in context history. */
+  readonly observationMasking: boolean;
+  /** Background memory consolidation (Dreaming) toggle (UI-first). */
+  readonly dreamingEnabled: boolean;
 }
 
 const KEY = PREFS_KEY;
-const DEFAULT_AUTO_CONTINUE = 3;
+export const AUTO_CONTINUE_DEFAULT = 10;
 export const DEFAULT_PREFS: Prefs = Object.freeze({
-  theme: "system", locale: "id", effort: "medium", delegation: "auto", pinned: [], autoContinue: 3, approvalMode: "ask",
+  theme: "system", locale: "id", effort: "medium", delegation: "auto", pinned: [], autoContinue: 10, approvalMode: "ask",
+  compactShellOutput: true, observationMasking: true, dreamingEnabled: false,
 });
 
 const listeners = new Set<() => void>();
@@ -46,6 +53,10 @@ function read(): Prefs {
   return current;
 }
 
+function boolOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
 function sanitize(value: Partial<Prefs>): Prefs {
   return {
     theme: value.theme === "light" || value.theme === "dark" ? value.theme : "system",
@@ -55,11 +66,14 @@ function sanitize(value: Partial<Prefs>): Prefs {
     pinned: Array.isArray(value.pinned) ? value.pinned.filter((id): id is string => typeof id === "string").slice(0, 50) : [],
     autoContinue: autoContinueOf(value.autoContinue),
     approvalMode: value.approvalMode === "always_allow" ? "always_allow" : "ask",
+    compactShellOutput: boolOr(value.compactShellOutput, true),
+    observationMasking: boolOr(value.observationMasking, true),
+    dreamingEnabled: boolOr(value.dreamingEnabled, false),
   };
 }
 
 function autoContinueOf(value: unknown): number {
-  return typeof value === "number" && Number.isInteger(value) ? Math.min(10, Math.max(0, value)) : DEFAULT_AUTO_CONTINUE;
+  return typeof value === "number" && Number.isInteger(value) ? Math.min(10, Math.max(0, value)) : AUTO_CONTINUE_DEFAULT;
 }
 
 export function isAlwaysAllowEnabled(): boolean {

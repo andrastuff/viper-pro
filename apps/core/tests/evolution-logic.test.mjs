@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { buildProactiveContext, extractPromptQuery, recordRecoveredPitfall } from "../src/runtime/proactive-context.js";
+import { buildProactiveContext, extractPromptQuery, recordRecoveredPitfall, summarizeToolSnippet } from "../src/runtime/proactive-context.js";
 import { KEEP_RECENT_TOOL_MESSAGES, PRUNE_BATCH, applySmartContext } from "../src/runtime/smart-context.js";
 import { wrapSmartModel } from "../src/runtime/smart-gateway.js";
 import { DirtyFileTracker } from "../src/tools/os/dirty-files.js";
@@ -81,6 +81,20 @@ test("proactive context skips greetings, injects tasks/memories/procedures/ledge
   assert.equal(saved[0].kind, "pitfall");
   const ttlDays = (Date.parse(saved[0].expiresAt) - Date.now()) / (24 * 3600 * 1000);
   assert.ok(ttlDays > 6.5 && ttlDays <= 7.1, `expected ~7 day TTL, got ${ttlDays}`);
+
+  // JSON error & truncated JSON are distilled cleanly instead of raw JSON fragments
+  assert.equal(
+    summarizeToolSnippet('{"error":{"code":"invalid_value","field":"delaySeconds","message":"must be >= 5"},"status":"not_dispatched"}'),
+    "invalid_value/delaySeconds: must be >= 5",
+  );
+  assert.equal(
+    summarizeToolSnippet('{"error":{"message":"ENOENT stat missing.ts"},"extra":"' + "x".repeat(200)),
+    "ENOENT stat missing.ts",
+  );
+  assert.equal(
+    summarizeToolSnippet('{"content":"/**\\n * huge file body\\n */"}'),
+    "keys: content",
+  );
 });
 
 test("smart working memory supersedes edited/re-read files, prunes old noisy outputs, and preserves system prompt prefix", () => {
@@ -147,6 +161,66 @@ test("prompt-cache stability: between batch boundaries every earlier message sta
   // The old per-step pruning + system-message steering changed the prefix on (nearly) every step. Now: once per batch boundary.
   assert.ok(prefixChanges <= Math.ceil(steps / PRUNE_BATCH) + 1, `prefix changed on ${prefixChanges} of ${steps} steps`);
   assert.ok(prefixChanges >= 1, "pruning still happens at the boundaries");
+});
+
+test("observation masking preserves file read sha256/lines, masks large unlisted/failed outputs, and keeps small outputs", () => {
+  const msgs = [
+    sysMsg("s0", "STATIC"),
+    userMsg("u1", "inspect"),
+    callMsg("a1", [{ id: "c1", name: "os_file_read", arguments: { path: "src/big.ts" } }]),
+    toolMsg("t1", "c1", JSON.stringify({ path: "src/big.ts", sha256: "abcdef1234567890", startLine: 1, endLine: 50, totalLines: 120, content: "x".repeat(700) })),
+    callMsg("a2", [{ id: "c2", name: "ext_custom_tool", arguments: { q: "big" } }]),
+    toolMsg("t2", "c2", "payload ".repeat(200)),
+    callMsg("a3", [{ id: "c3", name: "ext_custom_tool", arguments: { q: "small" } }]),
+    toolMsg("t3", "c3", "small ok payload"),
+    callMsg("a4", [{ id: "c4", name: "os_shell_exec", arguments: { command: "npm test" } }]),
+    toolMsg("t4", "c4", JSON.stringify({ exitCode: 1, stderr: "TypeError: boom\n" + "at stack\n".repeat(150) }), "error"),
+  ];
+  for (let i = 0; i < KEEP_RECENT_TOOL_MESSAGES + PRUNE_BATCH; i++) {
+    msgs.push(callMsg(`ap${i}`, [{ id: `cp${i}`, name: "os_grep", arguments: { pattern: `k${i}` } }]));
+    msgs.push(toolMsg(`tp${i}`, `cp${i}`, "ok"));
+  }
+  const { messages } = applySmartContext(msgs);
+  const t1 = messages.find(m => m.id === "t1").content[0].text;
+  assert.match(t1, /lines=1\.\.50\/120/);
+  assert.match(t1, /sha256=abcdef123456/);
+
+  const t2 = messages.find(m => m.id === "t2").content[0].text;
+  assert.match(t2, /Ringkas langkah lama #2 \| ext_custom_tool/);
+
+  const t3 = messages.find(m => m.id === "t3").content[0].text;
+  assert.equal(t3, "small ok payload");
+
+  const t4 = messages.find(m => m.id === "t4").content[0].text;
+  assert.match(t4, /error, err=TypeError: boom/);
+});
+
+test("dirty-file guard reminds once after 3 unverified steps and clears on npm test / os_project_check", () => {
+  const msgs = [
+    sysMsg("s0", "STATIC"),
+    userMsg("u1", "edit and forget"),
+    callMsg("a1", [{ id: "c1", name: "os_file_edit", arguments: { path: "src/app.ts", target: "1", replacement: "2" } }]),
+    toolMsg("t1", "c1", '{"ok":true}'),
+    callMsg("a2", [{ id: "c2", name: "os_grep", arguments: { pattern: "x" } }]),
+    toolMsg("t2", "c2", "ok"),
+    callMsg("a3", [{ id: "c3", name: "os_grep", arguments: { pattern: "y" } }]),
+    toolMsg("t3", "c3", "ok"),
+    callMsg("a4", [{ id: "c4", name: "os_grep", arguments: { pattern: "z" } }]),
+    toolMsg("t4", "c4", "ok"),
+  ];
+  const beforeCheck = applySmartContext(msgs);
+  assert.deepEqual(beforeCheck.analysis.dirtyFiles, ["src/app.ts"]);
+  const guardNotes = beforeCheck.messages.filter(m => m.role === "tool" && m.content.some(b => /DIRTY-FILE GUARD/.test(b.text ?? "")));
+  assert.equal(guardNotes.length, 1);
+  assert.equal(guardNotes[0].id, "t4");
+
+  // Running npm test clears dirtyFiles
+  const afterCheck = applySmartContext([
+    ...msgs,
+    callMsg("a5", [{ id: "c5", name: "os_shell_exec", arguments: { command: "npm test" } }]),
+    toolMsg("t5", "c5", '{"exitCode":0}'),
+  ]);
+  assert.deepEqual(afterCheck.analysis.dirtyFiles, []);
 });
 
 test("thrashing guard triggers on repeated identical failures or edit-fail loops, and smart gateway forwards transformed messages", async () => {

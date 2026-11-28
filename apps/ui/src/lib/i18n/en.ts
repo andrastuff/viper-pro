@@ -43,10 +43,10 @@ export const en: Dictionary = {
     ],
     proSubtitle: "Professional agentic assistant for local system tasks, code, data analysis, and web research.",
     proSuggestions: [
-      { title: "Check why laptop is slow", prompt: "Find out what processes are consuming CPU or RAM and explain the cause." },
-      { title: "Analyze CSV file", prompt: "Inspect CSV files in the workspace and generate a summary." },
-      { title: "Clean up project folder", prompt: "Identify unused or duplicate files in the workspace." },
-      { title: "Summarize web page", prompt: "Read web document and summarize key points." },
+      { title: "Check system health", prompt: "Inspect CPU, RAM, disk usage, and active processes on this system and explain its condition." },
+      { title: "Audit project folder", prompt: "Map the project directory structure and identify unused or problematic files." },
+      { title: "Analyze data files", prompt: "Inspect data files (CSV, JSON, or Excel) in the workspace and generate a summary." },
+      { title: "Research & summarize web", prompt: "Read a web page and summarize its key takeaways." },
     ],
   },
   composer: {
@@ -135,6 +135,13 @@ export const en: Dictionary = {
     clearTitle: "Delete all history?",
     clearDesc: "All chats will disappear from your history and can't be opened again.",
     cleared: "History deleted.",
+    compactShellOutput: "Compact shell output (RTK)",
+    compactShellOutputDesc: "Compress repetitive shell output (progress bars, duplicate lines) to save tokens.",
+    observationMasking: "Observation masking",
+    observationMaskingDesc: "Summarize large older tool outputs in context history to keep prompts lean.",
+    dreamingTitle: "Dreaming (memory consolidation)",
+    dreamingDesc: "Automatic background memory consolidation while idle.",
+    dreamingPreviewNote: "UI Preview — saved locally and ready to connect to the Dreaming engine.",
   },
   approval: {
     title: "Needs your approval",

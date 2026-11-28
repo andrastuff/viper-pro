@@ -89,7 +89,7 @@ test("usageByCall orders one run's calls and reports the gap and cache-write sha
   ]);
   const { runId, calls } = await usageByCall(db, scope, { runId: "run-x" });
   assert.equal(runId, "run-x");
-  assert.deepEqual(calls[0], { n: 1, modelCallId: "mc-1", outcome: "succeeded", gapMs: null, durationMs: 2000, inputTokens: 100000, cacheReadTokens: 0, cacheWriteTokens: 100000, writeShare: 1 });
+  assert.deepEqual(calls[0], { n: 1, modelCallId: "mc-1", outcome: "succeeded", gapMs: null, durationMs: 2000, inputTokens: 100000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 100000, writeShare: 1 });
   assert.equal(calls[1].gapMs, 4000);
   assert.equal(calls[1].writeShare, 0.02, "a healthy step writes only the new tail");
   assert.equal(calls[2].gapMs, 395000, "a gap above the cache TTL explains a full rewrite");

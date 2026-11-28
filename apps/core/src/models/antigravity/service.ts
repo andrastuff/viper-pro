@@ -15,5 +15,5 @@ export function createAntigravityService(pool: ProPool, accounts: AuthStore, sec
   const client = new AntigravityClient({ tokens, resolveClient });
   const gateway = new AntigravityGateway(client, new AntigravitySignatureStore(pool, box));
   const verify = (scope: TrustedScope, token: string) => new AntigravityClient({ tokens: { load: async () => token }, resolveClient }).models(scope);
-  return { tokens, client, gateway, verify };
+  return { tokens, client, gateway, verify, resolveClient };
 }

@@ -29,6 +29,7 @@ import { ChatHeader } from "./ChatHeader";
 import { ProjectPage } from "./ProjectPage";
 import { ProjectsHome } from "./ProjectsHome";
 import { moveConversation, PROJECTS_HOME, setOpenProject, setPendingProject, takePendingProject, useOpenProjectId, useProjects } from "@/lib/projects";
+import { EmptyHero } from "./EmptyHero";
 
 export interface ChatScreenProps {
   /** `page` = full page (/chat), `embed` = narrow panel inside another app (/embed). */
@@ -244,6 +245,8 @@ function PageLayout() {
             ) : openProject ? (
               <ProjectPage project={openProject} onSelect={select}
                 onNewChat={() => { const id = openProject.id; newChat(); setPendingProject(id); }} />
+            ) : state.messages.length === 0 ? (
+              <EmptyHero onSuggestion={onSuggestion} dock={<Dock compact={false} />} />
             ) : (
               <>
                 <Thread onSuggestion={onSuggestion} />

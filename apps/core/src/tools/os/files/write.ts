@@ -22,8 +22,14 @@ async function source(file: string) {
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
 }
 function expected(bytes: Buffer | undefined, digest?: string) {
-  if (digest !== undefined && (!/^[0-9a-f]{64}$/.test(digest) || bytes === undefined
-    || createHash("sha256").update(bytes).digest("hex") !== digest)) throw new Error("File changed; read again before writing");
+  if (digest === undefined) return;
+  const actual = bytes === undefined ? undefined : createHash("sha256").update(bytes).digest("hex");
+  if (!/^[0-9a-f]{64}$/.test(digest) || actual === undefined || actual !== digest) {
+    const detail = actual
+      ? `expectedSha256=${digest.slice(0, 12)}... does not match currentSha256=${actual}. Read the changed lines before retrying.`
+      : "File does not exist yet; omit expectedSha256 to create a new file.";
+    throw new DetailedToolError("File changed; read again before writing", detail);
+  }
 }
 async function commit(file: string, content: string, overwrite: boolean) {
   const temporary = path.join(path.dirname(file), `.viper-${randomUUID()}.tmp`);
@@ -142,13 +148,17 @@ function applyOperations(text: string, ops: readonly import("../types.js").FileE
         const hits = occurrences(text, target);
         if (hits.length !== 1 && !(hits.length > 1 && op.replaceAll)) throw new DetailedToolError("Edit requires a unique matching target",
           `Edit ${index + 1} of ${ops.length}: target matched ${hits.length} time(s)` + (hits.length ? "; add surrounding context or set replaceAll." : "; read the current lines and copy the exact text.")
-          + " No changes were written (batch is atomic)." + hintForFailure(hits.length, index, text, target));
+          + " No changes were written (batch is atomic)." + hintForFailure(hits, index, text, target));
         const step = splice(text, target, replacement, op.replaceAll ? hits : hits.slice(0, 1));
         spans = spans.map(([a, b]) => { const s = step.map(a); return [s, Math.max(s, step.map(b))] as Span; }).concat(step.spans.slice(0, 3));
         text = step.out; count += op.replaceAll ? hits.length : 1;
       }
   return {text,spans,count};
 }
-function hintForFailure(hits: number, index: number, text: string, target: string) {
-  return hits ? "" : (index ? " Hints reflect earlier edits staged in memory." : "") + editHints(text, target);
+function hintForFailure(hits: readonly number[], index: number, text: string, target: string) {
+  if (hits.length > 1) {
+    const lines = hits.slice(0, 5).map(offset => text.slice(0, offset).split("\n").length);
+    return ` Matched at lines: ${lines.join(", ")}${hits.length > 5 ? ", ..." : ""}.`;
+  }
+  return (index ? " Hints reflect earlier edits staged in memory." : "") + editHints(text, target);
 }

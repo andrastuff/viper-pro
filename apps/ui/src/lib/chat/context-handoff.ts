@@ -7,26 +7,7 @@ import type { ModelCatalogResponse } from "@/lib/viper/types";
 const SYSTEM_PROMPT_OVERHEAD_TOKENS = 1200;
 const MAX_SUMMARY_CHARS = 3200;
 
-const PROVIDER_DEFAULT_WINDOWS: Readonly<Record<string, number>> = {
-  anthropic: 200_000,
-  gemini: 1_000_000,
-  qwen: 131_072,
-  openai: 128_000,
-  chatgpt: 200_000,
-};
-
-const FAMILY_WINDOWS: readonly [RegExp, number][] = [
-  [/image|nano-banana/i, 65_536],
-  [/^gemini-/i, 1_000_000],
-  [/^claude-/i, 200_000],
-  [/^(?:o1|o3|o4)(?:$|-)/i, 200_000],
-  [/^gpt-(?:4o|4\.1)/i, 128_000],
-  [/^gpt-(?:5|6)/i, 200_000],
-  [/^(?:deepseek|qwen3|qwen-plus|qwen-turbo)/i, 131_072],
-  [/^qwen-max/i, 65_536],
-];
-
-const DEFAULT_WINDOW = 65_536;
+const DEFAULT_WINDOW = 1_000_000;
 
 export interface ContextUsageStats {
   readonly usedTokens: number;
@@ -41,11 +22,8 @@ export interface PendingHandoff {
   readonly estimatedTokens: number;
 }
 
-function fallbackWindow(provider: string, model: string): number {
-  const normalized = provider.trim().toLowerCase();
-  const matched = FAMILY_WINDOWS.find(([pattern]) => pattern.test(model));
-  if (matched) return matched[1];
-  return PROVIDER_DEFAULT_WINDOWS[normalized] ?? DEFAULT_WINDOW;
+function fallbackWindow(): number {
+  return DEFAULT_WINDOW;
 }
 
 export function resolveModelWindow(
@@ -59,7 +37,7 @@ export function resolveModelWindow(
   if (catalog.current.provider.toLowerCase() === normalized && catalog.current.model === model && catalog.current.contextWindow !== undefined) {
     return catalog.current.contextWindow;
   }
-  return fallbackWindow(normalized, model);
+  return fallbackWindow();
 }
 
 export function estimateThreadTokens(messages: readonly ChatMessage[]): number {

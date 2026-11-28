@@ -6,11 +6,13 @@ import {
   type RecoveredPitfall,
   type ToolStepRecord,
 } from "./thrashing-guard.js";
+import { isObservationMaskingEnabled } from "./optimization-settings.js";
 
 export type { RecoveredPitfall, ToolStepRecord };
 
 export const KEEP_RECENT_TOOL_MESSAGES = 4;
 const MAX_PRUNE_MIN_CHARS = 500;
+const MAX_GENERIC_MASK_MIN_CHARS = 1200;
 const MAX_READ_SUPERSEDE_MIN_CHARS = 160;
 const NOISY_OBSERVATION_TOOLS = new Set([
   "os_file_read", "os_grep", "os_directory_list", "os_code_outline", "os_repo_map", "os_code_navigate",
@@ -77,9 +79,9 @@ function pairToolSteps(messages: readonly Message[]): ToolStepRecord[] {
 
 function isVerificationCommand(step: ToolStepRecord): boolean {
   if (step.call.name === "os_project_check") return step.logicalOk;
-  if (step.call.name !== "os_shell_exec" || !step.logicalOk) return false;
+  if ((step.call.name !== "os_shell_exec" && step.call.name !== "sandbox_exec") || !step.logicalOk) return false;
   const cmd = String(step.call.arguments.command ?? "");
-  return /\b(typecheck|tsc|vitest|pytest|eslint|node\s+.*--test)\b/i.test(cmd);
+  return /\b(typecheck|tsc|vitest|pytest|eslint|node\s+.*--test|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|typecheck|lint|build)|cargo\s+test|go\s+test)\b/i.test(cmd);
 }
 
 function recordReadStep(
@@ -134,12 +136,46 @@ export function analyzeMessageHistory(messages: readonly Message[]): ContextAnal
   };
 }
 
+function extractObservationMeta(step: ToolStepRecord): string {
+  const trimmed = step.text.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const obj = JSON.parse(trimmed) as Record<string, unknown>;
+      const parts: string[] = [];
+      if (typeof obj.startLine === "number" && typeof obj.endLine === "number") {
+        const total = typeof obj.totalLines === "number" ? `/${obj.totalLines}` : "";
+        parts.push(`lines=${obj.startLine}..${obj.endLine}${total}`);
+      }
+      if (typeof obj.sha256 === "string" && obj.sha256.length >= 12) {
+        parts.push(`sha256=${obj.sha256.slice(0, 12)}`);
+      }
+      if (!step.logicalOk) {
+        const errObj = obj.error && typeof obj.error === "object" ? (obj.error as Record<string, unknown>) : undefined;
+        const errMsg = typeof errObj?.message === "string" ? errObj.message
+          : typeof obj.error === "string" ? obj.error
+          : typeof obj.stderr === "string" ? obj.stderr.split(/\r?\n/)[0]
+          : undefined;
+        if (errMsg) parts.push(`err=${errMsg.replace(/\s+/g, " ").slice(0, 80)}`);
+      }
+      if (parts.length > 0) return `, ${parts.join(", ")}`;
+    } catch {
+      // fall through to plain-text error extraction
+    }
+  }
+  if (!step.logicalOk) {
+    const firstLine = trimmed.split(/\r?\n/).find(l => l.trim().length > 0);
+    if (firstLine) return `, err=${firstLine.trim().slice(0, 80)}`;
+  }
+  return "";
+}
+
 function summarizeOldStep(step: ToolStepRecord): string {
   const args = step.call.arguments as Record<string, unknown>;
   const target = normalizedPath(args.path) ?? String(args.pattern ?? args.command ?? args.url ?? "");
   const label = target ? `(${target.slice(0, 60)})` : "";
   const status = step.logicalOk ? "ok" : "error";
-  return `[Ringkas langkah lama #${step.callIndex} | ${step.call.name}${label} | ${status}, ${step.text.length} chars]`;
+  const meta = extractObservationMeta(step);
+  return `[Ringkas langkah lama #${step.callIndex} | ${step.call.name}${label} | ${status}${meta}, ${step.text.length} chars]`;
 }
 
 function compactedMessage(msg: ToolResultMessage, note: string): ToolResultMessage {
@@ -173,7 +209,9 @@ function pruneToolMessages(messages: readonly Message[], analysis: ContextAnalys
     if (!step) return msg;
     const supersededNote = superseded.get(idx);
     if (supersededNote && step.text.length > MAX_READ_SUPERSEDE_MIN_CHARS) return compactedMessage(step.result, supersededNote);
-    if (step.logicalOk && step.text.length > MAX_PRUNE_MIN_CHARS && NOISY_OBSERVATION_TOOLS.has(step.call.name)) return compactedMessage(step.result, summarizeOldStep(step));
+    const shouldMaskNoisy = step.logicalOk && step.text.length > MAX_PRUNE_MIN_CHARS && NOISY_OBSERVATION_TOOLS.has(step.call.name);
+    const shouldMaskLarge = step.text.length > MAX_GENERIC_MASK_MIN_CHARS;
+    if (shouldMaskNoisy || shouldMaskLarge) return compactedMessage(step.result, summarizeOldStep(step));
     return msg;
   });
 }
@@ -198,12 +236,21 @@ function steeringNotes(steps: readonly ToolStepRecord[]): Map<number, string> {
   const notes = new Map<number, string>();
   let lastDirty = "";
   let lastAlert: string | undefined;
+  let stepsSinceDirtyChange = 0;
   steps.forEach((step, index) => {
     const parts: string[] = [];
     const dirty = timeline[index]!;
     const key = dirty.join("|");
     if (dirty.length > 0 && key !== lastDirty) {
       parts.push(`[VERIFIKASI TERTUNDA] File kode diubah sejak cek terakhir: ${dirty.slice(0, 6).join(", ")}. Jalankan os_project_check untuk memastikan lintas-file tetap valid.`);
+      stepsSinceDirtyChange = 0;
+    } else if (dirty.length > 0) {
+      stepsSinceDirtyChange++;
+      if (stepsSinceDirtyChange === 3) {
+        parts.push(`[DIRTY-FILE GUARD] Masih ada ${dirty.length} file kode belum diverifikasi (${dirty.slice(0, 4).join(", ")}). Jalankan os_project_check sebelum mengakhiri tugas.`);
+      }
+    } else {
+      stepsSinceDirtyChange = 0;
     }
     lastDirty = key;
     const alert = detectThrashing(steps.slice(Math.max(0, index - 9), index + 1));
@@ -224,9 +271,13 @@ function withNote(msg: Message, note: string): Message {
  * between steps, so the provider's prompt cache keeps hitting. The tracker-based list of other runs' dirty files is deliberately not
  * injected: it changes between steps, and the file tools already report `dirtyFilesRemaining` themselves.
  */
-export function applySmartContext(messages: readonly Message[]): { readonly messages: readonly Message[]; readonly analysis: ContextAnalysis } {
+export function applySmartContext(
+  messages: readonly Message[],
+  options?: { readonly observationMasking?: boolean },
+): { readonly messages: readonly Message[]; readonly analysis: ContextAnalysis } {
   const analysis = analyzeMessageHistory(messages);
-  const pruned = pruneToolMessages(messages, analysis);
+  const maskEnabled = options?.observationMasking ?? isObservationMaskingEnabled();
+  const pruned = maskEnabled ? pruneToolMessages(messages, analysis) : [...messages];
   const notes = steeringNotes(analysis.steps);
   const annotated = notes.size === 0 ? pruned : pruned.map((msg, idx) => (notes.has(idx) ? withNote(msg, notes.get(idx)!) : msg));
   return { messages: annotated, analysis };

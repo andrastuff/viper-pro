@@ -4,6 +4,7 @@ import { TOOL_TIMEOUT_DEFAULT_MS, TOOL_TIMEOUT_MAX_MS } from "../../config/limit
 import type { ShellExecOptions, ShellExecResult } from "./types.js";
 import { shellHint } from "./shell-hints.js";
 import { findShellPitfall, rewritePowerShellAndChain, type ShellPitfall } from "./shell-guard.js";
+import { isCompactShellOutputEnabled } from "../../runtime/optimization-settings.js";
 
 function shellArgs(platform: string, command: string): string[] {
   if (platform !== "win32") return ["-c", command];
@@ -24,13 +25,13 @@ export async function executeShell(command: string, options: ShellExecOptions = 
   const os = await detectOs();
   const rewritten = rewritePowerShellAndChain(os.platform, os.defaultShell, command);
   if (rewritten) {
-    const result = addHint({ ...(await spawnShell(os.defaultShell, shellArgs(os.platform, rewritten), command, options)), shell: os.defaultShell });
+    const result = finalizeShellResult({ ...(await spawnShell(os.defaultShell, shellArgs(os.platform, rewritten), command, options)), shell: os.defaultShell });
     const note = "'&&' was run as PowerShell 5.1 stop-on-failure steps (next time use '; if (-not $?) { exit 1 }; ').";
     return { ...result, suggestion: result.suggestion ? `${note} ${result.suggestion}` : note };
   }
   const pitfall = findShellPitfall(os.platform, os.defaultShell, command);
   if (pitfall) return pitfallResult(os.defaultShell, command, pitfall);
-  return addHint({ ...(await spawnShell(os.defaultShell, shellArgs(os.platform, command), command, options)), shell: os.defaultShell });
+  return finalizeShellResult({ ...(await spawnShell(os.defaultShell, shellArgs(os.platform, command), command, options)), shell: os.defaultShell });
 }
 /**
  * Runs the command dot-sourced, i.e. in script scope (variables persist; no `& { }` child scope; no global Stop that
@@ -61,6 +62,52 @@ if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (-not $viperSucceeded -or $viperErrors -gt 0) { exit 1 }
 exit 0`;
 }
+const PROGRESS_LINE_RE = /^\s*(?:\d{1,3}%|\[[=>#\s-]{3,}\]|(?:Downloading|Extracting|Resolving|Fetching|Unpacking|Compiling|Building)\b)/i;
+const IMPORTANT_LINE_RE = /\b(?:error|fail(?:ed)?|exception|fatal|panic|traceback|warn(?:ing)?)\b/i;
+
+/** Collapses noisy repeated/progress lines in large non-JSON shell output to save context tokens. */
+export function compressShellOutput(text: string): string {
+  if (text.length <= 2048) return text;
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) return text;
+  const lines = text.split(/\r?\n/);
+  if (lines.length <= 40) return text;
+  const out: string[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i]!;
+    if (PROGRESS_LINE_RE.test(line) && !IMPORTANT_LINE_RE.test(line)) {
+      let j = i + 1;
+      while (j < lines.length && PROGRESS_LINE_RE.test(lines[j]!) && !IMPORTANT_LINE_RE.test(lines[j]!)) j++;
+      if (j - i >= 5) {
+        out.push(`[... ${j - i} progress lines collapsed ...]`);
+        i = j;
+        continue;
+      }
+    }
+    let j = i + 1;
+    while (j < lines.length && lines[j] === line) j++;
+    const count = j - i;
+    if (count >= 3 && line.trim().length > 0) {
+      out.push(`${line} (x${count})`);
+      i = j;
+      continue;
+    }
+    out.push(line);
+    i++;
+  }
+  const compressed = out.join("\n");
+  return compressed.length < text.length ? compressed : text;
+}
+
+function finalizeShellResult(result: ShellExecResult): ShellExecResult {
+  if (!isCompactShellOutputEnabled()) return addHint(result);
+  const stdout = compressShellOutput(result.stdout);
+  const stderr = compressShellOutput(result.stderr);
+  const withOutput = stdout === result.stdout && stderr === result.stderr ? result : { ...result, stdout, stderr };
+  return addHint(withOutput);
+}
+
 function addHint(result: ShellExecResult): ShellExecResult {
   const suggestion = shellHint(process.platform, result.exitCode, result.stderr, result.command);
   return suggestion ? { ...result, suggestion } : result;

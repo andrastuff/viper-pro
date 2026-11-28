@@ -4,13 +4,20 @@ import { bearer, fail, viaNetwork } from "../../auth/http.js";
 import type { Account, AuthStore } from "../../auth/store.js";
 import type { AntigravityTokenStore } from "./token-store.js";
 import { readLocalIdeRefreshToken } from "./ide.js";
+import { lookupGoogleEmail, startAntigravityLogin } from "./oauth-flow.js";
+import { sharedRateLimitTracker } from "../rate-limit-tracker.js";
+
+interface OAuthClient { readonly clientId: string; readonly clientSecret: string }
+type LoginAttempt = Awaited<ReturnType<typeof startAntigravityLogin>>;
 
 interface Deps {
   readonly accounts: Pick<AuthStore, "identify">;
-  readonly tokens: Pick<AntigravityTokenStore, "save" | "load" | "remove">;
+  readonly tokens: Pick<AntigravityTokenStore, "save" | "load" | "remove"> & Partial<Pick<AntigravityTokenStore, "status">>;
   readonly appId: string;
   readonly verify: (scope: TrustedScope, refreshToken: string) => Promise<readonly string[]>;
   readonly readLocal?: () => string;
+  readonly resolveClient?: () => Promise<OAuthClient>;
+  readonly startLogin?: typeof startAntigravityLogin;
 }
 
 function authorized(deps: Deps, action: (account: Account, request: FastifyRequest, reply: FastifyReply) => Promise<unknown>) {
@@ -27,10 +34,60 @@ function scope(account: Account, appId: string) {
   return scopeFromAuthenticatedIdentity({ actorId: parseId("actor", account.actorId), appId: parseId("app", appId) });
 }
 
-/** Local import never accepts a path or token supplied by the browser. */
+async function readTokenStatus(deps: Deps, target: TrustedScope) {
+  if (deps.tokens.status) return deps.tokens.status(target);
+  return { connected: Boolean(await deps.tokens.load(target)) };
+}
+
+async function resolveEmail(refreshToken: string, resolveClient?: () => Promise<OAuthClient>): Promise<string | undefined> {
+  if (!resolveClient) return undefined;
+  try {
+    const oauth = await resolveClient();
+    const res = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: oauth.clientId, client_secret: oauth.clientSecret }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return undefined;
+    const data = (await res.json()) as { access_token?: unknown };
+    return typeof data.access_token === "string" ? await lookupGoogleEmail(data.access_token) : undefined;
+  } catch { return undefined; }
+}
+
+/** Local import or direct loopback Google OAuth never accepts a path or token supplied by the browser. */
 export function registerAntigravityRoutes(app: FastifyInstance, deps: Deps) {
   const base = "/api/pro/integrations/antigravity";
-  app.get(base, authorized(deps, async account => ({ credentialSaved: Boolean(await deps.tokens.load(scope(account, deps.appId))) })));
+  const attempts = new Map<string, LoginAttempt>();
+  const closeAttempt = (actorId: string) => { attempts.get(actorId)?.close(); attempts.delete(actorId); };
+
+  app.get(base, authorized(deps, async account => {
+    const info = await readTokenStatus(deps, scope(account, deps.appId));
+    const attempt = attempts.get(account.actorId)?.status() ?? "idle";
+    return { credentialSaved: info.connected, ...(info.email ? { email: info.email } : {}), attempt };
+  }));
+
+  app.post(`${base}/connect`, authorized(deps, async (account, request, reply) => {
+    if (viaNetwork(request)) return fail(reply, 403, "LOCAL_ONLY", "Connect from the machine running Viper.");
+    if (!deps.resolveClient) return fail(reply, 400, "ANTIGRAVITY_CONNECT_FAILED", "Antigravity OAuth client unavailable.");
+    closeAttempt(account.actorId);
+    try {
+      const oauth = await deps.resolveClient();
+      const identity = scope(account, deps.appId);
+      const login = await (deps.startLogin ?? startAntigravityLogin)({
+        clientId: oauth.clientId,
+        clientSecret: oauth.clientSecret,
+        onConnected: async ({ refreshToken, email }) => {
+          const models = await deps.verify(identity, refreshToken);
+          if (!models.length) throw new Error("Antigravity has no available models");
+          await deps.tokens.save(identity, refreshToken, email);
+          sharedRateLimitTracker.clear("antigravity");
+        },
+      });
+      attempts.set(account.actorId, login);
+      return { credentialSaved: false, url: login.url, attempt: login.status() };
+    } catch { return fail(reply, 400, "ANTIGRAVITY_CONNECT_FAILED", "Could not start Google sign-in for Antigravity."); }
+  }));
+
   app.post(`${base}/connect-local`, authorized(deps, async (account, request, reply) => {
     if (viaNetwork(request)) return fail(reply, 403, "LOCAL_ONLY", "Connect the IDE from this machine.");
     try {
@@ -38,11 +95,18 @@ export function registerAntigravityRoutes(app: FastifyInstance, deps: Deps) {
       const identity = scope(account, deps.appId);
       const models = await deps.verify(identity, token);
       if (!models.length) throw new Error("Antigravity has no available models");
-      await deps.tokens.save(identity, token);
-      return { credentialSaved: true, models };
+      const email = await resolveEmail(token, deps.resolveClient);
+      await deps.tokens.save(identity, token, email);
+      sharedRateLimitTracker.clear("antigravity");
+      closeAttempt(account.actorId);
+      return { credentialSaved: true, ...(email ? { email } : {}), models };
     } catch { return fail(reply, 400, "ANTIGRAVITY_CONNECT_FAILED", "Antigravity IDE session could not be imported."); }
   }));
+
   app.post(`${base}/disconnect`, authorized(deps, async account => {
-    await deps.tokens.remove(scope(account, deps.appId)); return { credentialSaved: false };
+    closeAttempt(account.actorId);
+    await deps.tokens.remove(scope(account, deps.appId));
+    sharedRateLimitTracker.clear("antigravity");
+    return { credentialSaved: false, attempt: "idle" };
   }));
 }

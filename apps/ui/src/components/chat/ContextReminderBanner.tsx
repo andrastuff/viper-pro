@@ -3,6 +3,7 @@
 import * as React from "react";
 import { GitFork, Info, SquarePen, X } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
+import { useI18n } from "@/lib/i18n";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import {
   computeContextUsage,
@@ -105,6 +106,8 @@ function BannerCard({ usedTokens, windowTokens, critical, onSplit, onNewBlank, o
   readonly onNewBlank: () => void;
   readonly onDismiss: () => void;
 }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   const used = formatCompactTokens(usedTokens);
   const limit = formatCompactTokens(windowTokens);
   return (
@@ -116,29 +119,33 @@ function BannerCard({ usedTokens, windowTokens, critical, onSplit, onNewBlank, o
             critical ? "text-amber-600 dark:text-amber-400" : "text-sky-600 dark:text-sky-400")} />
           <div className="min-w-0">
             <p className="font-semibold text-foreground">
-              {critical ? `Riwayat sangat panjang (perkiraan ~${used} / ${limit})` : `Riwayat mulai panjang (perkiraan ~${used} / ${limit})`}
+              {isEn
+                ? (critical ? `History is very long (est. ~${used} / ${limit})` : `History is getting long (est. ~${used} / ${limit})`)
+                : (critical ? `Riwayat sangat panjang (perkiraan ~${used} / ${limit})` : `Riwayat mulai panjang (perkiraan ~${used} / ${limit})`)}
             </p>
             <p className="mt-0.5 text-muted-foreground">
-              Tidak perlu pindah: riwayat lama dipadatkan otomatis dan kamu tetap di obrolan ini. Angka ini hanya perkiraan dari teks di layar.
+              {isEn
+                ? "No need to switch: older history is compacted automatically and you stay in this chat. This number is only an estimate of on-screen text."
+                : "Tidak perlu pindah: riwayat lama dipadatkan otomatis dan kamu tetap di obrolan ini. Angka ini hanya perkiraan dari teks di layar."}
             </p>
           </div>
         </div>
-        <button type="button" onClick={onDismiss} aria-label="Tutup pengingat konteks"
+        <button type="button" onClick={onDismiss} aria-label={isEn ? "Dismiss context reminder" : "Tutup pengingat konteks"}
           className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
           <X className="size-3.5" />
         </button>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 pl-6">
-        <span className="text-muted-foreground">Opsional:</span>
+        <span className="text-muted-foreground">{isEn ? "Optional:" : "Opsional:"}</span>
         <button type="button" onClick={onSplit}
           className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-accent">
           <GitFork className="size-3.5" />
-          <span>Obrolan baru dengan ringkasan</span>
+          <span>{isEn ? "New chat with summary" : "Obrolan baru dengan ringkasan"}</span>
         </button>
         <button type="button" onClick={onNewBlank}
           className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground">
           <SquarePen className="size-3.5" />
-          <span>Chat Baru Kosong</span>
+          <span>{isEn ? "New Blank Chat" : "Chat Baru Kosong"}</span>
         </button>
       </div>
     </div>

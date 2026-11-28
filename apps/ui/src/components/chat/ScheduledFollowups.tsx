@@ -3,6 +3,7 @@
 import * as React from "react";
 import { CalendarClock, ChevronDown, ChevronUp, Loader2, X } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
+import { useI18n } from "@/lib/i18n";
 import { dueLabel, parseScheduledPrompt } from "@/lib/chat/followup-text";
 import type { ChatMessage } from "@/lib/chat/types";
 import type { ScheduledFollowup } from "@/lib/viper/types";
@@ -13,6 +14,8 @@ import { useNow } from "./use-now";
 const contentIndent = (compact: boolean) => (compact ? "pl-9" : "pl-10");
 
 export function ScheduledPromptCard({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   const parsed = parseScheduledPrompt(message.text);
   const [open, setOpen] = React.useState(false);
   if (!parsed) return null;
@@ -21,12 +24,12 @@ export function ScheduledPromptCard({ message, compact = false }: { readonly mes
       <div className="max-w-[85%] rounded-2xl border border-[var(--brand-viper)]/30 bg-[var(--brand-viper)]/5 px-3 py-2 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
           <CalendarClock aria-hidden className="size-3.5 shrink-0 text-[var(--brand-viper)]" />
-          <span className="font-medium text-foreground/85">Lanjutan terjadwal dijalankan Viper</span>
+          <span className="font-medium text-foreground/85">{isEn ? "Scheduled follow-up run by Viper" : "Lanjutan terjadwal dijalankan Viper"}</span>
           {parsed.chain ? <span className="text-muted-foreground/80">· {parsed.chain.depth}/{parsed.chain.max}</span> : null}
           <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open}
             className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             {open ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
-            <span>{open ? "Tutup" : "Tugas"}</span>
+            <span>{open ? (isEn ? "Close" : "Tutup") : (isEn ? "Task" : "Tugas")}</span>
           </button>
         </div>
         {open ? <p className="mt-1.5 whitespace-pre-wrap break-words leading-5 text-foreground/80">{parsed.task}</p> : null}
@@ -49,6 +52,8 @@ export function ScheduledFollowups({ compact = false }: { readonly compact?: boo
 }
 
 function FollowupRow({ item, now, onCancel }: { readonly item: ScheduledFollowup; readonly now: number; readonly onCancel: () => void }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   const running = item.phase === "running";
   const task = item.prompt.split("\n")[0]!.slice(0, 140);
   return (
@@ -56,13 +61,13 @@ function FollowupRow({ item, now, onCancel }: { readonly item: ScheduledFollowup
       <Loader2 aria-hidden className={running ? "size-3.5 shrink-0 animate-spin text-[var(--brand-viper)]" : "size-3.5 shrink-0 animate-spin text-muted-foreground [animation-duration:2.5s]"} />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className="font-medium text-foreground/85">{running ? "Menjalankan jadwal" : "Jadwal menunggu"}</span>
-          <span className="text-muted-foreground">· {running ? "sedang berjalan" : (now ? dueLabel(item.dueAt, now) : "")}</span>
+          <span className="font-medium text-foreground/85">{running ? (isEn ? "Running schedule" : "Menjalankan jadwal") : (isEn ? "Scheduled" : "Jadwal menunggu")}</span>
+          <span className="text-muted-foreground">· {running ? (isEn ? "in progress" : "sedang berjalan") : (now ? dueLabel(item.dueAt, now) : "")}</span>
         </div>
         <p className="truncate text-muted-foreground" title={item.prompt}>{task}</p>
       </div>
       {!running ? (
-        <button type="button" onClick={onCancel} aria-label="Batalkan jadwal" title="Batalkan jadwal"
+        <button type="button" onClick={onCancel} aria-label={isEn ? "Cancel schedule" : "Batalkan jadwal"} title={isEn ? "Cancel schedule" : "Batalkan jadwal"}
           className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <X className="size-3.5" />
         </button>

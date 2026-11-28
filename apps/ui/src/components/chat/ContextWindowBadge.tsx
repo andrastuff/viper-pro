@@ -3,6 +3,7 @@
 import * as React from "react";
 import { GitFork, SquarePen } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
+import { useI18n } from "@/lib/i18n";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import {
   computeContextUsage,
@@ -28,6 +29,7 @@ function useClosePopover(open: boolean, ref: React.RefObject<HTMLDivElement | nu
 /** Interactive header badge showing context usage & instant actions to split or reset conversation. */
 export function ContextWindowBadge() {
   const { state } = useChat();
+  const { locale } = useI18n();
   const { catalog } = useModelConfig();
   const [open, setOpen] = React.useState(false);
   const boxRef = React.useRef<HTMLDivElement>(null);
@@ -43,7 +45,10 @@ export function ContextWindowBadge() {
   const textTone = severity === "critical"
     ? "text-amber-700 border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/15 dark:text-amber-400"
     : "text-muted-foreground border-border/70 bg-muted/40 hover:bg-accent";
-  const title = `Perkiraan teks riwayat: ~${usedTokens.toLocaleString()} dari ${windowTokens.toLocaleString()} token (hitungan kasar dari teks di layar; riwayat lama dipadatkan otomatis). Klik untuk detail.`;
+  const isEn = locale === "en";
+  const title = isEn
+    ? `Estimated history text: ~${usedTokens.toLocaleString()} of ${windowTokens.toLocaleString()} tokens (rough estimate of on-screen text; older history is compacted automatically). Click for details.`
+    : `Perkiraan teks riwayat: ~${usedTokens.toLocaleString()} dari ${windowTokens.toLocaleString()} token (hitungan kasar dari teks di layar; riwayat lama dipadatkan otomatis). Klik untuk detail.`;
 
   return (
     <div ref={boxRef} className="relative shrink-0">
@@ -52,10 +57,10 @@ export function ContextWindowBadge() {
         <span className="hidden sm:block h-1.5 w-8 overflow-hidden rounded-full bg-background/80 ring-1 ring-border/50">
           <span className={cn("block h-full rounded-full transition-all", barTone)} style={{ width: `${Math.max(4, pct)}%` }} />
         </span>
-        <span className="tabular-nums">Riwayat ~{formatCompactTokens(usedTokens)} / {formatCompactTokens(windowTokens)}</span>
+        <span className="tabular-nums">{isEn ? "History" : "Riwayat"} ~{formatCompactTokens(usedTokens)} / {formatCompactTokens(windowTokens)}</span>
       </button>
       {open ? (
-        <ContextActionMenu usedTokens={usedTokens} windowTokens={windowTokens}
+        <ContextActionMenu usedTokens={usedTokens} windowTokens={windowTokens} isEn={isEn}
           onSplit={() => { close(); splitToNewChat({ conversationId: state.conversationId, messages: state.messages }); }}
           onNewBlank={() => { close(); window.dispatchEvent(new CustomEvent("viper:new-chat")); }} />
       ) : null}
@@ -63,29 +68,38 @@ export function ContextWindowBadge() {
   );
 }
 
-function ContextActionMenu({ usedTokens, windowTokens, onSplit, onNewBlank }: {
-  readonly usedTokens: number; readonly windowTokens: number;
+function ContextActionMenu({ usedTokens, windowTokens, isEn, onSplit, onNewBlank }: {
+  readonly usedTokens: number; readonly windowTokens: number; readonly isEn: boolean;
   readonly onSplit: () => void; readonly onNewBlank: () => void;
 }) {
   return (
-    <div role="dialog" aria-label="Opsi konteks percakapan"
+    <div role="dialog" aria-label={isEn ? "Conversation context options" : "Opsi konteks percakapan"}
       className="absolute right-0 top-full z-30 mt-2 w-72 rounded-2xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-lg">
-      <p className="font-semibold">Pengelolaan Konteks</p>
+      <p className="font-semibold">{isEn ? "Context Management" : "Pengelolaan Konteks"}</p>
       <p className="mt-1 leading-relaxed text-muted-foreground">
-        Perkiraan teks di layar: <strong>~{usedTokens.toLocaleString()}</strong> / {windowTokens.toLocaleString()} token. Ini hitungan kasar,
-        bukan ukuran yang dikirim ke model. Saat riwayat melewati batas, server memadatkan giliran lama secara otomatis dan kamu tetap di obrolan ini.
+        {isEn ? (
+          <>
+            Estimated on-screen text: <strong>~{usedTokens.toLocaleString()}</strong> / {windowTokens.toLocaleString()} tokens. This is a rough estimate,
+            not the exact payload sent to the model. When history exceeds the limit, the server compacts older turns automatically and you stay in this chat.
+          </>
+        ) : (
+          <>
+            Perkiraan teks di layar: <strong>~{usedTokens.toLocaleString()}</strong> / {windowTokens.toLocaleString()} token. Ini hitungan kasar,
+            bukan ukuran yang dikirim ke model. Saat riwayat melewati batas, server memadatkan giliran lama secara otomatis dan kamu tetap di obrolan ini.
+          </>
+        )}
       </p>
       <div className="mt-2.5 flex flex-col gap-1.5">
-        <p className="text-[11px] font-medium text-muted-foreground">Opsional</p>
+        <p className="text-[11px] font-medium text-muted-foreground">{isEn ? "Optional" : "Opsional"}</p>
         <button type="button" onClick={onSplit}
           className="flex w-full items-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-left font-medium text-foreground hover:bg-accent">
           <GitFork className="size-3.5 shrink-0" />
-          <span>Obrolan baru dengan ringkasan</span>
+          <span>{isEn ? "New chat with summary" : "Obrolan baru dengan ringkasan"}</span>
         </button>
         <button type="button" onClick={onNewBlank}
           className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-muted-foreground hover:bg-accent hover:text-foreground">
           <SquarePen className="size-3.5 shrink-0" />
-          <span>Chat Baru Kosong</span>
+          <span>{isEn ? "New Blank Chat" : "Chat Baru Kosong"}</span>
         </button>
       </div>
     </div>

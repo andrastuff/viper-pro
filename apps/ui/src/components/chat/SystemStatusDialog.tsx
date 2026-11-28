@@ -13,6 +13,7 @@ import {
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { usePrefs } from "@/lib/prefs";
+import { useI18n } from "@/lib/i18n";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import { readBrowserToken } from "@/lib/auth/session";
 
@@ -145,6 +146,7 @@ function StatusHeader() {
 }
 
 function StatusActions({ onClose, onNewChat }: { readonly onClose: () => void; readonly onNewChat?: () => void }) {
+  const { locale } = useI18n();
   const trigger = (eventKey: string) => {
     onClose();
     setTimeout(() => window.dispatchEvent(new CustomEvent(eventKey)), 50);
@@ -165,7 +167,7 @@ function StatusActions({ onClose, onNewChat }: { readonly onClose: () => void; r
           <span>/skills</span>
         </Button>
       </div>
-      <Button type="button" size="sm" onClick={onClose} className="rounded-xl">Tutup</Button>
+      <Button type="button" size="sm" onClick={onClose} className="rounded-xl">{locale === "en" ? "Close" : "Tutup"}</Button>
     </div>
   );
 }

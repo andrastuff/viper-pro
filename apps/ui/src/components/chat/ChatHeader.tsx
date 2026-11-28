@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronRight, FolderClosed, Layers, PanelLeftOpen, Pin, SquarePen, Terminal } from "lucide-react";
+import { ChevronRight, FolderClosed, Globe, Layers, PanelLeftOpen, Pin, SquarePen, Terminal } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { usePrefs } from "@/lib/prefs";
@@ -36,7 +36,7 @@ export function ChatHeader({
   terminalOpen = false,
   onToggleTerminal,
 }: ChatHeaderProps) {
-  const { t } = useI18n();
+  const { t, locale, setLocale } = useI18n();
   return (
     <header className="sticky top-0 z-10 grid h-12 shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center md:grid-cols-[minmax(0,1fr)_auto] gap-2 border-b border-border/40 px-3 glass-bar">
       <div className="flex items-center gap-0.5 md:hidden">
@@ -50,9 +50,23 @@ export function ChatHeader({
       <Breadcrumb />
       <div className="flex items-center gap-1.5">
         <ContextWindowBadge />
+        <button
+          type="button"
+          onClick={() => setLocale(locale === "en" ? "id" : "en")}
+          title={locale === "en" ? "Switch language to Indonesian" : "Ganti bahasa ke English"}
+          aria-label={locale === "en" ? "Switch language to Indonesian" : "Ganti bahasa ke English"}
+          className="flex h-7 items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <Globe className="size-3 shrink-0" />
+          <span>{locale === "en" ? "EN" : "ID"}</span>
+        </button>
         {onToggleTerminal ? (
           <IconButton
-            label={terminalOpen ? "Sembunyikan Terminal (⌘`)" : "Tampilkan Terminal (⌘`)"}
+            label={
+              locale === "en"
+                ? (terminalOpen ? "Hide Terminal (⌘`)" : "Show Terminal (⌘`)")
+                : (terminalOpen ? "Sembunyikan Terminal (⌘`)" : "Tampilkan Terminal (⌘`)")
+            }
             onClick={onToggleTerminal}
             className={cn(terminalOpen && "bg-[var(--brand-viper)]/12 text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/18 hover:text-[var(--brand-viper)]")}
           >
@@ -64,7 +78,7 @@ export function ChatHeader({
             className={cn(artifactsOpen && "bg-[var(--brand-viper)]/12 text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/18 hover:text-[var(--brand-viper)]")}>
             <Layers />
           </IconButton>
-          {hasCodeGraph && !artifactsOpen ? <span aria-hidden title="Code Graph aktif tersedia" className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-[var(--brand-viper)]" /> : null}
+          {hasCodeGraph && !artifactsOpen ? <span aria-hidden title={locale === "en" ? "Active Code Graph available" : "Code Graph aktif tersedia"} className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-[var(--brand-viper)]" /> : null}
         </div>
       </div>
     </header>

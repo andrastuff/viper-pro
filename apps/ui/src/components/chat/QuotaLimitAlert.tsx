@@ -4,6 +4,7 @@ import * as React from "react";
 import { PauseCircle, Play, X } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { usePrefs } from "@/lib/prefs";
+import { useI18n } from "@/lib/i18n";
 import { useSendOptions } from "@/lib/chat/use-send-options";
 import type { ChatMessage } from "@/lib/chat/types";
 import { AUTO_CONTINUE_DELAY_MS, CONTINUE_TEXT, autoContinueAllowed, claimAutoContinue, isFreshLimit, limitNoticeDetails } from "@/lib/chat/auto-continue";
@@ -56,6 +57,7 @@ function useAutoCountdown(active: boolean, onFire: () => void): [number | null, 
 export function QuotaLimitAlert({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
   const { state, driver } = useChat();
   const { autoContinue } = usePrefs();
+  const { locale } = useI18n();
   const options = useSendOptions(compact);
   const [clicked, setClicked] = React.useState(false);
   const continued = clicked || isAlreadyContinued(message.id, state.messages);
@@ -98,7 +100,7 @@ export function QuotaLimitAlert({ message, compact = false }: { readonly message
           className="flex shrink-0 items-center gap-1.5 rounded-full bg-foreground px-3 py-1 text-xs font-semibold text-background shadow-xs transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         >
           <Play className="size-3 fill-current" />
-          <span>Lanjutkan</span>
+          <span>{locale === "en" ? "Continue" : "Lanjutkan"}</span>
         </button>
       </div>
     </div>

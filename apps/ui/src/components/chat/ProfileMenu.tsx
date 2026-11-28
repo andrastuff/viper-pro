@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronsUpDown, LogOut, Settings } from "lucide-react";
+import { ChevronsUpDown, Globe, LogOut, Settings } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { initials, useProfile } from "@/lib/profile";
 import { readBrowserToken, standaloneAuth } from "@/lib/auth/session";
@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 /** Account button at the bottom of the sidebar; opens upwards: identity, Settings, Log out. */
 export function ProfileMenu({ onOpenSettings }: { readonly onOpenSettings: () => void }) {
-  const { t } = useI18n();
+  const { t, locale, setLocale } = useI18n();
   const profile = useProfile();
   const name = profile?.name || "—";
   const logout = () => {
@@ -52,6 +52,9 @@ export function ProfileMenu({ onOpenSettings }: { readonly onOpenSettings: () =>
       </div>
       <MenuSeparator />
       <MenuItem icon={<Settings />} onSelect={onOpenSettings}>{t.profile.settings}</MenuItem>
+      <MenuItem icon={<Globe />} onSelect={() => setLocale(locale === "en" ? "id" : "en")}>
+        {locale === "en" ? "Language: English (Switch to ID)" : "Bahasa: Indonesia (Ganti ke EN)"}
+      </MenuItem>
       <MenuSeparator />
       <MenuItem icon={<LogOut />} onSelect={logout}>{t.profile.logout}</MenuItem>
     </Menu>

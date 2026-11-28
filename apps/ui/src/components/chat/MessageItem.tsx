@@ -165,9 +165,13 @@ function UserAttachment({ image }: { readonly image: NonNullable<ChatMessage["im
 }
 
 function UserHandoffBadge({ summary }: { readonly summary: string }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   const [expanded, setExpanded] = React.useState(false);
   const countMatch = /\((\d+)\s+pesan\b/i.exec(summary);
-  const label = countMatch ? `Konteks sesi sebelumnya (${countMatch[1]} pesan)` : "Konteks sesi sebelumnya";
+  const label = isEn
+    ? (countMatch ? `Previous session context (${countMatch[1]} messages)` : "Previous session context")
+    : (countMatch ? `Konteks sesi sebelumnya (${countMatch[1]} pesan)` : "Konteks sesi sebelumnya");
 
   return (
     <div className="max-w-[85%] rounded-2xl border border-border/70 bg-muted/50 px-3 py-1.5 text-xs text-muted-foreground">
@@ -181,7 +185,7 @@ function UserHandoffBadge({ summary }: { readonly summary: string }) {
           className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {expanded ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
-          <span>{expanded ? "Tutup" : "Lihat"}</span>
+          <span>{expanded ? (isEn ? "Close" : "Tutup") : (isEn ? "View" : "Lihat")}</span>
         </button>
       </div>
       {expanded ? (

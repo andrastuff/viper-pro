@@ -80,7 +80,7 @@ function ModelForm({ model, onSaved, canManageKeys, selectModel, syncModels, get
   readonly getModelConfig: ReturnType<typeof useModelConfig>["getModelConfig"];
   readonly saveModelConfig: ReturnType<typeof useModelConfig>["saveModelConfig"];
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [manual, setManual] = React.useState<string[]>([]);
   const [configOpen, setConfigOpen] = React.useState(false);
   const [syncing, setSyncing] = React.useState(false);
@@ -102,12 +102,12 @@ function ModelForm({ model, onSaved, canManageKeys, selectModel, syncModels, get
     setSyncing(true); setStatus({ kind: "busy" });
     try {
       const res = await syncModels(choice.provider);
-      setStatus({ kind: "ok", text: res.message || "Model berhasil disinkronkan dari API." }); onSaved();
-    } catch (err) { setStatus({ kind: "error", text: err instanceof Error ? err.message : "Gagal menyinkronkan model." }); }
+      setStatus({ kind: "ok", text: res.message || (locale === "en" ? "Models synced from API." : "Model berhasil disinkronkan dari API.") }); onSaved();
+    } catch (err) { setStatus({ kind: "error", text: err instanceof Error ? err.message : (locale === "en" ? "Failed to sync models." : "Gagal menyinkronkan model.") }); }
     finally { setSyncing(false); }
   };
 
-  const removeCustom = (id: string) => executeRemove(choice.provider, id, selectModel, (m) => { if (m && choice.model === id) setChoice((c) => ({ ...c, model: m })); onSaved(); }, setStatus);
+  const removeCustom = (id: string) => executeRemove(choice.provider, id, selectModel, (m) => { if (m && choice.model === id) setChoice((c) => ({ ...c, model: m })); onSaved(); }, setStatus, locale === "en");
 
   return (
     <form onSubmit={save}>
@@ -141,30 +141,32 @@ async function saveSelection(choice: Choice, manual: readonly string[], select: 
 
 async function executeRemove(
   provider: string, modelId: string, select: ReturnType<typeof useModelConfig>["selectModel"],
-  onDone: (newModel?: string) => void, setStatus: (status: Status) => void,
+  onDone: (newModel?: string) => void, setStatus: (status: Status) => void, isEn: boolean,
 ) {
   setStatus({ kind: "busy" });
   try {
     const res = await select({ provider, removeModels: [modelId] });
-    if (res.ok) { onDone(res.current.model); setStatus({ kind: "ok", text: `Model ${modelId} berhasil dihapus.` }); }
-    else { setStatus({ kind: "error", text: "Gagal menghapus model." }); }
-  } catch (err) { setStatus({ kind: "error", text: err instanceof Error ? err.message : "Gagal menghapus model." }); }
+    if (res.ok) { onDone(res.current.model); setStatus({ kind: "ok", text: isEn ? `Model ${modelId} removed.` : `Model ${modelId} berhasil dihapus.` }); }
+    else { setStatus({ kind: "error", text: isEn ? "Failed to remove model." : "Gagal menghapus model." }); }
+  } catch (err) { setStatus({ kind: "error", text: err instanceof Error ? err.message : (isEn ? "Failed to remove model." : "Gagal menghapus model.") }); }
 }
 
 function SavedCustomModels({ models, onRemove }: {
   readonly models: readonly Model["providers"][number]["models"][number][];
   readonly onRemove: (id: string) => void;
 }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   if (models.length === 0) return null;
   return (
     <div className="mt-4 space-y-2">
-      <span className="block text-xs font-medium tracking-wide text-foreground/80">Model kustom tersimpan</span>
+      <span className="block text-xs font-medium tracking-wide text-foreground/80">{isEn ? "Saved custom models" : "Model kustom tersimpan"}</span>
       <div className="flex flex-wrap gap-2">
         {models.map((custom) => (
           <div key={custom.id} className="inline-flex items-center gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-1.5 text-xs text-foreground">
             <span className="font-mono text-xs">{custom.id}</span>
-            <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-600 dark:text-amber-400">Kustom</span>
-            <button type="button" title={`Hapus ${custom.id}`} aria-label={`Hapus ${custom.id}`}
+            <span className="rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-600 dark:text-amber-400">{isEn ? "Custom" : "Kustom"}</span>
+            <button type="button" title={isEn ? `Remove ${custom.id}` : `Hapus ${custom.id}`} aria-label={isEn ? `Remove ${custom.id}` : `Hapus ${custom.id}`}
               onClick={() => onRemove(custom.id)}
               className="ml-1 text-muted-foreground hover:text-destructive transition-colors outline-none focus-visible:ring-2 focus-visible:ring-destructive rounded">
               <Trash2 className="size-3.5" />

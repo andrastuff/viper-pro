@@ -4,6 +4,7 @@ import * as React from "react";
 import { Crosshair, GitFork, Loader2, Maximize2, RefreshCw, RotateCcw, Search, X, ZoomIn, ZoomOut } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useChat } from "@/lib/chat/use-chat";
+import { useI18n } from "@/lib/i18n";
 import { fetchCodeGraph, type CodeGraph, type CodeGraphNode } from "@/lib/viper/code-graph";
 import { cn } from "@/lib/utils";
 import { GraphCanvas, STATUS_DOT } from "./CodeGraphCanvas";
@@ -95,6 +96,8 @@ function ConnectionChips({ label, items, onSelect }: {
 function GraphModal({ graph, activeId, onSelect, onClose }: {
   readonly graph: CodeGraph; readonly activeId: string | undefined; readonly onSelect: (id: string) => void; readonly onClose: () => void;
 }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   const [zoom, setZoom] = React.useState(1);
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -108,20 +111,20 @@ function GraphModal({ graph, activeId, onSelect, onClose }: {
         <div className="flex items-center gap-2">
           <GitFork className="size-4 text-[var(--brand-viper)]" />
           <span className="font-semibold text-sm">{graph.projectName}</span>
-          <span className="text-xs text-muted-foreground">({graph.nodes.length} modul, {graph.edges.length} koneksi)</span>
+          <span className="text-xs text-muted-foreground">({graph.nodes.length} {isEn ? "modules" : "modul"}, {graph.edges.length} {isEn ? "connections" : "koneksi"})</span>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => setZoom(z => Math.max(0.6, Number((z - 0.2).toFixed(1))))} aria-label="Perkecil" className="rounded p-1.5 text-muted-foreground hover:bg-muted">
+          <button type="button" onClick={() => setZoom(z => Math.max(0.6, Number((z - 0.2).toFixed(1))))} aria-label={isEn ? "Zoom out" : "Perkecil"} className="rounded p-1.5 text-muted-foreground hover:bg-muted">
             <ZoomOut className="size-4" />
           </button>
           <span className="font-mono text-xs tabular-nums">{Math.round(zoom * 100)}%</span>
-          <button type="button" onClick={() => setZoom(z => Math.min(2.2, Number((z + 0.2).toFixed(1))))} aria-label="Perbesar" className="rounded p-1.5 text-muted-foreground hover:bg-muted">
+          <button type="button" onClick={() => setZoom(z => Math.min(2.2, Number((z + 0.2).toFixed(1))))} aria-label={isEn ? "Zoom in" : "Perbesar"} className="rounded p-1.5 text-muted-foreground hover:bg-muted">
             <ZoomIn className="size-4" />
           </button>
           <button type="button" onClick={() => setZoom(1)} aria-label="Reset" className="rounded p-1.5 text-muted-foreground hover:bg-muted">
             <RotateCcw className="size-3.5" />
           </button>
-          <button type="button" onClick={onClose} aria-label="Tutup graph" className="rounded p-1.5 text-muted-foreground hover:bg-accent">
+          <button type="button" onClick={onClose} aria-label={isEn ? "Close graph" : "Tutup graph"} className="rounded p-1.5 text-muted-foreground hover:bg-accent">
             <X className="size-5" />
           </button>
         </div>
@@ -244,6 +247,7 @@ function GraphViewBody(props: {
 
 export function CodeGraphPanel() {
   const { state } = useChat();
+  const { locale } = useI18n();
   const [data, setData] = React.useState<CodeGraph | null>(null);
   const [selectedId, setSelectedId] = React.useState<string | undefined>(undefined);
   const [loading, setLoading] = React.useState(false);
@@ -265,7 +269,7 @@ export function CodeGraphPanel() {
       },
       (err) => {
         if ((err as { name?: string })?.name === "AbortError") return;
-        setError("Gagal memuat code graph."); setLoading(false); setSettled(true);
+        setError(locale === "en" ? "Failed to load code graph." : "Gagal memuat code graph."); setLoading(false); setSettled(true);
       },
     );
   }, []);

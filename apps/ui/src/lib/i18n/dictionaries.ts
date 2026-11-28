@@ -18,6 +18,7 @@ export interface Dictionary {
     readonly close: string;
     readonly closePanel: string;
     readonly skills?: string;
+    readonly login?: string;
   } & NavLabels;
   readonly brand: {
     readonly title: string;

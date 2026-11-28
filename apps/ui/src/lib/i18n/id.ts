@@ -16,6 +16,7 @@ export const id: Dictionary = {
     close: "Tutup",
     closePanel: "Tutup panel",
     skills: "Skills",
+    login: "Masuk / Ganti Akun",
     search: "Cari",
     projects: "Project",
     artifacts: "IDE Mode",

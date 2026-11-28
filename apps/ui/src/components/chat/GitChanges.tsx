@@ -7,6 +7,7 @@ import { GitGraph, type GitCommit } from "./GitGraph";
 import { GitToolbar } from "./GitToolbar";
 import { RepoList, type RepoOption } from "./RepoPicker";
 import { useChat } from "@/lib/chat/use-chat";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface GitChange {
@@ -59,6 +60,8 @@ function useGitChanges(repo: string) {
 
 /** Repo-wide "Changes" section like an IDE source-control view: message box, Commit, and the changed files. */
 export function GitChanges() {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   const [repo, setRepo] = React.useState("");
   const { git, error, refresh } = useGitChanges(repo);
   const [open, setOpen] = React.useState(true);
@@ -152,7 +155,7 @@ export function GitChanges() {
       setMessage(json.message);
     } catch (err) {
       if (git?.suggestion) setMessage(git.suggestion);
-      setNotice(`AI tidak tersedia (${err instanceof Error ? err.message : "gagal"}), memakai saran dari nama file.`);
+      setNotice(isEn ? `AI unavailable (${err instanceof Error ? err.message : "failed"}), using file name suggestion.` : `AI tidak tersedia (${err instanceof Error ? err.message : "gagal"}), memakai saran dari nama file.`);
     } finally {
       setGenerating(false);
     }
@@ -162,7 +165,7 @@ export function GitChanges() {
   const behind = git?.behind ?? 0;
   const runAction = async (action: string, branch?: string) => {
     if (busy) return;
-    if (action === "merge" && !window.confirm(`Merge ${branch} ke ${git?.branch ?? "branch ini"}?`)) return;
+    if (action === "merge" && !window.confirm(isEn ? `Merge ${branch} into ${git?.branch ?? "this branch"}?` : `Merge ${branch} ke ${git?.branch ?? "branch ini"}?`)) return;
     setBusy(true);
     setNotice(null);
     try {
@@ -172,10 +175,10 @@ export function GitChanges() {
       });
       const json = (await res.json()) as { error?: string; message?: string };
       if (!res.ok) throw new Error(json.error ?? `${action} gagal`);
-      setNotice(json.message ?? "Berhasil");
+      setNotice(json.message ?? (isEn ? "Success" : "Berhasil"));
       await refresh();
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "Sync gagal");
+      setNotice(err instanceof Error ? err.message : (isEn ? "Sync failed" : "Sync gagal"));
     } finally {
       setBusy(false);
     }

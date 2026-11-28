@@ -12,6 +12,7 @@ import {
   FileText,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
 
 interface FileResponse {
   ok: boolean;
@@ -30,6 +31,8 @@ export function CodeEditorPanel({
   readonly initialPath?: string;
   readonly onOpenFile?: (path: string) => void;
 }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   const [filePath, setFilePath] = React.useState(initialPath);
   const [loadedPath, setLoadedPath] = React.useState("");
   const [content, setContent] = React.useState("");
@@ -187,7 +190,7 @@ export function CodeEditorPanel({
             onKeyDown={(e) => {
               if (e.key === "Enter") void loadFile(filePath);
             }}
-            placeholder="Jalur file (misal: apps/core/src/main.ts)"
+            placeholder={isEn ? "File path (e.g. apps/core/src/main.ts)" : "Jalur file (misal: apps/core/src/main.ts)"}
             className="flex-1 min-w-0 bg-background/80 border border-border/70 rounded-md px-2 py-1 text-xs font-mono outline-none focus:border-[var(--brand-viper)]"
           />
           <button
@@ -196,7 +199,7 @@ export function CodeEditorPanel({
             disabled={loading}
             className="rounded-md bg-muted px-2 py-1 text-xs font-medium hover:bg-muted/80 disabled:opacity-50"
           >
-            {loading ? "Memuat..." : "Buka"}
+            {loading ? (isEn ? "Loading..." : "Memuat...") : (isEn ? "Open" : "Buka")}
           </button>
         </div>
 
@@ -204,7 +207,7 @@ export function CodeEditorPanel({
           {isDirty ? (
             <span className="flex items-center gap-1 text-[11px] font-medium text-amber-500">
               <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
-              Belum disimpan
+              {isEn ? "Unsaved" : "Belum disimpan"}
             </span>
           ) : null}
 
@@ -224,7 +227,7 @@ export function CodeEditorPanel({
             type="button"
             onClick={() => setContent(originalContent)}
             disabled={!isDirty || saving}
-            title="Kembalikan isi asli"
+            title={isEn ? "Revert to original" : "Kembalikan isi asli"}
             className="rounded-md border border-border/70 p-1.5 text-muted-foreground hover:bg-muted disabled:opacity-30"
           >
             <RotateCcw className="size-3.5" />
@@ -242,7 +245,7 @@ export function CodeEditorPanel({
             )}
           >
             <Save className="size-3.5" />
-            {saving ? "Menyimpan..." : "Simpan (⌘S)"}
+            {saving ? (isEn ? "Saving..." : "Menyimpan...") : (isEn ? "Save (⌘S)" : "Simpan (⌘S)")}
           </button>
         </div>
       </div>
@@ -279,11 +282,11 @@ export function CodeEditorPanel({
       <div className="flex items-center justify-between border-t border-border/70 bg-muted/40 px-3 py-1 text-[11px] text-muted-foreground">
         <div className="flex items-center gap-3">
           <span className="font-medium text-foreground uppercase">{ext}</span>
-          <span>{linesCount} baris</span>
-          <span>{content.length.toLocaleString()} karakter</span>
+          <span>{linesCount} {isEn ? "lines" : "baris"}</span>
+          <span>{content.length.toLocaleString()} {isEn ? "chars" : "karakter"}</span>
         </div>
         <div className="flex items-center gap-3 font-mono">
-          <span>Baris {cursorPos.line}, Kolom {cursorPos.col}</span>
+          <span>{isEn ? `Line ${cursorPos.line}, Col ${cursorPos.col}` : `Baris ${cursorPos.line}, Kolom ${cursorPos.col}`}</span>
           <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">UTF-8</span>
         </div>
       </div>

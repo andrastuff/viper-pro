@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { ChevronLeft, ChevronRight, Code2, FolderClosed, PanelLeft, PanelLeftOpen, Plus, Search, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Code2, FolderClosed, LogIn, PanelLeft, PanelLeftOpen, Plus, Search, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { PluginsButton } from "@/components/plugins/PluginsButton";
 import { useI18n } from "@/lib/i18n";
 import { PROJECTS_HOME, setOpenProject } from "@/lib/projects";
@@ -56,8 +57,18 @@ export function Sidebar({ open, onClose, onOpen, onNewChat, onSelect, onOpenSett
         <div className="min-h-0 flex-1 flex flex-col px-2 pb-2 pt-4">
           <HistoryList onSelect={onSelect} onActiveDeleted={onNewChat} enabled={open} />
         </div>
-        <div className="border-t border-border/60 p-2">
-          <ProfileMenu onOpenSettings={onOpenSettings} />
+        <div className="border-t border-border/60 p-2 flex items-center justify-between gap-1">
+          <div className="flex-1 min-w-0">
+            <ProfileMenu onOpenSettings={onOpenSettings} />
+          </div>
+          <Link
+            href="/login"
+            title={t.nav.login ?? "Sign In / Switch Account"}
+            aria-label={t.nav.login ?? "Sign In / Switch Account"}
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition"
+          >
+            <LogIn className="size-4" />
+          </Link>
         </div>
       </aside>
     </>
@@ -76,6 +87,16 @@ function CollapsedRail({ onOpen, onNewChat, onOpenSearch, onOpenArtifacts, onOpe
       {onOpenArtifacts ? <IconButton label={t.nav.artifacts} onClick={onOpenArtifacts}><Code2 /></IconButton> : null}
       {onOpenSkills ? <IconButton label={t.nav.skills ?? "Skills"} onClick={onOpenSkills}><Sparkles /></IconButton> : null}
       <PluginsButton iconOnly />
+      <div className="mt-auto flex flex-col items-center gap-1 pt-2 border-t border-border/40 w-full">
+        <Link
+          href="/login"
+          title={t.nav.login ?? "Sign In / Switch Account"}
+          aria-label={t.nav.login ?? "Sign In / Switch Account"}
+          className="flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground transition"
+        >
+          <LogIn className="size-4" />
+        </Link>
+      </div>
     </aside>
   );
 }

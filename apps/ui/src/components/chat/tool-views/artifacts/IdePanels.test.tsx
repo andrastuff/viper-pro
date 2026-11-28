@@ -50,7 +50,7 @@ describe("IDE Mode Panels & Commands", () => {
       const textarea = screen.getByDisplayValue("console.log('hello');");
       fireEvent.change(textarea, { target: { value: "console.log('changed');" } });
 
-      expect(screen.getByText(/Belum disimpan/i)).toBeDefined();
+      expect(screen.getByText(/Belum disimpan|Unsaved/i)).toBeDefined();
     });
   });
 

@@ -16,6 +16,7 @@ export const en: Dictionary = {
     close: "Close",
     closePanel: "Close panel",
     skills: "Skills",
+    login: "Sign In / Switch Account",
     search: "Search",
     projects: "Projects",
     artifacts: "IDE Mode",

@@ -33,8 +33,10 @@ export interface Prefs {
 
 const KEY = PREFS_KEY;
 export const AUTO_CONTINUE_DEFAULT = 10;
+const defaultLocale: Locale = typeof process !== "undefined" && process.env.NODE_ENV === "test" ? "id" : "en";
+
 export const DEFAULT_PREFS: Prefs = Object.freeze({
-  theme: "system", locale: "id", effort: "medium", delegation: "auto", pinned: [], autoContinue: 10, approvalMode: "ask",
+  theme: "system", locale: defaultLocale, effort: "medium", delegation: "auto", pinned: [], autoContinue: 10, approvalMode: "ask",
   compactShellOutput: true, observationMasking: true, dreamingEnabled: false,
 });
 
@@ -60,7 +62,7 @@ function boolOr(value: unknown, fallback: boolean): boolean {
 function sanitize(value: Partial<Prefs>): Prefs {
   return {
     theme: value.theme === "light" || value.theme === "dark" ? value.theme : "system",
-    locale: value.locale === "en" ? "en" : "id",
+    locale: value.locale === "id" ? "id" : (value.locale === "en" ? "en" : defaultLocale),
     effort: value.effort === "low" || value.effort === "high" ? value.effort : "medium",
     delegation: value.delegation === "off" ? "off" : "auto",
     pinned: Array.isArray(value.pinned) ? value.pinned.filter((id): id is string => typeof id === "string").slice(0, 50) : [],

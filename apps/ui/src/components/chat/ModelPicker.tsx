@@ -5,6 +5,7 @@ import { Check, Clock, Cpu, Sparkles, Zap, AlertCircle, Trash2 } from "lucide-re
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import type { ModelInfo, ProviderInfo } from "@/lib/viper/types";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n";
 import { formatResetIndicator } from "./rate-limit-format";
 
 function ProviderIcon({ provider }: { readonly provider: string }) {
@@ -193,6 +194,8 @@ function ProviderSection({
   readonly onSelect: (provider: string, model: string) => void;
   readonly onRemove: (provider: string, model: string) => void;
 }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   const status = formatResetIndicator(provider.rateLimit, nowMs, provider.quota);
   return (
     <div className={cn("py-2 first:pt-1 last:pb-1", !provider.enabled && "opacity-60")}>
@@ -204,7 +207,7 @@ function ProviderSection({
         {!provider.enabled ? (
           <span title={provider.disabledReason} className="flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
             <AlertCircle className="size-2.5" />
-            Tidak tersedia
+            {isEn ? "Unavailable" : "Tidak tersedia"}
           </span>
         ) : <StatusPill status={status} />}
       </div>
@@ -241,6 +244,8 @@ function ModelItem({
   readonly onSelect: () => void;
   readonly onRemove?: () => void;
 }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   const status = formatResetIndicator(model.rateLimit, nowMs, model.quota);
   const hasRemove = Boolean(model.isCustom && onRemove);
   return (
@@ -276,8 +281,8 @@ function ModelItem({
             e.stopPropagation();
             onRemove();
           }}
-          title={`Hapus model ${model.name}`}
-          aria-label={`Hapus model ${model.name}`}
+          title={isEn ? `Remove model ${model.name}` : `Hapus model ${model.name}`}
+          aria-label={isEn ? `Remove model ${model.name}` : `Hapus model ${model.name}`}
           className="absolute right-2 opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-opacity"
         >
           <Trash2 className="size-3.5" />

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Lock, Maximize2, Sparkles } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 import type { ToolActivity } from "@/lib/chat/types";
 import { extractScreenshotData, type BrowserScreenshotData } from "./types";
 import { BrowserInspectionModal } from "./BrowserInspectionModal";
@@ -86,12 +87,12 @@ function useScreenshot(downloadUrl?: string): Preview {
 /**
  * Before: one "Preparing screenshot..." for every case, so a running, failed or unviewable screenshot waited forever.
  */
-function placeholder(tool: ToolActivity, data: BrowserScreenshotData, preview: Preview): string | null {
-  if (tool.status === "running") return "Mengambil screenshot...";
-  if (tool.status === "failed") return "Screenshot gagal diambil.";
-  if (!data.downloadUrl) return data.downloadError ? "Screenshot diambil, tetapi tidak bisa ditampilkan di sini." : "Pratinjau screenshot tidak tersedia.";
-  if (preview.kind === "failed") return "Gambar screenshot tidak bisa dimuat.";
-  return preview.kind === "loading" ? "Memuat screenshot..." : null;
+function placeholder(tool: ToolActivity, data: BrowserScreenshotData, preview: Preview, isEn = false): string | null {
+  if (tool.status === "running") return isEn ? "Capturing screenshot..." : "Mengambil screenshot...";
+  if (tool.status === "failed") return isEn ? "Failed to capture screenshot." : "Screenshot gagal diambil.";
+  if (!data.downloadUrl) return data.downloadError ? (isEn ? "Screenshot captured, but cannot be displayed here." : "Screenshot diambil, tetapi tidak bisa ditampilkan di sini.") : (isEn ? "Screenshot preview unavailable." : "Pratinjau screenshot tidak tersedia.");
+  if (preview.kind === "failed") return isEn ? "Screenshot image could not be loaded." : "Gambar screenshot tidak bisa dimuat.";
+  return preview.kind === "loading" ? (isEn ? "Loading screenshot..." : "Memuat screenshot...") : null;
 }
 
 function PreviewCanvas({ src, message, url, onInspect }: { readonly src: string | null; readonly message: string | null; readonly url: string; readonly onInspect: () => void }) {
@@ -123,6 +124,8 @@ function PreviewCanvas({ src, message, url, onInspect }: { readonly src: string 
 }
 
 export function BrowserScreenshotView({ tool }: { readonly tool: ToolActivity }) {
+  const { locale } = useI18n();
+  const isEn = locale === "en";
   const data = extractScreenshotData(tool);
   const [inspecting, setInspecting] = React.useState(false);
   const preview = useScreenshot(data?.downloadUrl);
@@ -130,7 +133,7 @@ export function BrowserScreenshotView({ tool }: { readonly tool: ToolActivity })
   if (!data) return null;
   const fileName = data.path.split("/").pop() || "screenshot.png";
   const effectiveSrc = preview.kind === "ready" ? preview.src : null;
-  const message = placeholder(tool, data, preview);
+  const message = placeholder(tool, data, preview, isEn);
 
   const downloadImage = async () => {
     if (data.downloadUrl) {

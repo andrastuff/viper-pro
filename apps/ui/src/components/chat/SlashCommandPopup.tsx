@@ -50,12 +50,16 @@ function SlashCommandItem({
   isSelected,
   onSelect,
   onHover,
+  isEn = false,
 }: {
   readonly cmd: SlashCommand;
   readonly isSelected: boolean;
   readonly onSelect: () => void;
   readonly onHover: () => void;
+  readonly isEn?: boolean;
 }) {
+  const displayLabel = isEn ? (cmd.labelEn ?? cmd.label) : cmd.label;
+  const displayDesc = isEn ? (cmd.descriptionEn ?? cmd.description) : cmd.description;
   return (
     <button
       type="button"
@@ -77,10 +81,10 @@ function SlashCommandItem({
         <div className="flex items-center gap-2">
           <span className="font-semibold text-foreground tracking-tight">{cmd.name}</span>
           <span className="text-xs text-muted-foreground">·</span>
-          <span className="text-xs text-muted-foreground truncate font-normal">{cmd.label}</span>
+          <span className="text-xs text-muted-foreground truncate font-normal">{displayLabel}</span>
         </div>
         <p className="text-[11.5px] leading-tight text-muted-foreground/90 truncate mt-0.5">
-          {cmd.description}
+          {displayDesc}
         </p>
       </div>
     </button>
@@ -129,6 +133,7 @@ export function SlashCommandPopup({
             isSelected={index === selectedIndex}
             onSelect={() => onSelect(cmd)}
             onHover={() => onHover(index)}
+            isEn={isEn}
           />
         ))}
       </div>

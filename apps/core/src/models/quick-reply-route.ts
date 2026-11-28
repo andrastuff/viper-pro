@@ -281,7 +281,7 @@ export function registerAgentRunRoute(
     const conversationId = await getOrCreateWaConversation(app, deps.auth, owner.id);
 
     const promptParts: string[] = [
-      "[Konteks: Permintaan ini datang dari Rachmad Mahendra (Mahen) via WhatsApp. Gunakan semua tools & skills yang tersedia (web_search, browser_fetch, Gmail, Calendar, Drive, Sheets, Python, OS, dll.) untuk menyelesaikannya. Jawab singkat, padat, gaya santai-profesional agar nyaman dibaca di WhatsApp.]",
+      "[Konteks: Permintaan ini datang dari Rachmad Mahendra (Mahen) via WhatsApp. Gunakan tools yang relevan untuk menyelesaikannya: panggil satu tool per langkah, jangan memanggil beberapa pencarian tool sekaligus. Untuk screenshot layar atau kontrol laptop gunakan computer_use; untuk web, email, kalender, Drive, Sheets, Python, dan OS pakai tool yang sesuai. Jawab singkat, padat, gaya santai-profesional agar nyaman dibaca di WhatsApp.]",
     ];
     if (parsed.data.history?.trim()) {
       promptParts.push(`[Konteks chat WA terakhir]\n${parsed.data.history.trim()}`);
@@ -290,6 +290,29 @@ export function registerAgentRunRoute(
       promptParts.push(`[Lampiran media tersimpan di workspace]\n${parsed.data.mediaPaths.map(p => `- ${p}`).join("\n")}`);
     }
     promptParts.push(`[Permintaan Mahen]\n${parsed.data.prompt}`);
+
+    // Satu percakapan hanya boleh punya satu run aktif: batalkan run WA lama yang masih menunggu approval/input.
+    let lastRunId = await deps.auth.setting("wa_assistant_last_run_id");
+    const convRes = await app.inject({
+      method: "GET",
+      url: `/api/v1/conversations/${encodeURIComponent(conversationId)}`,
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    if (convRes.statusCode === 200) {
+      const active = (convRes.json() as { activeRun?: { id?: string } }).activeRun?.id;
+      if (active) lastRunId = active;
+    }
+    if (lastRunId) {
+      const prev = await readRunSnapshot(app, deps.auth, owner.id, lastRunId);
+      if (prev && (prev.status === "waiting_for_approval" || prev.status === "waiting_for_input")) {
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/runs/${encodeURIComponent(lastRunId)}/cancel`,
+          headers: { authorization: `Bearer ${tok}`, "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
+          payload: {},
+        });
+      }
+    }
 
     const startRes = await app.inject({
       method: "POST",
@@ -309,6 +332,7 @@ export function registerAgentRunRoute(
     if (!runId) {
       return reply.code(502).send({ ok: false, error: "missing_run_id" });
     }
+    await deps.auth.saveSetting("wa_assistant_last_run_id", runId);
 
     const deadline = Date.now() + (parsed.data.timeoutMs ?? 90000);
     while (Date.now() < deadline) {

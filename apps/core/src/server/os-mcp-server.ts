@@ -147,15 +147,18 @@ function registerCoreExtensions(server: McpServer, options: OsSuiteOptions, publ
   if (options.python?.runtime.config.enabled) registerPythonTools(server, options.python);
   if (options.jobs) registerJobTools(server, options.jobs);
 }
-function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions) {
+function registerWorkspaceScopedTools(server: McpServer, options: OsSuiteOptions, scope: OsSuiteOptions["scope"]) {
   if (options.procedures) registerProcedureTools(server, options.procedures, options.scope);
   if (options.workspaces && options.workspaceContext) registerWorkspaceTools(server, options.workspaces, options.workspaceContext.scope,
     options.workspaceContext.workspace.id, options.workspaceContext.workspaceRoot, options);
-  const scope = options.workspaceContext?.scope ?? options.scope;
   if (options.workspaceContext?.operator !== false) {
     options.telegram?.registerMcp(server, scope);
     options.email?.registerMcp(server, scope);
   }
+}
+function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions) {
+  const scope = options.workspaceContext?.scope ?? options.scope;
+  registerWorkspaceScopedTools(server, options, scope);
   registerEvolution(server, options);
   registerStatus(server, options);
   registerHistory(server, options);

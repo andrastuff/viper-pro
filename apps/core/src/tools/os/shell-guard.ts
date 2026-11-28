@@ -28,31 +28,52 @@ export function hasUnquotedPosixChain(command: string): boolean {
   return false;
 }
 
+function hasHereString(command: string): boolean {
+  return /@['"]\s*$/m.test(command) || /^\s*['"]@/m.test(command);
+}
+
+function updateGroupDepth(ch: string, depth: number): number {
+  if (ch === "(" || ch === "{" || ch === "[") return depth + 1;
+  if (ch === ")" || ch === "}" || ch === "]") return Math.max(0, depth - 1);
+  return depth;
+}
+
+function findTopLevelAndIndices(command: string): number[] | undefined {
+  let quote: "'" | '"' | null = null, depth = 0;
+  const indices: number[] = [];
+  for (let i = 0; i < command.length; i++) {
+    const nextQuote = advanceQuote(command[i]!, i > 0 ? command[i - 1]! : "", quote);
+    if (nextQuote !== quote) { quote = nextQuote; continue; }
+    if (quote !== null) continue;
+    depth = updateGroupDepth(command[i]!, depth);
+    const pair = command.slice(i, i + 2);
+    if (pair === "||") return undefined;
+    if (pair === "&&") {
+      if (depth !== 0) return undefined;
+      indices.push(i);
+      i++;
+    }
+  }
+  return indices;
+}
+
 /**
  * Splits a command on top-level `&&` only (outside quotes and (), {}, [] groups). Returns undefined when the command
  * also uses `||`, a here-string, or puts `&&` inside a group: those keep the explicit rejection instead of a guess.
  */
 export function splitTopLevelAndChain(command: string): string[] | undefined {
-  if (/@['"]\s*$/m.test(command) || /^\s*['"]@/m.test(command)) return undefined;
-  let quote: "'" | '"' | null = null, depth = 0, start = 0;
+  if (hasHereString(command)) return undefined;
+  const indices = findTopLevelAndIndices(command);
+  if (!indices || indices.length === 0) return undefined;
   const parts: string[] = [];
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i]!, prev = i > 0 ? command[i - 1]! : "";
-    const nextQuote = advanceQuote(ch, prev, quote);
-    if (nextQuote !== quote) { quote = nextQuote; continue; }
-    if (quote !== null) continue;
-    if (ch === "(" || ch === "{" || ch === "[") depth++;
-    else if (ch === ")" || ch === "}" || ch === "]") depth = Math.max(0, depth - 1);
-    const pair = command.slice(i, i + 2);
-    if (pair === "||") return undefined;
-    if (pair === "&&") {
-      if (depth !== 0) return undefined;
-      parts.push(command.slice(start, i)); start = i + 2; i++;
-    }
+  let start = 0;
+  for (const idx of indices) {
+    parts.push(command.slice(start, idx));
+    start = idx + 2;
   }
   parts.push(command.slice(start));
   const trimmed = parts.map(part => part.trim());
-  return trimmed.length > 1 && trimmed.every(Boolean) ? trimmed : undefined;
+  return trimmed.every(Boolean) ? trimmed : undefined;
 }
 
 /**

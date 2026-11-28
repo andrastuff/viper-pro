@@ -3,12 +3,12 @@ import { NATIVE_EXECUTION_TOOLS } from "../sandbox/policy.js";
 import { workspaceReadOnly, workspaceTarget } from "../workspace/mcp.js";
 const REVIEW = new Set(["workspace_member_set", "procedure_feedback", "procedure_review", "skill_propose", "project_memory_save", "project_memory_forget", "email_send", "self_restart"]);
 const EXECUTION = new Set(["python_execute", "job_start", "sandbox_exec", "skill_execute", "skill_dryrun"]);
+// Notice boards (not actions) and follow-ups (queue an ordinary run in the caller's own conversation).
+const ALWAYS_EXECUTE = new Set(["procedure_propose", "progress_update", "work_claim", "schedule_followup", "schedule_list", "schedule_cancel"]);
 export function decideProTool(config: AppConfig, readOnly: ReadonlySet<string>, name: string, inner?: unknown, rendered = false) {
   const privileged = privilegedPolicy(config, readOnly, name, rendered); if (privileged) return privileged;
   if (name === "workspace_tool") return wrappedPolicy(config, inner);
-  if (name === "procedure_propose" || name === "progress_update" || name === "work_claim") return "execute"; // notice boards, not actions
-  // A follow-up only queues an ordinary run in the caller's own conversation; that run obeys every normal policy and approval.
-  if (name === "schedule_followup" || name === "schedule_list" || name === "schedule_cancel") return "execute";
+  if (ALWAYS_EXECUTE.has(name)) return "execute";
   if (autoPrepare(config, name)) return "execute";
   return ordinaryPolicy(config.safeMode, readOnly.has(name));
 }

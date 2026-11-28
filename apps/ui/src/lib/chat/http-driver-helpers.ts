@@ -1,0 +1,161 @@
+import type { EventStreamItem, ViperClient } from "@/lib/viper/client";
+import type { ApprovalView, ConversationSnapshot, DurableEvent, RunSnapshot } from "@/lib/viper/types";
+import { endError, isTerminalStatus, messagesFromHistory, TerminalAnswer } from "./http-mapping";
+import { TOOL_OUTCOME, type ApprovalQueue } from "./pending-approvals";
+import { waitForBackendReady } from "./resilience";
+import { beforeActiveTurn } from "./timeline";
+import type { ChatError, ChatMessage, ChatState, RunStatus, SendOptions } from "./types";
+
+export type ActiveRun = NonNullable<ConversationSnapshot["activeRun"]>;
+export type FollowupItem = Awaited<ReturnType<ViperClient["followups"]>>["followups"][number];
+
+export type FollowupsFetchResult =
+  | { readonly ok: true; readonly followups: readonly FollowupItem[] }
+  | { readonly ok: false; readonly unsupported: boolean };
+
+export async function fetchFollowupsList(api: ViperClient, conversationId: string): Promise<FollowupsFetchResult> {
+  const list = (api as Partial<Pick<ViperClient, "followups">>).followups;
+  if (typeof list !== "function") return { ok: false, unsupported: false };
+  try {
+    const { followups } = await list(conversationId);
+    return { ok: true, followups };
+  } catch (error) {
+    return { ok: false, unsupported: error instanceof Error && "status" in error && error.status === 404 };
+  }
+}
+
+export function sameFollowups(before: readonly FollowupItem[], after: readonly FollowupItem[]): boolean {
+  return before.length === after.length && before.every((item, index) => item.id === after[index]?.id && item.phase === after[index]?.phase);
+}
+
+export type ForeignRunAction =
+  | { readonly kind: "attach"; readonly active: ActiveRun; readonly messages: readonly ChatMessage[] }
+  | { readonly kind: "sync"; readonly messages: readonly ChatMessage[]; readonly resetFailed: boolean }
+  | { readonly kind: "none"; readonly seenCount?: number };
+
+export function resolveForeignRunAction(
+  snapshot: ConversationSnapshot,
+  currentRunId: string | undefined,
+  seenMessages: number | undefined,
+  currentStatus: RunStatus,
+): ForeignRunAction {
+  const active = snapshot.activeRun;
+  if (active && active.id !== currentRunId) {
+    return {
+      kind: "attach",
+      active,
+      messages: beforeActiveTurn(messagesFromHistory(snapshot.messages), active.firstMessageId),
+    };
+  }
+  if (!active && seenMessages !== undefined && snapshot.messages.length !== seenMessages) {
+    return {
+      kind: "sync",
+      messages: messagesFromHistory(snapshot.messages),
+      resetFailed: currentStatus === "failed",
+    };
+  }
+  return { kind: "none", seenCount: active ? undefined : snapshot.messages.length };
+}
+
+export function buildStartRunOptions(options: SendOptions, clientTools: readonly string[]) {
+  return {
+    ...(options.effort ? { effort: options.effort } : {}),
+    ...(options.delegation ? { delegation: options.delegation } : {}),
+    clientTools,
+    ...(options.image ? { image: options.image } : {}),
+  };
+}
+
+export function createDurableEventHandlers(ctx: {
+  readonly applyActivity: (event: DurableEvent) => void;
+  readonly set: (patch: Partial<ChatState>) => void;
+  readonly awaitApproval: (view: ApprovalView) => void;
+  readonly finish: (status: RunStatus, error?: ChatError | null, at?: number) => void;
+  readonly answer: TerminalAnswer;
+}): Readonly<Record<string, (event: DurableEvent) => void>> {
+  return {
+    "run.started": (e) => { ctx.applyActivity(e); ctx.set({ status: "running" }); },
+    "approval.required": (e) => ctx.awaitApproval(e.payload.approval as ApprovalView),
+    "run.input_required": (e) => ctx.set({ status: "waiting_for_input", input: { question: String(e.payload.question ?? "") } }),
+    "run.completed": (e) => ctx.finish("completed", null, e.occurredAt),
+    "run.partial": (e) => ctx.finish("partial", endError(ctx.answer.endedWith(e), e.payload.reason), e.occurredAt),
+    "run.failed": (e) => ctx.finish("failed", endError(ctx.answer.endedWith(e), e.payload.reason), e.occurredAt),
+    "run.cancelled": (e) => ctx.finish("cancelled", null, e.occurredAt),
+  };
+}
+
+export async function resyncRunSnapshot(
+  api: ViperClient,
+  runId: string,
+  run: { revision: number; cursor?: string } | null,
+  applyPending: (snapshot: RunSnapshot) => void,
+  set: (patch: Partial<ChatState>) => void,
+  finish: (status: RunStatus, error?: ChatError | null) => void,
+): Promise<boolean> {
+  const snapshot: RunSnapshot = await api.run(runId);
+  if (run) Object.assign(run, { revision: snapshot.revision, cursor: snapshot.eventCursor ?? run.cursor });
+  applyPending(snapshot);
+  if (!isTerminalStatus(snapshot.status)) return false;
+  const history = await api.conversation(snapshot.conversationId);
+  set({ messages: messagesFromHistory(history.messages) });
+  const status = snapshot.status as RunStatus;
+  const fallbackReason = status === "failed" ? "MODEL_FAILURE" : undefined;
+  finish(status, status === "failed" || status === "partial" ? endError(snapshot.finalMessage?.id, fallbackReason) : null);
+  return true;
+}
+
+export function startRecoveryWatch(
+  checkReady: (signal: AbortSignal) => Promise<boolean>,
+  controller: AbortController,
+  readyPollMs: number,
+  onDone: (isReady: boolean) => Promise<void>,
+): void {
+  void waitForBackendReady(checkReady, controller.signal, readyPollMs).then(onDone);
+}
+
+type StreamItemContext = {
+  readonly run: { id: string; revision: number; cursor?: string; lastSequence: number } | null;
+  readonly handlers: Readonly<Record<string, (event: DurableEvent) => void>>;
+  readonly approvals: ApprovalQueue;
+  readonly answer: TerminalAnswer;
+  readonly getStatus: () => RunStatus;
+  readonly set: (patch: Partial<ChatState>) => void;
+  readonly applyDelta: (delta: NonNullable<EventStreamItem["delta"]>) => void;
+  readonly handleClientRequest: (req: NonNullable<EventStreamItem["clientRequest"]>) => void;
+  readonly applyActivity: (event: DurableEvent) => void;
+  readonly awaitApproval: (view: ApprovalView) => void;
+};
+
+function settleToolApproval(event: DurableEvent, ctx: StreamItemContext): void {
+  const next = event.toolCallId && TOOL_OUTCOME.test(event.type) ? ctx.approvals.settle(event.toolCallId) : undefined;
+  if (next) ctx.awaitApproval(next);
+  else if (next === null && ctx.getStatus() === "waiting_for_approval") ctx.set({ approval: null, status: "running" });
+}
+
+function acceptDurableEvent(event: DurableEvent, ctx: StreamItemContext): boolean {
+  if (ctx.run === null || event.runId !== ctx.run.id || event.sequence <= ctx.run.lastSequence) return false;
+  ctx.run.lastSequence = event.sequence;
+  if (typeof event.payload.revision === "number") ctx.run.revision = event.payload.revision;
+  const handler = ctx.handlers[event.type];
+  if (handler) handler(event);
+  else {
+    ctx.applyActivity(event);
+    settleToolApproval(event, ctx);
+  }
+  ctx.answer.observe(event);
+  return true;
+}
+
+export function processStreamItem(item: EventStreamItem, ctx: StreamItemContext): boolean {
+  if ("open" in item) return false;
+  if (item.delta) {
+    if (ctx.run?.id === item.delta.runId) ctx.applyDelta(item.delta);
+    return false;
+  }
+  if (item.clientRequest) {
+    ctx.handleClientRequest(item.clientRequest);
+    return false;
+  }
+  if (ctx.run && item.cursor) ctx.run.cursor = item.cursor;
+  return acceptDurableEvent(item.event, ctx);
+}

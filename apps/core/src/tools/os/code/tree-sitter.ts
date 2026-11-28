@@ -188,6 +188,20 @@ function mappedKindFor(lang: string, node: Parser.SyntaxNode): string | undefine
   return KIND_MAP[node.type];
 }
 
+function extractSymbolRow(lang: string, node: Parser.SyntaxNode): AstSymbolRow | undefined {
+  const mappedKind = mappedKindFor(lang, node);
+  if (!mappedKind) return undefined;
+  const name = symbolName(node).slice(0, 200);
+  if (!name) return undefined;
+  const startNode = lang === "python" && node.parent?.type === "decorated_definition" ? node.parent : node;
+  return {
+    name, kind: mappedKind,
+    startLine: startNode.startPosition.row + 1,
+    endLine: node.endPosition.row + 1,
+    exported: isExportedSymbol(lang, name, node),
+  };
+}
+
 function walkAst(root: Parser.SyntaxNode, lang: string): AstFileInfo {
   const symbols: AstSymbolRow[] = [];
   const imports: string[] = [];
@@ -197,19 +211,8 @@ function walkAst(root: Parser.SyntaxNode, lang: string): AstFileInfo {
   while (stack.length && visited < 80_000 && symbols.length < 1000) {
     const node = stack.pop()!;
     visited += 1;
-    const mappedKind = mappedKindFor(lang, node);
-    if (mappedKind) {
-      const name = symbolName(node).slice(0, 200);
-      if (name) {
-        const startNode = lang === "python" && node.parent?.type === "decorated_definition" ? node.parent : node;
-        symbols.push({
-          name, kind: mappedKind,
-          startLine: startNode.startPosition.row + 1,
-          endLine: node.endPosition.row + 1,
-          exported: isExportedSymbol(lang, name, node),
-        });
-      }
-    }
+    const symbol = extractSymbolRow(lang, node);
+    if (symbol) symbols.push(symbol);
     imports.push(...importFromNode(lang, node));
     for (let i = node.namedChildren.length - 1; i >= 0; i--) stack.push(node.namedChildren[i]!);
   }

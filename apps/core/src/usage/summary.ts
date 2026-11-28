@@ -107,6 +107,25 @@ export interface CallUsageRow {
   readonly failureDetail?: string;
 }
 
+function nullableNum(value: unknown): number | null {
+  return value === null || value === undefined ? null : num(value);
+}
+
+function toCallUsageRow(row: Record<string, unknown>, index: number, previous: number | null): CallUsageRow {
+  const start = nullableNum(row.started_ms);
+  const end = nullableNum(row.ended_ms);
+  const inputTokens = num(row.input_tokens), cacheWriteTokens = num(row.cache_write_tokens);
+  const gapMs = previous !== null && start !== null ? Math.max(0, Math.round(start - previous)) : null;
+  const durationMs = start !== null && end !== null ? Math.max(0, Math.round(end - start)) : null;
+  const writeShare = inputTokens > 0 ? Math.round((cacheWriteTokens / inputTokens) * 1000) / 1000 : null;
+  return {
+    n: index + 1, modelCallId: String(row.id ?? ""), outcome: String(row.outcome), gapMs, durationMs,
+    inputTokens, outputTokens: num(row.output_tokens), cacheReadTokens: num(row.cache_read_tokens), cacheWriteTokens, writeShare,
+    ...(row.failure_code ? { failureCode: String(row.failure_code) } : {}),
+    ...(row.failure_detail ? { failureDetail: String(row.failure_detail).slice(0, 300) } : {}),
+  };
+}
+
 /**
  * Every model call of ONE run, in order, with the gap since the previous call. A healthy loop writes only the new tail to the
  * prompt cache each step; a full rewrite right after a long gap means the TTL expired, a full rewrite on every step means the
@@ -124,17 +143,10 @@ export async function usageByCall(db: Queryable, scope: TrustedScope, input: { r
   let previous: number | null = null;
   const calls: CallUsageRow[] = result.rows.map((value, index) => {
     const row = value as Record<string, unknown>;
-    const start = row.started_ms === null || row.started_ms === undefined ? null : num(row.started_ms);
-    const end = row.ended_ms === null || row.ended_ms === undefined ? null : num(row.ended_ms);
-    const inputTokens = num(row.input_tokens), cacheWriteTokens = num(row.cache_write_tokens);
-    const gapMs = previous !== null && start !== null ? Math.max(0, Math.round(start - previous)) : null;
+    const call = toCallUsageRow(row, index, previous);
+    const start = nullableNum(row.started_ms);
     if (start !== null) previous = start;
-    const failureCode = row.failure_code ? String(row.failure_code) : undefined;
-    const failureDetail = row.failure_detail ? String(row.failure_detail).slice(0, 300) : undefined;
-    return { n: index + 1, modelCallId: String(row.id ?? ""), outcome: String(row.outcome), gapMs, durationMs: start !== null && end !== null ? Math.max(0, Math.round(end - start)) : null,
-      inputTokens, outputTokens: num(row.output_tokens), cacheReadTokens: num(row.cache_read_tokens), cacheWriteTokens,
-      writeShare: inputTokens > 0 ? Math.round((cacheWriteTokens / inputTokens) * 1000) / 1000 : null,
-      ...(failureCode ? { failureCode } : {}), ...(failureDetail ? { failureDetail } : {}) };
+    return call;
   });
   return { runId: input.runId, calls };
 }

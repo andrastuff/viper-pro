@@ -16,10 +16,16 @@ function pitfallResult(shell: string, command: string, pitfall: ShellPitfall): S
     exitCode: 2, durationMs: 0, timedOut: false, truncated: false };
 }
 
-export async function executeShell(command: string, options: ShellExecOptions = {}): Promise<ShellExecResult> {
-  if (typeof command !== "string" || !command.trim() || Buffer.byteLength(command) > 32768) throw new Error("Invalid shell command");
+function validateShellInput(command: string, options: ShellExecOptions): void {
+  if (typeof command !== "string" || !command.trim() || Buffer.byteLength(command) > 32768) {
+    throw new Error("Invalid shell command");
+  }
   validate(options.timeoutMs ?? TOOL_TIMEOUT_DEFAULT_MS, 1, TOOL_TIMEOUT_MAX_MS, "timeoutMs");
   validate(options.maxBufferBytes ?? 16384, 128, 65536, "maxBufferBytes");
+}
+
+export async function executeShell(command: string, options: ShellExecOptions = {}): Promise<ShellExecResult> {
+  validateShellInput(command, options);
   if (options.signal?.aborted) return { command, stdout: "", stderr: "Execution cancelled before launch", exitCode: 130,
     durationMs: 0, timedOut: false, cancelled: true, truncated: false };
   const os = await detectOs();
@@ -65,35 +71,40 @@ exit 0`;
 const PROGRESS_LINE_RE = /^\s*(?:\d{1,3}%|\[[=>#\s-]{3,}\]|(?:Downloading|Extracting|Resolving|Fetching|Unpacking|Compiling|Building)\b)/i;
 const IMPORTANT_LINE_RE = /\b(?:error|fail(?:ed)?|exception|fatal|panic|traceback|warn(?:ing)?)\b/i;
 
+function isCollapsibleProgressLine(line: string): boolean {
+  return PROGRESS_LINE_RE.test(line) && !IMPORTANT_LINE_RE.test(line);
+}
+
+function countProgressRun(lines: readonly string[], start: number): number {
+  let j = start;
+  while (j < lines.length && isCollapsibleProgressLine(lines[j]!)) j++;
+  return j - start;
+}
+
+function countRepeatedRun(lines: readonly string[], start: number): number {
+  const line = lines[start]!;
+  let j = start + 1;
+  while (j < lines.length && lines[j] === line) j++;
+  return j - start;
+}
+
+function shouldCompressOutput(text: string, lines: readonly string[]): boolean {
+  if (text.length <= 2048 || lines.length <= 40) return false;
+  const trimmed = text.trimStart();
+  return !trimmed.startsWith("{") && !trimmed.startsWith("[");
+}
+
 /** Collapses noisy repeated/progress lines in large non-JSON shell output to save context tokens. */
 export function compressShellOutput(text: string): string {
-  if (text.length <= 2048) return text;
-  const trimmed = text.trimStart();
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) return text;
   const lines = text.split(/\r?\n/);
-  if (lines.length <= 40) return text;
+  if (!shouldCompressOutput(text, lines)) return text;
   const out: string[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i]!;
-    if (PROGRESS_LINE_RE.test(line) && !IMPORTANT_LINE_RE.test(line)) {
-      let j = i + 1;
-      while (j < lines.length && PROGRESS_LINE_RE.test(lines[j]!) && !IMPORTANT_LINE_RE.test(lines[j]!)) j++;
-      if (j - i >= 5) {
-        out.push(`[... ${j - i} progress lines collapsed ...]`);
-        i = j;
-        continue;
-      }
-    }
-    let j = i + 1;
-    while (j < lines.length && lines[j] === line) j++;
-    const count = j - i;
-    if (count >= 3 && line.trim().length > 0) {
-      out.push(`${line} (x${count})`);
-      i = j;
-      continue;
-    }
-    out.push(line);
+  for (let i = 0; i < lines.length;) {
+    const progressCount = countProgressRun(lines, i);
+    if (progressCount >= 5) { out.push(`[... ${progressCount} progress lines collapsed ...]`); i += progressCount; continue; }
+    const repeatCount = countRepeatedRun(lines, i);
+    if (repeatCount >= 3 && lines[i]!.trim().length > 0) { out.push(`${lines[i]!} (x${repeatCount})`); i += repeatCount; continue; }
+    out.push(lines[i]!);
     i++;
   }
   const compressed = out.join("\n");

@@ -49,6 +49,18 @@ function useAutoCountdown(active: boolean, onFire: () => void): [number | null, 
   return [active && !cancelled ? left : null, () => setCancelled(true)];
 }
 
+function canAutoContinue(
+  retrySafe: boolean,
+  fresh: boolean,
+  continued: boolean,
+  busy: boolean,
+  messageId: string,
+  messages: readonly ChatMessage[],
+  autoContinue: number,
+): boolean {
+  return retrySafe && fresh && !continued && !busy && autoContinueAllowed(messageId, messages, autoContinue);
+}
+
 /**
  * Checkpoint indicator when a run limit is reached. Continues automatically (bounded by the "auto-continue" setting)
  * with a visible countdown and a cancel button; otherwise waits for the user. Morphs into a divider once continued.
@@ -66,7 +78,7 @@ export function QuotaLimitAlert({ message, compact = false }: { readonly message
   }, [driver, options]);
   const detail = limitNoticeDetails(message.text);
   const [fresh] = React.useState(() => isFreshLimit(message.createdAt));
-  const auto = detail.retrySafe && fresh && !continued && !busy && autoContinueAllowed(message.id, state.messages, autoContinue);
+  const auto = canAutoContinue(detail.retrySafe, fresh, continued, busy, message.id, state.messages, autoContinue);
   const autoFire = React.useCallback(() => { if (claimAutoContinue(message.id)) handleContinue(); }, [message.id, handleContinue]);
   const [secondsLeft, cancelAuto] = useAutoCountdown(auto, autoFire);
 

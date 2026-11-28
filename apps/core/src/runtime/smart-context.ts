@@ -136,37 +136,47 @@ export function analyzeMessageHistory(messages: readonly Message[]): ContextAnal
   };
 }
 
+function extractJsonError(obj: Record<string, unknown>): string | undefined {
+  const errObj = obj.error && typeof obj.error === "object" ? (obj.error as Record<string, unknown>) : undefined;
+  if (typeof errObj?.message === "string") return errObj.message;
+  if (typeof obj.error === "string") return obj.error;
+  if (typeof obj.stderr === "string") return obj.stderr.split(/\r?\n/)[0];
+  return undefined;
+}
+
+function extractJsonMetaParts(obj: Record<string, unknown>, logicalOk: boolean): string[] {
+  const parts: string[] = [];
+  if (typeof obj.startLine === "number" && typeof obj.endLine === "number") {
+    const total = typeof obj.totalLines === "number" ? `/${obj.totalLines}` : "";
+    parts.push(`lines=${obj.startLine}..${obj.endLine}${total}`);
+  }
+  if (typeof obj.sha256 === "string" && obj.sha256.length >= 12) {
+    parts.push(`sha256=${obj.sha256.slice(0, 12)}`);
+  }
+  if (!logicalOk) {
+    const errMsg = extractJsonError(obj);
+    if (errMsg) parts.push(`err=${errMsg.replace(/\s+/g, " ").slice(0, 80)}`);
+  }
+  return parts;
+}
+
+function extractPlainTextError(trimmed: string): string {
+  const firstLine = trimmed.split(/\r?\n/).find(l => l.trim().length > 0);
+  return firstLine ? `, err=${firstLine.trim().slice(0, 80)}` : "";
+}
+
 function extractObservationMeta(step: ToolStepRecord): string {
   const trimmed = step.text.trim();
   if (trimmed.startsWith("{")) {
     try {
       const obj = JSON.parse(trimmed) as Record<string, unknown>;
-      const parts: string[] = [];
-      if (typeof obj.startLine === "number" && typeof obj.endLine === "number") {
-        const total = typeof obj.totalLines === "number" ? `/${obj.totalLines}` : "";
-        parts.push(`lines=${obj.startLine}..${obj.endLine}${total}`);
-      }
-      if (typeof obj.sha256 === "string" && obj.sha256.length >= 12) {
-        parts.push(`sha256=${obj.sha256.slice(0, 12)}`);
-      }
-      if (!step.logicalOk) {
-        const errObj = obj.error && typeof obj.error === "object" ? (obj.error as Record<string, unknown>) : undefined;
-        const errMsg = typeof errObj?.message === "string" ? errObj.message
-          : typeof obj.error === "string" ? obj.error
-          : typeof obj.stderr === "string" ? obj.stderr.split(/\r?\n/)[0]
-          : undefined;
-        if (errMsg) parts.push(`err=${errMsg.replace(/\s+/g, " ").slice(0, 80)}`);
-      }
+      const parts = extractJsonMetaParts(obj, step.logicalOk);
       if (parts.length > 0) return `, ${parts.join(", ")}`;
     } catch {
       // fall through to plain-text error extraction
     }
   }
-  if (!step.logicalOk) {
-    const firstLine = trimmed.split(/\r?\n/).find(l => l.trim().length > 0);
-    if (firstLine) return `, err=${firstLine.trim().slice(0, 80)}`;
-  }
-  return "";
+  return step.logicalOk ? "" : extractPlainTextError(trimmed);
 }
 
 function summarizeOldStep(step: ToolStepRecord): string {

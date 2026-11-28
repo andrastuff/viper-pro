@@ -67,10 +67,8 @@ function responseParts(raw: unknown) {
   return { response, parts };
 }
 
-/** Never dispatch a partial, blocked or malformed response. Signature handling: see toolCall(). */
-export async function interpretAntigravityResponse(raw: unknown, scope: TrustedScope, conversationId: string,
-  signatures: Pick<AntigravitySignatureStore, "save">): Promise<Result> {
-  const { response, parts } = responseParts(raw);
+async function collectResponseParts(parts: unknown[], scope: TrustedScope, conversationId: string,
+  signatures: Pick<AntigravitySignatureStore, "save">) {
   const text: string[] = [], calls = [];
   let hasSignedCall = false, pending: string | null = null;
   for (const rawPart of parts) {
@@ -85,6 +83,14 @@ export async function interpretAntigravityResponse(raw: unknown, scope: TrustedS
       pending = ownSignature(part);
     }
   }
+  return { text, calls };
+}
+
+/** Never dispatch a partial, blocked or malformed response. Signature handling: see toolCall(). */
+export async function interpretAntigravityResponse(raw: unknown, scope: TrustedScope, conversationId: string,
+  signatures: Pick<AntigravitySignatureStore, "save">): Promise<Result> {
+  const { response, parts } = responseParts(raw);
+  const { text, calls } = await collectResponseParts(parts, scope, conversationId, signatures);
   const content = parseContent(text.map(value => ({ type: "text", text: value })));
   if (!calls.length && !content.length) throw new Error("Antigravity response has no usable content");
   return { ok: true, decision: calls.length ? { kind: "tool_calls", calls, content } : { kind: "final", content }, usage: usage(response.usageMetadata) };

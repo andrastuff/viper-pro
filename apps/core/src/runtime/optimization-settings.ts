@@ -7,12 +7,14 @@ import type { AuthStore } from "../auth/store.js";
 export interface OptimizationSettings {
   readonly compactShellOutput: boolean;
   readonly observationMasking: boolean;
+  readonly autoPitfallMemory: boolean;
 }
 
 const SETTINGS_KEY = "runtime:optimization";
 const DEFAULT_SETTINGS: OptimizationSettings = {
   compactShellOutput: true,
   observationMasking: true,
+  autoPitfallMemory: true,
 };
 
 let current: OptimizationSettings = { ...DEFAULT_SETTINGS };
@@ -20,6 +22,7 @@ let current: OptimizationSettings = { ...DEFAULT_SETTINGS };
 const patchSchema = z.object({
   compactShellOutput: z.boolean().optional(),
   observationMasking: z.boolean().optional(),
+  autoPitfallMemory: z.boolean().optional(),
 }).strict();
 
 export function getOptimizationSettings(): OptimizationSettings {
@@ -34,13 +37,19 @@ export function isObservationMaskingEnabled(): boolean {
   return current.observationMasking;
 }
 
+export function isAutoPitfallMemoryEnabled(): boolean {
+  return current.autoPitfallMemory;
+}
+
 export function setOptimizationSettings(patch: {
   readonly compactShellOutput?: boolean | undefined;
   readonly observationMasking?: boolean | undefined;
+  readonly autoPitfallMemory?: boolean | undefined;
 }): OptimizationSettings {
   current = {
     compactShellOutput: typeof patch.compactShellOutput === "boolean" ? patch.compactShellOutput : current.compactShellOutput,
     observationMasking: typeof patch.observationMasking === "boolean" ? patch.observationMasking : current.observationMasking,
+    autoPitfallMemory: typeof patch.autoPitfallMemory === "boolean" ? patch.autoPitfallMemory : current.autoPitfallMemory,
   };
   return current;
 }

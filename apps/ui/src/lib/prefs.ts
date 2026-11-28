@@ -27,6 +27,8 @@ export interface Prefs {
   readonly compactShellOutput: boolean;
   /** Mask large older tool observations in context history. */
   readonly observationMasking: boolean;
+  /** Auto-distill recovered tool errors into concise pitfall memory. */
+  readonly autoPitfallMemory: boolean;
   /** Background memory consolidation (Dreaming) toggle (UI-first). */
   readonly dreamingEnabled: boolean;
 }
@@ -35,7 +37,7 @@ const KEY = PREFS_KEY;
 export const AUTO_CONTINUE_DEFAULT = 10;
 export const DEFAULT_PREFS: Prefs = Object.freeze({
   theme: "system", locale: "id", effort: "medium", delegation: "auto", pinned: [], autoContinue: 10, approvalMode: "ask",
-  compactShellOutput: true, observationMasking: true, dreamingEnabled: false,
+  compactShellOutput: true, observationMasking: true, autoPitfallMemory: true, dreamingEnabled: false,
 });
 
 const listeners = new Set<() => void>();
@@ -68,6 +70,7 @@ function sanitize(value: Partial<Prefs>): Prefs {
     approvalMode: value.approvalMode === "always_allow" ? "always_allow" : "ask",
     compactShellOutput: boolOr(value.compactShellOutput, true),
     observationMasking: boolOr(value.observationMasking, true),
+    autoPitfallMemory: boolOr(value.autoPitfallMemory, true),
     dreamingEnabled: boolOr(value.dreamingEnabled, false),
   };
 }

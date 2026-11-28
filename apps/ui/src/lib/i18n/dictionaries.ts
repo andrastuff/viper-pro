@@ -107,6 +107,8 @@ export interface Dictionary {
     readonly compactShellOutputDesc: string;
     readonly observationMasking: string;
     readonly observationMaskingDesc: string;
+    readonly autoPitfallMemory: string;
+    readonly autoPitfallMemoryDesc: string;
     readonly dreamingTitle: string;
     readonly dreamingDesc: string;
     readonly dreamingPreviewNote: string;

@@ -115,6 +115,8 @@ export const en: Dictionary = {
     compactShellOutputDesc: "Compress repetitive shell output (progress bars, duplicate lines) to save tokens.",
     observationMasking: "Observation masking",
     observationMaskingDesc: "Summarize large older tool outputs in context history to keep prompts lean.",
+    autoPitfallMemory: "Reflective auto-pitfall memory",
+    autoPitfallMemoryDesc: "Automatically distill recovered tool errors into concise rules. Turn off if it increases hallucination.",
     dreamingTitle: "Dreaming (memory consolidation)",
     dreamingDesc: "Automatic background memory consolidation while idle.",
     dreamingPreviewNote: "UI Preview — saved locally and ready to connect to the Dreaming engine.",

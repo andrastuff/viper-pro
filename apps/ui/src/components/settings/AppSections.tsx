@@ -12,6 +12,7 @@ import { ConfirmModal } from "@/components/ui/modal";
 import { refreshHistory } from "@/components/chat/use-conversations";
 import { MemoryPanel } from "@/components/chat/MemoryPanel";
 import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
+import { DreamingPanel } from "./DreamingPanel";
 import { ModelSettings } from "@/components/chat/ModelSettings";
 import { cn } from "@/lib/utils";
 import { SettingsCard } from "./settings-ui";
@@ -143,9 +144,9 @@ function BehaviorGroup() {
   );
 }
 
-function ContextOptimizationGroup({ onUpdate }: { readonly onUpdate: (patch: { compactShellOutput?: boolean; observationMasking?: boolean }) => void }) {
+function ContextOptimizationGroup({ onUpdate }: { readonly onUpdate: (patch: { compactShellOutput?: boolean; observationMasking?: boolean; autoPitfallMemory?: boolean }) => void }) {
   const { t, locale } = useI18n();
-  const { compactShellOutput, observationMasking } = usePrefs();
+  const { compactShellOutput, observationMasking, autoPitfallMemory } = usePrefs();
   return (
     <SectionGroup title={locale === "id" ? "Optimasi Konteks" : "Context Optimization"}>
       <Row label={t.settings.compactShellOutput} description={t.settings.compactShellOutputDesc}>
@@ -153,6 +154,9 @@ function ContextOptimizationGroup({ onUpdate }: { readonly onUpdate: (patch: { c
       </Row>
       <Row label={t.settings.observationMasking} description={t.settings.observationMaskingDesc}>
         <ToggleSwitch label={t.settings.observationMasking} checked={observationMasking} onChange={(next) => onUpdate({ observationMasking: next })} />
+      </Row>
+      <Row label={t.settings.autoPitfallMemory} description={t.settings.autoPitfallMemoryDesc}>
+        <ToggleSwitch label={t.settings.autoPitfallMemory} checked={autoPitfallMemory} onChange={(next) => onUpdate({ autoPitfallMemory: next })} />
       </Row>
     </SectionGroup>
   );
@@ -171,18 +175,19 @@ export function GeneralSection() {
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { compactShellOutput?: boolean; observationMasking?: boolean } | null) => {
+      .then((data: { compactShellOutput?: boolean; observationMasking?: boolean; autoPitfallMemory?: boolean } | null) => {
         if (!data) return;
         updatePrefs({
           ...(typeof data.compactShellOutput === "boolean" ? { compactShellOutput: data.compactShellOutput } : {}),
           ...(typeof data.observationMasking === "boolean" ? { observationMasking: data.observationMasking } : {}),
+          ...(typeof data.autoPitfallMemory === "boolean" ? { autoPitfallMemory: data.autoPitfallMemory } : {}),
         });
       })
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
 
-  const updateOptimization = (patch: { compactShellOutput?: boolean; observationMasking?: boolean }) => {
+  const updateOptimization = (patch: { compactShellOutput?: boolean; observationMasking?: boolean; autoPitfallMemory?: boolean }) => {
     updatePrefs(patch);
     const token = readBrowserToken();
     if (!token) return;
@@ -238,18 +243,11 @@ export function DataSection() {
 
 export function MemorySection() {
   const { t, locale } = useI18n();
-  const { dreamingEnabled } = usePrefs();
   return (
     <SettingsCard id="memory" icon={<Brain />} title={t.memory.title} description={t.account.memoryDesc}>
       <div className="space-y-5">
         <SectionGroup title={locale === "id" ? "Konsolidasi Memori" : "Memory Consolidation"}>
-          <Row label={t.settings.dreamingTitle} description={`${t.settings.dreamingDesc} ${t.settings.dreamingPreviewNote}`}>
-            <ToggleSwitch
-              label={t.settings.dreamingTitle}
-              checked={dreamingEnabled}
-              onChange={(next) => updatePrefs({ dreamingEnabled: next })}
-            />
-          </Row>
+          <DreamingPanel />
         </SectionGroup>
         <MemoryPanel />
         <ProjectMemoryPanel />

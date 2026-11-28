@@ -6,6 +6,7 @@ import type { ProcedureBank } from "../procedures/bank.js";
 import { searchRelevantSkills } from "../skills/search.js";
 import type { SkillSummary } from "../skills/types.js";
 import type { ProgressStore } from "../workspace/progress.js";
+import { isAutoPitfallMemoryEnabled } from "./optimization-settings.js";
 
 export interface ProactiveSources {
   readonly progress?: Pick<ProgressStore, "recent">;
@@ -136,7 +137,7 @@ export async function buildProactiveContext(
 }
 
 const SECRET_TEXT = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|xox[bp]|vps)_[A-Za-z0-9]{16,}/i;
-const TRANSIENT_NOISE = /Call this tool separately; it was not executed/i;
+const TRANSIENT_NOISE = /Call this tool separately; it was not executed|Command failed; inspect the structured result|EXECUTION_FAILED:\s*No successful result is confirmed|"(?:state|status)"\s*:\s*"failed"/i;
 
 function extractJsonSummary(parsed: unknown): string | undefined {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
@@ -178,6 +179,27 @@ export function summarizeToolSnippet(raw: string, limit = 180): string {
   return clip(trimmed, limit);
 }
 
+/** Distills a tool error + recovery into a concise causal rule (GEPA-style reflective compression). */
+export function distillPitfallRule(tool: string, errorSnippet: string, recoverySnippet: string): string | undefined {
+  const cleanErr = summarizeToolSnippet(errorSnippet, 160);
+  if (!cleanErr) return undefined;
+  if (/must NOT have additional properties/i.test(errorSnippet)) {
+    return `${tool}: Jangan kirim properti di luar skema resmi tool.`;
+  }
+  if (/RESOURCE_LIMIT/i.test(errorSnippet)) {
+    return `${tool}: Batasi ukuran output (perkecil maxChars atau gunakan format ringkas).`;
+  }
+  if (/PATH_NOT_FOUND/i.test(errorSnippet)) {
+    return `${tool}: Verifikasi path dengan os_directory_list sebelum membaca atau menulis.`;
+  }
+  if (/expectedSha256/i.test(errorSnippet)) {
+    return `${tool}: expectedSha256 wajib berupa hash SHA-256 hex 64 karakter dari pembacaan/penulisan terakhir.`;
+  }
+  const cleanOk = summarizeToolSnippet(recoverySnippet, 120);
+  const recoveryHint = cleanOk && !cleanOk.startsWith("keys:") ? `; gunakan pola: ${cleanOk}` : "";
+  return clip(`${tool}: Hindari error "${cleanErr}"${recoveryHint}.`, 220);
+}
+
 /** Auto-records a concise recovered tool pitfall into project memory (idempotent upsert, 7-day TTL). */
 export async function recordRecoveredPitfall(
   memory: Pick<ProjectMemoryStore, "save">,
@@ -186,17 +208,18 @@ export async function recordRecoveredPitfall(
   errorSnippet: string,
   recoverySnippet: string,
 ): Promise<boolean> {
-  const cleanErr = summarizeToolSnippet(errorSnippet, 180);
-  const cleanOk = summarizeToolSnippet(recoverySnippet, 180);
-  if (!cleanErr || TRANSIENT_NOISE.test(errorSnippet) || SECRET_TEXT.test(errorSnippet) || SECRET_TEXT.test(recoverySnippet)) return false;
+  if (!isAutoPitfallMemoryEnabled()) return false;
+  if (TRANSIENT_NOISE.test(errorSnippet) || SECRET_TEXT.test(errorSnippet) || SECRET_TEXT.test(recoverySnippet)) return false;
+  const rule = distillPitfallRule(tool, errorSnippet, recoverySnippet);
+  if (!rule) return false;
   const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
   try {
     await memory.save(scope, {
       project: "workspace",
       kind: "pitfall",
       title: `Auto-pitfall: ${tool}`,
-      body: `Kegagalan sebelumnya: ${cleanErr}. Pemulihan berhasil: ${cleanOk || "argumen valid"}.`,
-      tags: ["auto-learned", tool.toLowerCase().slice(0, 36)],
+      body: rule,
+      tags: ["auto-learned", "compacted", tool.toLowerCase().slice(0, 36)],
       expiresAt,
     });
     return true;

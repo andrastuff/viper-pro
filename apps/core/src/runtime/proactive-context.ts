@@ -139,24 +139,25 @@ export async function buildProactiveContext(
 const SECRET_TEXT = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|xox[bp]|vps)_[A-Za-z0-9]{16,}/i;
 const TRANSIENT_NOISE = /Call this tool separately; it was not executed|Command failed; inspect the structured result|EXECUTION_FAILED:\s*No successful result is confirmed|"(?:state|status)"\s*:\s*"failed"/i;
 
+function firstStringField(obj: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const k of keys) {
+    if (typeof obj[k] === "string") return obj[k] as string;
+  }
+  return undefined;
+}
+
+function asRecord(v: unknown): Record<string, unknown> | undefined {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+}
+
 function extractJsonSummary(parsed: unknown): string | undefined {
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
-  const obj = parsed as Record<string, unknown>;
-  const err = obj.error && typeof obj.error === "object" && !Array.isArray(obj.error)
-    ? (obj.error as Record<string, unknown>)
-    : undefined;
-  const src = err ?? obj;
-  const msg = typeof src.message === "string" ? src.message
-    : typeof obj.error === "string" ? obj.error
-    : typeof src.detail === "string" ? src.detail
-    : typeof src.reason === "string" ? src.reason
-    : typeof src.summary === "string" ? src.summary
-    : typeof src.status === "string" ? src.status
-    : undefined;
-  const code = typeof src.code === "string" ? src.code : undefined;
-  const field = typeof src.field === "string" ? src.field : undefined;
+  const obj = asRecord(parsed);
+  if (!obj) return undefined;
+  const src = asRecord(obj.error) ?? obj;
+  const msg = firstStringField(src, ["message", "detail", "reason", "summary", "status"])
+    ?? (typeof obj.error === "string" ? obj.error : undefined);
   if (msg) {
-    const prefix = [code, field].filter(Boolean).join("/");
+    const prefix = [src.code, src.field].filter((v): v is string => typeof v === "string").join("/");
     return prefix ? `${prefix}: ${msg}` : msg;
   }
   const keys = Object.keys(obj).slice(0, 4);

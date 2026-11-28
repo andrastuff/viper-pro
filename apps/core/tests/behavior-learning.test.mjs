@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { behaviorCandidates, behaviorHintLine, cleanUserMessage, detectLanguage } from "../src/learning/behavior.ts";
 import { buildProactiveContext } from "../src/runtime/proactive-context.ts";
 import { cachedBehaviorReport, invalidateBehaviorCache } from "../src/learning/behavior-source.ts";
+import { learningCandidates, skillPatchCandidates } from "../src/learning/candidates.ts";
 
 const ctx = "<viper_run_context>\nInstruksi sistem Viper untuk run ini (bukan pesan pengguna): the and is what\n</viper_run_context>";
 let t = 0;
@@ -93,4 +94,22 @@ test("cachedBehaviorReport queries the database at most once per 30 minutes per 
   await cachedBehaviorReport(db, scope, 1_000 + 31 * 60_000);
   assert.equal(queries, 4);
   invalidateBehaviorCache();
+});
+
+test("skillPatchCandidates surfaces tools with repeated recovered failures or high failure rate", () => {
+  const rows = [
+    { runId: "r1", tool: "os__skill_execute", status: "failed", seq: 1 },
+    { runId: "r1", tool: "os__skill_execute", status: "succeeded", seq: 2 },
+    { runId: "r2", tool: "os__skill_execute", status: "failed", seq: 1 },
+    { runId: "r2", tool: "os__skill_execute", status: "succeeded", seq: 2 },
+    { runId: "r3", tool: "os__skill_execute", status: "succeeded", seq: 1 },
+    { runId: "r4", tool: "os__os_file_read", status: "succeeded", seq: 1 },
+  ];
+  const patches = skillPatchCandidates(rows);
+  assert.equal(patches.length, 1);
+  assert.equal(patches[0].tool, "os__skill_execute");
+  assert.equal(patches[0].recoveredRuns, 2);
+  const report = learningCandidates(rows, 14);
+  assert.equal(report.skillPatchCandidates.length, 1);
+  assert.match(report.skillPatchCandidates[0].action, /skill_patch/);
 });

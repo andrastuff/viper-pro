@@ -76,13 +76,35 @@ export function reliability(rows: readonly LedgerRow[], limit = 8, minCalls = 3)
     .map(([tool, s]) => ({ tool, calls: s.calls, failed: s.failed, failureRate: Math.round((s.failed / s.calls) * 100) / 100, ...(s.external ? { external: true } : {}) }))
     .sort((a, b) => b.failureRate - a.failureRate || b.calls - a.calls).slice(0, limit);
 }
+export function skillPatchCandidates(rows: readonly LedgerRow[], limit = 5) {
+  const pitfalls = pitfallCandidates(rows, limit * 2);
+  const unreliable = reliability(rows, limit * 2, MIN_RUNS);
+  const byTool = new Map<string, { tool: string; recoveredRuns: number; failureRate: number; calls: number; sampleRunIds: string[] }>();
+  for (const p of pitfalls) {
+    byTool.set(p.tool, { tool: p.tool, recoveredRuns: p.recoveredRuns, failureRate: 0, calls: p.recoveredRuns, sampleRunIds: p.sampleRunIds });
+  }
+  for (const u of unreliable) {
+    const prev = byTool.get(u.tool);
+    if (prev) {
+      prev.failureRate = u.failureRate;
+      prev.calls = u.calls;
+    } else if (u.failureRate >= 0.25) {
+      byTool.set(u.tool, { tool: u.tool, recoveredRuns: 0, failureRate: u.failureRate, calls: u.calls, sampleRunIds: [] });
+    }
+  }
+  return [...byTool.values()]
+    .filter(item => item.recoveredRuns >= 2 || item.failureRate >= 0.25)
+    .sort((a, b) => (b.recoveredRuns * 2 + b.failureRate) - (a.recoveredRuns * 2 + a.failureRate))
+    .slice(0, limit);
+}
 export function learningCandidates(rows: readonly LedgerRow[], days: number) {
-  const skills = skillCandidates(rows), pitfalls = pitfallCandidates(rows), unreliable = reliability(rows);
+  const skills = skillCandidates(rows), pitfalls = pitfallCandidates(rows), unreliable = reliability(rows), patches = skillPatchCandidates(rows);
   return {
     window: { days, toolCalls: rows.length, runs: new Set(rows.map(row => row.runId)).size },
     skillCandidates: skills.map(item => ({ ...item, action: "If this is one repeatable task, draft it with skill_propose (requires user approval)." })),
     pitfallCandidates: pitfalls.map(item => ({ ...item, action: "Find why the first attempt failed (conversation/procedure evidence) and save a pitfall with project_memory_save." })),
+    skillPatchCandidates: patches.map(item => ({ ...item, action: "Inspect failure traces in sampleRunIds and patch the relevant SKILL.md with skill_patch (requires user approval)." })),
     unreliableTools: unreliable,
-    note: "Suggestions from your own tool-call history, not instructions. Verify with the user before proposing skills; never auto-install.",
+    note: "Suggestions from your own tool-call history, not instructions. Verify with the user before proposing or patching skills; never auto-install.",
   };
 }

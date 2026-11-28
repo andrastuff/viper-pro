@@ -25,6 +25,10 @@ const DISPATCH_EVENTS: Record<string, string> = {
   clear: "viper:new-chat",
   split: "viper:split-chat",
   skills: "viper:open-skills",
+  editor: "viper:open-editor",
+  terminal: "viper:open-terminal",
+  diagnostics: "viper:open-diagnostics",
+  artifacts: "viper:open-artifacts",
 };
 
 const SETTINGS_TABS: Record<string, SettingsTab> = {

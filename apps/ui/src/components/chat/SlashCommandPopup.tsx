@@ -13,6 +13,9 @@ import {
   Trash2,
   Users,
   Zap,
+  Code2,
+  Terminal,
+  CheckCircle2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { SlashCommand } from "./slash-commands";
@@ -29,6 +32,9 @@ const ICONS: Record<SlashCommand["iconName"], React.ReactNode> = {
   help: <HelpCircle className="size-4 text-blue-500" />,
   gitfork: <GitFork className="size-4 text-[var(--brand-viper)]" />,
   users: <Users className="size-4 text-sky-500" />,
+  code: <Code2 className="size-4 text-[var(--brand-viper)]" />,
+  terminal: <Terminal className="size-4 text-emerald-500" />,
+  check: <CheckCircle2 className="size-4 text-emerald-500" />,
 };
 
 interface SlashCommandPopupProps {

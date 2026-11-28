@@ -5,7 +5,7 @@ export interface SlashCommand {
   readonly label: string;
   readonly description: string;
   readonly category: "system" | "session" | "config";
-  readonly iconName: "activity" | "plus" | "trash" | "sparkles" | "puzzle" | "bot" | "zap" | "shield" | "help" | "gitfork" | "users";
+  readonly iconName: "activity" | "plus" | "trash" | "sparkles" | "puzzle" | "bot" | "zap" | "shield" | "help" | "gitfork" | "users" | "code" | "terminal" | "check";
   readonly standaloneOnly?: boolean;
 }
 
@@ -132,6 +132,36 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
     description: "Tampilkan panduan dan daftar semua perintah slash yang tersedia",
     category: "system",
     iconName: "help",
+    standaloneOnly: true,
+  },
+  {
+    id: "editor",
+    name: "/editor",
+    aliases: ["/code", "/edit"],
+    label: "Editor Kode IDE",
+    description: "Buka editor kode interaktif untuk membaca dan mengubah file workspace",
+    category: "system",
+    iconName: "code",
+    standaloneOnly: true,
+  },
+  {
+    id: "terminal",
+    name: "/terminal",
+    aliases: ["/sh", "/bash", "/term"],
+    label: "Terminal Interaktif",
+    description: "Buka panel terminal shell untuk menjalankan perintah workspace",
+    category: "system",
+    iconName: "terminal",
+    standaloneOnly: true,
+  },
+  {
+    id: "diagnostics",
+    name: "/diagnostics",
+    aliases: ["/check", "/lint"],
+    label: "Diagnostik Kualitas Kode",
+    description: "Periksa kesalahan typecheck TypeScript, ESLint, dan status unit test",
+    category: "system",
+    iconName: "check",
     standaloneOnly: true,
   },
 ];

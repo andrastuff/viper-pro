@@ -10,6 +10,9 @@ import { DocumentViewer } from "./tool-views/artifacts/DocumentViewer";
 import { ArtifactHeader, type PanelMode } from "./tool-views/artifacts/ArtifactHeader";
 import { CodeGraphPanel } from "./CodeGraphPanel";
 import { GitChanges } from "./GitChanges";
+import { CodeEditorPanel } from "./tool-views/artifacts/CodeEditorPanel";
+import { TerminalPanel } from "./tool-views/artifacts/TerminalPanel";
+import { DiagnosticsPanel } from "./tool-views/artifacts/DiagnosticsPanel";
 import type { ActivePreviewDoc } from "@/lib/chat/preview-event";
 import { FilterBar, ItemList, type FilterTab } from "./ArtifactList";
 import { ResizeHandle, useResizableWidth } from "./use-resizable-width";
@@ -48,6 +51,8 @@ function PanelBody({
   filter,
   onSelectFilter,
   filtered,
+  editorPath,
+  onOpenInEditor,
 }: {
   readonly mode: PanelMode;
   readonly activeDoc: ActivePreviewDoc | null;
@@ -55,11 +60,34 @@ function PanelBody({
   readonly filter: FilterTab;
   readonly onSelectFilter: (tab: FilterTab) => void;
   readonly filtered: readonly ArtifactItem[];
+  readonly editorPath: string;
+  readonly onOpenInEditor: (path: string, line?: number) => void;
 }) {
   if (mode === "preview" && activeDoc) {
     return (
       <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background p-2.5">
         <DocumentViewer fileName={activeDoc.name} fileUrl={activeDoc.url} mimeType={activeDoc.mime} zoom={zoom} />
+      </div>
+    );
+  }
+  if (mode === "editor") {
+    return (
+      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+        <CodeEditorPanel initialPath={editorPath} />
+      </div>
+    );
+  }
+  if (mode === "terminal") {
+    return (
+      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+        <TerminalPanel />
+      </div>
+    );
+  }
+  if (mode === "diagnostics") {
+    return (
+      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+        <DiagnosticsPanel onOpenInEditor={onOpenInEditor} />
       </div>
     );
   }
@@ -84,6 +112,30 @@ export function ArtifactPanel({ open, onClose }: { readonly open: boolean; reado
   const artifacts = React.useMemo(() => extractConversationArtifacts(state.messages), [state.messages]);
   const hasCodeGraph = React.useMemo(() => state.messages.some((m) => m.tools.some((tool) => CODE_ACTIVITY_RE.test(tool.name))), [state.messages]);
   const { activeDoc, mode, setMode, zoom, setZoom } = useActivePreviewDoc(state.conversationId, artifacts.length === 0 && hasCodeGraph ? "graph" : "artifacts");
+  const [editorPath, setEditorPath] = React.useState("apps/core/src/main.ts");
+
+  React.useEffect(() => {
+    const handleOpenEditor = (e: Event) => {
+      const custom = e as CustomEvent<{ path?: string; line?: number }>;
+      if (custom.detail?.path) {
+        setEditorPath(custom.detail.path);
+        setMode("editor");
+      }
+    };
+    const handleOpenTerminal = () => setMode("terminal");
+    const handleOpenDiagnostics = () => setMode("diagnostics");
+
+    window.addEventListener("viper:open-editor", handleOpenEditor);
+    window.addEventListener("viper:open-terminal", handleOpenTerminal);
+    window.addEventListener("viper:open-diagnostics", handleOpenDiagnostics);
+
+    return () => {
+      window.removeEventListener("viper:open-editor", handleOpenEditor);
+      window.removeEventListener("viper:open-terminal", handleOpenTerminal);
+      window.removeEventListener("viper:open-diagnostics", handleOpenDiagnostics);
+    };
+  }, [setMode]);
+
   const filtered = React.useMemo(() => {
     if (filter === "all") return artifacts;
     if (filter === "file") return artifacts.filter((a) => a.kind === "file" || a.kind === "image");
@@ -121,7 +173,24 @@ export function ArtifactPanel({ open, onClose }: { readonly open: boolean; reado
           onDownloadDoc={activeDoc ? handleDownloadActive : undefined}
           onExpandModal={activeDoc ? () => setLightboxOpen(true) : undefined}
         />
-        <PanelBody mode={mode} activeDoc={activeDoc} zoom={zoom} filter={filter} onSelectFilter={setFilter} filtered={filtered} />
+        <PanelBody
+          mode={mode}
+          activeDoc={activeDoc}
+          zoom={zoom}
+          filter={filter}
+          onSelectFilter={setFilter}
+          filtered={filtered}
+          editorPath={editorPath}
+          onOpenInEditor={(path, line) => {
+            setEditorPath(path);
+            setMode("editor");
+            if (line) {
+              setTimeout(() => {
+                window.dispatchEvent(new CustomEvent("viper:open-editor", { detail: { path, line } }));
+              }, 50);
+            }
+          }}
+        />
       </aside>
 
       {lightboxOpen && activeDoc ? (

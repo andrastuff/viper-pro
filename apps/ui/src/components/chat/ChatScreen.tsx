@@ -200,9 +200,15 @@ function PageLayout() {
     const onOpen = () => setArtifactsOpen(true);
     window.addEventListener("viper:open-preview", onOpen);
     window.addEventListener("viper:open-artifacts", onOpen);
+    window.addEventListener("viper:open-editor", onOpen);
+    window.addEventListener("viper:open-terminal", onOpen);
+    window.addEventListener("viper:open-diagnostics", onOpen);
     return () => {
       window.removeEventListener("viper:open-preview", onOpen);
       window.removeEventListener("viper:open-artifacts", onOpen);
+      window.removeEventListener("viper:open-editor", onOpen);
+      window.removeEventListener("viper:open-terminal", onOpen);
+      window.removeEventListener("viper:open-diagnostics", onOpen);
     };
   }, []);
 

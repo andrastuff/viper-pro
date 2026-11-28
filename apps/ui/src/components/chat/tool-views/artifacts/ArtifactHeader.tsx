@@ -7,7 +7,7 @@ import type { ActivePreviewDoc } from "@/lib/chat/preview-event";
 import { fileTypeLabel } from "@/lib/chat/downloads";
 import { cn } from "@/lib/utils";
 
-export type PanelMode = "preview" | "artifacts" | "graph" | "git";
+export type PanelMode = "preview" | "artifacts" | "editor" | "terminal" | "diagnostics" | "graph" | "git";
 
 interface ArtifactHeaderProps {
   readonly count: number;
@@ -104,6 +104,9 @@ export function ArtifactHeader(props: ArtifactHeaderProps) {
   const { count, mode, onMode, onClose, activeDoc, hasCodeGraph } = props;
   const options = [
     ...(activeDoc ? [{ id: "preview" as const, label: "Pratinjau" }] : []),
+    { id: "editor" as const, label: "Editor" },
+    { id: "terminal" as const, label: "Terminal" },
+    { id: "diagnostics" as const, label: "Diagnostik" },
     { id: "artifacts" as const, label: <>Perubahan <span className="tabular-nums text-muted-foreground">{count}</span></> },
     { id: "graph" as const, label: hasCodeGraph
       ? <>Graph <span aria-hidden className="inline-block size-1.5 rounded-full bg-[var(--brand-viper)]" /></> : "Graph" },

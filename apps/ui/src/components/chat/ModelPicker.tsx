@@ -132,13 +132,13 @@ function DropdownPanel({
   readonly onRemove: (provider: string, model: string) => void;
 }) {
   return (
-    <div className="absolute bottom-full left-0 mb-2 w-80 max-h-96 overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-2xl backdrop-blur-xl z-50">
-      <div className="border-b border-border/60 px-3 py-2">
-        <h3 className="text-xs font-semibold text-foreground">Model & Provider</h3>
+    <div className="absolute bottom-full left-0 mb-2 w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-border/80 bg-card/95 shadow-2xl backdrop-blur-xl z-50">
+      <div className="border-b border-border/60 bg-muted/20 px-3.5 py-2.5">
+        <h3 className="text-xs font-semibold tracking-tight text-foreground">Model & Provider</h3>
         {error ? <p role="alert" className="mt-1 text-xs text-destructive">{error}</p> : null}
       </div>
 
-      <div className="divide-y divide-border/40 py-1">
+      <div className="max-h-96 overflow-y-auto divide-y divide-border/40 p-1.5">
         {catalog.providers.filter((provider) => provider.enabled || provider.id === catalog.current.provider).map((provider) => (
           <ProviderSection
             key={provider.id}
@@ -158,18 +158,19 @@ function DropdownPanel({
 
 function StatusPill({ status, compact = false }: { readonly status: ReturnType<typeof formatResetIndicator>; readonly compact?: boolean }) {
   if (!status) return null;
+  const isWarn = status.tone === "limit" || status.tone === "warn";
   return (
     <span
       title={status.title}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 font-medium",
-        compact ? "gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold" : "rounded px-1.5 py-0.5 text-[10px]",
-        status.tone === "limit"
-          ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-          : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+        "inline-flex shrink-0 items-center gap-1 rounded-full font-medium ring-1",
+        compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[10.5px]",
+        isWarn
+          ? "bg-amber-500/12 text-amber-700 ring-amber-500/25 dark:text-amber-300"
+          : "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 dark:text-emerald-400",
       )}
     >
-      <Clock className="size-2.5" />
+      <Clock className="size-2.5 shrink-0" />
       {status.badge}
     </span>
   );
@@ -194,14 +195,14 @@ function ProviderSection({
 }) {
   const status = formatResetIndicator(provider.rateLimit, nowMs, provider.quota);
   return (
-    <div className={cn("py-2", !provider.enabled && "opacity-60")}>
-      <div className="flex items-center justify-between gap-2 px-2.5 pb-1">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground min-w-0">
+    <div className={cn("py-2 first:pt-1 last:pb-1", !provider.enabled && "opacity-60")}>
+      <div className="flex items-center justify-between gap-2 px-2 pb-1.5">
+        <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-muted-foreground min-w-0">
           <ProviderIcon provider={provider.id} />
           <span className="truncate">{provider.name}</span>
         </div>
         {!provider.enabled ? (
-          <span title={provider.disabledReason} className="flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+          <span title={provider.disabledReason} className="flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
             <AlertCircle className="size-2.5" />
             Tidak tersedia
           </span>
@@ -241,6 +242,7 @@ function ModelItem({
   readonly onRemove?: () => void;
 }) {
   const status = formatResetIndicator(model.rateLimit, nowMs, model.quota);
+  const hasRemove = Boolean(model.isCustom && onRemove);
   return (
     <li className="group relative flex items-center">
       <button
@@ -248,19 +250,24 @@ function ModelItem({
         disabled={disabled}
         onClick={onSelect}
         className={cn(
-          "flex w-full items-start justify-between rounded-xl p-2 text-left transition outline-none hover:bg-accent/70",
-          selected && "bg-accent/90 text-foreground font-medium",
+          "flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors outline-none hover:bg-muted/60",
+          selected && "bg-[var(--brand-viper)]/10 text-foreground font-medium ring-1 ring-[var(--brand-viper)]/25",
+          hasRemove && "pr-8",
         )}
       >
-        <div className="min-w-0 flex-1 space-y-0.5 pr-6">
-          <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-xs truncate">{model.name}</span>
             <ModelBadge model={model} />
-            <StatusPill status={status} compact />
           </div>
-          <p className="text-[10.5px] text-muted-foreground line-clamp-1">{model.description}</p>
+          {model.description ? (
+            <p className="text-[10.5px] text-muted-foreground line-clamp-1">{model.description}</p>
+          ) : null}
         </div>
-        {selected ? <Check className="size-3.5 shrink-0 text-[var(--brand-viper)] mt-1" /> : null}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <StatusPill status={status} compact />
+          {selected ? <Check className="size-3.5 shrink-0 text-[var(--brand-viper)]" /> : null}
+        </div>
       </button>
       {model.isCustom && onRemove ? (
         <button

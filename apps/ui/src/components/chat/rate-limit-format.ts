@@ -1,7 +1,7 @@
 import type { QuotaStatus, RateLimitInfo } from "@/lib/viper/types";
 
 export interface ResetIndicator {
-  readonly tone: "limit" | "quota";
+  readonly tone: "limit" | "warn" | "quota";
   readonly badge: string;
   readonly title: string;
 }
@@ -14,7 +14,7 @@ function formatDurationId(totalSeconds: number): string {
   if (d > 0) return h > 0 ? `${d}h ${h}j` : `${d}h`;
   if (h > 0) return m > 0 ? `${h}j ${m}m` : `${h}j`;
   if (m > 0) return `${m}m`;
-  return `${Math.max(1, s)}d`;
+  return `${Math.max(1, s)}dtk`;
 }
 
 /** Formats an active rate-limit cooldown or live quota status into a compact badge and tooltip. */
@@ -43,5 +43,6 @@ export function formatResetIndicator(
   const resetClock = quota.resetAt ? new Date(quota.resetAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false }) : null;
   const badge = resetRem ? `Kuota ${quota.remainingPercent}% · ${resetRem}` : `Kuota ${quota.remainingPercent}%`;
   const title = resetClock ? `Sisa kuota ${quota.remainingPercent}% · reset pukul ${resetClock}` : `Sisa kuota ${quota.remainingPercent}%`;
-  return { tone: "quota", badge, title };
+  const tone = quota.remainingPercent <= 20 ? "warn" : "quota";
+  return { tone, badge, title };
 }

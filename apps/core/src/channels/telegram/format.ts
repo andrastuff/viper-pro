@@ -46,6 +46,10 @@ export function parseCallback(data: string | undefined): { decision: "accept" | 
 
 export const BOT_COMMANDS: readonly BotCommand[] = [
   { command: "new", description: "Mulai percakapan baru" },
+  { command: "schedules", description: "Daftar jadwal aktif" },
+  { command: "model", description: "Lihat/ganti model" },
+  { command: "usage", description: "Pemakaian token 7 hari" },
+  { command: "retry", description: "Ulangi pesan terakhir" },
   { command: "status", description: "Status Viper saat ini" },
   { command: "stop", description: "Hentikan pekerjaan dan jeda Viper" },
   { command: "resume", description: "Aktifkan Viper lagi" },
@@ -57,6 +61,10 @@ export const HELP = [
   "Viper Pro di Telegram.",
   "Kirim pesan biasa untuk memberi tugas.",
   "/new  mulai percakapan baru",
+  "/schedules  daftar jadwal",
+  "/model  lihat/ganti model",
+  "/usage  pemakaian token",
+  "/retry  ulangi pesan terakhir",
   "/stop hentikan pekerjaan yang berjalan dan jeda Viper (kill switch)",
   "/resume  aktifkan lagi",
   "/status  status saat ini",

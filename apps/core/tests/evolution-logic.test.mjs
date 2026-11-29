@@ -31,6 +31,26 @@ const toolMsg = (id, toolCallId, text, outcome = "success") => ({
   id, role: "tool", toolCallId, outcome, content: [{ type: "text", text }],
 });
 
+test("proactive context offers passive skill candidates and flags repeatedly failing skill_execute", async () => {
+  const now = Date.now();
+  const run = (runId, tool, status, at = now - 1000) => ({ runId, tool, status, at, external: false });
+  const rows = [];
+  for (const runId of ["a", "b", "c"]) {
+    rows.push(run(runId, "os_file_edit", "succeeded"), run(runId, "os_grep", "succeeded"), run(runId, "os_project_check", "succeeded"));
+  }
+  rows.push(run("x", "skill_execute", "failed"), run("y", "skill_execute", "failed"), run("z", "skill_execute", "succeeded"));
+  const deps = {
+    progress: { recent: async () => [] },
+    memory: { search: async () => ({ items: [], hasMore: false }), save: async () => { throw new Error("not used"); } },
+    procedures: { search: async () => ({ items: [], hasMore: false }) },
+    readLedger: async () => rows,
+  };
+  const block = await buildProactiveContext(deps, scope, [userMsg("u3", "perbaiki build dan test core")]);
+  assert.ok(block);
+  assert.match(block, /Pola .*berhasil di 3 run/);
+  assert.match(block, /skill_execute gagal 2x dalam 7 hari/);
+});
+
 test("proactive context skips greetings, injects tasks/memories/procedures/ledger gracefully, and guards secret auto-capture", async () => {
   assert.equal(extractPromptQuery([userMsg("u1", "halo")]), "");
   assert.match(extractPromptQuery([userMsg("u1", "perbaiki error build typescript di core")]), /perbaiki error build/);

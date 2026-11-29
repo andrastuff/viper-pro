@@ -1,5 +1,5 @@
 import type { TrustedScope } from "viper-engine";
-import { pitfallCandidates, reliability, type LedgerRow } from "../learning/candidates.js";
+import { pitfallCandidates, reliability, skillCandidates, type LedgerRow } from "../learning/candidates.js";
 import { behaviorHintLine, type BehaviorReport } from "../learning/behavior.js";
 import type { ProjectMemoryStore } from "../memory/store.js";
 import type { ProcedureBank } from "../procedures/bank.js";
@@ -83,7 +83,14 @@ async function ledgerLines(readLedger: NonNullable<ProactiveSources["readLedger"
   for (const p of pitfallCandidates(rows, 2)) {
     lines.push(`- [ledger] Tool ${p.tool} sempat gagal lalu pulih di ${p.recoveredRuns} run terakhir; periksa argumennya sebelum memanggil.`);
   }
-  return lines.slice(0, 2);
+  const top = skillCandidates(rows, 1)[0];
+  const result = lines.slice(0, 2);
+  // Skill repair signal: skill_execute failing repeatedly in the last 7 days suggests a skill_patch review.
+  const skillFails = reliability(rows.filter(row => row.at >= Date.now() - 7 * 24 * 3600 * 1000), 4, 3).find(entry => entry.tool === "skill_execute" && entry.failed >= 2);
+  if (skillFails) result.push(`- [ledger] skill_execute gagal ${skillFails.failed}x dalam 7 hari terakhir; periksa skill yang dipakai dan pertimbangkan skill_patch dengan pitfall barunya.`);
+  // Passive trigger: a workflow that succeeded in several runs may deserve a skill; the agent offers it, the user approves.
+  if (top) result.push(`- [ledger] Pola ${top.steps.slice(0, 4).join(" > ")} berhasil di ${top.runs} run; bila tugas ini berulang, tawarkan skill_propose (tool_learning_candidates).`);
+  return result;
 }
 
 function settled<T>(promise: Promise<T>): Promise<T | []> {

@@ -20,6 +20,12 @@ export interface GatewayDeps {
   readonly pairUser?: (chatId: number, userId: number, username?: string) => Promise<boolean>;
   readonly maxAutoContinue: number;
   readonly follow?: FollowOptions;
+  /** Token usage report text for /usage (optional; wired by the supervisor). */
+  readonly usage?: () => Promise<string>;
+  /** /model: without arg lists models; with arg (`model` or `provider/model`) selects it. Returns the reply text. */
+  readonly model?: (choice?: string) => Promise<string>;
+  /** Active/pending follow-ups of a conversation (scheduler runs are not started by this gateway). */
+  readonly followups?: (conversationId: string) => Promise<readonly { runId: string | null; phase: "pending" | "running"; dueAt: string; prompt: string }[]>;
   readonly log?: (event: Record<string, unknown>) => void;
 }
 interface PendingApproval { readonly approval: ApprovalView; readonly chatId: number; readonly runId: string }
@@ -55,6 +61,23 @@ export class TelegramGateway {
       await this.deps.store.save(this.state);
       await this.handle(update).catch(error => this.log({ event: "telegram_update_failed", error: message(error) }));
     }
+    await this.watchFollowups().catch(error => this.log({ event: "telegram_followup_watch_failed", error: message(error) }));
+  }
+
+  /** Delivers runs started by the follow-up scheduler: idle chats only, each runId followed once (tracking set). */
+  private async watchFollowups() {
+    if (!this.deps.followups || this.state.paused) return;
+    for (const [id, chat] of Object.entries(this.state.chats)) {
+      if (!chat.conversationId || chat.activeRunId) continue;
+      const items = await this.deps.followups(chat.conversationId);
+      const running = items.find(item => item.phase === "running" && item.runId && !this.tracking.has(item.runId));
+      if (!running?.runId) continue;
+      const chatId = Number(id);
+      await this.say(chatId, "⏰ Tugas terjadwal berjalan…");
+      chat.activeRunId = running.runId;
+      await this.persist();
+      this.follow(chatId, running.runId);
+    }
   }
 
   /** Waits for background run followers (tests and graceful shutdown). */
@@ -70,7 +93,7 @@ export class TelegramGateway {
     const text = msg.text!.trim(), fromId = msg.from?.id;
     if (this.isUserForbidden(fromId)) return this.refuse(msg.chat.id, fromId);
     if (!this.deps.allowedChats.has(msg.chat.id)) return this.unpaired(msg.chat.id, text, msg.from?.username, fromId);
-    if (text.startsWith("/")) return this.command(msg.chat.id, text.split(/\s+/)[0]!.split("@")[0]!.toLowerCase());
+    if (text.startsWith("/")) return this.command(msg.chat.id, text.split(/\s+/)[0]!.split("@")[0]!.toLowerCase(), text.split(/\s+/).slice(1).join(" ").trim());
     if (this.state.paused) return this.say(msg.chat.id, "⏸ Viper sedang dijeda (kill switch). Ketik /resume untuk mengaktifkan lagi.");
     await this.start(msg.chat.id, text, `tg-${msg.chat.id}-${updateId}`, true);
   }
@@ -86,9 +109,29 @@ export class TelegramGateway {
     catch (error) { this.log({ event: "telegram_set_commands_failed", error: message(error) }); }
   }
 
-  private async command(chatId: number, name: string) {
+  private async command(chatId: number, name: string, args = "") {
     const chat = this.chat(chatId);
+    if (name === "/model") {
+      if (!this.deps.model) return this.say(chatId, "Pemilih model belum tersedia.");
+      return this.say(chatId, await this.deps.model(args || undefined).catch(() => "Gagal mengakses model."));
+    }
     if (name === "/new") { delete chat.conversationId; chat.autoContinues = 0; await this.persist(); return this.say(chatId, "🆕 Percakapan baru dimulai."); }
+    if (name === "/schedules") {
+      if (!this.deps.followups || !chat.conversationId) return this.say(chatId, "Belum ada jadwal.");
+      const items = await this.deps.followups(chat.conversationId).catch(() => []);
+      if (!items.length) return this.say(chatId, "Belum ada jadwal. Minta saja, mis. \"ingatkan saya 30 menit lagi cek build\".");
+      return this.say(chatId, ["⏰ Jadwal aktif:", ...items.map(item => `• ${item.dueAt} (${item.phase}) — ${item.prompt.slice(0, 80)}`)].join("\n"));
+    }
+    if (name === "/usage") {
+      if (!this.deps.usage) return this.say(chatId, "Laporan usage belum tersedia.");
+      return this.say(chatId, await this.deps.usage().catch(() => "Gagal mengambil usage."));
+    }
+    if (name === "/retry") {
+      if (this.state.paused) return this.say(chatId, "⏸ Viper sedang dijeda. Ketik /resume dulu.");
+      if (chat.activeRunId) return this.say(chatId, "Masih ada pekerjaan berjalan. Ketik /stop atau tunggu.");
+      if (!chat.lastText) return this.say(chatId, "Belum ada pesan untuk diulang.");
+      return this.start(chatId, chat.lastText, `tg-${chatId}-retry-${Date.now()}`, true);
+    }
     if (name === "/stop") return this.stop(chatId);
     if (name === "/resume") { this.state.paused = false; await this.persist(); return this.say(chatId, "▶️ Viper aktif lagi."); }
     if (name === "/status") return this.say(chatId, this.status(chat));
@@ -112,7 +155,7 @@ export class TelegramGateway {
 
   private async start(chatId: number, text: string, key: string, userRequest: boolean) {
     const chat = this.chat(chatId);
-    if (userRequest) chat.autoContinues = 0;
+    if (userRequest) { chat.autoContinues = 0; chat.lastText = text; }
     if (!chat.conversationId) chat.conversationId = (await this.deps.client.createConversation({ title: "Telegram" })).conversationId;
     const run = await this.deps.client.startRun(chat.conversationId, { input: { content: [{ type: "text", text }] } }, key);
     chat.activeRunId = run.runId;

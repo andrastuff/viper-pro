@@ -14,6 +14,10 @@ export interface SupervisorDeps {
   /** Engine client acting as the account (its internal API token). */
   readonly clientFor: (viperToken: string) => Client;
   readonly maxAutoContinue: number;
+  /** Optional: text report of token usage for the account (7 days), used by /usage. */
+  readonly usageFor?: (viperToken: string) => Promise<string>;
+  readonly modelFor?: (viperToken: string, choice?: string) => Promise<string>;
+  readonly followupsFor?: (viperToken: string, conversationId: string) => Promise<readonly { runId: string | null; phase: "pending" | "running"; dueAt: string; prompt: string }[]>;
   readonly follow?: FollowOptions;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly pollTimeoutSec?: number;
@@ -49,6 +53,9 @@ export class BotSupervisor {
       api: this.deps.apiFor(connection.botToken), client: this.deps.clientFor(connection.viperToken),
       store: this.deps.connections.stateStore(accountId), allowedChats: chats, allowedUsers,
       maxAutoContinue: this.deps.maxAutoContinue,
+      ...(this.deps.followupsFor ? { followups: (conversationId: string) => this.deps.followupsFor!(connection.viperToken, conversationId) } : {}),
+      ...(this.deps.modelFor ? { model: (choice?: string) => this.deps.modelFor!(connection.viperToken, choice) } : {}),
+      ...(this.deps.usageFor ? { usage: () => this.deps.usageFor!(connection.viperToken) } : {}),
       pair: (chatId, code, username) => this.pair(accountId, chats, chatId, code, username),
       pairUser: (chatId, userId, username) => this.pairUser(accountId, chats, chatId, userId, username),
       ...(this.deps.follow ? { follow: this.deps.follow } : {}), log: event => this.log({ ...event, accountId }),

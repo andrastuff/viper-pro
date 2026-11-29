@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 /** Per chat: the Viper conversation it continues, and automatic continues used since the last real request. */
-export interface ChatState { conversationId?: string; activeRunId?: string; autoContinues?: number }
+export interface ChatState { conversationId?: string; activeRunId?: string; autoContinues?: number; lastText?: string }
 /** Persisted gateway state. `paused` is the kill switch: no new runs until /resume. */
 export interface GatewayState { offset: number; paused: boolean; chats: Record<string, ChatState> }
 

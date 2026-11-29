@@ -110,7 +110,6 @@ export function ArtifactHeader(props: ArtifactHeaderProps) {
     { id: "editor" as const, label: "Editor" },
     { id: "graph" as const, label: hasCodeGraph
       ? <>Graph <span aria-hidden className="inline-block size-1.5 rounded-full bg-[var(--brand-viper)]" /></> : "Graph" },
-    { id: "artifacts" as const, label: <>{t.artifacts.heading} <span className="tabular-nums text-muted-foreground">{count}</span></> },
   ];
   const showDoc = mode === "preview" && activeDoc;
   return (

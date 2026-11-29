@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
+import { tokenizeLine, TOKEN_CLASS } from "./code-highlight";
 
 interface FileResponse {
   ok: boolean;
@@ -43,6 +44,7 @@ export function CodeEditorPanel({
   const [cursorPos, setCursorPos] = React.useState({ line: 1, col: 1 });
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const lineNumbersRef = React.useRef<HTMLDivElement>(null);
+  const highlightRef = React.useRef<HTMLDivElement>(null);
 
   const isDirty = content !== originalContent;
 
@@ -160,6 +162,10 @@ export function CodeEditorPanel({
     if (textareaRef.current && lineNumbersRef.current) {
       lineNumbersRef.current.scrollTop = textareaRef.current.scrollTop;
     }
+    if (textareaRef.current && highlightRef.current) {
+      highlightRef.current.scrollTop = textareaRef.current.scrollTop;
+      highlightRef.current.scrollLeft = textareaRef.current.scrollLeft;
+    }
   };
 
   // Track cursor position
@@ -178,9 +184,9 @@ export function CodeEditorPanel({
   const ext = loadedPath.split(".").pop()?.toLowerCase() ?? "txt";
 
   return (
-    <div className="flex h-full flex-col bg-background text-foreground">
+    <div className="flex h-full flex-col bg-[#0a0a0b] text-zinc-200">
       {/* Top path bar */}
-      <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-muted/30 px-3 py-2 text-xs">
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-[#111113] px-3 py-2 text-xs">
         <div className="flex flex-1 items-center gap-2 min-w-0">
           <FileCode className="size-4 shrink-0 text-[var(--brand-viper)]" />
           <input
@@ -191,13 +197,13 @@ export function CodeEditorPanel({
               if (e.key === "Enter") void loadFile(filePath);
             }}
             placeholder={isEn ? "File path (e.g. apps/core/src/main.ts)" : "Jalur file (misal: apps/core/src/main.ts)"}
-            className="flex-1 min-w-0 bg-background/80 border border-border/70 rounded-md px-2 py-1 text-xs font-mono outline-none focus:border-[var(--brand-viper)]"
+            className="flex-1 min-w-0 bg-black/60 border border-white/10 rounded-md px-2 py-1 text-xs font-mono text-zinc-100 outline-none focus:border-[var(--brand-viper)]"
           />
           <button
             type="button"
             onClick={() => void loadFile(filePath)}
             disabled={loading}
-            className="rounded-md bg-muted px-2 py-1 text-xs font-medium hover:bg-muted/80 disabled:opacity-50"
+            className="rounded-md bg-white/10 px-2 py-1 text-xs font-medium text-zinc-100 hover:bg-white/15 disabled:opacity-50"
           >
             {loading ? (isEn ? "Loading..." : "Memuat...") : (isEn ? "Open" : "Buka")}
           </button>
@@ -228,7 +234,7 @@ export function CodeEditorPanel({
             onClick={() => setContent(originalContent)}
             disabled={!isDirty || saving}
             title={isEn ? "Revert to original" : "Kembalikan isi asli"}
-            className="rounded-md border border-border/70 p-1.5 text-muted-foreground hover:bg-muted disabled:opacity-30"
+            className="rounded-md border border-white/10 p-1.5 text-zinc-400 hover:bg-white/10 disabled:opacity-30"
           >
             <RotateCcw className="size-3.5" />
           </button>
@@ -241,7 +247,7 @@ export function CodeEditorPanel({
               "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-white transition",
               isDirty
                 ? "bg-[var(--brand-viper)] hover:opacity-90 shadow-sm"
-                : "bg-muted text-muted-foreground opacity-50 cursor-not-allowed",
+                : "bg-white/10 text-zinc-500 opacity-50 cursor-not-allowed",
             )}
           >
             <Save className="size-3.5" />
@@ -256,14 +262,31 @@ export function CodeEditorPanel({
         <div
           ref={lineNumbersRef}
           aria-hidden="true"
-          className="select-none overflow-hidden bg-muted/20 border-r border-border/60 py-3 px-2 text-right text-[11px] text-muted-foreground/60 font-mono w-12 shrink-0 leading-5"
+          className="select-none overflow-hidden bg-[#0d0d0f] border-r border-white/10 py-3 px-2 text-right text-[11px] text-zinc-600 font-mono w-12 shrink-0 leading-5"
         >
           {Array.from({ length: linesCount }, (_, i) => (
             <div key={i + 1}>{i + 1}</div>
           ))}
         </div>
 
-        {/* Code Textarea */}
+        {/* Highlighted layer: sits behind the textarea and scrolls with it */}
+        <div
+          ref={highlightRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre p-3 font-mono text-[11.5px] leading-5"
+          style={{ left: 48 }}
+        >
+          {content.split("\n").map((line, idx) => (
+            <div key={idx}>
+              {tokenizeLine(line, ext).map((tok, t) => (
+                <span key={t} className={TOKEN_CLASS[tok.kind]}>{tok.text}</span>
+              ))}
+              {" "}
+            </div>
+          ))}
+        </div>
+
+        {/* Code Textarea (transparent text; the highlight layer shows the colors) */}
         <textarea
           ref={textareaRef}
           value={content}
@@ -274,20 +297,20 @@ export function CodeEditorPanel({
           onClick={handleSelect}
           onKeyUp={handleSelect}
           spellCheck={false}
-          className="flex-1 h-full w-full resize-none border-none bg-background p-3 font-mono text-[11.5px] leading-5 text-foreground outline-none selection:bg-[var(--brand-viper)]/20 whitespace-pre overflow-auto"
+          className="relative z-10 flex-1 h-full w-full resize-none border-none bg-transparent p-3 font-mono text-[11.5px] leading-5 text-transparent caret-[var(--brand-viper)] outline-none selection:bg-[var(--brand-viper)]/30 whitespace-pre overflow-auto"
         />
       </div>
 
       {/* Footer bar */}
-      <div className="flex items-center justify-between border-t border-border/70 bg-muted/40 px-3 py-1 text-[11px] text-muted-foreground">
+      <div className="flex items-center justify-between border-t border-white/10 bg-[#111113] px-3 py-1 text-[11px] text-zinc-500">
         <div className="flex items-center gap-3">
-          <span className="font-medium text-foreground uppercase">{ext}</span>
+          <span className="font-medium text-zinc-300 uppercase">{ext}</span>
           <span>{linesCount} {isEn ? "lines" : "baris"}</span>
           <span>{content.length.toLocaleString()} {isEn ? "chars" : "karakter"}</span>
         </div>
         <div className="flex items-center gap-3 font-mono">
           <span>{isEn ? `Line ${cursorPos.line}, Col ${cursorPos.col}` : `Baris ${cursorPos.line}, Kolom ${cursorPos.col}`}</span>
-          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">UTF-8</span>
+          <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-zinc-400">UTF-8</span>
         </div>
       </div>
     </div>

@@ -1,0 +1,52 @@
+# Viper remotion-video: renders a Remotion bundle (package.json, src/, public/<job>/, props.json, render.json).
+# Install as .github/workflows/render-remotion.yml on the DEFAULT branch of the PRIVATE render repo (VIPER_VIDEO_RENDER_REPO).
+name: Render Remotion
+run-name: Render ${{ inputs.release }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Temporary release tag holding the Remotion bundle
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render-${{ inputs.release }}
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.release }}
+    steps:
+      - name: Check tag
+        run: '[[ "$TAG" =~ ^remotion-render-[a-z0-9-]{1,80}$ ]] || { echo "invalid tag"; exit 1; }'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch bundle
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.tar.gz' --dir in
+          mkdir job && tar --no-same-owner -xzf in/*.tar.gz -C job
+      - name: Cache npm
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: remotion-${{ hashFiles('job/package.json') }}
+      - name: Install Remotion
+        working-directory: job
+        run: npm install --no-audit --no-fund --loglevel=error && npx remotion browser ensure
+      - name: Render
+        working-directory: job
+        run: |
+          CRF=$(node -e 'const c=require("./render.json").crf; if(!Number.isInteger(c)||c<0||c>51) process.exit(1); console.log(c)')
+          npx remotion render src/index.jsx Main out/video.mp4 --props=props.json --codec=h264 --crf="$CRF" \
+            --audio-codec=aac --audio-bitrate=192k --pixel-format=yuv420p --log=error
+      - name: Upload result
+        run: gh release upload "$TAG" job/out/video.mp4 --repo "$GITHUB_REPOSITORY" --clobber

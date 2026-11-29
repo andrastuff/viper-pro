@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Check, Copy } from "lucide-react";
 import { HtmlPreviewBlock, isHtmlCode, markdownImage } from "./MarkdownArtifacts";
 
 interface MarkdownRendererProps {
@@ -70,12 +71,36 @@ function parseCodeBlock(lines: string[], start: number): { node: React.ReactNode
     };
   }
 
-  const node = (
-    <pre key={`code-${start}`} className="max-w-full overflow-x-auto rounded-lg border border-border bg-muted/60 p-3 font-mono text-[13px]">
-      <code className="block w-full">{rawCode}</code>
-    </pre>
+  return { node: <CodeBlock key={`code-${start}`} code={rawCode} />, nextIndex };
+}
+
+function CodeBlock({ code }: { readonly code: string }) {
+  const [copied, setCopied] = React.useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <div className="group relative">
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label={copied ? "Copied" : "Copy code"}
+        title={copied ? "Copied" : "Copy"}
+        className="absolute right-2 top-2 z-10 rounded-md border border-border bg-background/80 p-1.5 text-muted-foreground opacity-70 transition hover:text-foreground hover:opacity-100 focus-visible:opacity-100 group-hover:opacity-100"
+      >
+        {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+      </button>
+      <pre className="max-w-full overflow-x-auto rounded-lg border border-border bg-muted/60 p-3 pr-11 font-mono text-[13px]">
+        <code className="block w-full">{code}</code>
+      </pre>
+    </div>
   );
-  return { node, nextIndex };
 }
 
 function parseTable(lines: string[], start: number): { node: React.ReactNode; nextIndex: number } {

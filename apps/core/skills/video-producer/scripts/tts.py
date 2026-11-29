@@ -84,6 +84,23 @@ def gemini_tts(text, voice, style, model, target, attempts=4):
         time.sleep(2 ** attempt * 2)
 
 
+MALE_VOICES = {"Charon", "Puck", "Fenrir", "Orus", "Iapetus", "Enceladus", "Umbriel", "Algieba", "Algenib", "Rasalgethi", "Alnilam",
+               "Schedar", "Achird", "Zubenelgenubi", "Sadachbara", "Sadaltager"}
+
+
+def edge_tts(text, target, voice="Kore"):
+    """Microsoft Edge neural Indonesian voice (same gender as the Gemini voice): far more natural than macOS `say`."""
+    venv = Path(__file__).resolve().parents[5] / ".venv" / "bin" / "edge-tts"
+    binary = str(venv) if venv.is_file() else shutil.which("edge-tts")
+    if not binary:
+        raise RuntimeError("edge-tts is not installed")
+    mp3 = target.with_suffix(".mp3")
+    edge_voice = "id-ID-ArdiNeural" if voice in MALE_VOICES else "id-ID-GadisNeural"
+    subprocess.run([binary, "--voice", edge_voice, "--rate=+5%", "--text", text, "--write-media", str(mp3)], check=True, capture_output=True, timeout=180)
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(mp3), "-ar", "24000", "-ac", "1", str(target)])
+    mp3.unlink(missing_ok=True)
+
+
 def say_tts(text, target, voice="Damayanti"):
     """Offline fallback (macOS only): lower quality, but a video still renders without network or quota."""
     if not shutil.which("say"):
@@ -98,11 +115,13 @@ def narrate(text, cfg, cache_dir, engine="gemini"):
     """WAV for text from the given engine, from cache when the same text/voice/style/model was rendered before."""
     cache_dir.mkdir(parents=True, exist_ok=True)
     name = cache_name(text, cfg["voice"], cfg["style"], cfg["model"])
-    target = Path(cache_dir) / (name if engine == "gemini" else "say-" + name)
+    target = Path(cache_dir) / (name if engine == "gemini" else engine + "-" + name)
     if target.is_file() and target.stat().st_size > 1000:
         return target, engine
     if engine == "gemini":
         gemini_tts(text, cfg["voice"], cfg["style"], cfg["model"], target)
+    elif engine == "edge":
+        edge_tts(text, target, cfg["voice"])
     else:
         say_tts(text, target)
     return target, engine

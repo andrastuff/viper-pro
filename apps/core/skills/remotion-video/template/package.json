@@ -1,0 +1,15 @@
+{
+  "name": "viper-remotion-template",
+  "private": true,
+  "type": "module",
+  "description": "Remotion project rendered by the Viper remotion-video skill. All @remotion/* packages must share one exact version.",
+  "dependencies": {
+    "@remotion/cli": "4.0.547",
+    "@remotion/google-fonts": "4.0.547",
+    "@remotion/transitions": "4.0.547",
+    "@remotion/media-utils": "4.0.547",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.547"
+  }
+}

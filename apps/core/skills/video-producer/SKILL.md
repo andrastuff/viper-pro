@@ -8,6 +8,8 @@ tags: [video, tts, narration, presentation, executive-summary, social, reels, ge
 # Video Producer (narasi + visual high-res)
 
 ## Kapan dipakai
+Untuk video promosi, iklan, Reels/TikTok, atau yang butuh animasi kaya (angka menghitung, grafik tumbuh, caption karaoke), pakai skill `remotion-video`. Skill ini untuk laporan dan presentasi bernarasi yang cepat dan sederhana.
+
 Pengguna minta "buat video", "video ringkasan", "video presentasi", "konten Reels/TikTok", "video 30 detik", atau ingin mengubah laporan, executive summary, deck, atau data menjadi video bernarasi. Untuk video dari footage kamera (editing klip panjang) skill ini hanya cocok bila footage dipotong menjadi gambar/stills; ini bukan editor timeline.
 
 ## Hasil

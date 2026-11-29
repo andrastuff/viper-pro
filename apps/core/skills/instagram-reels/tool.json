@@ -1,0 +1,13 @@
+{"entry":"scripts/instagram.py","inputSchema":{
+  "type": "object", "additionalProperties": false,
+  "properties": {
+    "action": {"type": "string", "enum": ["check", "publish", "insights"], "default": "check"},
+    "video": {"type": "string", "maxLength": 4096, "description": "publish: workspace .mp4 (9:16, 3-90 s recommended)"},
+    "caption": {"type": "string", "maxLength": 2200},
+    "shareToFeed": {"type": "boolean", "default": true},
+    "thumbOffsetMs": {"type": "integer", "minimum": 0, "maximum": 900000, "description": "Cover frame position"},
+    "confirm": {"type": "boolean", "default": false, "description": "Only after the user explicitly approved this exact video and caption"},
+    "mediaId": {"type": "string", "pattern": "^[0-9]{5,30}$"},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 25, "default": 5}
+  }
+}}

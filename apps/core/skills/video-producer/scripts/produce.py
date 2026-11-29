@@ -65,8 +65,14 @@ def narrate_all(scenes, cfg, cache_dir):
             errors.append(short_error(error))
     if not cfg.get("fallback", True):
         raise RuntimeError("Gemini TTS failed: %s" % "; ".join(errors))
-    cfg["warnings"] = ["Gemini TTS gagal (%s); seluruh narasi memakai suara offline macOS. "
-                       "Render ulang setelah kuota pulih untuk suara Gemini." % errors[-1]]
+    try:
+        result = run_all("edge", cfg["model"])
+        cfg["warnings"] = ["Gemini TTS gagal (%s); seluruh narasi memakai suara Edge neural Indonesia." % errors[-1]]
+        cfg["usedModel"] = "edge-neural"
+        return result
+    except Exception as error:  # noqa: BLE001 - offline or edge-tts missing: last resort below
+        errors.append(str(error)[:160])
+    cfg["warnings"] = ["Gemini dan Edge TTS gagal (%s); seluruh narasi memakai suara offline macOS." % errors[-1]]
     cfg["usedModel"] = "macos-say"
     return run_all("say", cfg["model"])
 

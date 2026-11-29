@@ -1,0 +1,173 @@
+{"entry":"scripts/produce.mjs","inputSchema":{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "storyboard": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "description": "Workspace-relative JSON storyboard (scenes + settings). Direct parameters override it."
+    },
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": {
+        "type": "object"
+      },
+      "description": "Inline scenes: {narration, visual:{type: title|stat|bullets|quote|image|chart|cta|walkthrough|kinetic, hook?, image?, ...}, transition?, minDuration?, duration?}"
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "footer": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "format": {
+      "type": "string",
+      "enum": [
+        "9:16",
+        "16:9",
+        "1:1",
+        "4:5",
+        "vertical-1080p",
+        "vertical-4k",
+        "landscape-1080p",
+        "landscape-1440p",
+        "landscape-4k",
+        "square-1080p",
+        "portrait-1080p"
+      ],
+      "description": "REQUIRED (here or in the storyboard). Ask the user first: 9:16 Reels/TikTok/Shorts, 16:9 YouTube/presentation, 1:1 square feed, 4:5 Instagram feed"
+    },
+    "style": {
+      "type": "string",
+      "enum": [
+        "corporate",
+        "scrapbook"
+      ],
+      "description": "corporate: dark gradient, kinetic headings. scrapbook: bright desk, open notebook, taped screenshots, stickers, checklist (social/Reels). Default corporate, or the brand kit's style"
+    },
+    "brandKit": {
+      "type": "string",
+      "maxLength": 4096,
+      "description": "Workspace-relative brand.json from the brand-kit skill (colors, logo, name); explicit brand fields override it"
+    },
+    "backdrop": {
+      "type": "string",
+      "maxLength": 4096,
+      "description": "Workspace image used as the background of every non-photo scene (e.g. from brand-asset-generator kind=background)"
+    },
+    "decor": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object"
+      },
+      "description": "Stickers/props on every scene: {path, x, y, width (fractions of the frame), rotate}"
+    },
+    "fps": {
+      "type": "integer",
+      "enum": [
+        24,
+        25,
+        30,
+        60
+      ],
+      "default": 30
+    },
+    "voice": {
+      "type": "string",
+      "maxLength": 40,
+      "default": "Kore"
+    },
+    "voiceStyle": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "ttsModel": {
+      "type": "string",
+      "maxLength": 80,
+      "default": "gemini-3.8-flash-tts"
+    },
+    "ttsFallback": {
+      "type": "boolean",
+      "default": true
+    },
+    "captions": {
+      "type": "string",
+      "enum": [
+        "karaoke",
+        "block",
+        "off"
+      ],
+      "default": "karaoke"
+    },
+    "sfx": {
+      "type": "boolean",
+      "default": true,
+      "description": "Synthesised whoosh/pop/click/ding on transitions and elements"
+    },
+    "transition": {
+      "type": "string",
+      "enum": [
+        "fade",
+        "slide",
+        "slide-up",
+        "wipe",
+        "flip",
+        "clock-wipe",
+        "iris",
+        "none"
+      ],
+      "default": "fade"
+    },
+    "transitionDuration": {
+      "type": "number",
+      "minimum": 0.2,
+      "maximum": 1.5,
+      "default": 0.5
+    },
+    "music": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "musicVolume": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.16
+    },
+    "loudness": {
+      "type": "number",
+      "minimum": -24,
+      "maximum": -9,
+      "default": -14
+    },
+    "brand": {
+      "type": "object",
+      "description": "{background, background2, primary, accent, text, muted: '#RRGGBB', logo: workspace path}"
+    },
+    "output": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "renderOn": {
+      "type": "string",
+      "enum": [
+        "local",
+        "github"
+      ]
+    },
+    "githubRepo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+    },
+    "keepWork": {
+      "type": "boolean",
+      "default": false
+    }
+  }
+}}

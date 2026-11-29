@@ -1,0 +1,12 @@
+{"entry":"scripts/capture.py","inputSchema":{
+  "type": "object", "additionalProperties": false,
+  "properties": {
+    "url": {"type": "string", "maxLength": 2048},
+    "urls": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 2048}},
+    "device": {"type": "string", "enum": ["desktop", "mobile", "both"], "default": "both"},
+    "fullPage": {"type": "boolean", "default": false, "description": "Capture the whole page (trimmed), for scrolling walkthroughs"},
+    "frame": {"type": "string", "enum": ["auto", "browser", "phone", "none"], "default": "auto", "description": "Also save a mockup PNG (transparent background)"},
+    "waitMs": {"type": "integer", "minimum": 1000, "maximum": 20000, "default": 6000},
+    "outputDir": {"type": "string", "maxLength": 4096, "description": "Workspace folder; default input/screenshots"}
+  }
+}}

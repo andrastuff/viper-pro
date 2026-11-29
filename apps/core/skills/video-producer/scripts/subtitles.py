@@ -27,7 +27,19 @@ def chunks(text, max_chars):
                 current = ""
         if current:
             pieces.append(current)
-    return pieces
+    return merge_orphans(pieces, max_chars)
+
+
+def merge_orphans(pieces, max_chars):
+    """A tail of one or two short words ("persen.") reads as a glitch on screen: fold it into the previous cue."""
+    out = []
+    for piece in pieces:
+        last = out[-1] if out else None
+        if last and len(piece) < 14 and not re.search(r"[.!?…]$", last) and len(last) + len(piece) + 1 <= max_chars * 1.3:
+            out[-1] = last + " " + piece
+        else:
+            out.append(piece)
+    return out
 
 
 def timed_cues(text, start, duration, max_chars):

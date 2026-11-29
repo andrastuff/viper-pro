@@ -7,6 +7,7 @@ import { mirrorProgress } from "./progress-view.js";
 import { toolFailure } from "../server/tool-errors.js";
 import { registerMemoryTools, type AwarenessOptions } from "../memory/mcp.js";
 import { registerLearningTools } from "../learning/mcp.js";
+import { registerGitHubTools } from "../integrations/github/mcp.js";
 import { MEMORY_READ_TOOLS } from "../memory/schema.js";
 export const workspaceCall = z.object({
   workspaceId: z.string().uuid().describe("Target shared workspace UUID (from workspace_list)."),
@@ -37,6 +38,7 @@ export function registerWorkspaceTools(server: McpServer, pool: WorkspaceResourc
   registerProgress(server, pool, scope, workspaceId, root, call);
   registerMemoryTools(server, pool, scope, workspaceId, options);
   registerLearningTools(server, pool.store.pool, scope);
+  if (options.github) registerGitHubTools(server, options.github);
 }
 async function workspaceResult(work: () => Promise<unknown>) {
   try { return { structuredContent: { kind: "viper_workspace_v1", data: await work() }, content: [{ type: "text" as const, text: "Workspace result attached." }] }; }

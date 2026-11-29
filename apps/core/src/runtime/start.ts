@@ -56,6 +56,9 @@ import { wrapSmartModel, type SmartGatewayHooks } from "./smart-gateway.js";
 import { readLedger } from "../learning/ledger.js";
 import { ProjectMemoryStore } from "../memory/store.js";
 import { createProDreaming, type PersonalDreamRunner } from "../dreaming/runtime.js";
+import { SecretBox } from "../auth/crypto.js";
+import { GitHubCredentials } from "../integrations/github/credentials.js";
+import { registerGitHubRoutes } from "../integrations/github/routes.js";
 
 function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
   let closing: Promise<void> | undefined;
@@ -82,6 +85,7 @@ interface RouteDeps {
   readonly mcpHub?: { readonly store: AuthStore; readonly hub: McpHub; readonly workspaceRoot: string; readonly onChanged: () => Promise<unknown> };
   readonly antigravity: { readonly accounts: AuthStore; readonly service: ReturnType<typeof createAntigravityService>; readonly appId: string };
   readonly chatgpt: { readonly accounts: AuthStore; readonly service: ChatGptService; readonly appId: string };
+  readonly github?: { readonly store: AuthStore; readonly box: SecretBox; readonly credentials: GitHubCredentials };
   readonly followups?: FollowupStore;
 }
 
@@ -99,6 +103,7 @@ function registerProRoutes(deps: RouteDeps) {
   if (deps.followups) registerFollowupRoutes(deps.app, { store: deps.followups, authenticate: deps.authenticate });
   if (deps.accountRuntime.google) registerGoogleSummaryRoute(deps.app, { auth: deps.antigravity.accounts, googleDeps: { accounts: deps.antigravity.accounts, google: deps.accountRuntime.google } });
   registerOptimizationRoutes(deps.app, { authenticate: deps.authenticate, store: deps.antigravity.accounts });
+  if (deps.github) registerGitHubRoutes(deps.app, { store: deps.github.store, box: deps.github.box, github: deps.github.credentials });
 }
 
 export interface ProDependencies {
@@ -248,12 +253,14 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     const procedures = config.proceduresEnabled ? new ProcedureBank(createEngineRecall(pool), createEngineLearning(pool), new ProcedureEvidenceReader(pool)) : undefined;
     const evolution = await buildEvolutionService(config, pool, workspaces);
     let modelManagerRef: DynamicModelManager | undefined;
+    const githubBox = new SecretBox(antigravitySecret(config));
+    const githubCreds = new GitHubCredentials(accounts, githubBox);
     const fingerprint = await startupFingerprint(config); os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces,
       artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs),
       activeModel: createActiveModelReader(accounts, config.workspaceRoot, () => modelManagerRef),
       telegram: accountRuntime.telegram, email: accountRuntime.email, google: accountRuntime.googleTools, ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
       ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}),
-      hub, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,
+      hub, github: githubCreds, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,
       loginHealth: async scope => scope.tenantId ? undefined : accounts.expiringSessions(scope.actorId),
       onReloadMcp: async () => ({ reloaded: true, count: await touchConnectionRevision(pool, undefined, config.appId) }),
       usageDb: { query: (sql, values) => pool.query(sql, values ? [...values] : undefined), ...("dialect" in pool ? { dialect: pool.dialect } : {}) }, followups, ...historyOption(config, pool) });
@@ -271,6 +278,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
       registerProRoutes({ app, artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs), authenticate, accountRuntime,
         ...workspaceRouteOptions(pool, config.appId, workspaces), modelManager, skillsDir: config.skillsDir,
         antigravity: { accounts, service: antigravity, appId: config.appId }, chatgpt: { accounts, service: chatgpt, appId: config.appId },
+        github: { store: accounts, box: githubBox, credentials: githubCreds },
         mcpHub: { store: accounts, hub, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
         ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}), followups });
     host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes: app => { routes(app); dreaming?.register(app); }, antigravity, chatgpt,

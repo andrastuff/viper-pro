@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { parseSkillMarkdown, sanitizeSkillName } from "./frontmatter.js";
 import type { SkillLoader } from "./loader.js";
+import { listSkillVersions, rollbackSkillVersion, snapshotSkillVersion } from "./versioning.js";
 
 export const BUILTIN_SKILLS = new Set([
   "narrated-slideshow",
@@ -90,6 +91,7 @@ function handleUploadSkill(loader: SkillLoader, onChanged?: () => Promise<void>)
         return reply.code(403).send({ error: { code: "FORBIDDEN", message: "Cannot overwrite built-in skills" } });
       }
       const targetDir = path.resolve(loader.skillsDir, name);
+      await snapshotSkillVersion(loader.skillsDir, name, "upload");
       await writeSkillFiles(targetDir, parsed.data.content, parsed.data.scripts);
       await loader.refresh();
       if (onChanged) await onChanged().catch(() => {});
@@ -144,10 +146,49 @@ function handleReloadMcp(loader: SkillLoader, onChanged?: () => Promise<void>) {
   };
 }
 
+function handleGetSkillVersions(loader: SkillLoader) {
+  return async (req: FastifyRequest<{ Params: { name: string } }>, reply: FastifyReply) => {
+    try {
+      const name = sanitizeSkillName(req.params.name);
+      const versions = await listSkillVersions(loader.skillsDir, name);
+      return reply.code(200).send({ ok: true, name, versions });
+    } catch {
+      return reply.code(400).send({ error: { code: "INVALID_NAME", message: "Invalid skill name format" } });
+    }
+  };
+}
+
+function handleRollbackSkill(loader: SkillLoader, onChanged?: () => Promise<void>) {
+  return async (req: FastifyRequest<{ Params: { name: string }; Body?: { versionId?: string } }>, reply: FastifyReply) => {
+    try {
+      const name = sanitizeSkillName(req.params.name);
+      if (BUILTIN_SKILLS.has(name)) {
+        return reply.code(403).send({ error: { code: "FORBIDDEN", message: "Cannot rollback built-in skills" } });
+      }
+      const result = await rollbackSkillVersion(loader.skillsDir, name, req.body?.versionId);
+      await loader.refresh();
+      if (onChanged) await onChanged().catch(() => {});
+      const loaded = await loader.get(name);
+      return reply.code(200).send({
+        ok: true,
+        name,
+        restoredVersionId: result.restoredVersionId,
+        revision: loaded?.revision,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to rollback skill";
+      const code = /not found|no version history/i.test(message) ? 404 : 400;
+      return reply.code(code).send({ error: { code: code === 404 ? "NOT_FOUND" : "ROLLBACK_FAILED", message } });
+    }
+  };
+}
+
 export function registerSkillsRoutes(app: FastifyInstance, loader: SkillLoader, onChanged?: () => Promise<void>) {
   app.get("/api/v1/skills", handleGetSkills(loader));
   app.get("/api/v1/skills/:name", handleGetSkillByName(loader));
+  app.get("/api/v1/skills/:name/versions", handleGetSkillVersions(loader));
   app.post("/api/v1/skills", handleUploadSkill(loader, onChanged));
+  app.post("/api/v1/skills/:name/rollback", handleRollbackSkill(loader, onChanged));
   app.delete("/api/v1/skills/:name", handleDeleteSkill(loader, onChanged));
   app.post("/api/v1/mcp/reload", handleReloadMcp(loader, onChanged));
 }

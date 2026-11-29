@@ -11,7 +11,7 @@ function formatDurationId(totalSeconds: number): string {
   const h = Math.floor((totalSeconds % 86_400) / 3600);
   const m = Math.floor((totalSeconds % 3600) / 60);
   const s = totalSeconds % 60;
-  if (d > 0) return h > 0 ? `${d}h ${h}j` : `${d}h`;
+  if (d > 0) return h > 0 ? `${d}hr ${h}j` : `${d}hr`;
   if (h > 0) return m > 0 ? `${h}j ${m}m` : `${h}j`;
   if (m > 0) return `${m}m`;
   return `${Math.max(1, s)}dtk`;
@@ -30,9 +30,10 @@ export function formatResetIndicator(
       : (rateLimit.retryAfterSec ?? 0) * 1000;
     if (remainingMs > 0) {
       const duration = formatDurationId(Math.ceil(remainingMs / 1000));
-      const clock = new Date(rateLimit.resetAt ?? nowMs + remainingMs).toLocaleTimeString("id-ID", {
-        hour: "2-digit", minute: "2-digit", hour12: false,
-      });
+      const resetDate = new Date(rateLimit.resetAt ?? nowMs + remainingMs);
+      const clock = remainingMs >= 86_400_000
+        ? resetDate.toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })
+        : resetDate.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", hour12: false });
       const badge = rateLimit.exactReset ? `Reset ${duration}` : `Limit · ~${duration}`;
       const reason = rateLimit.reason ?? "Kuota / rate limit tercapai";
       return { tone: "limit", badge, title: `${reason} · estimasi reset pukul ${clock}` };

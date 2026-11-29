@@ -10,8 +10,10 @@ let mockCatalog: ModelCatalogResponse = {
   efforts: [],
 };
 
+const mockSelectModel = vi.fn(async () => ({ ok: true }));
+
 vi.mock("@/lib/chat/use-model-config", () => ({
-  useModelConfig: () => ({ catalog: mockCatalog, selectModel: vi.fn(), error: null }),
+  useModelConfig: () => ({ catalog: mockCatalog, selectModel: mockSelectModel, error: null }),
 }));
 
 afterEach(() => {
@@ -87,4 +89,49 @@ it("formats fallback model id cleanly when catalog providers are still empty", (
 
   render(<ModelPicker />);
   expect(screen.getByRole("button").textContent).toBe("Claude Opus 5.5");
+});
+
+it("formats multi-day reset durations clearly with hr and hides provider badge when other models are available", () => {
+  const fiveDaysFiveHours = Date.now() + (5 * 86_400 + 5 * 3600 + 30) * 1000;
+  const fortyTwoSec = Date.now() + 42_000;
+  mockCatalog = {
+    current: { provider: "anthropic", model: "claude-opus-5-5", effort: "medium" },
+    providers: [
+      {
+        id: "anthropic",
+        name: "Anthropic Claude",
+        enabled: true,
+        rateLimit: { limited: true, resetAt: fortyTwoSec, exactReset: false },
+        models: [
+          { id: "claude-opus-5-5", name: "Claude Opus 5.5", description: "" },
+          { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", description: "", rateLimit: { limited: true, resetAt: fortyTwoSec, exactReset: false } },
+        ],
+      },
+      {
+        id: "antigravity",
+        name: "Antigravity · Google AI Pro",
+        enabled: true,
+        rateLimit: { limited: true, resetAt: fiveDaysFiveHours, exactReset: true },
+        models: [
+          { id: "gemini-4-hydrogen-sonar", name: "Gemini 4 Hydrogen", description: "", rateLimit: { limited: true, resetAt: fiveDaysFiveHours, exactReset: true } },
+        ],
+      },
+    ],
+    efforts: [],
+  };
+
+  render(<ModelPicker />);
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  expect(screen.getAllByText(/Limit · ~42dtk|Limit · ~41dtk/).length).toBe(1);
+  expect(screen.getAllByText("Reset 5hr 5j").length).toBe(2);
+});
+
+it("renders Thinking Effort selector inside Model & Provider dropdown and updates effort", () => {
+  mockSelectModel.mockClear();
+  render(<ModelPicker />);
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  expect(screen.getByText("Thinking Effort")).toBeTruthy();
+  const highBtn = screen.getByRole("button", { name: "High" });
+  fireEvent.click(highBtn);
+  expect(mockSelectModel).toHaveBeenCalledWith({ effort: "high" });
 });

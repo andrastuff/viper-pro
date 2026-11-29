@@ -43,6 +43,9 @@ import type { FollowupStore } from "../followups/store.js";
 import { publishArtifact, type ArtifactSigner } from "../artifacts/links.js";
 import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.js";
 import type { AwarenessOptions } from "../memory/mcp.js";
+import { ToolCatalogIndex, registerToolSearchTool } from "../tools/tool-search.js";
+import { registerCodeModeTools } from "../tools/code-mode.js";
+import type { RpcToolHandler } from "../python/rpc-bridge.js";
 
 export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly history?: ConversationHistoryReader;
@@ -164,7 +167,34 @@ function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions)
   registerHistory(server, options);
   if (options.usageDb) registerUsageTool(server, options.usageDb, scope);
   if (options.followups) registerFollowupTools(server, options.followups, scope);
+  registerToolSearchAndCodeMode(server, options, scope);
   registerMcpReloadTool(server, options);
+}
+
+function registerToolSearchAndCodeMode(server: McpServer, options: OsSuiteOptions, scope: TrustedScope | undefined) {
+  const catalog = new ToolCatalogIndex(
+    OS_REGISTRY.map((entry) => ({
+      name: entry.name,
+      description: entry.description,
+      source: "os",
+    })),
+  );
+  registerToolSearchTool(server, () => catalog);
+
+  const root = options.workspaceContext?.workspaceRoot ?? options.workspaceRoot ?? process.cwd();
+  const dispatchOpts = {
+    workspaceRoot: root,
+    ...(scope ? { scope } : {}),
+    ...(options.workspaceContext?.isolation ? { isolation: options.workspaceContext.isolation } : {}),
+    ...(options.workspaceContext?.operator ? { operator: options.workspaceContext.operator } : {}),
+  };
+  const handlers: Record<string, RpcToolHandler> = {};
+  for (const entry of OS_REGISTRY) {
+    if (!options.workspaceContext || permittedOsTool(entry.name, options.workspaceContext.operator)) {
+      handlers[entry.name] = (args) => dispatchOsTool(entry.name, args, dispatchOpts);
+    }
+  }
+  registerCodeModeTools(server, handlers);
 }
 function registerMcpReloadTool(server: McpServer, options: OsSuiteOptions) {
   server.registerTool("os_mcp_reload", {

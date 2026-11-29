@@ -81,3 +81,24 @@ test("maps inline image and reference audio blocks to Gemini inlineData and file
     { fileData: { mimeType: 'audio/mp3', fileUri: 'https://example.com/a.mp3' } },
   ]);
 });
+
+test("maps effort levels to Gemini thinkingConfig.thinkingBudget", async () => {
+  const baseReq = {
+    scope: { actorId: 'a', appId: 'app' },
+    conversationId: 'conv-effort',
+    maxOutputTokens: 100,
+    tools: [],
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'halo' }] }],
+  };
+  const none = await toAntigravityRequest(baseReq, { load: async () => null });
+  assert.equal(none.generationConfig.thinkingConfig, undefined);
+
+  const low = await toAntigravityRequest(baseReq, { load: async () => null }, 'low');
+  assert.deepEqual(low.generationConfig.thinkingConfig, { thinkingBudget: 1024 });
+
+  const medium = await toAntigravityRequest(baseReq, { load: async () => null }, 'medium');
+  assert.deepEqual(medium.generationConfig.thinkingConfig, { thinkingBudget: 8192 });
+
+  const high = await toAntigravityRequest(baseReq, { load: async () => null }, 'high');
+  assert.deepEqual(high.generationConfig.thinkingConfig, { thinkingBudget: 24576 });
+});

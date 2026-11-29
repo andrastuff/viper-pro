@@ -1,4 +1,12 @@
-export type SandboxEngineType = "docker" | "native";
+export type SandboxEngineType = "docker" | "native" | "ssh";
+
+export interface SshSandboxConfig {
+  readonly host: string;
+  readonly user?: string | undefined;
+  readonly port?: number | undefined;
+  readonly identityFile?: string | undefined;
+  readonly remoteWorkdir?: string | undefined;
+}
 
 export interface DockerSandboxConfig {
   readonly image?: string | undefined;
@@ -16,8 +24,9 @@ export interface SandboxExecutionOptions {
   readonly maxBufferBytes?: number | undefined;
   readonly env?: Record<string, string> | undefined;
   readonly signal?: AbortSignal | undefined;
-  readonly preferEngine?: "auto" | "docker" | "native" | undefined;
+  readonly preferEngine?: "auto" | "docker" | "native" | "ssh" | undefined;
   readonly dockerConfig?: DockerSandboxConfig | undefined;
+  readonly sshConfig?: SshSandboxConfig | undefined;
   /** Owner (super user): cwd may be any host folder; such a run is native (a container only mounts the workspace). */
   readonly unrestricted?: boolean | undefined;
 }

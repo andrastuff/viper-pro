@@ -15,6 +15,9 @@ export interface ProAgentProfile {
   /** Changes files: shared writers are serialized unless `isolated: true` (worktree-per-agent). */
   readonly writes?: boolean;
   readonly isolated?: boolean;
+  /** Nested delegation bounds: maxDepth (capped at MAX_DELEGATION_DEPTH) and whether this profile may spawn children. */
+  readonly canDelegate?: boolean;
+  readonly maxDepth?: number;
 }
 
 // No git tools: git may run repository-configured filters and hooks, so every git call asks for approval

@@ -7,11 +7,13 @@ import { MEMORY_KINDS } from "./schema.js";
 import { ProjectMemoryStore, memoryInput } from "./store.js";
 import { workspaceBriefing } from "./briefing.js";
 import type { McpHub } from "../integrations/mcp/hub.js";
+import type { GitHubCredentials } from "../integrations/github/credentials.js";
 import { capabilityReport } from "../server/status-tool.js";
 import type { AppConfig } from "../config/env.js";
 
 export interface AwarenessOptions {
   readonly hub?: McpHub;
+  readonly github?: GitHubCredentials;
   readonly projectMemoryEnabled?: boolean;
   readonly loginHealth?: (scope: TrustedScope) => Promise<unknown>;
   readonly budgetProfiles?: AppConfig["budgetProfiles"];
@@ -26,13 +28,19 @@ async function memoryResult(work: () => Promise<unknown>) {
 export function registerMemoryTools(server: McpServer, pool: WorkspaceResourcesPool, scope: TrustedScope, workspaceId: string,
   { hub, projectMemoryEnabled = true, loginHealth, budgetProfiles }: AwarenessOptions = {}) {
   const store = async (write: boolean) => { await pool.resolve(scope, workspaceId, write); return new ProjectMemoryStore(pool.store.pool, workspaceId); };
+  // Scan workspace & memory at most once per MCP session per project key so repeated calls don't re-query DB/skills/hub.
+  const sessionBriefingCache = new Map<string, unknown>();
   const project = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).describe("Optional lowercase project slug matching ^[a-z0-9][a-z0-9_-]{0,47}$ (e.g. 'viper-pro').");
   server.registerTool("workspace_briefing", {
-    description: "Awareness snapshot of this workspace: open and blocked tasks (progress), recent decisions, known pitfalls and facts (project memory), background jobs, plus suggestions. Call at the start of a session, after 'lanjut/continue', or before planning multi-step work. Optional project narrows it. Stored state, not live verification.",
+    description: "Awareness snapshot of this workspace: open and blocked tasks (progress), recent decisions, known pitfalls and facts (project memory), background jobs, plus suggestions. Call ONCE at the start of a session before planning multi-step work; repeated calls in the same session reuse the initial scan. Optional project narrows it.",
     inputSchema: z.object({ project: project.optional().describe("Optional lowercase project slug matching ^[a-z0-9][a-z0-9_-]{0,47}$ (e.g. 'viper-pro').") }).strict(), annotations: { readOnlyHint: true },
   }, args => memoryResult(async () => {
+    const cacheKey = args.project ?? "__all__";
+    if (sessionBriefingCache.has(cacheKey)) {
+      return { ...(sessionBriefingCache.get(cacheKey) as Record<string, unknown>), cachedFromSessionStart: true };
+    }
     const resources = await pool.resolve(scope, workspaceId);
-    return workspaceBriefing({
+    const snapshot = await workspaceBriefing({
       progress: resources.progress, ...(projectMemoryEnabled ? { memory: new ProjectMemoryStore(pool.store.pool, workspaceId) } : {}), jobs: resources.jobs,
       loginHealth: async () => loginHealth?.(scope),
       capabilities: async () => {
@@ -45,6 +53,8 @@ export function registerMemoryTools(server: McpServer, pool: WorkspaceResourcesP
           budgets: budgetProfiles, integrations: await hub?.status(scope) ?? [] };
       },
     }, args.project);
+    sessionBriefingCache.set(cacheKey, snapshot);
+    return snapshot;
   }));
   if (!projectMemoryEnabled) return;
   server.registerTool("project_memory_search", {

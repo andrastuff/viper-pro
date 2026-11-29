@@ -107,15 +107,27 @@ function content(message: Message, sigMap: ReadonlyMap<string, string | null>, n
   return { role: "user", parts: parts.length ? parts : [{ text: "" }] };
 }
 
+export type AntigravityEffort = "low" | "medium" | "high";
+
+const THINKING_BUDGETS: Readonly<Record<AntigravityEffort, number>> = {
+  low: 1024,
+  medium: 8192,
+  high: 24576,
+};
+
 /** Canonical Viper history stays authoritative; unknown provider signatures fail closed. */
-export async function toAntigravityRequest(request: Request, signatures: Signatures): Promise<ObjectValue> {
+export async function toAntigravityRequest(request: Request, signatures: Signatures, effort?: AntigravityEffort): Promise<ObjectValue> {
   if (request.responseSchema) throw new Error("Antigravity structured output is not yet supported");
   const names = toolNames(request.messages), systems = request.messages.filter(message => message.role === "system").map(body);
   const messages = request.messages.filter(message => message.role !== "system");
   const sigMap = await prefetchSignatures(request, signatures);
   const contents = messages.map(message => content(message, sigMap, names));
+  const generationConfig: ObjectValue = {
+    maxOutputTokens: request.maxOutputTokens,
+    ...(effort ? { thinkingConfig: { thinkingBudget: THINKING_BUDGETS[effort] } } : {}),
+  };
   return { contents, ...(systems.length ? { systemInstruction: { parts: [{ text: systems.join("\n\n") }] } } : {}),
     ...(request.tools.length ? { tools: [{ functionDeclarations: request.tools.map(tool => ({ name: tool.name,
       ...(tool.description ? { description: tool.description } : {}), parameters: sanitizeSchema(tool.inputSchema) })) }] } : {}),
-    generationConfig: { maxOutputTokens: request.maxOutputTokens } };
+    generationConfig };
 }

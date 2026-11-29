@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Download, Eye, Loader2 } from "lucide-react";
+import { Download, Loader2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { canPreview, fileTypeLabel, formatBytes, isExpired, type DownloadItem } from "@/lib/chat/downloads";
 import { DownloadError, fetchArtifact, saveBlob, type DownloadFailure } from "@/lib/viper/download";
@@ -52,18 +52,40 @@ function CardThumbnail({ url, name, onClick }: { readonly url: string; readonly 
     <button
       type="button"
       onClick={onClick}
-      className="relative mb-2.5 flex h-28 w-full items-center justify-center overflow-hidden rounded-lg bg-muted/40 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      className="relative flex w-full items-center justify-center overflow-hidden rounded-lg bg-muted/20 cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       title={`Lihat ${name}`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={url} alt={name} className="h-full w-full object-cover transition-transform group-hover:scale-105" />
-      <div className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 transition-opacity group-hover:opacity-100">
-        <span className="flex items-center gap-1 rounded-md bg-black/60 px-2 py-1 text-xs text-white backdrop-blur-xs">
-          <Eye className="size-3.5" />
-          <span>Preview</span>
-        </span>
-      </div>
+      <img src={url} alt={name} className="h-28 w-full object-contain transition-transform group-hover:scale-[1.02]" />
     </button>
+  );
+}
+
+function ImageFooter({ item, busy, expired, expiredText, onDownload }: {
+  readonly item: DownloadItem; readonly busy: boolean; readonly expired: boolean; readonly expiredText: string; readonly onDownload: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="mt-1.5 flex items-center justify-between gap-1.5 pt-0.5">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[11px] font-medium text-foreground/90 leading-tight" title={item.name}>
+          {item.name}
+        </p>
+        <p className="mt-0.5 tabular-nums text-[10px] text-muted-foreground">
+          {formatBytes(item.bytes)}{expired ? ` · ${expiredText}` : ""}
+        </p>
+      </div>
+      <button
+        type="button"
+        disabled={busy || expired}
+        onClick={onDownload}
+        aria-label={t.downloads.download(item.name)}
+        title="Unduh"
+        className="flex shrink-0 items-center justify-center rounded-md bg-muted/70 p-1.5 text-foreground transition hover:bg-[var(--brand-viper)] hover:text-white disabled:opacity-60"
+      >
+        {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Download className="size-3.5" aria-hidden />}
+      </button>
+    </div>
   );
 }
 
@@ -140,16 +162,24 @@ export function ArtifactCard({ item }: { readonly item: DownloadItem }) {
 
   return (
     <>
-      <div className={cn("group relative flex flex-col justify-between overflow-hidden rounded-xl border bg-card p-3 shadow-xs transition-all hover:shadow-md", meta.border)}>
-        {thumb ? <CardThumbnail url={thumb.url} name={item.name} onClick={openPreview} /> : null}
-        {previewable ? (
-          <button type="button" onClick={openPreview} title={t.downloads.preview(item.name)} aria-label={t.downloads.preview(item.name)} className="w-full cursor-pointer rounded-lg text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-            <CardHeader item={item} meta={meta} expired={expired} expiredText={t.downloads.expired} />
-          </button>
+      <div className={cn("group relative flex flex-col justify-between overflow-hidden rounded-xl border bg-card p-2.5 shadow-xs transition-all hover:shadow-md", thumb ? "border-border/70" : meta.border)}>
+        {thumb ? (
+          <>
+            <CardThumbnail url={thumb.url} name={item.name} onClick={openPreview} />
+            <ImageFooter item={item} busy={busy} expired={expired} expiredText={t.downloads.expired} onDownload={() => void handleDownload()} />
+          </>
         ) : (
-          <CardHeader item={item} meta={meta} expired={expired} expiredText={t.downloads.expired} />
+          <>
+            {previewable ? (
+              <button type="button" onClick={openPreview} title={isImage ? undefined : t.downloads.preview(item.name)} aria-label={t.downloads.preview(item.name)} className="w-full cursor-pointer rounded-lg text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+                <CardHeader item={item} meta={meta} expired={expired} expiredText={t.downloads.expired} />
+              </button>
+            ) : (
+              <CardHeader item={item} meta={meta} expired={expired} expiredText={t.downloads.expired} />
+            )}
+            <CardActions item={item} busy={busy} expired={expired} onDownload={() => void handleDownload()} />
+          </>
         )}
-        <CardActions item={item} busy={busy} expired={expired} onDownload={() => void handleDownload()} />
         {busy ? <span className="sr-only" role="status">{t.downloads.downloading}</span> : null}
         {error ? <span role="alert" className="mt-1.5 text-[11px] text-rose-600 dark:text-rose-400">{error}</span> : null}
       </div>

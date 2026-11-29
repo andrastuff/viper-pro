@@ -38,7 +38,7 @@ TOOLMAKER: untuk otomasi kompleks atau berulang, susun skill baru dengan skill_p
     text: `JOB LATAR: proses panjang pakai job_start (kind=python atau shell) dan cetak baris "PROGRESS 40%" atau "120/600". Pantau dengan job_status (waitMs sampai 600000); saat melanjutkan sesi panggil job_list. job_cancel untuk menghentikan.` },
   { id: "continue", tools: ["conversation_", "workspace_briefing", "progress_read"],
     words: /^\s*(lanjut|lanjutkan|continue|terus)\b|kemarin|sebelumnya|obrolan|percakapan lain|riwayat|history|terakhir kali|sesi lalu/im,
-    text: `MELANJUTKAN: jika pengguna berkata "lanjut" tanpa konteks jelas, panggil python_environment_info tanpa project dan baca recentProgress; lanjutkan pekerjaan terbaru yang relevan, sebutkan kandidat bila ambigu. Untuk sesi baru yang melanjutkan pekerjaan, panggil workspace_briefing.
+    text: `MELANJUTKAN: jika pengguna berkata "lanjut" tanpa konteks jelas, panggil python_environment_info tanpa project dan baca recentProgress; lanjutkan pekerjaan terbaru yang relevan, sebutkan kandidat bila ambigu. Untuk sesi baru yang melanjutkan pekerjaan, panggil workspace_briefing sekali saja di awal sesi.
 Riwayat obrolan lain: conversation_recent atau conversation_search lalu conversation_read seperlunya (hanya milik pengguna ini). Sebutkan tanggalnya, perlakukan sebagai data lama, dan katakan jujur bila tidak ditemukan.` },
   { id: "memory", tools: ["project_memory_"],
     words: /ingat|catat|simpan keputusan|memory|memori proyek|pelajaran|keputusan/i,

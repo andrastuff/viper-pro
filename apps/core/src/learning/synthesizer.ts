@@ -3,6 +3,7 @@ import path from "node:path";
 import { pitfallCandidates, skillCandidates, type LedgerRow } from "./candidates.js";
 import { readRecentLedger } from "./ledger.js";
 import type { QueryableDb } from "../runtime/provisioning.js";
+import { snapshotSkillVersion } from "../skills/versioning.js";
 
 export interface SynthesizedSkill {
   readonly slug: string;
@@ -10,6 +11,7 @@ export interface SynthesizedSkill {
   readonly steps: readonly string[];
   readonly runs: number;
   readonly created: boolean;
+  readonly refined?: boolean;
 }
 
 function slugify(steps: readonly string[]): string {
@@ -77,7 +79,16 @@ export async function synthesizeSkillDrafts(
       exists = false;
     }
     if (exists) {
-      results.push({ slug, filePath, steps: candidate.steps, runs: candidate.runs, created: false });
+      const existing = await fs.readFile(filePath, "utf8").catch(() => "");
+      const markdown = draftSkillMarkdown({ slug, steps: candidate.steps, runs: candidate.runs, pitfalls });
+      // Auto-refine only auto-synthesized draft skills when new runs/pitfalls change the content
+      if (/^status:\s*draft$/m.test(existing) && existing !== markdown) {
+        await snapshotSkillVersion(skillsDir, slug, "auto-refine");
+        await fs.writeFile(filePath, markdown, "utf8");
+        results.push({ slug, filePath, steps: candidate.steps, runs: candidate.runs, created: false, refined: true });
+      } else {
+        results.push({ slug, filePath, steps: candidate.steps, runs: candidate.runs, created: false, refined: false });
+      }
       continue;
     }
     await fs.mkdir(dir, { recursive: true });

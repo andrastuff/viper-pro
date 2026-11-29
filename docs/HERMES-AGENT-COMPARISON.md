@@ -206,8 +206,8 @@ Karena Viper Pro mendukung banyak provider sekaligus (Anthropic OAuth/API, Antig
 - [x] **Audit Prompt Caching Stability** (`apps/core/src/runtime/instructions.ts`, `instructions-v2.ts`, `prefix-probe.ts`) — teraudit: tanggal prefix memakai granularitas harian UTC (`YYYY-MM-DD`, deterministik sepanjang hari) dan `PrefixProbe` aktif memantau prefix cache hits.
 
 ### D. Gap P2 — Isolasi, CLI & Ekosistem Lanjutan
-- [ ] **Interactive CLI (`./viper chat`) & ACP Server** (`scripts/`, `apps/core/src/`) — mode chat terminal interaktif setara Web UI dan dukungan Agent Client Protocol (ACP) untuk IDE.
-- [ ] **Docker / SSH Execution Sandbox Runner** (`apps/core/src/sandbox/`, `python/`) — opsi eksekusi kode berisiko di dalam container Docker terisolasi tanpa approval berulang.
-- [ ] **Multi-Profile Isolation (`--profile` / `VIPER_HOME`)** (`scripts/service.mjs`, `apps/core/src/config/`) — pisahkan `.viper/profiles/<name>/` (DB, memory, token, skill) untuk workspace kerja vs pribadi.
+- [x] **Interactive CLI (`./viper chat`) & ACP Server** (`apps/core/src/cli/chat.ts`, `acp.ts`) — mode chat terminal interaktif (`runInteractiveChat`) dan server JSON-RPC 2.0 ACP (`handleAcpRequest`, `startAcpStdioServer`) untuk IDE.
+- [x] **Docker / SSH Execution Sandbox Runner** (`apps/core/src/sandbox/docker-engine.ts`, `ssh-engine.ts`, `adaptive-runner.ts`) — eksekusi kode berisiko di dalam container Docker atau host SSH terisolasi melalui `AdaptiveSandboxRunner`.
+- [x] **Multi-Profile Isolation (`--profile` / `VIPER_HOME`)** (`apps/core/src/config/profile.ts`) — `resolveProfileHome()` memisahkan `.viper/profiles/<name>/` (state, data, skill, log) untuk workspace kerja vs pribadi.
 - [x] **ShareGPT Trajectory Export** (`apps/core/src/conversations/sharegpt.ts`) — `toShareGpt()` & `toShareGptJsonl()` untuk mengekspor riwayat percakapan & tool calls ke format ShareGPT JSONL.
 

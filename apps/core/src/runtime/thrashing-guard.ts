@@ -94,11 +94,31 @@ function detectShellFailureStreak(recent: readonly ToolStepRecord[]): string | u
   return undefined;
 }
 
+function detectRepeatedFileReads(recent: readonly ToolStepRecord[]): string | undefined {
+  const readsSinceEdit = new Map<string, number>();
+  for (const step of recent) {
+    const file = normalizedPath(step.call.arguments.path);
+    if (!file || !step.logicalOk) continue;
+    if (FILE_WRITE_TOOLS.has(step.call.name)) {
+      readsSinceEdit.delete(file);
+      continue;
+    }
+    if (step.call.name === "os_file_read") {
+      const next = (readsSinceEdit.get(file) ?? 0) + 1;
+      readsSinceEdit.set(file, next);
+      if (next >= 3) {
+        return `File '${file}' sudah dibaca ${next}x tanpa ada perubahan. Gunakan isi yang sudah ada di konteks; untuk file <=250 baris baca sekali sekaligus.`;
+      }
+    }
+  }
+  return undefined;
+}
+
 /** Detects doom-loops and repeated tool/edit failures in recent run steps. */
 export function detectThrashing(steps: readonly ToolStepRecord[]): string | undefined {
   const recent = steps.slice(-10);
   if (recent.length < 2) return undefined;
-  return detectRepeatedCall(recent) ?? detectEditThrashing(recent) ?? detectConsecutiveErrors(recent) ?? detectShellFailureStreak(recent);
+  return detectRepeatedCall(recent) ?? detectRepeatedFileReads(recent) ?? detectEditThrashing(recent) ?? detectConsecutiveErrors(recent) ?? detectShellFailureStreak(recent);
 }
 
 /** Collects direct tool failures that recovered without intervening code edits (avoiding TDD false positives). */

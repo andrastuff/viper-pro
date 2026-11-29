@@ -1,7 +1,7 @@
-import type { EngineModel } from "viper-engine";
+import type { EngineModel, RunEffortLookup } from "viper-engine";
 import type { AntigravityClient } from "./client.js";
 import type { AntigravitySignatureStore } from "./signatures.js";
-import { toAntigravityRequest } from "./request.js";
+import { toAntigravityRequest, type AntigravityEffort } from "./request.js";
 import { interpretAntigravityResponse } from "./response.js";
 import { sharedRateLimitTracker } from "../rate-limit-tracker.js";
 
@@ -34,13 +34,17 @@ function failureCode(error: unknown, message: string) {
 export class AntigravityGateway implements Gateway {
   readonly capabilities: Gateway["capabilities"] = { toolCalling: true, streaming: false, structuredOutput: false, contentTypes: ["text", "json", "image", "audio"] };
   constructor(private readonly client: Pick<AntigravityClient, "generate">,
-    private readonly signatures: Pick<AntigravitySignatureStore, "load" | "save">) {}
+    private readonly signatures: Pick<AntigravitySignatureStore, "load" | "save">,
+    private readonly resolveEffort?: RunEffortLookup) {}
 
   async generate(request: Request, options: Options = {}): Promise<Result> {
     try {
       options.signal?.throwIfAborted();
       if (options.onEvent) throw new Error("Antigravity streaming is not supported");
-      const input = await toAntigravityRequest(request, this.signatures);
+      const effort: AntigravityEffort | undefined = this.resolveEffort && request.runId
+        ? await this.resolveEffort(request.runId).catch(() => undefined)
+        : undefined;
+      const input = await toAntigravityRequest(request, this.signatures, effort);
       const result = await this.client.generate(request.scope, request.model, input, request.modelCallId, options.signal);
       options.signal?.throwIfAborted();
       const interpreted = await interpretAntigravityResponse(result, request.scope, request.conversationId, this.signatures);

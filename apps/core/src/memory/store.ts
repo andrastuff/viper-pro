@@ -5,6 +5,12 @@ import { isSqlite, proTransaction, type ProPool } from "../runtime/database.js";
 import { projectId } from "../python/paths.js";
 import { MEMORY_KINDS } from "./schema.js";
 import { buildDocs, normalize, rankIndexed, type IndexedDoc, type MemoryCandidate } from "./search.js";
+import {
+  detectMemoryPoisoning,
+  extractProvenanceFromTags,
+  memoryProvenanceSchema,
+  mergeProvenanceTags,
+} from "./guard.js";
 
 export const MAX_MEMORIES_PER_WORKSPACE = 1000;
 const CANDIDATES = 1000;
@@ -19,6 +25,7 @@ export const memoryInput = z.object({
   title: z.string().trim().min(3).max(160),
   body: z.string().trim().min(1).max(2000),
   tags: z.array(z.string().trim().min(1).max(40)).max(8).default([]),
+  provenance: memoryProvenanceSchema.optional(),
   expiresAt: z.iso.datetime().nullable().optional(),
   expectedRevision: z.number().int().min(0).optional(),
 }).strict();
@@ -36,7 +43,10 @@ function toCandidate(row: Record<string, unknown>): MemoryCandidate {
     expiresAt: row.expires_at == null ? null : iso(row.expires_at), updatedBy: String(row.updated_by) };
 }
 function toRecord(row: Record<string, unknown>) {
-  return { ...toCandidate(row), createdBy: String(row.created_by), updatedBy: String(row.updated_by),
+  const candidate = toCandidate(row);
+  const { tags, provenance } = extractProvenanceFromTags(candidate.tags);
+  return { ...candidate, tags: [...tags], ...(provenance ? { provenance } : {}),
+    createdBy: String(row.created_by), updatedBy: String(row.updated_by),
     createdAt: iso(row.created_at), revision: Number(row.revision), expiresAt: row.expires_at == null ? null : iso(row.expires_at) };
 }
 function checkedExpiry(value: string | null | undefined, now: string) {
@@ -90,8 +100,11 @@ export class ProjectMemoryStore {
   /** Upsert by (project, normalized title): saving the same lesson twice refines it instead of duplicating it. */
   async save(scope: TrustedScope, input: MemoryInput) {
     const value = memoryInput.parse(input); projectId(value.project);
-    if (SECRET.test([value.title, value.body, ...value.tags].join("\n"))) throw new Error("Project memory must not contain secrets or credentials");
-    const tags = [...new Set(value.tags.map(tag => tag.toLowerCase()))], now = new Date().toISOString(), key = titleKey(value.title);
+    const combined = [value.title, value.body, ...value.tags].join("\n");
+    if (SECRET.test(combined)) throw new Error("Project memory must not contain secrets or credentials");
+    const poisoning = detectMemoryPoisoning(combined);
+    if (!poisoning.safe) throw new Error(`Project memory rejected by anti-poisoning guard: ${poisoning.reason}`);
+    const tags = mergeProvenanceTags(value.tags, value.provenance), now = new Date().toISOString(), key = titleKey(value.title);
     const expiry = checkedExpiry(value.expiresAt, now);
     const saved = await proTransaction(this.pool, async tx => {
       if (!isSqlite(this.pool)) await tx.query("SELECT id FROM viper_pro.workspaces WHERE id=$1 FOR UPDATE", [this.workspaceId]);

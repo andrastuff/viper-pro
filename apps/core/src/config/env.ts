@@ -67,7 +67,7 @@ export function parseAppConfig(env: Environment = process.env) {
     sandboxMode,
     container,
     evolution: parseEvolutionConfig(env),
-    listen: { host: env.VIPER_PRO_LISTEN_HOST?.trim() || "0.0.0.0", port: integer(env, "VIPER_PRO_PORT", 4400, 1, 65535) },
+    listen: { host: env.VIPER_PRO_LISTEN_HOST?.trim() || "127.0.0.1", port: integer(env, "VIPER_PRO_PORT", 4400, 1, 65535) },
     mcpPort: integer(env, "VIPER_PRO_MCP_PORT", 4401, 0, 65535),
     database: parseProDatabaseConfig(env), model: modelConfigOrMissingKey(env), cursorSecret: cursorSecret(env),
     safeMode: flag(env, "VIPER_SAFE_MODE", true), userMemory: flag(env, "VIPER_USER_MEMORY_ENABLED", true),

@@ -56,6 +56,7 @@ import { GitHubCredentials } from "../integrations/github/credentials.js";
 import { registerGitHubRoutes } from "../integrations/github/routes.js";
 import { registerEvalBenchmarkRoutes } from "../evolution/benchmark-route.js";
 import { osServerOptions } from "./os-server-options.js";
+import { exposureWarning } from "./exposure.js";
 import { registerPlanModeRoutes } from "./plan-mode-routes.js";
 import { startBackground } from "./start-background.js";
 import { telegramLiveStatus } from "./telegram-live-status.js";
@@ -245,6 +246,8 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
         github: { store: accounts, box: githubBox, credentials: githubCreds },
         mcpHub: { store: accounts, hub, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
         ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}), followups });
+    const exposed = exposureWarning(config.listen.host);
+    if (exposed) console.warn(exposed);
     host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes: app => { routes(app); dreaming?.register(app); }, antigravity, chatgpt,
       notifySchedule: createScheduleNotifier({ accounts, telegram: accountRuntime.telegram, email: accountRuntime.email }),
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),

@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { usePrefs } from "@/lib/prefs";
 import { useI18n } from "@/lib/i18n";
 import { useModelConfig } from "@/lib/chat/use-model-config";
+import { EvalDashboardSection } from "./EvalDashboardSection";
 import { readBrowserToken } from "@/lib/auth/session";
 
 interface SystemStatusDialogProps {
@@ -118,6 +119,8 @@ export function SystemStatusDialog({ open, onClose, onNewChat }: SystemStatusDia
             <StatusRow label="UI Dashboard" value="localhost:3100" badge="Ready" ok />
             <StatusRow label="Sandboxing" value="Native Workspace" badge="Local" ok />
           </SectionCard>
+
+          <EvalDashboardSection />
         </div>
 
         <StatusActions onClose={onClose} onNewChat={onNewChat} />

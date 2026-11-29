@@ -46,7 +46,9 @@ export function registerMemoryTools(server: McpServer, pool: WorkspaceResourcesP
       capabilities: async () => {
         const status = capabilityReport(resources.isolation, resources.operator);
         const python = resources.python.runtime.config;
-        const environments = python.enabled ? (await resources.python.environments.list(args.project)).items.slice(0, 8) : [];
+        const environments = python.enabled && args.project
+          ? (await resources.python.environments.list(args.project)).items.slice(0, 8)
+          : [];
         return { sandbox: status.sandbox.mode, availableOsTools: status.tools.enabled.length,
           skills: (await resources.skills.listSkills()).slice(0, 16).map(skill => skill.name),
           python: { enabled: python.enabled, installPolicy: python.installPolicy, environments: environments.map(item => item.project) },

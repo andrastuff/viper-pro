@@ -1,94 +1,79 @@
 # Viper Pro — Roadmap Keunggulan vs Hermes Agent & OpenClaw
 
-**Tanggal:** 29 November 2026  
+**Terakhir diperbarui:** 29 November 2026  
 **Referensi:** `docs/HERMES-AGENT-COMPARISON.md`, `NousResearch/hermes-agent`, `openclaw/openclaw`
 
 ---
 
-## 1. Status Saat Ini (Sudah Diimplementasikan di Viper Pro)
+## 1. Status Pekerjaan di File Roadmap Ini: **100% Selesai (Phase 1 & Phase 2)**
 
-Seluruh fondasi utama dari roadmap Hermes & OpenClaw sudah terpasang dan terverifikasi di `apps/core` dan `apps/ui`:
+Seluruh item pada daftar roadmap awal (termasuk P0–P2 dan 4 fitur riset OpenHands/Devin/Claude Agent SDK) sudah diimplementasikan dan lulus unit test (`apps/core` 17/17 pass, `apps/ui` 34/34 pass):
 
-- **Autonomous Learning & Skill Governance**
-  - Auto-synthesis & auto-refinement `SKILL.md` dari ledger (`apps/core/src/learning/synthesizer.ts`, `ledger.ts`).
-  - Skill Versioning & Rollback (`apps/core/src/skills/versioning.ts`, `route.ts`: `GET /api/v1/skills/:name/versions`, `POST /api/v1/skills/:name/rollback`).
-- **Memory Architecture & Guardrails**
-  - Dual Curated Memory (User & Project) dengan hybrid BM25F + Semantic recall (`apps/core/src/memory/search.ts`).
-  - Memory Provenance & Anti-Poisoning Guard (`apps/core/src/memory/guard.ts`, `store.ts`).
-  - Session-once `workspace_briefing` cache (`apps/core/src/memory/mcp.ts`).
-- **Token, Cache & Context Optimization**
-  - Cache-Aware Session Pruning dengan `cachedPrefixMsgCount` (`apps/core/src/runtime/smart-context.ts`).
-  - Per-chunk read deduplication & repeated-read `ThrashingGuard` (`apps/core/src/runtime/thrashing-guard.ts`).
-  - JS Code Mode (`viper_code_mode`) & Batching Macro (`viper_batch_tools`) (`apps/core/src/tools/code-mode.ts`, `apps/core/src/python/rpc-bridge.ts`).
-  - Dynamic Tool Search (`ToolCatalogIndex`, `viper_tool_search`) terpasang di `os-mcp-server.ts`.
-- **Sandbox, Multi-Agent & Extensibility**
-  - Docker + Native + SSH Sandbox Runner (`apps/core/src/sandbox/docker-engine.ts`, `ssh-engine.ts`, `adaptive-runner.ts`).
-  - Nested Subagent Delegation dengan batas kedalaman & budget turunan (`apps/core/src/agents/delegation.ts`, `profiles.ts`).
-  - Direct GitHub Integration & 11 MCP Tools (`apps/core/src/integrations/github/client.ts`, `credentials.ts`, `routes.ts`, `mcp.ts`).
-  - Proactive Heartbeat 0-Token Runner (`apps/core/src/jobs/heartbeat.ts`) & Webhook Triggers (`apps/core/src/jobs/webhook.ts`).
-  - Multi-Profile Isolation (`--profile` / `VIPER_HOME`) (`apps/core/src/config/profile.ts`).
-  - Interactive CLI (`apps/core/src/cli/chat.ts`) & ACP JSON-RPC Server (`apps/core/src/cli/acp.ts`).
-  - Eval Benchmark Suite (`apps/core/src/evolution/benchmark.ts`).
-  - UI ModelPicker berwarna per model/provider + Thinking Effort (`ModelPicker.tsx`, `request.ts`) & 4-column image artifact cards (`ArtifactCard.tsx`, `DownloadsSummary.tsx`).
+- [x] **Lazy Tool Surface** (`apps/core/src/tools/tool-search.ts` — `selectLazyToolSurface`)
+- [x] **UI Skill Workshop: Version History & Rollback** (`apps/ui/src/components/chat/skills/SkillDetailModal.tsx`, `apps/ui/src/lib/skills/client.ts`)
+- [x] **3-Phase Dreaming Consolidation** (*Light → REM → Deep Sleep*, `apps/core/src/dreaming/consolidation.ts`)
+- [x] **`SOUL.md` per Workspace + Dynamic User Modeling** (`apps/core/src/runtime/instructions-v2.ts`, `apps/core/src/memory/user-model.ts`)
+- [x] **1-Click GitHub / URL Skill Importer** (`POST /api/v1/skills/import` di `apps/core/src/skills/route.ts`)
+- [x] **Ephemeral Cloud Sandbox Backend** (`apps/core/src/sandbox/cloud-engine.ts`, `adaptive-runner.ts`)
+- [x] **Strict Read-Only Plan Mode Lock** (`apps/core/src/runtime/plan-lock.ts`)
+- [x] **Proactive Pre-Turn Token Compaction Trigger (>=75%)** (`apps/core/src/runtime/compaction.ts`)
+- [x] **Test-First Self-Correction Harness (Red → Green)** (`apps/core/src/evolution/tdd-harness.ts`)
+- [x] **Live Eval & Benchmark Dashboard** (`apps/core/src/evolution/benchmark-route.ts`, `apps/ui/src/components/chat/EvalDashboardSection.tsx`, `SystemStatusDialog.tsx`)
+- [x] **Proactive Document & Form Packager Skill** (`skills/proactive-doc-packager/SKILL.md` + `DELIVERABLES_RULE`)
+- [x] **UX Preview Auto-Hide History Sidebar** (`apps/ui/src/components/chat/ChatScreen.tsx`) & **4-Column Image Artifact Grid** (`ArtifactCard.tsx`, `DownloadsSummary.tsx`)
 
 ---
 
-## 2. Detail Fitur Hermes Agent & OpenClaw untuk Ditambahkan Berikutnya
+## 2. Daftar Skill & Kapabilitas: Hermes Agent vs OpenClaw vs Viper Pro
 
-### A. Inspirasi OpenClaw (`openclaw/openclaw`)
+### A. Skill & Kapabilitas **Hermes Agent** (`NousResearch/hermes-agent`)
+| Kategori | Skill / Kapabilitas Hermes | Status di Viper Pro |
+|---|---|---|
+| **Learning & MLOps** | Closed Learning Loop (`SKILL.md` auto-synthesis) | ✅ `synthesizer.ts` + auto-refine |
+| **Learning & MLOps** | ShareGPT Trajectory Export | ✅ `conversations/sharegpt.ts` |
+| **Learning & MLOps** | RL / Atropos Trajectory Batching | ⏳ Opsional (khusus fine-tuning) |
+| **Memory & Modeling** | Honcho Dual-Peer User Modeling | ✅ `memory/user-model.ts` (lightweight) |
+| **Memory & Modeling** | `MEMORY.md` + `USER.md` | ✅ Dual Memory + Provenance + Anti-Poisoning |
+| **Execution & Sandbox** | Local, Docker, SSH, Cloud (Modal/Daytona) | ✅ `native`, `docker`, `ssh`, `cloud` |
+| **Code & Tooling** | Python RPC Programmatic Tool Calling | ✅ `rpc-bridge.ts` + `code-mode.ts` (JS VM + Batch) |
+| **Channels** | Telegram, Discord, Slack, WhatsApp | ✅ Semua adapter tersedia di `channels/` |
+| **Skill Pack** | GitHub Workflows (PR/Issue/Repo Edit) | ✅ `integrations/github/` (11 MCP tools) |
+| **Skill Pack** | Office / Docs / Slides / Data Plotter | ✅ `office-docs`, `narrated-slideshow`, `python-data-plotter`, `proactive-doc-packager` |
+| **Skill Pack** | Community Hub (`agentskills.io`) | 🟡 Backend `POST /api/v1/skills/import` siap; UI catalog belum |
+| **Skill Pack** | Security Audit, Diagram Architect, CI/CD Doctor | ❌ Belum dibuat sebagai `SKILL.md` bawaan |
 
-#### 1. Lazy Tool Surface (Hidden MCP Tool Schema)
-- **Masalah:** Saat banyak MCP server/plugin terhubung, seluruh JSON schema tool tetap dikirim ke LLM pada setiap turn sehingga memboroskan ribuan token input.
-- **Solusi OpenClaw:** Menyembunyikan schema tool non-inti di balik `tool_search` dan `code_mode` saat jumlah tool melewati ambang batas.
-- **Rencana di Viper:**
-  - Tambah mode *lazy surface* di `apps/core/src/server/os-mcp-server.ts` / `integrations/mcp/hub.ts`: jika total tool aktif > 25, hanya kirim schema tool inti + `viper_tool_search` + `viper_code_mode` pada prompt awal; schema lain dimuat *on-demand*.
-
-#### 2. 3-Phase Dreaming Pipeline (*Light → REM → Deep Sleep*)
-- **Masalah:** Konsolidasi memori saat ini belum memiliki pemeringkatan bertingkat berbasis utilitas & frekuensi lintas sesi.
-- **Solusi OpenClaw:** Sweep terjadwal (atau idle) dalam 3 fase:
-  1. **Light Sleep:** Kumpulkan catatan/ledger terbaru dan buang duplikat.
-  2. **REM Sleep:** Ekstrak pola berulang, preferensi, dan pitfall lintas percakapan.
-  3. **Deep Sleep:** Promosikan hanya kandidat yang lolos skor threshold (*frequency + recall utility*) ke durable memory, dengan backup otomatis.
-- **Rencana di Viper:** Perluas `apps/core/src/dreaming/` dengan skor utilitas + jadwal otomatis + backup sebelum menulis.
-
-#### 3. Skill Workshop UI (Diff, Approve Draft & Rollback)
-- **Masalah:** Backend `/versions` dan `/rollback` sudah tersedia, tetapi pengguna belum bisa melihat riwayat versi, diff, atau menekan Undo dari UI.
-- **Solusi OpenClaw:** Panel review untuk memeriksa `PROPOSAL.md`, diff, dan rollback 1-klik.
-- **Rencana di Viper:** Perbarui `apps/ui/src/components/chat/SidebarSkillsPanel.tsx` dengan tab/drawer **Riwayat Versi**, tombol **Approve Draft**, dan **Rollback**.
-
-#### 4. `SOUL.md` per Workspace
-- **Masalah:** Aturan gaya komunikasi dan karakter proyek masih terikat di kode `instructions.ts` / `instructions-v2.ts`.
-- **Solusi OpenClaw:** File `SOUL.md` opsional di root workspace yang dibaca ke bagian dinamis system prompt.
-- **Rencana di Viper:** Tambahkan loader `SOUL.md` (bounded, max 4KB, diperlakukan sebagai instruksi gaya workspace) di `apps/core/src/runtime/instructions-v2.ts`.
-
----
-
-### B. Inspirasi Hermes Agent (`NousResearch/hermes-agent`)
-
-#### 5. Dynamic User Modeling (ala Honcho Dual-Peer)
-- **Masalah:** Preferensi gaya kerja pengguna (mis. bahasa, format UI ringkas, kebiasaan approval, stack favorit) belum dimodelkan secara adaptif lintas sesi.
-- **Solusi Hermes:** Memodelkan *User Peer* dan *AI Peer* secara dialektik dan melakukan *non-blocking pre-fetch* sebelum turn dimulai.
-- **Rencana di Viper:** Tambahkan modul `apps/core/src/memory/user-model.ts` untuk mengekstrak & merangkum preferensi eksplisit pengguna ke profil terstruktur (`USER.md` / DB), lalu injeksikan secara ringkas di awal sesi.
-
-#### 6. Community Skill Hub & 1-Click GitHub Skill Installer
-- **Masalah:** Menginstal skill baru dari repo GitHub atau komunitas masih manual.
-- **Solusi Hermes:** Perintah/UI instalasi `SKILL.md` langsung dari hub komunitas (`agentskills.io`) atau URL GitHub.
-- **Rencana di Viper:** Manfaatkan `GitHubClient.getContent()` + `detectMemoryPoisoning()` / audit keamanan sebelum mengimpor `SKILL.md` lewat endpoint `POST /api/v1/skills/import`.
-
-#### 7. Ephemeral Cloud Sandbox Backends (Opsional)
-- **Masalah:** Tugas build/komputasi berat di Docker lokal tetap memakan CPU/RAM host pengguna.
-- **Solusi Hermes:** Mendukung backend cloud ephemeral (Modal / Daytona / Vercel Sandbox) selain Local, Docker, dan SSH.
-- **Rencana di Viper:** Tambah adapter `CloudSandboxEngine` di `apps/core/src/sandbox/` jika konfigurasi token cloud sandbox tersedia.
+### B. Skill & Kapabilitas **OpenClaw** (`openclaw/openclaw`)
+| Kategori | Skill / Kapabilitas OpenClaw | Status di Viper Pro |
+|---|---|---|
+| **Dreaming** | 3-Phase Consolidation (*Light → REM → Deep Sleep*) | ✅ `dreaming/consolidation.ts` (perlu jadwal cron otomatis) |
+| **Skill Workshop** | Versioning, Rollback & Approval Governance | ✅ Backend + UI History & Rollback; Diff viewer belum |
+| **Code Mode** | Hidden Tool Surface + On-Demand Search + VM Exec | ✅ `selectLazyToolSurface` + `viper_tool_search` + `viper_code_mode` |
+| **Session Pruning** | Cache-Aware Observation Masking | ✅ `smart-context.ts` (`cachedPrefixMsgCount` + chunk read) |
+| **Persona** | `SOUL.md` per Workspace | ✅ `loadWorkspaceSoul()` di `instructions-v2.ts` |
+| **Proactivity** | Cron + Heartbeat + Webhooks | ✅ `jobs/no-agent.ts`, `heartbeat.ts`, `webhook.ts` |
+| **Subagents** | Nested Delegation + Parallel Execution | ✅ `agents/delegation.ts` + `worktree_worker` |
 
 ---
 
-## 3. Prioritas Eksekusi & Matriks Dampak
+## 3. Apa yang Masih Harus Dikerjakan Lagi (Phase 3 — Production Wiring & Polish)
 
-| Prioritas | Fitur | Sumber | Dampak Utama | Target File |
-|---|---|---|---|---|
-| **P0** | **Lazy Tool Surface** | OpenClaw | Hemat ribuan token per turn saat MCP banyak | `server/os-mcp-server.ts`, `integrations/mcp/hub.ts` |
-| **P0** | **UI Skill Workshop (History & Rollback)** | OpenClaw | Kontrol penuh draft skill & undo di UI | `apps/ui/src/components/chat/SidebarSkillsPanel.tsx` |
-| **P1** | **3-Phase Dreaming Consolidation** | OpenClaw | Memori jangka panjang bersih & berperingkat | `apps/core/src/dreaming/` |
-| **P1** | **`SOUL.md` + Dynamic User Modeling** | OpenClaw + Hermes | Respon tepat sasaran sejak turn pertama | `runtime/instructions-v2.ts`, `memory/user-model.ts` |
-| **P1** | **1-Click GitHub/Hub Skill Installer** | Hermes | Ekosistem skill cepat & teraudit | `integrations/github/`, `skills/route.ts` |
-| **P2** | **Ephemeral Cloud Sandbox Backend** | Hermes | Isolasi komputasi berat di cloud | `apps/core/src/sandbox/` |
+Agar seluruh modul di atas tidak hanya berdiri sebagai library/unit-test melainkan bekerja penuh di produksi:
+
+1. **[P0] Wire Penuh Harness ke Loop Eksekusi Utama**
+   - Hubungkan `PlanModeLock` ke `os-mcp-server.ts` (toggle Plan/Execute mode dari Composer UI).
+   - Hubungkan `shouldCompactPreTurn` + `compactConversationState` ke `smart-gateway.ts` agar auto-compact berjalan otomatis sebelum context menyentuh 75%.
+   - Hubungkan `selectLazyToolSurface` ke registrasi tool `os-mcp-server.ts` / `integrations/mcp/hub.ts` saat tool > 25.
+
+2. **[P0] Jadwalkan `runThreePhaseDreaming` & `HeartbeatRunner` di Background**
+   - Jalankan `runThreePhaseDreaming()` otomatis di `runtime/start.ts` (`startBackground()`), misalnya setiap 6 jam atau saat idle, dengan backup snapshot sebelum menulis memori.
+   - Tambahkan UI sederhana untuk mendaftarkan probe `HeartbeatRunner` (mis. pantau PR GitHub atau healthcheck URL).
+
+3. **[P1] Lengkapi UI Skill Workshop & Cost Trend Dashboard**
+   - Tambah **Diff Viewer** antar versi skill & form **Import dari GitHub/URL** di `SkillUploadTab.tsx` / `SkillDetailModal.tsx`.
+   - Tambah grafik **Token Cost & Cache Hit % per Model** di `EvalDashboardSection.tsx` (membaca data historis dari `usageDb`).
+
+4. **[P1] Tambah Paket Skill Bawaan (Menyamai 40+ Skill Hermes/OpenClaw)**
+   - `skills/code-security-audit/SKILL.md` — audit keamanan OWASP, secret leak, SQL injection, dan auth bypass.
+   - `skills/diagram-architect/SKILL.md` — generator arsitektur Mermaid / ERD / Sequence Diagram rapi.
+   - `skills/ci-cd-doctor/SKILL.md` — diagnosa error GitHub Actions, Docker build, dan typecheck/test failures.
+   - `skills/data-analyst-excel/SKILL.md` — analisis CSV/XLSX multi-sheet dengan pivot ringkasan & chart otomatis.

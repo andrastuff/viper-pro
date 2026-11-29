@@ -45,3 +45,5 @@ export class PlanModeLock {
     };
   }
 }
+
+export const sharedPlanLock = new PlanModeLock();

@@ -17,7 +17,7 @@ Gunakan saat pengguna meminta analisis gaji, kenaikan gaji, absensi, cuti, atau 
 3. **Hitung dengan kode, bukan tebakan.** Total, rata-rata, median, persentil, dan persentase kenaikan dihitung di Python. Tampilkan rumus untuk metrik turunan (mis. kenaikan % = (baru - lama) / lama).
 4. **Tandai anomali.** Gaji nol atau negatif, kenaikan di luar 3 simpangan baku, karyawan ganda, tanggal masuk setelah tanggal analisis, cuti melebihi jatah. Daftar anomali dilaporkan terpisah, tidak dibuang diam-diam.
 5. **Verifikasi.** Cek silang total per departemen dengan total keseluruhan. Bila selisih, jelaskan sebabnya sebelum melaporkan.
-6. **Sajikan.** Ringkasan 3-5 temuan utama dahulu, lalu tabel pendukung. Grafik lewat skill `python-data-plotter`. Dokumen resmi lewat skill `office-docs` (tema duluin).
+6. **Sajikan.** Ringkasan 3-5 temuan utama dahulu, lalu tabel pendukung. Grafik lewat skill `python-data-plotter`. Dokumen resmi lewat skill `office-docs` (tema default atau tema proyek yang sesuai).
 
 ## Aturan
 - **Privasi:** jangan mencetak gaji per orang bernama di chat kecuali diminta eksplisit. Default: agregat per departemen/level. Jangan menyalin NIK, rekening, atau alamat ke output.

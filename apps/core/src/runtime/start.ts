@@ -34,6 +34,7 @@ import { registerArtifactRoute } from "../artifacts/route.js";
 import { SkillLoader } from "../skills/loader.js";
 import { registerSkillsRoutes } from "../skills/route.js";
 import { synthesizeSkillsFromDb } from "../learning/synthesizer.js";
+import { readRecentLedger } from "../learning/ledger.js";
 import { status as fetchTelegramStatus } from "../channels/telegram/routes.js";
 import { claudeAuthSource, initClaudeIntegration } from "../integrations/claude/routes.js";
 import { userModelSelection } from "../models/user-selection.js";
@@ -60,6 +61,10 @@ import { SecretBox } from "../auth/crypto.js";
 import { GitHubCredentials } from "../integrations/github/credentials.js";
 import { registerGitHubRoutes } from "../integrations/github/routes.js";
 import { registerEvalBenchmarkRoutes } from "../evolution/benchmark-route.js";
+import { sharedPlanLock } from "./plan-lock.js";
+import { bearer, fail } from "../auth/http.js";
+import { HeartbeatRunner } from "../jobs/heartbeat.js";
+import { runThreePhaseDreaming } from "../dreaming/consolidation.js";
 
 function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
   let closing: Promise<void> | undefined;
@@ -105,7 +110,26 @@ function registerProRoutes(deps: RouteDeps) {
   if (deps.accountRuntime.google) registerGoogleSummaryRoute(deps.app, { auth: deps.antigravity.accounts, googleDeps: { accounts: deps.antigravity.accounts, google: deps.accountRuntime.google } });
   registerOptimizationRoutes(deps.app, { authenticate: deps.authenticate, store: deps.antigravity.accounts });
   registerEvalBenchmarkRoutes(deps.app, deps.authenticate);
+  registerPlanModeRoutes(deps.app, deps.authenticate);
   if (deps.github) registerGitHubRoutes(deps.app, { store: deps.github.store, box: deps.github.box, github: deps.github.credentials });
+}
+
+function registerPlanModeRoutes(app: Parameters<typeof registerArtifactRoute>[0], authenticate: RouteDeps["authenticate"]) {
+  app.get("/api/pro/plan-mode", async (request, reply) => {
+    const token = bearer(request) ?? "";
+    const identity = token ? await authenticate(token) : undefined;
+    if (!identity) return fail(reply, 401, "AUTHENTICATION_REQUIRED", "Sign in again.");
+    return { ok: true, locked: sharedPlanLock.isLocked(identity.actorId) };
+  });
+  app.post("/api/pro/plan-mode", async (request, reply) => {
+    const token = bearer(request) ?? "";
+    const identity = token ? await authenticate(token) : undefined;
+    if (!identity) return fail(reply, 401, "AUTHENTICATION_REQUIRED", "Sign in again.");
+    const body = (request.body ?? {}) as { locked?: boolean };
+    if (body.locked) sharedPlanLock.lock(identity.actorId);
+    else sharedPlanLock.approve(identity.actorId);
+    return { ok: true, locked: sharedPlanLock.isLocked(identity.actorId) };
+  });
 }
 
 export interface ProDependencies {
@@ -222,6 +246,33 @@ function startBackground(
 ) {
   followups.start();
   dreaming.start();
+  const heartbeat = new HeartbeatRunner((probe, res) => {
+    console.log(JSON.stringify({ event: "heartbeat_anomaly", id: probe.id, exitCode: res.exitCode, stdout: res.stdout.slice(0, 200) }));
+  });
+  const hbTimer = setInterval(() => {
+    void heartbeat.runProbe({ id: "core-health", binary: process.execPath, args: ["-e", "process.exit(0)"], triggerWhen: "non_zero_exit" }).catch(() => undefined);
+  }, 5 * 60_000);
+  hbTimer.unref();
+
+  if (synthesizer) {
+    const dreamTimer = setInterval(() => {
+      void (async () => {
+        const rows = await readRecentLedger(synthesizer.pool, 7).catch(() => []);
+        if (rows.length > 0) {
+          const candidates = rows.slice(0, 50).map((r, i) => ({
+            id: `dream-${i}`,
+            title: `${r.tool} ${r.status}`,
+            body: `Tool ${r.tool} executed with status ${r.status}`,
+            frequency: 1,
+            recallCount: r.status === "succeeded" ? 1 : 0,
+            multiContextCount: 1,
+          }));
+          runThreePhaseDreaming(candidates);
+        }
+      })();
+    }, 6 * 60 * 60_000);
+    dreamTimer.unref();
+  }
   void channels.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));
   if (synthesizer) {
     const db = { query: (sql: string, values?: readonly unknown[]) => synthesizer.pool.query(sql, values ? [...values] : undefined),

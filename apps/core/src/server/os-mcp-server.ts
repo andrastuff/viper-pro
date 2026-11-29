@@ -46,6 +46,7 @@ import type { AwarenessOptions } from "../memory/mcp.js";
 import { ToolCatalogIndex, registerToolSearchTool } from "../tools/tool-search.js";
 import { registerCodeModeTools } from "../tools/code-mode.js";
 import type { RpcToolHandler } from "../python/rpc-bridge.js";
+import { sharedPlanLock } from "../runtime/plan-lock.js";
 
 export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly history?: ConversationHistoryReader;
@@ -189,9 +190,14 @@ function registerToolSearchAndCodeMode(server: McpServer, options: OsSuiteOption
     ...(options.workspaceContext?.operator ? { operator: options.workspaceContext.operator } : {}),
   };
   const handlers: Record<string, RpcToolHandler> = {};
+  const sessionKey = String(scope?.actorId ?? "default");
   for (const entry of OS_REGISTRY) {
     if (!options.workspaceContext || permittedOsTool(entry.name, options.workspaceContext.operator)) {
-      handlers[entry.name] = (args) => dispatchOsTool(entry.name, args, dispatchOpts);
+      handlers[entry.name] = async (args) => {
+        const check = sharedPlanLock.checkTool(sessionKey, entry.name);
+        if (!check.allowed) throw new Error(check.message ?? "Plan Mode is locked");
+        return dispatchOsTool(entry.name, args, dispatchOpts);
+      };
     }
   }
   registerCodeModeTools(server, handlers);

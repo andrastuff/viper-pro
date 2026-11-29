@@ -325,3 +325,82 @@ test("ACP JSON-RPC handler supports initialize, session/new, session/prompt, and
   assert.equal(cancel.result.cancelled, true);
   assert.equal(cancelled, "sess-1");
 });
+
+test("SmartContext keeps distinct file line chunks and ThrashingGuard warns on 3+ reads without edit", async () => {
+  const { analyzeMessageHistory } = await import("../src/runtime/smart-context.ts");
+  const messages = [
+    { role: "assistant", content: [], toolCalls: [{ id: "r1", name: "os_file_read", arguments: { path: "ArtifactCard.tsx", startLine: 1, endLine: 80 } }] },
+    { role: "tool", toolCallId: "r1", outcome: "success", content: [{ type: "text", text: "lines 1..80 content".repeat(20) }] },
+    { role: "assistant", content: [], toolCalls: [{ id: "r2", name: "os_file_read", arguments: { path: "ArtifactCard.tsx", startLine: 81, endLine: 160 } }] },
+    { role: "tool", toolCallId: "r2", outcome: "success", content: [{ type: "text", text: "lines 81..160 content".repeat(20) }] },
+    { role: "assistant", content: [], toolCalls: [{ id: "r3", name: "os_file_read", arguments: { path: "ArtifactCard.tsx", startLine: 161, endLine: 220 } }] },
+    { role: "tool", toolCallId: "r3", outcome: "success", content: [{ type: "text", text: "lines 161..220 content".repeat(20) }] },
+  ];
+  const analysis = analyzeMessageHistory(messages);
+  assert.equal(analysis.supersededByMsgIndex.get(1), undefined);
+  assert.match(analysis.thrashingAlert ?? "", /ArtifactCard\.tsx.*3x/);
+});
+
+test("PlanModeLock blocks mutating tools until approved", async () => {
+  const { PlanModeLock } = await import("../src/runtime/plan-lock.ts");
+  const lock = new PlanModeLock();
+  lock.lock("s1");
+  assert.equal(lock.checkTool("s1", "os_file_read").allowed, true);
+  const blocked = lock.checkTool("s1", "os_file_write");
+  assert.equal(blocked.allowed, false);
+  assert.equal(blocked.code, "PLAN_MODE_LOCKED");
+  lock.approve("s1");
+  assert.equal(lock.checkTool("s1", "os_file_write").allowed, true);
+});
+
+test("Pre-Turn Compaction triggers at >=75% context and preserves intent & modified files", async () => {
+  const { shouldCompactPreTurn, compactConversationState } = await import("../src/runtime/compaction.ts");
+  assert.equal(shouldCompactPreTurn({ estimatedTokens: 74_000, contextWindow: 100_000 }), false);
+  assert.equal(shouldCompactPreTurn({ estimatedTokens: 76_000, contextWindow: 100_000 }), true);
+
+  const msgs = [
+    { role: "user", content: [{ type: "text", text: "Fix auth token refresh bug" }] },
+    { role: "assistant", content: [], toolCalls: [{ id: "1", name: "os_file_edit", arguments: { path: "src/auth.ts" } }] },
+    { role: "tool", toolCallId: "1", outcome: "error", content: [{ type: "text", text: "failed" }] },
+    { role: "user", content: [{ type: "text", text: "continue" }] },
+    { role: "assistant", content: [{ type: "text", text: "checking" }] },
+    { role: "user", content: [{ type: "text", text: "done?" }] },
+  ];
+  const compacted = compactConversationState(msgs, { keepRecent: 2 });
+  assert.equal(compacted.compacted, true);
+  assert.deepEqual(compacted.modifiedFiles, ["src/auth.ts"]);
+  assert.match(compacted.summaryNote ?? "", /Fix auth token refresh bug/);
+  assert.equal(compacted.messages.length, 3);
+});
+
+test("Test-First Self-Correction Harness enforces Red->Green loop", async () => {
+  const { runTddSelfCorrection } = await import("../src/evolution/tdd-harness.ts");
+  let fixed = false;
+  const res = await runTddSelfCorrection({
+    maxAttempts: 3,
+    requireInitialFail: true,
+    runTests: async () => (fixed ? { passed: true, output: "1/1 pass" } : { passed: false, output: "AssertionError: expected 2" }),
+    applyPatch: async (attempt) => { if (attempt === 2) fixed = true; },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.reproducedFailure, true);
+  assert.equal(res.passedOnAttempt, 2);
+});
+
+test("Exploration Drift Guard detects global find / runaway exploration loops", async () => {
+  const { detectThrashing } = await import("../src/runtime/thrashing-guard.ts");
+  const steps = Array.from({ length: 10 }, (_, i) => ({
+    callIndex: i + 1,
+    msgIndex: i * 2 + 1,
+    call: {
+      id: `d${i}`,
+      name: i === 2 ? "os_shell_exec" : "os_directory_list",
+      arguments: i === 2 ? { command: "find /Users/pranamahendra/Github -name '*wa*'" } : { path: `dir_${i}` },
+    },
+    result: { role: "tool", toolCallId: `d${i}`, outcome: "success", content: [] },
+    text: "ok",
+    logicalOk: true,
+  }));
+  const alert = detectThrashing(steps);
+  assert.match(alert ?? "", /drift eksplorasi/i);
+});

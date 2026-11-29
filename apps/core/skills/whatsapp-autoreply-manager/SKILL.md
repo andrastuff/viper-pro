@@ -1,22 +1,19 @@
 ---
 name: whatsapp-autoreply-manager
-description: "Kelola listener auto-balas WhatsApp grup Duluin BD SaaS Daily Report: ubah aturan/gaya balasan, cek log balasan, serta nyalakan atau hentikan job listener dengan aman."
-version: 1.0.0
+description: "Kelola listener atau bridge auto-balas WhatsApp secara generik: ubah aturan/gaya balasan, cek log aktivitas, serta nyalakan atau hentikan job listener dengan aman."
+version: 1.1.0
 tags: ["whatsapp", "autoreply", "automation"]
 ---
 
 # whatsapp-autoreply-manager SOP
 
-# Kelola Listener Auto-Balas WhatsApp
-
-Tujuan: mengelola `projects/viper-whatsapp/app/bd_saas_autoreply.js` dan `bd_saas_autoreply.config.json`.
+Tujuan: mengelola listener/bridge auto-balas WhatsApp yang aktif di workspace dengan aman tanpa konflik sesi.
 
 ## Aturan wajib
-1. Hanya satu proses Chrome `LocalAuth` (`$HOME/Library/Application Support/viper-whatsapp/session`) yang boleh berjalan pada satu waktu.
-2. Sebelum menjalankan ulang listener atau menjalankan skrip kirim/baca lain:
+1. Pastikan hanya satu proses Chrome/sesi `LocalAuth` WhatsApp yang berjalan pada satu waktu agar sesi tidak bentrok.
+2. Sebelum menjalankan ulang listener atau skrip kirim/baca lain:
    - Cek job aktif lewat `job_list`.
-   - Batalkan job listener yang sedang berjalan lewat `job_cancel`.
-   - Pastikan proses Chrome `viper-whatsapp/session` sudah berhenti (`pkill -f "viper-whatsapp/session" || true`).
-3. Perubahan aturan balasan, `replyAll`, `maxRepliesPerHour`, atau `senderCooldownMinutes` dilakukan di `projects/viper-whatsapp/app/bd_saas_autoreply.config.json`, lalu restart listener.
-4. Untuk melihat aktivitas balasan, baca tail log `$HOME/Library/Application Support/viper-whatsapp/bd-saas-autoreply.log` atau `job_status`.
-5. Jangan mengaktifkan `dryRun: false` untuk grup/kontak baru di luar whitelist tanpa persetujuan pengguna.
+   - Hentikan job listener lama lewat `job_cancel` jika memakai direktori sesi yang sama.
+3. Perubahan aturan balasan (`replyAll`, `maxRepliesPerHour`, `senderCooldownMinutes`, whitelist) dilakukan di file konfigurasi listener yang aktif di proyek, lalu restart listener.
+4. Untuk melihat aktivitas balasan, periksa tail log listener atau `job_status`.
+5. Jangan mengaktifkan auto-reply live (`dryRun: false`) untuk grup atau kontak baru di luar whitelist tanpa persetujuan pengguna.

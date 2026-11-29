@@ -88,4 +88,23 @@ describe("DownloadsSummary", () => {
     expect(screen.getByText("laporan-keuangan.xlsx")).toBeDefined();
     expect(screen.getByText("chart-analisis.png")).toBeDefined();
   });
+
+  it("renders a live mini table preview for spreadsheet artifacts and opens preview on click", async () => {
+    const csvBlob = new Blob(["Nama,NIK,Status\nRachmad,180202,Lengkap\nArdi,180203,Proses"], { type: "text/csv" });
+    if (typeof csvBlob.arrayBuffer !== "function") {
+      Object.defineProperty(csvBlob, "arrayBuffer", { value: async () => new TextEncoder().encode("Nama,NIK,Status\nRachmad,180202,Lengkap").buffer });
+    }
+    download.fetchArtifact.mockResolvedValueOnce(csvBlob);
+    const opened = vi.fn();
+    window.addEventListener("viper:open-preview", opened);
+    const withCsv = message({
+      downloads: [{ name: "rekap-pendirian.csv", path: "output/rekap-pendirian.csv", mime: "text/csv", bytes: 120, downloadUrl: "/files/ws-1/EEEEEEEEEEEEEEEEEEEEEEEEEEE/rekap.csv" }],
+    });
+    render(<I18nProvider><DownloadsSummary message={withCsv} /></I18nProvider>);
+    expect(await screen.findByText("Rachmad")).toBeDefined();
+    const previewBtn = screen.getByTitle("Lihat rekap-pendirian.csv");
+    fireEvent.click(previewBtn);
+    expect(opened).toHaveBeenCalledTimes(1);
+    window.removeEventListener("viper:open-preview", opened);
+  });
 });

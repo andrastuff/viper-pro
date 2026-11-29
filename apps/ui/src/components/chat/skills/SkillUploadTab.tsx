@@ -1,12 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, CheckCircle2, Code2, FileText, FileUp, Loader2, Sparkles, Upload } from "lucide-react";
+import { AlertCircle, CheckCircle2, Code2, FileText, FileUp, Link2, Loader2, Sparkles, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { browserSkills } from "@/lib/skills/service";
 import { buildSkillMarkdown, previewSkillMarkdown } from "@/lib/skills/frontmatter-preview";
 
 interface SkillUploadTabProps {
   readonly onUpload: (content: string, name?: string) => Promise<void>;
+  readonly onImported?: () => void;
   readonly uploading: boolean;
   readonly error: string | null;
   readonly success: string | null;
@@ -206,13 +208,35 @@ function RawMarkdownForm({ onSubmit, uploading }: {
   );
 }
 
-export function SkillUploadTab({ onUpload, uploading, error, success }: SkillUploadTabProps) {
-  const [mode, setMode] = React.useState<"form" | "raw">("form");
+export function SkillUploadTab({ onUpload, onImported, uploading, error, success }: SkillUploadTabProps) {
+  const [mode, setMode] = React.useState<"form" | "raw" | "url">("form");
+  const [importUrl, setImportUrl] = React.useState("");
+  const [importing, setImporting] = React.useState(false);
+  const [importError, setImportError] = React.useState<string | null>(null);
+  const [importSuccess, setImportSuccess] = React.useState<string | null>(null);
+
+  const handleImportUrl = async () => {
+    const trimmed = importUrl.trim();
+    if (!trimmed) return;
+    setImporting(true);
+    setImportError(null);
+    setImportSuccess(null);
+    try {
+      const res = await browserSkills().importUrl({ url: trimmed });
+      setImportSuccess(`Skill '${res.skill.name}' berhasil diimpor!`);
+      setImportUrl("");
+      onImported?.();
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : "Gagal mengimpor skill");
+    } finally {
+      setImporting(false);
+    }
+  };
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between border-b border-border/50 pb-2">
-        <div className="flex items-center gap-1 rounded-lg bg-muted/60 p-0.5">
+        <div className="flex flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-0.5">
           <button
             type="button"
             onClick={() => setMode("form")}
@@ -231,16 +255,38 @@ export function SkillUploadTab({ onUpload, uploading, error, success }: SkillUpl
           >
             <Code2 className="size-3" /> Upload / Raw Markdown
           </button>
+          <button
+            type="button"
+            onClick={() => setMode("url")}
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+              mode === "url" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Link2 className="size-3" /> GitHub / URL
+          </button>
         </div>
-        <span className="text-[11px] text-muted-foreground hidden sm:inline">
-          {mode === "form" ? "Input mudah tanpa YAML" : "Format SKILL.md standar"}
-        </span>
       </div>
 
       {mode === "form" ? (
         <VisualSkillForm onSubmit={(c, n) => void onUpload(c, n)} uploading={uploading} />
-      ) : (
+      ) : mode === "raw" ? (
         <RawMarkdownForm onSubmit={(c, n) => void onUpload(c, n)} uploading={uploading} />
+      ) : (
+        <div className="space-y-2.5 rounded-xl border border-border/70 bg-muted/20 p-3">
+          <p className="text-xs font-medium text-foreground">Import SKILL.md dari GitHub / agentskills.io</p>
+          <input
+            type="url"
+            value={importUrl}
+            onChange={(e) => setImportUrl(e.target.value)}
+            placeholder="https://github.com/org/repo/blob/main/skills/foo/SKILL.md"
+            className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:ring-2 focus:ring-[var(--brand-viper)]/30"
+          />
+          <Button type="button" size="sm" disabled={importing || !importUrl.trim()} onClick={() => void handleImportUrl()} className="gap-1.5 text-xs">
+            {importing ? <Loader2 className="size-3.5 animate-spin" /> : <Link2 className="size-3.5" />}
+            Import Skill
+          </Button>
+          <UploadNotices error={importError} success={importSuccess} />
+        </div>
       )}
 
       <UploadNotices error={error} success={success} />

@@ -3,6 +3,15 @@ import { applySmartContext, type RecoveredPitfall } from "./smart-context.js";
 import { sharedPrefixProbe } from "./prefix-probe.js";
 import { placeRunContextAtRunStart, runContextPlacementEnabled } from "./run-context-placement.js";
 import { compactionStabilizerEnabled, sharedCompactionStabilizer } from "./compaction-stabilizer.js";
+import { compactConversationState, shouldCompactPreTurn } from "./compaction.js";
+import { selectLazyToolSurface } from "../tools/tool-search.js";
+
+const CORE_DIRECT_TOOLS = new Set([
+  "os_file_read", "os_file_write", "os_file_edit", "os_grep", "os_code_outline",
+  "os_directory_list", "os_project_check", "os_shell_exec", "sandbox_exec",
+  "python_execute", "workspace_briefing", "project_memory_search", "artifact_publish",
+  "progress_update", "viper_status", "skill_list", "skill_read", "skill_execute",
+]);
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -12,6 +21,7 @@ export interface SmartGatewayHooks {
   /** No longer injected into the prompt: a list that changes between steps breaks prompt caching (file tools report dirtyFilesRemaining themselves). */
   readonly listDirtyFiles?: () => readonly string[];
   readonly onPitfallRecovered?: (scope: TrustedScope, pitfall: RecoveredPitfall) => Promise<void> | void;
+  readonly contextWindow?: number;
 }
 
 /**
@@ -30,11 +40,19 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
     get capabilities() { return inner.capabilities; },
     generate: (request: ModelRequest, options?: ModelCallOptions) => {
       // First freeze the engine's compaction cut (it moves almost every step), then prune and place the run context on that stable list.
-      const stable = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), request.messages) : request.messages;
+      const stabilized = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), request.messages) : request.messages;
+      const estimatedTokens = Math.ceil(JSON.stringify(stabilized).length / 4);
+      const stable = shouldCompactPreTurn({ estimatedTokens, contextWindow: hooks.contextWindow ?? 200_000 })
+        ? compactConversationState(stabilized).messages
+        : stabilized;
       const smart = applySmartContext(stable);
       const analysis = smart.analysis;
       const messages = runContextPlacementEnabled() ? placeRunContextAtRunStart(smart.messages) : smart.messages;
-      try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools); } catch { /* diagnostics must never break a model call */ }
+      const surface = selectLazyToolSurface(request.tools.map((t) => t.name), CORE_DIRECT_TOOLS, 25);
+      const tools = surface.lazyActive
+        ? request.tools.filter((t) => surface.direct.includes(t.name))
+        : request.tools;
+      try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, tools); } catch { /* diagnostics must never break a model call */ }
       if (hooks.onPitfallRecovered && analysis.recoveredPitfalls.length > 0) {
         for (const item of analysis.recoveredPitfalls) {
           const dedupeKey = `${request.runId}:${item.tool}`;
@@ -44,7 +62,7 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
           void Promise.resolve(hooks.onPitfallRecovered(request.scope, item)).catch(() => undefined);
         }
       }
-      return inner.generate({ ...request, messages }, options);
+      return inner.generate({ ...request, messages, tools }, options);
     },
   };
 

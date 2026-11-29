@@ -15,7 +15,7 @@ Tujuan: menyusun laporan eksekutif mingguan dalam format PDF atau PPTX di `outpu
 1. Kumpulkan data terverifikasi dari:
    - Rekap BD SaaS & pipeline (`bd-pipeline-tracker` / `all-chats-*.json`)
    - Isu eskalasi & operasional (`whatsapp-escalation-radar`)
-   - Progres legal, finance, dan investasi (`Duluin - Legal, Accounting & Tax`, `Duluin DG - Finance`, `Duluin - Investment`)
+   - Progres legal, finance, dan investasi (dari grup/saluran terkait yang disebut pengguna atau tersedia di workspace)
 2. Susun struktur laporan:
    - **Executive Summary** (3–5 poin utama)
    - **Kinerja BD SaaS** (Target vs ACT vs ACH, nilai Existing & Hot Prospect)

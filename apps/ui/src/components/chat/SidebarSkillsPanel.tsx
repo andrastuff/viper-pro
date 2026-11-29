@@ -282,6 +282,7 @@ export function SidebarSkillsPanel({
             error={uploadError}
             success={uploadSuccess}
             onUpload={handleUpload}
+            onImported={reload}
           />
         </div>
       )}

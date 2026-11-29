@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import * as XLSX from "xlsx";
 import { Download, Loader2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { canPreview, fileTypeLabel, formatBytes, isExpired, type DownloadItem } from "@/lib/chat/downloads";
@@ -45,6 +46,73 @@ function useImageThumbnail(url: string, isImage: boolean, expired: boolean): { r
   }, [url, isImage, expired]);
 
   return thumb;
+}
+
+interface SheetMiniPreview {
+  readonly blob: Blob;
+  readonly sheetName: string;
+  readonly sheetCount: number;
+  readonly rows: readonly (readonly string[])[];
+}
+
+function useSpreadsheetPreview(url: string, isSpreadsheet: boolean, expired: boolean): SheetMiniPreview | null {
+  const [preview, setPreview] = React.useState<SheetMiniPreview | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    if (!isSpreadsheet || expired) {
+      setPreview(null);
+      return;
+    }
+    fetchArtifact(url)
+      .then(async (blob) => {
+        if (!active) return;
+        const buf = await blob.arrayBuffer();
+        const wb = XLSX.read(buf, { type: "array" });
+        const firstName = wb.SheetNames[0];
+        if (!firstName) return;
+        const raw = XLSX.utils.sheet_to_json(wb.Sheets[firstName]!, { header: 1, defval: "", blankrows: false }) as unknown[][];
+        const rows = raw.slice(0, 5).map((r) => (r ?? []).slice(0, 4).map((c) => String(c ?? "").slice(0, 28)));
+        if (active) setPreview({ blob, sheetName: firstName, sheetCount: wb.SheetNames.length, rows });
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [url, isSpreadsheet, expired]);
+
+  return preview;
+}
+
+function CardSpreadsheetThumbnail({ preview, name, onClick }: {
+  readonly preview: SheetMiniPreview; readonly name: string; readonly onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={`Lihat ${name}`}
+      className="relative flex h-28 w-full flex-col overflow-hidden rounded-lg border border-emerald-500/20 bg-emerald-500/[0.03] p-1.5 text-left cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <div className="mb-1 flex items-center justify-between gap-1 text-[9px] font-semibold text-emerald-700 dark:text-emerald-400">
+        <span className="truncate">{preview.sheetName}</span>
+        {preview.sheetCount > 1 ? <span className="shrink-0 opacity-75">+{preview.sheetCount - 1} sheet</span> : null}
+      </div>
+      <div className="min-h-0 flex-1 overflow-hidden rounded border border-border/50 bg-background/80">
+        <table className="w-full border-collapse text-[9px] leading-tight">
+          <tbody>
+            {preview.rows.map((row, ri) => (
+              <tr key={ri} className={ri === 0 ? "bg-muted/60 font-semibold text-foreground" : "border-t border-border/40 text-muted-foreground"}>
+                {row.map((cell, ci) => (
+                  <td key={ci} className="max-w-[70px] truncate border-r border-border/30 px-1 py-0.5 last:border-r-0">
+                    {cell || "\u00A0"}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </button>
+  );
 }
 
 function CardThumbnail({ url, name, onClick }: { readonly url: string; readonly name: string; readonly onClick: () => void }) {
@@ -141,8 +209,11 @@ export function ArtifactCard({ item }: { readonly item: DownloadItem }) {
   const expired = isExpired(item);
   const meta = getArtifactCategory(item.mime, item.name);
   const isImage = item.mime.startsWith("image/") || /\.(png|jpe?g|webp|svg|gif)$/i.test(item.name);
-  // Thumbnails load on their own when the answer opens: only for images of a reasonable size.
+  const isSpreadsheet = /\.(xlsx?|csv|tsv)$/i.test(item.name) || item.mime.includes("spreadsheet") || item.mime.includes("excel") || item.mime === "text/csv";
+  // Thumbnails load on their own when the answer opens: only for images/spreadsheets of a reasonable size.
   const thumb = useImageThumbnail(item.downloadUrl, isImage && item.bytes <= MAX_THUMBNAIL_BYTES, expired);
+  const sheetPreview = useSpreadsheetPreview(item.downloadUrl, isSpreadsheet && item.bytes <= MAX_THUMBNAIL_BYTES, expired);
+  const hasVisualPreview = Boolean(thumb || sheetPreview);
 
   const previewable = canPreview(item) && !expired;
   const openPreview = () => openRightPreview({ name: item.name, url: item.downloadUrl, mime: item.mime, bytes: item.bytes });
@@ -151,7 +222,7 @@ export function ArtifactCard({ item }: { readonly item: DownloadItem }) {
     setBusy(true);
     setError(null);
     try {
-      const blob = thumb?.blob ?? (await fetchArtifact(item.downloadUrl));
+      const blob = thumb?.blob ?? sheetPreview?.blob ?? (await fetchArtifact(item.downloadUrl));
       saveBlob(blob, item.name);
     } catch (failure) {
       setError(errorText(t.downloads, failure instanceof DownloadError ? failure.reason : "network"));
@@ -162,16 +233,21 @@ export function ArtifactCard({ item }: { readonly item: DownloadItem }) {
 
   return (
     <>
-      <div className={cn("group relative flex flex-col justify-between overflow-hidden rounded-xl border bg-card p-2.5 shadow-xs transition-all hover:shadow-md", thumb ? "border-border/70" : meta.border)}>
+      <div className={cn("group relative flex flex-col justify-between overflow-hidden rounded-xl border bg-card p-2.5 shadow-xs transition-all hover:shadow-md", hasVisualPreview ? "border-border/70" : meta.border)}>
         {thumb ? (
           <>
             <CardThumbnail url={thumb.url} name={item.name} onClick={openPreview} />
             <ImageFooter item={item} busy={busy} expired={expired} expiredText={t.downloads.expired} onDownload={() => void handleDownload()} />
           </>
+        ) : sheetPreview ? (
+          <>
+            <CardSpreadsheetThumbnail preview={sheetPreview} name={item.name} onClick={openPreview} />
+            <ImageFooter item={item} busy={busy} expired={expired} expiredText={t.downloads.expired} onDownload={() => void handleDownload()} />
+          </>
         ) : (
           <>
             {previewable ? (
-              <button type="button" onClick={openPreview} title={isImage ? undefined : t.downloads.preview(item.name)} aria-label={t.downloads.preview(item.name)} className="w-full cursor-pointer rounded-lg text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" onClick={openPreview} title={isImage || isSpreadsheet ? undefined : t.downloads.preview(item.name)} aria-label={t.downloads.preview(item.name)} className="w-full cursor-pointer rounded-lg text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
                 <CardHeader item={item} meta={meta} expired={expired} expiredText={t.downloads.expired} />
               </button>
             ) : (

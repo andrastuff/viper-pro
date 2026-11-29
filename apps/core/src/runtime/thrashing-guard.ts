@@ -114,11 +114,32 @@ function detectRepeatedFileReads(recent: readonly ToolStepRecord[]): string | un
   return undefined;
 }
 
+const EXPLORATION_TOOLS = new Set(["os_file_read", "os_directory_list", "os_grep", "os_shell_exec", "sandbox_exec"]);
+
+function detectExplorationDrift(steps: readonly ToolStepRecord[]): string | undefined {
+  const window = steps.slice(-12);
+  if (window.length < 10) return undefined;
+  const exploratory = window.filter((s) => EXPLORATION_TOOLS.has(s.call.name)).length;
+  const hasGlobalFind = window.some((s) => {
+    const cmd = String((s.call.arguments as Record<string, unknown>)?.command ?? "");
+    return /\bfind\s+\/(?:Users|home|var|etc)\b|\bps\s+aux\b/.test(cmd);
+  });
+  if (exploratory >= 10 || (exploratory >= 8 && hasGlobalFind)) {
+    return `Terdeteksi drift eksplorasi (${exploratory} langkah baca/shell tanpa hasil akhir). Hentikan pencarian melebar (jangan find global atau membongkar script internal); rangkum fakta yang ada atau laporkan kendala langsung ke pengguna.`;
+  }
+  return undefined;
+}
+
 /** Detects doom-loops and repeated tool/edit failures in recent run steps. */
 export function detectThrashing(steps: readonly ToolStepRecord[]): string | undefined {
   const recent = steps.slice(-10);
   if (recent.length < 2) return undefined;
-  return detectRepeatedCall(recent) ?? detectRepeatedFileReads(recent) ?? detectEditThrashing(recent) ?? detectConsecutiveErrors(recent) ?? detectShellFailureStreak(recent);
+  return detectRepeatedCall(recent)
+    ?? detectRepeatedFileReads(recent)
+    ?? detectEditThrashing(recent)
+    ?? detectConsecutiveErrors(recent)
+    ?? detectShellFailureStreak(recent)
+    ?? detectExplorationDrift(steps);
 }
 
 /** Collects direct tool failures that recovered without intervening code edits (avoiding TDD false positives). */

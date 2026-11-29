@@ -93,7 +93,9 @@ try:
 except ValueError as e:
     print("refused", e)`);
     assert.match(r.stdout, /refused Plan path escapes/, r.stderr);
-    const repo = py(`from remote import render_repo
+    const repo = py(`import os
+os.environ.pop("VIPER_VIDEO_RENDER_REPO", None)  # the suite may load .env; only the parameter is under test
+from remote import render_repo
 for value in ["", "not a repo", "a/b; rm -rf /"]:
     try:
         render_repo({"githubRepo": value}); print("accepted", value)
@@ -102,4 +104,20 @@ for value in ["", "not a repo", "a/b; rm -rf /"]:
 print("ok")`);
     assert.equal(repo.stdout.trim(), "ok", repo.stdout + repo.stderr);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("a video needs an explicit ratio: aspect words map to formats and a missing ratio asks the user", () => {
+  const r = py(`from common import resolve_format
+assert resolve_format("9:16") == "vertical-1080p"
+assert resolve_format("Reels") == "vertical-1080p"
+assert resolve_format("4:5") == "portrait-1080p"
+assert resolve_format("16:9") == "landscape-1080p"
+assert resolve_format("landscape-4k") == "landscape-4k"
+for bad in ["", None]:
+    try:
+        resolve_format(bad); print("accepted")
+    except ValueError as e:
+        assert "tanyakan" in str(e)
+print("ok")`);
+  assert.equal(r.stdout.trim(), "ok", r.stdout + r.stderr);
 });

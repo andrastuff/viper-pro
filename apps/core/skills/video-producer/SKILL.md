@@ -1,7 +1,7 @@
 ---
 name: video-producer
-description: Membuat video penjelasan/presentasi beresolusi tinggi (1080p, 1440p, 4K; landscape, vertikal Reels/TikTok, square) dengan narasi suara Gemini TTS, kartu judul/angka/poin/kutipan bermerek, gambar dan grafik dengan gerakan kamera halus, transisi, subtitle yang dibakar + file SRT, musik latar yang otomatis mengecil saat narasi, dan loudness standar platform. Cocok untuk executive summary, laporan bulanan, pitch, edukasi produk, dan konten sosial.
-version: 1.0.0
+description: WAJIB untuk setiap permintaan video (jangan merakit ffmpeg sendiri). Membuat video penjelasan/presentasi/promosi beresolusi tinggi (1080p, 1440p, 4K; landscape, vertikal Reels/TikTok, square, 4:5) dengan narasi suara Gemini TTS, kartu judul/angka/poin/kutipan bermerek, gambar dan grafik dengan gerakan kamera halus, transisi, subtitle yang dibakar + file SRT, musik latar yang otomatis mengecil saat narasi, dan loudness standar platform. Cocok untuk executive summary, laporan bulanan, pitch, edukasi produk, dan konten sosial.
+version: 1.1.0
 tags: [video, tts, narration, presentation, executive-summary, social, reels, gemini]
 ---
 
@@ -17,7 +17,14 @@ Pengguna minta "buat video", "video ringkasan", "video presentasi", "konten Reel
 - Kembalian JSON: `video`, `durationSeconds`, `resolution`, `fps`, `sizeMB`, `tts` (mesin suara yang dipakai), `warnings`.
 
 ## Alur kerja (wajib berurutan)
-1. **Brief singkat.** Pastikan: tujuan dan penonton, durasi target, format (landscape untuk presentasi/YouTube; `vertical-1080p` untuk Reels/TikTok/Status WA; `square-1080p` untuk feed), bahasa, dan sumber angka. Jangan mengarang angka: setiap angka di layar dan narasi harus berasal dari data pengguna atau dokumen yang sudah dibaca.
+1. **Tanyakan rasio dulu (wajib).** Bila pengguna belum menyebut rasio atau platform, berhenti dan tanyakan sebelum menulis naskah; skill menolak render tanpa `format`. Tawarkan pilihan ini:
+   | Rasio | `format` | Untuk |
+   |---|---|---|
+   | 9:16 | `9:16` (1080×1920) atau `vertical-4k` | Reels, TikTok, YouTube Shorts, Status WA, Story |
+   | 16:9 | `16:9` (1920×1080), `landscape-1440p`, `landscape-4k` | YouTube, presentasi, website, LinkedIn |
+   | 1:1 | `1:1` (1080×1080) | feed persegi, iklan katalog |
+   | 4:5 | `4:5` (1080×1350) | feed Instagram/Facebook (paling banyak ruang di layar HP) |
+   "Reels/TikTok/Shorts/Story" berarti 9:16 tanpa perlu bertanya lagi. Dalam pertanyaan yang sama, pastikan juga: tujuan dan penonton, durasi target, bahasa, dan sumber angka. Jangan mengarang angka: setiap angka di layar dan narasi harus berasal dari data pengguna atau dokumen yang sudah dibaca.
 2. **Tulis naskah dulu, tampilkan ke pengguna.** Satu scene = satu gagasan. Patokan tempo narasi Indonesia ≈ 2,3 kata/detik:
    | Durasi target | Total kata narasi | Jumlah scene |
    |---|---|---|
@@ -30,6 +37,8 @@ Pengguna minta "buat video", "video ringkasan", "video presentasi", "konten Reel
 4. **Jalankan** `skill_execute` dengan `{"storyboard": "input/<slug>-storyboard.json"}` dan `timeoutMs` 1800000 (render 4K atau >20 scene bisa beberapa menit; 1080p 6 scene ≈ 1–2 menit).
 5. **QC sebelum menyerahkan** (wajib):
    - `warnings` kosong? Bila berisi fallback TTS, beri tahu pengguna: suara yang terdengar adalah suara offline macOS, bukan Gemini.
+   - Narasi ada: `tts` tidak kosong dan video punya audio (`ffprobe -show_streams`); video tanpa suara bukan hasil akhir.
+   - Rasio sesuai permintaan (`resolution` di kembalian).
    - Durasi sesuai target (±15%). Bila jauh lebih panjang, pangkas narasi; jangan mempercepat suara.
    - Ambil 2–3 frame (`ffmpeg -ss <detik> -i video -frames:v 1 frame.jpg`) dan periksa: teks tidak terpotong, angka benar, subtitle tidak menutupi konten penting.
 6. Serahkan path `video`, `srt`, dan `thumbnail`; publikasikan dengan `artifact_publish` bila diminta.
@@ -38,7 +47,7 @@ Pengguna minta "buat video", "video ringkasan", "video presentasi", "konten Reel
 ```json
 {
   "title": "Executive Summary PT Contoh 10M2026",
-  "format": "landscape-1080p",
+  "format": "9:16",
   "fps": 30,
   "voice": "Kore",
   "voiceStyle": "profesional, hangat, jelas, tempo sedang, seperti presenter berita bisnis; bahasa Indonesia",

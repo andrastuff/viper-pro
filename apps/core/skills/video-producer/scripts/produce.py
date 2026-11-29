@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import FORMATS, brand_colors, media_duration, slugify, workspace_path  # noqa: E402
+from common import FORMATS, brand_colors, media_duration, resolve_format, slugify, workspace_path  # noqa: E402
 
 LEAD, TAIL = 0.45, 0.55
 MAX_SCENES, MAX_NARRATION = 40, 1500
@@ -28,8 +28,7 @@ def load_config(params, root):
     for i, scene in enumerate(scenes):
         if len(str(scene.get("narration", ""))) > MAX_NARRATION:
             raise ValueError("Scene %d narration is over %d characters; split it" % (i + 1, MAX_NARRATION))
-    if config.get("format", "landscape-1080p") not in FORMATS:
-        raise ValueError("Unknown format; use one of: %s" % ", ".join(FORMATS))
+    config["format"] = resolve_format(config.get("format"))
     return config
 
 
@@ -39,25 +38,37 @@ def tts_settings(config):
             "fallback": config.get("ttsFallback", True)}
 
 
+TTS_FALLBACK_MODELS = ("gemini-3.8-flash-lite-tts",)  # separate quota from the flash model; same voices
+
+
 def narrate_all(scenes, cfg, cache_dir):
-    """Gemini for every scene; if any scene fails (quota, network) and fallback is allowed, ALL scenes use the offline
-    voice, because one video with two different narrators sounds broken."""
+    """Every scene from ONE engine/model (one video, one narrator): the chosen Gemini model, then the next Gemini TTS
+    model when it is out of quota, then (if allowed) the offline macOS voice."""
     from tts import narrate, short_error
     jobs = {i: s["narration"].strip() for i, s in enumerate(scenes) if str(s.get("narration", "")).strip()}
 
-    def run_all(engine):
+    def run_all(engine, model):
+        settings = dict(cfg, model=model)
         with ThreadPoolExecutor(max_workers=4 if engine == "gemini" else 2) as pool:
-            futures = {i: pool.submit(narrate, text, cfg, cache_dir, engine) for i, text in jobs.items()}
+            futures = {i: pool.submit(narrate, text, settings, cache_dir, engine) for i, text in jobs.items()}
         return {i: f.result() for i, f in futures.items()}
 
-    try:
-        return run_all("gemini")
-    except Exception as error:
-        if not cfg.get("fallback", True):
-            raise RuntimeError("Gemini TTS failed: %s" % short_error(error)) from None
-        cfg["warnings"] = ["Gemini TTS gagal (%s); seluruh narasi memakai suara offline macOS. "
-                           "Render ulang setelah kuota pulih untuk suara Gemini." % short_error(error)]
-        return run_all("say")
+    errors = []
+    for model in dict.fromkeys((cfg["model"], *TTS_FALLBACK_MODELS)):
+        try:
+            result = run_all("gemini", model)
+            if model != cfg["model"]:
+                cfg["warnings"] = ["%s gagal (%s); narasi memakai %s." % (cfg["model"], errors[0], model)]
+            cfg["usedModel"] = model
+            return result
+        except Exception as error:  # noqa: BLE001 - quota/network: try the next model
+            errors.append(short_error(error))
+    if not cfg.get("fallback", True):
+        raise RuntimeError("Gemini TTS failed: %s" % "; ".join(errors))
+    cfg["warnings"] = ["Gemini TTS gagal (%s); seluruh narasi memakai suara offline macOS. "
+                       "Render ulang setelah kuota pulih untuk suara Gemini." % errors[-1]]
+    cfg["usedModel"] = "macos-say"
+    return run_all("say", cfg["model"])
 
 
 def scene_durations(scenes, audio, xfade):
@@ -153,7 +164,7 @@ def main():
     config = load_config(params, root)
     from render import offsets
     from subtitles import to_srt
-    size = FORMATS[config.get("format", "landscape-1080p")]
+    size = FORMATS[config["format"]]
     config["fps"] = int(config.get("fps") or 30)
     if config["fps"] not in (24, 25, 30, 60):
         raise ValueError("fps must be 24, 25, 30 or 60")
@@ -188,7 +199,7 @@ def main():
     return {"status": "success", "video": rel(out), "thumbnail": rel(thumb),
             "subtitles": rel(srt) if srt.exists() else None, "durationSeconds": round(total, 1),
             "resolution": "%dx%d" % size, "fps": config["fps"], "codec": config.get("codec", "h264"), "scenes": len(entries),
-            "sizeMB": round(out.stat().st_size / 1e6, 1), "voice": cfg["voice"],
+            "sizeMB": round(out.stat().st_size / 1e6, 1), "voice": cfg["voice"], "ttsModel": cfg.get("usedModel"),
             "tts": sorted({engine for _, engine in audio.values()}), "warnings": cfg.get("warnings", [])[:5], **where}
 
 

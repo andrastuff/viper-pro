@@ -26,6 +26,9 @@ export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   "work_claims", "os_git_checkpoint", // 2.3% each
   // New: continuing after a restart or a long job is only possible if the agent sees this tool without searching for it first.
   "schedule_followup", "schedule_list", // measured: the first schedule_list call changed the tool list and dropped the cache
+  // Measured 2026-11-29: unpinned, the model called these by their bare name, got "Unknown tool", and rebuilt a skill by hand
+  // (a video without narration) or could not publish the file.
+  "skill_read", "skill_execute", "artifact_publish",
 ]);
 
 /** Pro default when the env does not choose its own pinned list. */

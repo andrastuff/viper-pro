@@ -12,7 +12,26 @@ FORMATS = {
     "vertical-1080p": (1080, 1920),
     "vertical-4k": (2160, 3840),
     "square-1080p": (1080, 1080),
+    "portrait-1080p": (1080, 1350),
 }
+
+# Aspect ratios people say, mapped to the 1080p format of that shape (4K: ask for it by name).
+ASPECTS = {"9:16": "vertical-1080p", "16:9": "landscape-1080p", "1:1": "square-1080p", "4:5": "portrait-1080p",
+           "reels": "vertical-1080p", "tiktok": "vertical-1080p", "shorts": "vertical-1080p", "story": "vertical-1080p",
+           "youtube": "landscape-1080p", "feed": "portrait-1080p"}
+
+
+def resolve_format(value):
+    """Format name or aspect ratio -> format name. A missing ratio is an error: the agent must ask the user first."""
+    key = str(value or "").strip().lower()
+    if not key:
+        raise ValueError("format (rasio) belum dipilih: tanyakan ke pengguna 9:16 (Reels/TikTok/Shorts), 16:9 (YouTube/presentasi), "
+                         "1:1 (feed persegi) atau 4:5 (feed Instagram), lalu kirim sebagai parameter format")
+    if key in FORMATS:
+        return key
+    if key in ASPECTS:
+        return ASPECTS[key]
+    raise ValueError("Unknown format; use one of: %s, or a ratio 9:16, 16:9, 1:1, 4:5" % ", ".join(FORMATS))
 
 DEFAULT_BRAND = {
     "background": "#0B1324",

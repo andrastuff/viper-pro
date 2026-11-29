@@ -19,6 +19,8 @@ import { toAntigravityRequest } from "../src/models/antigravity/request.js";
 import { sanitizeSchema } from "../src/models/antigravity/schema.js";
 import { grepFiles } from "../src/tools/os/files/grep.js";
 import { ProjectMemoryStore } from "../src/memory/store.js";
+// These tests exercise observation masking: request it explicitly instead of relying on the default (off since 2026-11-30).
+const MASKING = { observationMasking: true };
 
 const scope = { actorId: "a1", appId: "viper-pro" };
 
@@ -122,7 +124,7 @@ test("smart working memory supersedes edited/re-read files, prunes old noisy out
   const lastPrunedGrep = boundary - 3; // steps 1..2 are read + edit, so grep i is step 3 + i
   assert.ok(lastPrunedGrep >= 0);
 
-  const { messages, analysis } = applySmartContext(msgs);
+  const { messages, analysis } = applySmartContext(msgs, MASKING);
   assert.equal(messages[0], staticSys); // system #0 stays untouched (cacheable)
   assert.equal(messages[1], dynamicSys, "the run-context system message is never rewritten (it sits before the whole history)");
   const toolT1 = messages.find(m => m.id === "t1");
@@ -147,7 +149,7 @@ test("prompt-cache stability: between batch boundaries every earlier message sta
     toolMsg("t0", "c0", "a".repeat(900)),
   ];
   const steps = 3 * PRUNE_BATCH;
-  let previous = applySmartContext(msgs).messages;
+  let previous = applySmartContext(msgs, MASKING).messages;
   let prefixChanges = 0;
   for (let i = 1; i <= steps; i++) {
     // every 5th step edits a code file (changes the dirty set), the rest are noisy reads/greps
@@ -155,7 +157,7 @@ test("prompt-cache stability: between batch boundaries every earlier message sta
       ? { id: `c${i}`, name: "os_file_edit", arguments: { path: `src/f${i}.ts`, target: "1", replacement: "2" } }
       : { id: `c${i}`, name: i % 2 ? "os_grep" : "os_file_read", arguments: i % 2 ? { pattern: `p${i}` } : { path: `src/r${i}.ts` } };
     msgs.push(callMsg(`a${i}`, [call]), toolMsg(`t${i}`, `c${i}`, i % 5 === 0 ? '{"ok":true}' : `out ${i}\n` + "z".repeat(700)));
-    const next = applySmartContext(msgs).messages;
+    const next = applySmartContext(msgs, MASKING).messages;
     if (JSON.stringify(next.slice(0, previous.length)) !== JSON.stringify(previous)) prefixChanges++;
     previous = next;
   }
@@ -181,7 +183,7 @@ test("observation masking preserves file read sha256/lines, masks large unlisted
     msgs.push(callMsg(`ap${i}`, [{ id: `cp${i}`, name: "os_grep", arguments: { pattern: `k${i}` } }]));
     msgs.push(toolMsg(`tp${i}`, `cp${i}`, "ok"));
   }
-  const { messages } = applySmartContext(msgs);
+  const { messages } = applySmartContext(msgs, MASKING);
   const t1 = messages.find(m => m.id === "t1").content[0].text;
   assert.match(t1, /lines=1\.\.50\/120/);
   assert.match(t1, /sha256=abcdef123456/);
@@ -209,7 +211,7 @@ test("dirty-file guard reminds once after 3 unverified steps and clears on npm t
     callMsg("a4", [{ id: "c4", name: "os_grep", arguments: { pattern: "z" } }]),
     toolMsg("t4", "c4", "ok"),
   ];
-  const beforeCheck = applySmartContext(msgs);
+  const beforeCheck = applySmartContext(msgs, MASKING);
   assert.deepEqual(beforeCheck.analysis.dirtyFiles, ["src/app.ts"]);
   const guardNotes = beforeCheck.messages.filter(m => m.role === "tool" && m.content.some(b => /DIRTY-FILE GUARD/.test(b.text ?? "")));
   assert.equal(guardNotes.length, 1);
@@ -342,7 +344,7 @@ test("audit regressions: MCP json blocks prune properly, text exitCode snippets 
   for (let i = 0; i < KEEP_RECENT_TOOL_MESSAGES + PRUNE_BATCH; i++) {
     msgs.push(callMsg(`af${i}`, [{ id: `cf${i}`, name: "os_directory_list", arguments: { path: `d${i}` } }]), toolMsg(`tf${i}`, `cf${i}`, "ok"));
   }
-  const { messages, analysis } = applySmartContext(msgs);
+  const { messages, analysis } = applySmartContext(msgs, MASKING);
   assert.equal(analysis.steps[0].logicalOk, true);
   assert.equal(analysis.recoveredPitfalls.length, 0);
   const prunedT0 = messages.find(m => m.id === "t0");
@@ -439,7 +441,7 @@ test("audit-2: failed old shell errors stay intact past age-decay while successf
     msgs.push(callMsg(`ag${i}`, [{ id: `cg${i}`, name: "os_grep", arguments: { pattern: `p${i}` } }]));
     msgs.push(toolMsg(`tg${i}`, `cg${i}`, `hit ${i} ` + "k".repeat(600)));
   }
-  const { messages } = applySmartContext(msgs);
+  const { messages } = applySmartContext(msgs, MASKING);
   const failedOld = messages.find(m => m.id === "t0");
   assert.match(failedOld.content[0].text, /CRITICAL_TS_ERROR_/);
   const okOldGrep = messages.find(m => m.id === "tg1");

@@ -13,7 +13,7 @@ export interface OptimizationSettings {
 const SETTINGS_KEY = "runtime:optimization";
 const DEFAULT_SETTINGS: OptimizationSettings = {
   compactShellOutput: true,
-  observationMasking: true,
+  observationMasking: false,
   autoPitfallMemory: true,
 };
 

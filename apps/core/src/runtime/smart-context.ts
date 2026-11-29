@@ -7,6 +7,7 @@ import {
   type ToolStepRecord,
 } from "./thrashing-guard.js";
 import { isObservationMaskingEnabled } from "./optimization-settings.js";
+import { dedupeRepeatedObservations, observationDedupeEnabled } from "./observation-dedupe.js";
 
 export type { RecoveredPitfall, ToolStepRecord };
 
@@ -287,7 +288,9 @@ export function applySmartContext(
 ): { readonly messages: readonly Message[]; readonly analysis: ContextAnalysis } {
   const analysis = analyzeMessageHistory(messages);
   const maskEnabled = options?.observationMasking ?? isObservationMaskingEnabled();
-  const pruned = maskEnabled ? pruneToolMessages(messages, analysis) : [...messages];
+  // Masking and de-duplication are alternatives: see observation-dedupe.ts for why they are not combined.
+  const pruned = maskEnabled ? pruneToolMessages(messages, analysis)
+    : observationDedupeEnabled() ? dedupeRepeatedObservations(messages, analysis.steps) : [...messages];
   const notes = steeringNotes(analysis.steps);
   const annotated = notes.size === 0 ? pruned : pruned.map((msg, idx) => (notes.has(idx) ? withNote(msg, notes.get(idx)!) : msg));
   return { messages: annotated, analysis };

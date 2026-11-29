@@ -47,7 +47,8 @@ test("smart-context prunes newly added noisy tools after KEEP_RECENT + PRUNE_BAT
     messages.push(...toolPair(i, tool, { path: `src/file-${i}.ts` }, bigOutput));
   }
 
-  const { messages: pruned } = applySmartContext(messages);
+  // The test is about masking: ask for it explicitly instead of relying on the default (off since 2026-11-30).
+  const { messages: pruned } = applySmartContext(messages, { observationMasking: true });
   const toolResults = pruned.filter((m) => m.role === "tool");
   assert.equal(toolResults.length, total);
 

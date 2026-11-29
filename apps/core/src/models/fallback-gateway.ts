@@ -14,7 +14,7 @@ export interface FallbackTarget {
 }
 
 /**
- * Parses comma-separated fallback model IDs from VIPER_MODEL_FALLBACKS (or defaults for known rate-limited models).
+ * Parses comma-separated fallback model IDs from VIPER_MODEL_FALLBACK_TARGETS (VIPER_MODEL_FALLBACKS is the engine's true/false switch) (or defaults for known rate-limited models).
  * Format: "modelA,modelB" or "provider:modelA,provider:modelB".
  */
 export function parseFallbackSpecs(

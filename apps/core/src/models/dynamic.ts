@@ -107,7 +107,7 @@ export class DynamicModelManager {
 
   private instantiateBinding(provider: SupportedProvider, model: string): ModelBinding {
     const primary = this.instantiateBaseBinding(provider, model);
-    const specs = parseFallbackSpecs(provider, model, process.env.VIPER_MODEL_FALLBACKS);
+    const specs = parseFallbackSpecs(provider, model, process.env.VIPER_MODEL_FALLBACK_TARGETS);
     const targets: FallbackTarget[] = [];
     for (const spec of specs) {
       if (!(spec.provider in PROVIDERS)) continue;

@@ -1,6 +1,21 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import type { AutonomyLevel } from "../config/env.js";
 import { MODEL_IDENTITY, type ActiveModelIdentity } from "./instructions.js";
 import { PROMPT_TOPICS, SUB_AGENT_GUIDANCE, type PromptTopic } from "./instruction-topics.js";
+
+const MAX_SOUL_CHARS = 4096;
+
+/** Reads optional workspace `SOUL.md` (bounded to 4KB) for project-specific persona & rules. */
+export async function loadWorkspaceSoul(workspaceRoot: string): Promise<string | undefined> {
+  try {
+    const raw = await fs.readFile(path.join(workspaceRoot, "SOUL.md"), "utf8");
+    const trimmed = raw.trim();
+    return trimmed ? trimmed.slice(0, MAX_SOUL_CHARS) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * System prompt v2: a thin core that every run needs (identity, safety, evidence, context economy) plus topic modules
@@ -13,7 +28,7 @@ import { PROMPT_TOPICS, SUB_AGENT_GUIDANCE, type PromptTopic } from "./instructi
  * only in a topic then disappears exactly when a long-running job finishes and the file must be handed over.
  * Declared before CORE_PROMPT, which interpolates it at module load.
  */
-export const DELIVERABLES_RULE = "File hasil untuk pengguna: simpan di output/, lalu panggil artifact_publish sebelum jawaban akhir (output/ bukan lampiran otomatis). Sebut lampiran hanya setelah downloads[] terlihat.";
+export const DELIVERABLES_RULE = "File hasil untuk pengguna: simpan di output/, lalu panggil artifact_publish sebelum jawaban akhir (output/ bukan lampiran otomatis). Sebut lampiran hanya setelah downloads[] terlihat. Untuk permintaan kelengkapan dokumen/formulir: otomatis cari & lampirkan file pendukung yang ada di workspace via artifact_publish, serta inisiatif buatkan file siap pakai (Excel .xlsx atau Docs .docx/.pdf terisi data yang sudah diketahui) di output/.";
 
 /**
  * Per-run nudge, injected only when the run used tools that typically write files and has not published anything.
@@ -56,6 +71,9 @@ export interface PromptContext {
   readonly today?: string;
   /** Sub-agent settings of this host; the sub-agent topic is offered only when they are on. */
   readonly subAgents?: { readonly enabled: boolean; readonly followParentModel: boolean };
+  /** Optional workspace SOUL.md content & distilled user preference profile. */
+  readonly soulText?: string;
+  readonly userModelSummary?: string;
 }
 
 export interface PromptV2 {
@@ -95,7 +113,11 @@ function dynamicPart(context: PromptContext): string {
   const today = context.today ?? new Date().toISOString().slice(0, 10);
   // The model name is deliberately NOT injected: the run-level value could disagree with the
   // account selection and the agent then repeated a wrong name. viper_status is the source of truth.
-  return `${MODEL_IDENTITY}\nHari ini: ${today} (UTC).`;
+  const extras = [
+    context.soulText?.trim() ? `WORKSPACE_SOUL:\n${context.soulText.trim()}` : "",
+    context.userModelSummary?.trim() ? context.userModelSummary.trim() : "",
+  ].filter(Boolean);
+  return [`${MODEL_IDENTITY}\nHari ini: ${today} (UTC).`, ...extras].join("\n\n");
 }
 
 interface HistoryMessage {

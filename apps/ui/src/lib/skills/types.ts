@@ -37,3 +37,10 @@ export interface SkillUploadPayload {
   readonly content: string;
   readonly scripts?: Record<string, string>;
 }
+
+export interface SkillVersionMeta {
+  readonly versionId: string;
+  readonly createdAt: string;
+  readonly reason: string;
+  readonly sha256: string;
+}

@@ -49,6 +49,9 @@ describe("SkillsDialog UI", () => {
       upload: vi.fn().mockResolvedValue({ ok: true, skill: MOCK_SKILLS[1] }),
       delete: vi.fn().mockResolvedValue({ ok: true, deleted: "custom-scraper" }),
       reload: vi.fn().mockResolvedValue({ ok: true, reloaded: true, count: 1 }),
+      versions: vi.fn().mockResolvedValue({ ok: true, name: "narrated-slideshow", versions: [] }),
+      importUrl: vi.fn().mockResolvedValue({ ok: true, sourceUrl: "", skill: {} }),
+      rollback: vi.fn().mockResolvedValue({ ok: true, name: "narrated-slideshow", restoredVersionId: "v1" }),
     });
 
     const onRunSkill = vi.fn();
@@ -88,6 +91,9 @@ describe("SkillsDialog UI", () => {
       upload: uploadMock,
       delete: vi.fn(),
       reload: vi.fn().mockResolvedValue({ ok: true, reloaded: true, count: 1 }),
+      versions: vi.fn().mockResolvedValue({ ok: true, name: "narrated-slideshow", versions: [] }),
+      importUrl: vi.fn().mockResolvedValue({ ok: true, sourceUrl: "", skill: {} }),
+      rollback: vi.fn().mockResolvedValue({ ok: true, name: "narrated-slideshow", restoredVersionId: "v1" }),
     });
 
     render(<SkillsDialog open={true} onClose={vi.fn()} onRunSkill={vi.fn()} />);
@@ -133,6 +139,9 @@ describe("SkillsDialog UI", () => {
       upload: vi.fn(),
       delete: vi.fn(),
       reload: vi.fn().mockResolvedValue({ ok: true, reloaded: true, count: 1 }),
+      versions: vi.fn().mockResolvedValue({ ok: true, name: "narrated-slideshow", versions: [] }),
+      importUrl: vi.fn().mockResolvedValue({ ok: true, sourceUrl: "", skill: {} }),
+      rollback: vi.fn().mockResolvedValue({ ok: true, name: "narrated-slideshow", restoredVersionId: "v1" }),
     });
 
     render(<SkillsDialog open={true} onClose={vi.fn()} onRunSkill={vi.fn()} />);
@@ -168,6 +177,9 @@ describe("SkillsDialog UI", () => {
       upload: uploadMock,
       delete: vi.fn(),
       reload: vi.fn().mockResolvedValue({ ok: true, reloaded: true, count: 1 }),
+      versions: vi.fn().mockResolvedValue({ ok: true, name: "narrated-slideshow", versions: [] }),
+      importUrl: vi.fn().mockResolvedValue({ ok: true, sourceUrl: "", skill: {} }),
+      rollback: vi.fn().mockResolvedValue({ ok: true, name: "narrated-slideshow", restoredVersionId: "v1" }),
     });
 
     render(<SkillsDialog open={true} onClose={vi.fn()} onRunSkill={vi.fn()} />);

@@ -294,6 +294,7 @@ export function SidebarSkillsPanel({
             setSelectedSkill(null);
             onRunSkill?.(prompt);
           }}
+          onChanged={reload}
         />
       ) : null}
     </>

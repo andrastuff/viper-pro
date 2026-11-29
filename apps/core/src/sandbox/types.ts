@@ -1,4 +1,10 @@
-export type SandboxEngineType = "docker" | "native" | "ssh";
+export type SandboxEngineType = "docker" | "native" | "ssh" | "cloud";
+
+export interface CloudSandboxConfig {
+  readonly endpoint: string;
+  readonly token?: string | undefined;
+  readonly provider?: "modal" | "daytona" | "custom" | undefined;
+}
 
 export interface SshSandboxConfig {
   readonly host: string;
@@ -24,9 +30,10 @@ export interface SandboxExecutionOptions {
   readonly maxBufferBytes?: number | undefined;
   readonly env?: Record<string, string> | undefined;
   readonly signal?: AbortSignal | undefined;
-  readonly preferEngine?: "auto" | "docker" | "native" | "ssh" | undefined;
+  readonly preferEngine?: "auto" | "docker" | "native" | "ssh" | "cloud" | undefined;
   readonly dockerConfig?: DockerSandboxConfig | undefined;
   readonly sshConfig?: SshSandboxConfig | undefined;
+  readonly cloudConfig?: CloudSandboxConfig | undefined;
   /** Owner (super user): cwd may be any host folder; such a run is native (a container only mounts the workspace). */
   readonly unrestricted?: boolean | undefined;
 }

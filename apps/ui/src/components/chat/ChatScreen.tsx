@@ -244,6 +244,20 @@ function PageLayout() {
     };
   }, []);
 
+  const prevArtifactsOpenRef = React.useRef(artifactsOpen);
+  const sidebarBeforePreviewRef = React.useRef<boolean | null>(null);
+  React.useEffect(() => {
+    const wasOpen = prevArtifactsOpenRef.current;
+    prevArtifactsOpenRef.current = artifactsOpen;
+    if (!wasOpen && artifactsOpen) {
+      sidebarBeforePreviewRef.current = sidebarOpen;
+      if (sidebarOpen) setSidebarOpen(false);
+    } else if (wasOpen && !artifactsOpen) {
+      if (sidebarBeforePreviewRef.current === true) setSidebarOpen(true);
+      sidebarBeforePreviewRef.current = null;
+    }
+  }, [artifactsOpen, sidebarOpen]);
+
   const newChat = () => {
     setOpenProject(null);
     try { localStorage.removeItem("viper:last_conversation_id"); } catch {}

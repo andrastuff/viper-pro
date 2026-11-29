@@ -2,14 +2,16 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, Code, FileText, X } from "lucide-react";
+import { ArrowRight, Code, FileText, History, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { SkillDetail, SkillScriptInfo } from "@/lib/skills/types";
+import { browserSkills } from "@/lib/skills/service";
+import type { SkillDetail, SkillScriptInfo, SkillVersionMeta } from "@/lib/skills/types";
 
 interface SkillDetailModalProps {
   readonly skill: SkillDetail | null;
   readonly onClose: () => void;
   readonly onRun: (name: string) => void;
+  readonly onChanged?: () => void;
 }
 
 function ScriptsList({ scripts }: { readonly scripts: readonly SkillScriptInfo[] }) {
@@ -31,10 +33,61 @@ function ScriptsList({ scripts }: { readonly scripts: readonly SkillScriptInfo[]
   );
 }
 
-function DetailContent({ skill }: { readonly skill: SkillDetail }) {
+function VersionHistorySection({
+  versions,
+  rollingBack,
+  onRollback,
+}: {
+  readonly versions: readonly SkillVersionMeta[];
+  readonly rollingBack: string | null;
+  readonly onRollback: (versionId: string) => void;
+}) {
+  if (versions.length === 0) return null;
+  return (
+    <div>
+      <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+        <History className="size-3.5 text-[var(--brand-viper)]" /> Riwayat Versi ({versions.length}):
+      </h4>
+      <ul className="mt-1.5 space-y-1">
+        {versions.slice(0, 6).map((ver) => (
+          <li key={ver.versionId} className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-1.5 text-[11px]">
+            <div className="min-w-0">
+              <span className="font-mono font-medium text-foreground">{ver.versionId}</span>
+              <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{ver.reason}</span>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={rollingBack !== null}
+              onClick={() => onRollback(ver.versionId)}
+              className="h-6 gap-1 px-2 text-[10.5px]"
+            >
+              <RotateCcw className="size-3" />
+              {rollingBack === ver.versionId ? "Memulihkan..." : "Rollback"}
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function DetailContent({
+  skill,
+  versions,
+  rollingBack,
+  onRollback,
+}: {
+  readonly skill: SkillDetail;
+  readonly versions: readonly SkillVersionMeta[];
+  readonly rollingBack: string | null;
+  readonly onRollback: (versionId: string) => void;
+}) {
   return (
     <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
       <ScriptsList scripts={skill.scripts} />
+      <VersionHistorySection versions={versions} rollingBack={rollingBack} onRollback={onRollback} />
       <div>
         <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
           <FileText className="size-3.5 text-[var(--brand-viper)]" /> Prosedur Operasional (SOP):
@@ -49,8 +102,33 @@ function DetailContent({ skill }: { readonly skill: SkillDetail }) {
 
 const emptySubscribe = () => () => {};
 
-export function SkillDetailModal({ skill, onClose, onRun }: SkillDetailModalProps) {
+export function SkillDetailModal({ skill, onClose, onRun, onChanged }: SkillDetailModalProps) {
   const mounted = React.useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const [versions, setVersions] = React.useState<readonly SkillVersionMeta[]>([]);
+  const [rollingBack, setRollingBack] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!skill || skill.isBuiltin) { setVersions([]); return; }
+    let active = true;
+    browserSkills().versions(skill.name)
+      .then((res) => { if (active && res.ok) setVersions(res.versions); })
+      .catch(() => { if (active) setVersions([]); });
+    return () => { active = false; };
+  }, [skill]);
+
+  const handleRollback = async (versionId: string) => {
+    if (!skill) return;
+    setRollingBack(versionId);
+    try {
+      await browserSkills().rollback(skill.name, versionId);
+      onChanged?.();
+      onClose();
+    } catch {
+      // keep modal open on failure
+    } finally {
+      setRollingBack(null);
+    }
+  };
 
   React.useEffect(() => {
     if (!skill) return;
@@ -85,7 +163,7 @@ export function SkillDetailModal({ skill, onClose, onRun }: SkillDetailModalProp
             <X className="size-4" />
           </Button>
         </div>
-        <DetailContent skill={skill} />
+        <DetailContent skill={skill} versions={versions} rollingBack={rollingBack} onRollback={(vid) => void handleRollback(vid)} />
         <div className="flex items-center justify-between border-t border-border px-5 py-3">
           <Button type="button" variant="outline" size="sm" onClick={onClose} className="text-xs">Tutup</Button>
           <Button type="button" size="sm" onClick={() => { onRun(skill.name); onClose(); }} className="gap-1.5 text-xs">

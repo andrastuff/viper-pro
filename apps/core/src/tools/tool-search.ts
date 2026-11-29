@@ -62,6 +62,10 @@ export class ToolCatalogIndex {
     return this.entries.size;
   }
 
+  listNames(): readonly string[] {
+    return [...this.entries.keys()];
+  }
+
   search(query: string, limit = 8): readonly ToolSearchMatch[] {
     const trimmed = query.trim().toLowerCase();
     const max = Math.max(1, Math.min(25, limit));
@@ -100,4 +104,27 @@ export function registerToolSearchTool(server: McpServer, getCatalog: () => Tool
       };
     },
   );
+}
+
+/**
+ * Lazy Tool Surface selector: when total tools exceed `maxDirectTools`, keeps only core
+ * tools plus `viper_tool_search` & `viper_code_mode` in the initial prompt, deferring
+ * the rest to on-demand discovery.
+ */
+export function selectLazyToolSurface(
+  allToolNames: readonly string[],
+  coreToolNames: ReadonlySet<string>,
+  maxDirectTools = 25,
+): { readonly direct: readonly string[]; readonly deferred: readonly string[]; readonly lazyActive: boolean } {
+  if (allToolNames.length <= maxDirectTools) {
+    return { direct: [...allToolNames], deferred: [], lazyActive: false };
+  }
+  const alwaysInclude = new Set([...coreToolNames, "viper_tool_search", "viper_code_mode", "viper_batch_tools"]);
+  const direct: string[] = [];
+  const deferred: string[] = [];
+  for (const name of allToolNames) {
+    if (alwaysInclude.has(name)) direct.push(name);
+    else deferred.push(name);
+  }
+  return { direct, deferred, lazyActive: true };
 }

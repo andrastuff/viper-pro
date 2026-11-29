@@ -5,6 +5,7 @@ import { z } from "zod";
 import { parseSkillMarkdown, sanitizeSkillName } from "./frontmatter.js";
 import type { SkillLoader } from "./loader.js";
 import { listSkillVersions, rollbackSkillVersion, snapshotSkillVersion } from "./versioning.js";
+import { detectMemoryPoisoning } from "../memory/guard.js";
 
 export const BUILTIN_SKILLS = new Set([
   "narrated-slideshow",
@@ -183,11 +184,79 @@ function handleRollbackSkill(loader: SkillLoader, onChanged?: () => Promise<void
   };
 }
 
+const importSkillSchema = z.object({
+  url: z.string().url().optional(),
+  owner: z.string().min(1).max(100).optional(),
+  repo: z.string().min(1).max(100).optional(),
+  path: z.string().min(1).max(240).optional(),
+  ref: z.string().min(1).max(100).optional(),
+  name: z.string().optional(),
+}).strict();
+
+function toRawGitHubUrl(input: z.infer<typeof importSkillSchema>): string {
+  if (input.owner && input.repo && input.path) {
+    const cleanPath = input.path.replace(/^\/+/, "");
+    return `https://raw.githubusercontent.com/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}/${encodeURIComponent(input.ref ?? "main")}/${cleanPath}`;
+  }
+  if (!input.url) throw new Error("Provide either url or owner/repo/path");
+  const parsed = new URL(input.url);
+  if (parsed.protocol !== "https:") throw new Error("Only https:// skill URLs are allowed");
+  if (parsed.hostname === "github.com") {
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    if (parts.length >= 5 && parts[2] === "blob") {
+      return `https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/${parts[3]}/${parts.slice(4).join("/")}`;
+    }
+  }
+  if (parsed.hostname !== "raw.githubusercontent.com" && parsed.hostname !== "agentskills.io") {
+    throw new Error("Only github.com, raw.githubusercontent.com, or agentskills.io URLs are allowed");
+  }
+  return parsed.toString();
+}
+
+function handleImportSkill(loader: SkillLoader, onChanged?: () => Promise<void>) {
+  return async (req: FastifyRequest, reply: FastifyReply) => {
+    const parsed = importSkillSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: { code: "INVALID_INPUT", message: parsed.error.issues[0]?.message ?? "Invalid input" } });
+    }
+    try {
+      const rawUrl = toRawGitHubUrl(parsed.data);
+      const res = await fetch(rawUrl, { signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) {
+        return reply.code(400).send({ error: { code: "FETCH_FAILED", message: `Failed to fetch skill (HTTP ${res.status})` } });
+      }
+      const content = await res.text();
+      if (content.length < 10 || content.length > 65536) {
+        return reply.code(400).send({ error: { code: "INVALID_SKILL", message: "Skill content size out of bounds" } });
+      }
+      const guard = detectMemoryPoisoning(content);
+      if (!guard.safe) {
+        return reply.code(400).send({ error: { code: "SECURITY_REJECTED", message: `Skill rejected by security guard: ${guard.reason}` } });
+      }
+      const { metadata } = parseSkillMarkdown(content, parsed.data.name ?? "imported-skill");
+      if (BUILTIN_SKILLS.has(metadata.name)) {
+        return reply.code(403).send({ error: { code: "FORBIDDEN", message: "Cannot overwrite built-in skills" } });
+      }
+      const targetDir = path.resolve(loader.skillsDir, metadata.name);
+      await snapshotSkillVersion(loader.skillsDir, metadata.name, "import");
+      await writeSkillFiles(targetDir, content);
+      await loader.refresh();
+      if (onChanged) await onChanged().catch(() => {});
+      const loaded = await loader.get(metadata.name);
+      return reply.code(201).send({ ok: true, sourceUrl: rawUrl, skill: loaded ? { ...loaded.metadata, revision: loaded.revision } : metadata });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to import skill";
+      return reply.code(400).send({ error: { code: "IMPORT_FAILED", message } });
+    }
+  };
+}
+
 export function registerSkillsRoutes(app: FastifyInstance, loader: SkillLoader, onChanged?: () => Promise<void>) {
   app.get("/api/v1/skills", handleGetSkills(loader));
   app.get("/api/v1/skills/:name", handleGetSkillByName(loader));
   app.get("/api/v1/skills/:name/versions", handleGetSkillVersions(loader));
   app.post("/api/v1/skills", handleUploadSkill(loader, onChanged));
+  app.post("/api/v1/skills/import", handleImportSkill(loader, onChanged));
   app.post("/api/v1/skills/:name/rollback", handleRollbackSkill(loader, onChanged));
   app.delete("/api/v1/skills/:name", handleDeleteSkill(loader, onChanged));
   app.post("/api/v1/mcp/reload", handleReloadMcp(loader, onChanged));

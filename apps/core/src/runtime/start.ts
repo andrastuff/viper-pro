@@ -59,6 +59,7 @@ import { createProDreaming, type PersonalDreamRunner } from "../dreaming/runtime
 import { SecretBox } from "../auth/crypto.js";
 import { GitHubCredentials } from "../integrations/github/credentials.js";
 import { registerGitHubRoutes } from "../integrations/github/routes.js";
+import { registerEvalBenchmarkRoutes } from "../evolution/benchmark-route.js";
 
 function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
   let closing: Promise<void> | undefined;
@@ -103,6 +104,7 @@ function registerProRoutes(deps: RouteDeps) {
   if (deps.followups) registerFollowupRoutes(deps.app, { store: deps.followups, authenticate: deps.authenticate });
   if (deps.accountRuntime.google) registerGoogleSummaryRoute(deps.app, { auth: deps.antigravity.accounts, googleDeps: { accounts: deps.antigravity.accounts, google: deps.accountRuntime.google } });
   registerOptimizationRoutes(deps.app, { authenticate: deps.authenticate, store: deps.antigravity.accounts });
+  registerEvalBenchmarkRoutes(deps.app, deps.authenticate);
   if (deps.github) registerGitHubRoutes(deps.app, { store: deps.github.store, box: deps.github.box, github: deps.github.credentials });
 }
 

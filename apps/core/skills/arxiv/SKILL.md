@@ -1,7 +1,7 @@
 ---
 name: arxiv
 description: "Search and retrieve academic papers from arXiv by keyword, author, or paper ID without API keys."
-version: 1.0.0
+version: 2.0.0
 tags: [research, arxiv, papers, academic, science, api]
 parameters:
   type: object
@@ -40,3 +40,21 @@ for i, entry in enumerate(root.findall('a:entry', ns)):
     print(f'   PDF: https://arxiv.org/pdf/{arxiv_id}\n')
 "
 ```
+
+## Menilai relevansi dan kualitas
+- Baca abstrak dan bagian hasil dahulu; pastikan klaim utama sesuai pertanyaan pengguna, bukan hanya judulnya.
+- arXiv adalah **preprint** (belum tentu telah ditelaah sejawat): sebutkan itu, dan periksa apakah ada versi terbit (DOI/jurnal) dan jumlah revisi (v1, v2, ...).
+- Untuk survei topik: urutkan menurut tanggal dan kutipan yang diketahui, sertakan 1-2 makalah survei bila ada.
+
+## Format jawaban
+```
+[1] Judul - Penulis (tahun) - arXiv:2402.03300 - kategori cs.LG
+Inti: 2 kalimat. Metode: 1 kalimat. Hasil kunci: angka dari tabel (bukan klaim abstrak saja).
+Keterbatasan yang disebut penulis: ...
+```
+Gunakan `grounded-citations` untuk format kutipan dan jangan menyimpulkan hasil yang tidak terbaca di makalah.
+
+## Kasus tepi
+- Tidak ada hasil: coba sinonim, kategori (`cat:cs.CL`), atau penulis (`au:`); katakan bila tidak ditemukan.
+- Batas laju: beri jeda antar permintaan (sekitar 3 detik) dan jangan memanggil paralel.
+- PDF tidak terbaca: laporkan, dan jelaskan dari abstrak saja dengan label itu.

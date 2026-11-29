@@ -1,7 +1,7 @@
 ---
 name: github
 description: "GitHub lewat gh CLI: auth, issue, siklus PR (branch, commit, CI, merge), review PR, dan manajemen repo. Setiap klaim status remote harus dibuktikan dengan pembacaan gh baru."
-version: 1.0.0
+version: 2.0.0
 tags: ["github", "gh", "pull-requests", "issues", "ci"]
 ---
 
@@ -33,3 +33,21 @@ Pakai untuk: issue, PR, review, CI, rilis, repo. Semua lewat os_shell_exec denga
 
 ## Verifikasi
 Setiap klaim status remote didukung keluaran gh yang baru dibaca di run ini.
+
+## Contoh alur: dari issue ke PR (ringkas)
+1. `gh issue view 42 --comments` -> catat kriteria selesai.
+2. `git switch -c fix/42-login-case`; implementasi + tes; `pre-commit-review`.
+3. `git push -u origin HEAD`; `gh pr create --fill` dengan body: ringkasan, alasan, cara uji, `Closes #42`.
+4. `gh pr checks 42 --watch`; bila merah, `ci-cd-doctor`.
+5. Merge hanya atas permintaan: `gh pr merge 42 --squash` lalu verifikasi `gh pr view 42 --json state,mergedAt`.
+
+## Aturan tambahan
+- Pesan commit: satu tugas per commit, imperatif, jelaskan *mengapa*; ikuti konvensi repo (CLAUDE/AGENTS.md).
+- Jangan menyertakan berkas rahasia atau `.env` dalam commit; periksa `git status` sebelum `git add`.
+- Branch yang sudah dipush dan dipakai orang lain: jangan di-rebase/force-push tanpa persetujuan; gunakan commit baru.
+- Untuk review PR orang lain: baca diff dingin, beri komentar `file:baris`, kirim review hanya setelah pengguna setuju.
+
+## Kasus tepi
+- `gh` belum login: minta pengguna `gh auth login`; jangan membaca token.
+- Konflik merge: selesaikan di branch fitur, jalankan ulang tes, jangan menimpa perubahan orang lain.
+- Repo milik organisasi tanpa izin tulis: berhenti dan laporkan.

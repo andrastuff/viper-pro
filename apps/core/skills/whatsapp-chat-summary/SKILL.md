@@ -1,7 +1,7 @@
 ---
 name: whatsapp-chat-summary
 description: "Rangkum grup atau chat WhatsApp mana pun (satu atau banyak, periode bebas): poin utama, keputusan, tugas per orang, pertanyaan yang belum terjawab, dan draft balasan. Baca-saja; mengirim hanya setelah disetujui."
-version: 2.0.0
+version: 2.1.0
 tags: ["whatsapp", "summary", "chat", "group"]
 ---
 
@@ -32,3 +32,26 @@ Tujuan: merangkum percakapan WhatsApp apa pun yang diminta pengguna: satu grup, 
 - Bila batas pesan per chat tercapai (`atLimit`), nyatakan bahwa ringkasan mungkin tidak lengkap.
 - Jangan mengirim pesan, men-tag orang, atau membalas **sebelum pengguna menyetujui isi dan tujuannya**. Setelah disetujui, kirim lewat skill `whatsapp-send-approved` (pastikan listener `LocalAuth` tidak bentrok).
 - Pesan pribadi orang lain: rangkum seperlunya untuk permintaan pengguna, jangan mengutip panjang.
+
+## Contoh keluaran
+```
+Ringkasan lintas chat (hari ini, 3 grup aktif)
+1. Grup Ops: pengiriman PT Maju tertahan (butuh keputusan Anda: kirim parsial atau tunggu)
+2. Grup Sales: 2 deal selesai (total Rp 85.000.000), 1 hot prospect baru
+3. Grup Finance: 3 bukti transfer; 1 belum ada pasangan di email bank
+
+Grup Ops (47 pesan)
+Inti: ...  | Keputusan: ... | Tugas: Budi kirim DO (Jumat) | Perlu tindak lanjut: pertanyaan Bu Ani belum dijawab
+```
+
+## Memilih format sesuai permintaan
+- "Singkat saja": 3-5 poin lintas chat, tanpa rincian per chat.
+- "Lengkap": rincian per chat dengan semua bagian, dan lampiran dokumen.
+- "Hanya yang butuh saya": hanya butir yang menunggu pengguna (lihat `whatsapp-escalation-radar`).
+- "Laporan tim": mode laporan dengan total per kategori; tanpa daftar anggota, jangan menyatakan siapa yang belum lapor.
+
+## Kasus tepi
+- Grup sangat ramai: kelompokkan per topik/utas; jangan merangkum pesan satu per satu.
+- Nama grup mirip: tampilkan kandidat dan tanya sebelum merangkum yang salah.
+- Rentang waktu panjang (>7 hari): rangkum per hari lalu gabungkan, dan sebut jika sebagian pesan lebih lama tidak tersedia di cache.
+- Pesan campur bahasa/singkatan internal: pertahankan istilah aslinya dan jelaskan hanya bila pengguna meminta.

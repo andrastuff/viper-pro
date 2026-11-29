@@ -1,7 +1,7 @@
 ---
 name: apple-notes-reminders
 description: "Apple Notes dan Reminders di macOS lewat osascript (tanpa instalasi); memo/remindctl dipakai bila sudah terpasang. Baca bebas, tulis hanya atas permintaan, verifikasi dengan baca ulang."
-version: 1.0.0
+version: 2.0.0
 tags: ["macos", "apple", "notes", "reminders", "osascript"]
 ---
 
@@ -46,3 +46,24 @@ Setelah menulis, baca ulang item (nama/jatuh tempo) dan laporkan hasil baca, buk
 
 ## Batas
 Skrip di atas belum diuji di mesin ini; uji dulu dengan perintah baca sebelum menulis.
+
+## Contoh aman untuk teks dengan tanda kutip
+Tulis skrip sementara dan kirim teks lewat argumen supaya tidak ada injeksi:
+```
+cat > /tmp/note.scpt <<'EOF'
+on run argv
+  tell application "Notes" to make new note at folder "Notes" with properties {name:item 1 of argv, body:item 2 of argv}
+end run
+EOF
+osascript /tmp/note.scpt "Rapat 29 Nov" "Keputusan: pakai \"opsi B\""
+```
+
+## Alur permintaan umum
+- "Catat ini di Notes": tampilkan judul dan isi, minta persetujuan, buat, lalu **baca ulang** judulnya untuk memastikan ada.
+- "Ingatkan saya Senin 09.00": tentukan apakah Reminders Apple (sinkron ke ponsel) atau pengingat agen (`schedule_followup`); buat dengan jatuh tempo dalam zona waktu lokal; baca ulang.
+- "Apa reminder saya?": daftar yang belum selesai, urut jatuh tempo, dengan jumlah total.
+
+## Privasi dan kasus tepi
+- Catatan terkunci atau terenkripsi tidak bisa dibaca; katakan itu, jangan mencoba membukanya.
+- Folder/list yang tidak ada: tawarkan membuatnya; jangan menaruh di tempat lain diam-diam.
+- Catatan berisi data sensitif: ringkas, jangan menyalin isi lengkap ke jawaban kecuali diminta.

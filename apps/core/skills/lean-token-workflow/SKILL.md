@@ -1,7 +1,7 @@
 ---
 name: lean-token-workflow
 description: "Kerja hemat token untuk Viper: grep dulu, baca per rentang baris, tool independen paralel, satu topik per run, konteks di bawah ~100 ribu token."
-version: 1.0.0
+version: 2.0.0
 tags: ["token", "efficiency", "workflow", "preference"]
 ---
 
@@ -46,3 +46,20 @@ Gunakan untuk semua pekerjaan kode dan analisis di workspace ini. Tujuannya mene
 ## Pitfalls
 - Skema tool skill: skill_read memakai field `skill` (bukan `name`); skill_patch menerima `skill`, `rule`, `pitfall`, `procedure`, `file`, `explanation` dan menolak `edits`, `reason`, `expectedRevision`; viper_usage tidak menerima field `prefix`. Argumen yang salah ditolak sebagai not_dispatched dan menghabiskan satu panggilan.
 - Run dengan 81 panggilan tanpa cache (cache hit 0%) membawa input 309 hingga 360 ribu token per panggilan. Pemecahan run per topik dan batas panggilan mencegah pola ini.
+
+## Contoh pola hemat vs boros
+- Boros: `os_file_read` seluruh `start.ts` (300 baris) untuk mencari satu fungsi.
+- Hemat: `os_grep` pola `function startPro` dengan batas hasil -> `os_file_read` baris 210-290.
+- Boros: menjalankan seluruh suite tiap edit kecil. Hemat: tes yang mengimpor modul itu, lalu suite penuh sekali sebelum selesai.
+
+## Anggaran per jenis tugas (panduan)
+Perbaikan bug kecil: kurang dari ~30 ribu token. Fitur satu modul: ~60-80 ribu. Lintas modul: pecah menjadi beberapa run dengan catatan `progress_update` di antaranya.
+
+## Memantau pemakaian
+Panggil `viper_usage` bila ingin melihat ukuran konteks per panggilan dan tool yang paling sering dipakai; gunakan angka itu, bukan perasaan, untuk memutuskan optimisasi. Rata-rata input per panggilan yang terus naik menandakan riwayat membengkak: mulai run baru dengan ringkasan.
+
+## Kapan boleh melonggarkan
+Debugging sulit yang membutuhkan konteks luas atau perbandingan beberapa berkas: baca lebih banyak, tetapi tetap per rentang dan rangkum temuan ke catatan sebelum lanjut.
+
+## Skill terkait
+`systematic-debugging`, `codebase-inspection`, `conversation-journal`.

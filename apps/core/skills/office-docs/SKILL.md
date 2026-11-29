@@ -1,7 +1,7 @@
 ---
 name: office-docs
 description: Branded documents from one content model - PDF (HTML/CSS printed by Edge/Chrome), DOCX, PPTX, XLSX, CSV, HTML - with swappable themes and editable templates. Every artifact is re-opened and verified.
-version: 1.0.0
+version: 1.1.0
 tags: [documents, pdf, docx, pptx, xlsx, csv, report, branding]
 ---
 
@@ -28,3 +28,20 @@ tags: [documents, pdf, docx, pptx, xlsx, csv, report, branding]
 7. Requirements: Edge/Chrome/Chromium for PDF (`VIPER_BROWSER_EXECUTABLE` or `browser` overrides), packages from
    `requirements.lock`. Remote images/fonts are blocked by the template CSP; embed assets via theme/workspace paths.
    Execution is an approved native process, not a container sandbox.
+
+## Alur kerja yang disarankan
+1. `operation: list` untuk melihat format, templat, dan tema yang tersedia.
+2. Susun konten sebagai `blocks[]` (simpan di `contentFile` untuk dokumen panjang) dan pilih tema/templat.
+3. Jalankan, lalu periksa hasil verifikasi yang dikembalikan: halaman PDF, panjang teks, jumlah slide/sheet.
+4. Bila `partial`, laporkan `errors` apa adanya dan perbaiki format yang gagal.
+5. `artifact_publish` hasilnya.
+
+## Aturan isi
+- Jangan mengarang data atau sumber. Keterbatasan dan asumsi ditulis dalam blok `callout`.
+- Tabel besar: pecah per bagian dan beri `caption`; angka format Indonesia (`30.060`) otomatis jadi angka di XLSX/CSV.
+- Dokumen sensitif (gaji, kontrak): simpan di workspace lokal dan jangan lampirkan ke email tanpa persetujuan.
+
+## Kasus tepi
+- Edge/Chrome tidak ada: PDF gagal; laporkan dan tawarkan DOCX/HTML.
+- Desain sangat khusus: gunakan Python langsung dengan modul yang disebut skill ini.
+- Karena agen belum melihat halaman, jangan mengklaim tinjauan visual; sarankan pengguna membuka berkasnya.

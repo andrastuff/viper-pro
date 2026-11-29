@@ -1,7 +1,7 @@
 ---
 name: spike
 description: "Eksperimen sekali pakai untuk memvalidasi ide/kelayakan sebelum membangun sungguhan: pecah jadi pertanyaan, bangun prototipe kecil, beri verdict."
-version: 1.0.0
+version: 2.0.0
 tags: ["spike", "prototype", "feasibility", "planning"]
 ---
 
@@ -28,3 +28,24 @@ Gunakan saat pengguna ingin MENCOBA ide sebelum berkomitmen: "apakah X mungkin?"
 - Jangan memasang dependensi global; pakai python_environment_prepare untuk Python.
 - Catat hasil ke progress_update (evidence[]). Hapus atau tandai spike yang sudah selesai.
 - Ringkas: laporan akhir berupa tabel verdict, bukan log.
+
+## Contoh
+Permintaan: "Apakah kita bisa menjalankan transkripsi Whisper di laptop tanpa GPU untuk rapat 1 jam?"
+| # | Spike | Given/When/Then | Risiko |
+|---|---|---|---|
+| 1 | Waktu transkripsi model `small` | Given audio 10 menit, when transkripsi CPU, then selesai < 15 menit | tinggi: bila lambat ide gagal |
+| 2 | Akurasi nama Indonesia | Given 5 nama di audio, when transkripsi, then >= 4 benar | sedang |
+Hasil: Spike 1 VALIDATED (6,2 menit, `time` di `spikes/001-whisper-small/run.log`); Spike 2 PARTIAL (3 dari 5); rekomendasi: pakai `small` + daftar istilah koreksi, uji `medium` pada rapat penting.
+
+## Struktur folder spike
+`spikes/NNN-nama/` berisi `README.md` (pertanyaan, hipotesis, cara menjalankan), kode minimal, dan `RESULT.md` (verdict, bukti, temuan tak terduga, keputusan: lanjut/ubah/batal).
+
+## Batas waktu dan ukuran
+Tetapkan anggaran sebelum mulai (mis. 30-60 menit per spike). Bila anggaran habis tanpa jawaban, verdict `PARTIAL` dengan apa yang masih tidak diketahui, bukan memperpanjang diam-diam.
+
+## Mengakhiri spike
+- Salin hanya pelajaran dan potongan kode yang benar-benar dipakai ke implementasi; jangan memigrasikan kode spike apa adanya.
+- Hapus atau arsipkan folder spike; catat keputusan di `conversation-journal`.
+
+## Skill terkait
+`systematic-debugging`, `test-driven-development`, `codebase-inspection`, `conversation-journal`.

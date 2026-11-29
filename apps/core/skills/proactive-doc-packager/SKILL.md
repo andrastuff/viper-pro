@@ -1,6 +1,7 @@
 ---
 name: proactive-doc-packager
 description: Paketkan dokumen & lampiran secara proaktif untuk kebutuhan legal, bisnis, HR, pajak, atau administrasi (otomatis cari & lampirkan file yang ada + buatkan file Excel/Docs siap isi).
+version: 2.0.0
 tags:
   - documents
   - excel
@@ -26,3 +27,18 @@ Gunakan skill ini setiap kali pengguna menanyakan atau meminta **kelengkapan dok
 4. **Publikasikan semua hasil sebelum menjawab:**
    - Panggil `artifact_publish` untuk file Excel/Docs baru yang dibuat DAN file pendukung yang ditemukan.
    - Dalam jawaban akhir, jelaskan ringkas apa yang sudah otomatis terisi, apa yang sudah dilampirkan, dan kolom mana yang tinggal dilengkapi pengguna.
+
+## Kapan dipakai dan alur ringkas
+Dipakai untuk paket berkas umum (pajak, HR, administrasi, formulir). Untuk pendirian/perubahan badan usaha gunakan `legal-notaris-ahu`; untuk dokumen masuk gunakan `document-inbox-processor`.
+1. Pahami tujuan paket dan penerimanya (instansi, bank, vendor).
+2. Cari berkas yang ada di workspace secara terarah; catat jenis, pemilik, tanggal, keterbacaan.
+3. Buat workbook isian (`Data_Pengisian`, `Checklist_Berkas`, `Perlu_Konfirmasi`) dan dokumen pendamping bila perlu.
+4. Publikasikan semuanya dan ringkas: terisi otomatis, terlampir, dan masih kosong.
+
+## Verifikasi
+- [ ] Setiap data yang terisi punya sumber berkas.
+- [ ] Tidak ada data identitas di luar berkas output lokal.
+- [ ] Kolom wajib yang kosong disorot dan dijelaskan.
+
+## Aturan tambahan
+Persyaratan formal (jumlah salinan, materai, legalisir) bergantung pada instansi dan berubah; tandai `(verifikasi)` dan jangan menyatakannya pasti. Mengirim berkas ke pihak luar hanya setelah persetujuan.

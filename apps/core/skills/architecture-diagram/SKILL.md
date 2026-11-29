@@ -1,7 +1,7 @@
 ---
 name: architecture-diagram
 description: "Generate dark-themed standalone HTML/SVG technical architecture diagrams for systems, microservices, and cloud infra."
-version: 1.0.0
+version: 1.1.0
 tags: [architecture, diagrams, svg, html, visualization, infrastructure, cloud]
 parameters:
   type: object
@@ -60,3 +60,16 @@ Components are rounded rectangles (`rx="6"`) with 1.5px strokes. Use a double-re
 1. Draw an opaque background rect (`#0f172a`)
 2. Draw the semi-transparent styled rect on top
 3. Draw arrows in the background layer so arrow paths do not overlap component text.
+
+## Validasi sebelum diserahkan
+- Setiap komponen yang digambar benar-benar ada di sistem (cek kode/konfigurasi); komponen rencana diberi garis putus-putus dan label "(rencana)".
+- Panah menunjukkan arah aliran data/permintaan yang benar; tidak ada panah yang menimpa teks.
+- Legenda warna ada bila memakai lebih dari tiga jenis komponen; judul menyebut sistem, versi/tanggal.
+- File HTML dibuka tanpa dependensi eksternal (periksa bahwa tidak ada `<script src>`/`<link>` ke CDN).
+
+## Kasus tepi
+- Sistem sangat besar: pecah menjadi beberapa diagram (konteks, kontainer, detail komponen) dan tautkan.
+- Butuh diagram yang mudah diedit atau disisipkan ke dokumen: pakai `diagram-architect` (Mermaid).
+
+## Skill terkait
+`diagram-architect`, `codebase-inspection`, `office-docs`.

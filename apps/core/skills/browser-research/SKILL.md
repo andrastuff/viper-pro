@@ -1,7 +1,7 @@
 ---
 name: browser-research
 description: "Riset web berlapis: web_search, browser_fetch (renderJs untuk SPA), browser_extract, lalu jawaban dengan sumber dikutip dan batas yang jujur."
-version: 1.0.0
+version: 2.0.0
 tags: ["browser", "research", "web", "citations"]
 ---
 
@@ -32,3 +32,31 @@ Gunakan untuk pertanyaan yang jawabannya ada di web dan perlu bukti, bukan ingat
 - Halaman SPA memberi hasil kosong tanpa `renderJs`.
 - Hasil pencarian bisa usang; cek tanggal publikasi.
 - `browser_screenshot` dan `browser_session_open` pernah gagal (EXECUTION_FAILED). Jangan ulangi panggilan identik; pakai `browser_fetch` untuk teks atau jalur tangkapan lain untuk gambar.
+
+## Kapan tidak dipakai
+Pertanyaan yang jawabannya ada di dokumen atau kode pengguna (pakai `codebase-inspection` atau skill dokumen), atau yang butuh akses berautentikasi pribadi (login via `browser_login_handover` oleh pengguna).
+
+## Menyusun kueri
+- Kueri spesifik dengan nama produk, versi, dan tahun: `"Next.js 16 route handlers cookies API"` bukan `"next cookies"`.
+- Untuk klaim, cari penyangkalnya juga (`... bug`, `... deprecated`, `... vs`).
+- Untuk topik lokal (regulasi Indonesia), tambahkan nama otoritas (`site:pajak.go.id`, `peraturan OJK`) dan periksa tanggal berlaku.
+
+## Menilai sumber
+Urutan kepercayaan: dokumentasi/regulator resmi > makalah/rilis resmi > media dengan reputasi > blog/forum. Catat tanggal terbit dan tanggal akses; informasi tenggat/harga/regulasi yang lebih dari 6-12 bulan ditandai berpotensi usang.
+
+## Format jawaban
+```
+Ringkasan (2-4 kalimat dengan kutipan [1][2])
+Rincian per poin
+Yang belum terkonfirmasi / bertentangan antar sumber
+Sumber: [1] Judul - domain - terbit 2026-10-02 - diakses 2026-11-29
+```
+
+## Verifikasi
+- [ ] Setiap angka, tanggal, dan nama dalam jawaban muncul di sumber yang dibaca.
+- [ ] Fakta dipisahkan dari kesimpulan Anda.
+- [ ] Sumber yang gagal dimuat atau berbayar disebut.
+- [ ] Tidak ada tindakan yang mengubah akun tanpa persetujuan.
+
+## Skill terkait
+`grounded-citations`, `blocked-page-recovery`, `web_search`/`browser_*` tools, `arxiv`.

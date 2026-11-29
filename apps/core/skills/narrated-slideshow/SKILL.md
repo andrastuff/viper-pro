@@ -1,7 +1,7 @@
 ---
 name: narrated-slideshow
 description: Optional narrated slideshow composer using supplied workspace images, scene captions and custom colors. Not a general animation generator. Prefer managed Python or other tools when the requested result does not fit a slideshow.
-version: "2.0.0"
+version: 2.1.0
 tags: [slideshow, narration, composition]
 ---
 
@@ -21,3 +21,20 @@ Captions use provider sentence boundaries; if unavailable, the output identifies
 Operator setup: `npm run setup:python -- --video` installs pinned dependencies in this repo's `.venv`. FFmpeg comes from imageio-ffmpeg. No automatic dependency installation occurs inside this skill. Python runs natively and requires approval; it is disabled when `VIPER_SANDBOX_REQUIRE_DOCKER=true` until a container skill runtime is implemented.
 
 Rendering and encoder-failure handling are tested offline using a generated WAV fixture. Live external TTS availability and authenticated browser video delivery require separate verification.
+
+## Kapan dipakai dan kapan tidak
+Cocok: presentasi ilustrasi bernarasi dari gambar yang sudah ada (maks 12 adegan, 60 detik). Tidak cocok: animasi karakter, video berdurasi panjang, atau rekam layar (`screen-record`).
+
+## Persiapan sebelum dijalankan
+- Pastikan semua gambar ada di workspace dan jalurnya benar; sebut yang hilang.
+- Tulis narasi 1-2.000 karakter dalam bahasa suara yang dipilih; angka dan singkatan ditulis cara baca ("dua puluh persen") agar TTS tidak salah ucap.
+- **Narasi dikirim ke layanan TTS eksternal**: jangan menyertakan rahasia atau data pribadi; minta persetujuan pengguna atas teks yang persis dikirim.
+
+## Verifikasi hasil
+- `artifact.path` ada dan `sizeBytes` wajar; durasi <= 60 detik.
+- Bila ffmpeg tersedia, ambil satu-dua frame untuk memastikan gambar dan teks terbaca; bila tidak, katakan "isi belum diperiksa secara visual".
+- Jangan menyatakan berhasil dari berkas parsial; ulangi hanya setelah memperbaiki penyebabnya (teks terlalu panjang, gambar rusak).
+
+## Kasus tepi
+- TTS tidak tersedia/offline: laporkan dan tawarkan video tanpa suara atau narasi tertulis.
+- Aspek rasio berbeda dengan gambar: gambar dipangkas/diberi latar; konfirmasi bila penting.

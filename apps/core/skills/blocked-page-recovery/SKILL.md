@@ -1,7 +1,7 @@
 ---
 name: blocked-page-recovery
 description: "Pulihkan fetch yang gagal (403/429, paywall, WAF, bot wall) dengan jalur sah: varian URL, arsip, feed/sitemap, sumber alternatif; tolak sukses palsu dan jangan menembus kontrol akses."
-version: 1.0.0
+version: 2.0.0
 tags: ["web", "fetch", "403", "paywall", "research"]
 ---
 
@@ -33,3 +33,17 @@ Uji: isi harus memuat judul atau frasa khas halaman yang dicari.
 
 ## Laporan
 Tulis jalur yang berhasil atau gagal per langkah, dan sebutkan bila isi berasal dari arsip atau sumber pengganti (kutip dengan skill grounded-citations).
+
+## Contoh alur
+Halaman berita memberi 403 pada `browser_fetch`:
+1. Diagnosis: status 403, 1,2 KB, judul "Attention Required" -> interstitial anti-bot.
+2. `renderJs` -> sama. 3. URL kanonik tanpa `?utm_...` -> sama. 4. `/feed` -> 200, memuat artikel terbaru tetapi bukan yang dicari. 5. Arsip `web.archive.org/web/2/<url>` -> memuat isi, judul cocok -> pakai, sebut "salinan arsip 2026-11-27".
+Laporan: "Halaman asli memblokir; isi diambil dari arsip tanggal 27 Nov, bisa berbeda dari versi terbaru."
+
+## Batas upaya
+Maksimal sekitar 6 percobaan berbeda per halaman dan jangan memanggil URL yang sama berulang. 429: hormati `Retry-After` bila ada; jangan memparalelkan permintaan ke domain yang sama.
+
+## Verifikasi hasil pemulihan
+- [ ] Judul atau frasa khas yang dicari ada di isi.
+- [ ] Ukuran isi wajar untuk artikel (bukan stub ratusan byte).
+- [ ] Sumber dan jalurnya (asli/arsip/pengganti) tertulis di laporan.

@@ -1,7 +1,7 @@
 ---
 name: google-workspace-digest
 description: "Rangkum Gmail, kalender, folder Drive, dan daftar tab/nama file Google Sheets dalam satu laporan ringkas. Baca saja, tanpa menulis."
-version: 1.0.0
+version: 2.0.0
 tags: ["google", "gmail", "calendar", "drive", "sheets", "digest"]
 ---
 
@@ -38,3 +38,24 @@ Ringkasan baca-saja dari Gmail, Kalender, Drive, dan Sheets. Tidak pernah menuli
 ## Pitfalls
 - Skema tool Google: drive_search dan calendar_list_events menolak properti tambahan (maxResults, from/to tidak diterima pada drive_search; calendar_list_events memakai from/to tanpa maxResults dan gagal 403 bila API belum aktif). Panggil hanya dengan argumen minimal (query/parameter inti) dan cek skema tool sebelum menambah argumen. Drive dan Sheets terbukti berfungsi (diuji 2026-11-27): drive_search cukup dengan query, sheets_get dengan spreadsheetId.
 - Kalender gagal HTTP 403 jika Google Calendar API belum diaktifkan di proyek Google Cloud (diuji 2026-11-27, proyek 111374641214). Gmail sudah berfungsi. Jika muncul 403: laporkan ke pengguna bahwa API perlu diaktifkan di Google Cloud Console, jangan mencoba ulang berkali-kali, dan lewati bagian Kalender.
+
+## Kapan dipakai
+"Ringkas Google saya hari ini", "ada apa di Gmail dan kalender?", "apa yang berubah di Drive folder X?". Untuk balasan email pakai `email-triage-and-draft`; untuk briefing lintas sumber pakai `daily-briefing-morning`.
+
+## Beberapa akun Google
+Bila lebih dari satu akun terhubung, panggil `google_accounts` untuk melihat daftar dan default. Ringkas tiap akun terpisah atau hanya yang diminta; beri label akun (email) di tiap bagian. Berikan argumen `account` (email) pada tool Google untuk memilih akun; tanpa itu dipakai akun default. Bila satu akun gagal (misalnya izin Kalender belum diberikan), lanjutkan akun lain dan laporkan kegagalannya.
+
+## Contoh keluaran
+```
+Email (akun kantor)  - 3 butir penting, +9 lainnya
+1. Bu Ani - "Revisi kontrak" - minta persetujuan hari ini
+Kalender - 09:00 Standup (Tim), 13:00 Rapat klien PT Maju (Zoom)
+Drive - folder "Kontrak 2026": 14 file, 2 diubah kemarin
+Sheets - "Anggaran 2026": tab Ringkasan, Q1, Q2 (kolom: Bulan, Pos, Realisasi)
+Tidak bisa diperiksa: Kontak (izin belum diberikan)
+```
+
+## Verifikasi
+- [ ] Setiap butir menyebut sumbernya (email/acara/file) dan waktunya dalam WIB.
+- [ ] Bagian yang gagal disebut, bukan dibiarkan kosong tanpa penjelasan.
+- [ ] Tidak ada tindakan menulis yang dilakukan.

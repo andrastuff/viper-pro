@@ -1,7 +1,7 @@
 ---
 name: screen-record
 description: "Rekam layar macOS dengan screencapture (video .mov berdurasi terbatas) dan ambil screenshot, simpan ke output/ lalu publikasikan dengan artifact_publish."
-version: 1.0.0
+version: 2.0.0
 tags: ["screen", "record", "screenshot", "macos", "media"]
 ---
 
@@ -49,3 +49,20 @@ Rekam video layar atau ambil screenshot di macOS memakai `screencapture` bawaan.
 
 ## Pitfalls
 - Rekaman layar Retina besar (sekitar 2940x1912, 6,7 Mbps, 1,7 MB per 2 detik): batasi durasi atau perkecil dengan `-vf scale=1280:-2` sebelum dipublikasikan.
+
+## Contoh
+Permintaan: "Rekam layar 15 detik untuk demo".
+1. Beri tahu: "Saya akan merekam seluruh layar 15 detik; pastikan tidak ada jendela sensitif terbuka."
+2. `mkdir -p output/recordings` lalu `screencapture -x -V 15 output/recordings/demo-2026-11-29.mov` dengan `timeoutMs` 30000.
+3. `ls -l`: 4,2 MB -> wajar. Bila <50 KB, kemungkinan izin Screen Recording belum aktif: minta pengguna mengaktifkan, jangan ulangi.
+4. Bila `ffmpeg` ada, ambil satu frame untuk memastikan isi bukan layar hitam; bila tidak, katakan "isi belum diperiksa".
+5. `artifact_publish`; laporkan nama berkas, durasi, ukuran.
+
+## Kasus tepi
+- Beberapa layar: rekam layar utama; tanyakan bila perlu layar lain.
+- Audio sistem tidak direkam secara default; bila diminta, jelaskan keterbatasannya.
+- Rekaman >60 detik: tawarkan memecah menjadi beberapa klip.
+- Berkas sangat besar: sarankan konversi bila `ffmpeg` tersedia; jangan mengirim berkas besar lewat saluran yang terbatas.
+
+## Skill terkait
+`ui-visual-qa`, `desktop-capture-readonly`, `computer-use`.

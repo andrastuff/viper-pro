@@ -1,7 +1,7 @@
 ---
 name: regression-baseline-check
 description: "Bandingkan hasil tes sebelum dan sesudah perubahan dengan baseline worktree git, lalu pisahkan regresi nyata dari kegagalan lingkungan atau tes yang bergantung pada .env."
-version: 1.0.0
+version: 2.0.0
 tags: ["testing", "debugging", "verification"]
 ---
 
@@ -35,3 +35,29 @@ Gunakan skill ini saat suite tes gagal dan perlu tahu apakah kegagalan itu diseb
 ## Pitfall
 - Worktree tidak punya `.env`. Tes yang bergantung pada variabel di `.env` bisa gagal atau lulus berbeda dari tree utama.
 - Tes inspeksi proses bisa gagal di worktree karena lingkungan proses berbeda.
+
+## Perintah acuan (untuk repositori ini)
+- Core: `cd apps/core && node --env-file-if-exists=../../.env --import tsx --test tests/*.test.mjs`.
+- UI: `cd apps/ui && npx vitest run`.
+Selalu pakai flag yang sama di tree kerja dan worktree. Kumpulkan hanya baris `not ok` dan ringkasan `# pass`/`# fail`.
+
+## Contoh laporan
+```
+Tree kerja: 547 lulus, 3 gagal | Baseline (worktree bersih): 548 lulus, 2 gagal
+Kegagalan lama (sama di keduanya): python-cwd, video skill (lingkungan Python)
+Kandidat regresi: "usage summary rows" - mengimpor src/usage/summary.ts (diubah) -> 3 dari 3 run gagal -> REGRESI NYATA
+Flaky/lingkungan: tidak ada
+```
+
+## Mengurangi kebisingan
+- Bandingkan menurut **nama tes**, bukan nomor urut (nomor bergeser ketika tes ditambah).
+- Jalankan kandidat secara terisolasi (`--test-name-pattern`) untuk memastikan bukan efek urutan.
+- Bila baseline juga gagal total (mis. dependensi tidak terpasang di worktree), perbaiki lingkungan dulu; perbandingan tidak bermakna.
+
+## Kasus tepi
+- Perubahan sudah di-commit: bandingkan dengan commit induk; buat worktree dari commit itu.
+- Tes lambat/mahal: jalankan hanya paket yang mengimpor modul yang berubah untuk kandidat, dan jalankan suite penuh sekali.
+- Database/port bersama: pastikan dua suite tidak berjalan bersamaan.
+
+## Skill terkait
+`pre-commit-review`, `sdlc-review`, `systematic-debugging`, `ci-cd-doctor`.

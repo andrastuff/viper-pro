@@ -1,7 +1,7 @@
 ---
 name: conversation-journal
 description: "Simpan ringkasan obrolan penting (keputusan, tag, tanggal) ke workspace, lalu cari kembali dari obrolan atau model lain. Operasi: save, search, read, list, delete. Pencarian kata kunci dengan stemming ringan bahasa Indonesia, tanpa dependensi."
-version: 1.0.0
+version: 2.0.0
 tags: ["memory", "conversation", "search", "history", "context"]
 ---
 
@@ -34,3 +34,22 @@ Objek tunggal, atau `{"batch": [ ... ]}` untuk menjalankan beberapa operasi beru
 - Hanya mencari yang pernah di-*save*. Skill ini tidak membaca transkrip chat otomatis dari database Viper.
 - Pencarian berbasis kata kunci dan stemming ringan, bukan semantik. Sinonim yang jauh bisa terlewat.
 - Exit code 2 berarti ada operasi yang gagal. Baca field `error`.
+
+## Apa yang layak disimpan
+- **Keputusan** dan alasannya ("memakai PostgreSQL karena ... , menolak MongoDB karena ...").
+- **Rencana dan langkah tersisa** dengan path berkas/commit terkait.
+- **Preferensi** pengguna yang bersifat tetap (format laporan, nada pesan).
+- **Hasil investigasi** yang mahal diulang (penyebab bug, angka benchmark, tautan sumber).
+Tidak layak: basa-basi, data sensitif, informasi yang mudah dicari ulang, hal yang sudah ada di kode/dokumen.
+
+## Cara menulis ringkasan yang baik
+Judul spesifik (`Keputusan arsitektur cache Antigravity`), ringkasan 3-8 kalimat yang bisa dipahami tanpa transkrip (konteks, kesimpulan, alasan, status, langkah berikutnya), `decisions` berupa kalimat tegas, dan 2-5 `tags` konsisten (`proyek:viper`, `keuangan`, `pajak`, `keputusan`). Tulis tanggal keputusan di ringkasan.
+
+## Alur pemakaian
+1. Awal topik yang tampak lanjutan: `search` 1-2 kueri (kata kunci + sinonim teknis).
+2. Bacalah hasil teratas dengan `read`; sebut tanggalnya ke pengguna dan konfirmasi bahwa keputusan itu masih berlaku.
+3. Akhir diskusi penting: tawarkan `save`; setelah disetujui, simpan lalu tampilkan judul dan tag yang dipakai.
+4. Duplikat: `search` judul serupa dulu; bila ada, simpan sebagai entri baru yang menyebut entri lama alih-alih menumpuk.
+
+## Privasi
+Jangan menyimpan kata sandi, token, nomor rekening, NIK, atau isi pesan pribadi pihak ketiga. Bila pengguna memintanya, tolak dan tawarkan menyimpan versi yang disamarkan.

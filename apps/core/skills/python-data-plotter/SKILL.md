@@ -1,7 +1,7 @@
 ---
 name: python-data-plotter
 description: Analyze real CSV/JSON/JSONL or inline records with statistics, correlation, linear regression and polished charts. Produces typed interactive UI charts plus a publication PNG without localhost URLs.
-version: 2.0.0
+version: 2.1.0
 tags: [python, analytics, statistics, visualization]
 ---
 
@@ -26,3 +26,15 @@ tags: [python, analytics, statistics, visualization]
    into the answer to make a graph appear.
 9. Dependencies: use Pro's configured Python or local `.venv`, installed from `requirements.lock`.
    Skill execution is an approved native process; it is not a container sandbox.
+
+## Memilih operasi
+- Bentuk data dan nilai hilang dulu: `summary`. Perbandingan kategori: `bar`. Tren waktu: `line`/`area`. Komposisi: `pie` (maks ~6 irisan). Sebaran: `histogram`. Dua variabel numerik: `scatter`. Hubungan banyak variabel: `correlation`. Prediksi sederhana: `regression` (dengan peringatan batas).
+- Angka sangat berbeda skalanya: gunakan satu seri per chart, atau normalisasi dan katakan itu.
+
+## Penyampaian hasil
+Jelaskan 2-4 temuan dalam kalimat, sebut ukuran sampel dan nilai yang dikecualikan (nonfinite/missing), dan sertakan batas (korelasi bukan sebab-akibat; regresi bukan prediksi terverifikasi). Jangan menyalin JSON, base64, atau tautan lokal ke jawaban; UI merender chart otomatis.
+
+## Kasus tepi
+- Kolom tanggal bertipe teks: normalkan dan laporkan baris yang gagal diurai.
+- Data > batas baca (10 MB/100.000 baris): hasil menyebut pembatasannya; jangan menyimpulkan dari sampel yang terpotong tanpa peringatan.
+- Angka format Indonesia: ubah sebelum dikirim sebagai `data`.

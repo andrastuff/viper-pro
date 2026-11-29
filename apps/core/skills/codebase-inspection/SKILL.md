@@ -1,7 +1,7 @@
 ---
 name: codebase-inspection
 description: "Inspect codebases for lines of code (LOC), language breakdown, comment ratios, and file counts."
-version: 1.0.0
+version: 1.1.0
 tags: [loc, code-analysis, metrics, inspection, repository]
 parameters:
   type: object
@@ -51,3 +51,22 @@ python apps/core/skills/codebase-inspection/scripts/inspect.py . --skip=".git,no
 - **Comments**: Comment lines.
 - **Blank**: Empty lines.
 - **Total**: Total line count.
+
+## Cara membaca hasil
+- **Rasio komentar** sangat rendah pada kode kompleks, atau sangat tinggi karena berkas hasil generate/vendored, perlu dilihat bersama jenis berkas.
+- **Bahasa dominan** menunjukkan di mana risiko terkonsentrasi; bandingkan dengan tim dan peralatan yang ada.
+- Pangkas `skip` untuk `node_modules`, `dist`, `.next`, `.venv`, berkas lock; jika tidak, angka menyesatkan.
+
+## Format laporan
+```
+Total: 48.210 baris kode di 412 berkas (tanpa node_modules/dist)
+TypeScript 71% | Markdown 12% | Python 6% | lainnya 11%
+Berkas terbesar: apps/core/src/... (298 baris) | Rasio komentar: 7%
+Catatan: 4 berkas hasil generate dikecualikan
+```
+Sebutkan folder yang dilewati dan tanggal pengukuran, karena angka berubah.
+
+## Kasus tepi
+- Monorepo: laporkan per paket (`apps/core`, `apps/ui`) selain total.
+- Berkas biner/sangat besar dilewati otomatis; sebut jumlahnya.
+- Permintaan "seberapa sehat kode ini?": LOC saja tidak cukup; tawarkan `code-security-audit` atau `simplify-code`.

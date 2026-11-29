@@ -1,7 +1,7 @@
 ---
 name: weekly-review-planning
 description: "Review mingguan: tinjau kalender dan inbox, rekonsiliasi proyek, cek hal yang menunggu, lalu susun rencana minggu depan sesuai kapasitas. Default rekomendasi, bukan perubahan."
-version: 1.0.0
+version: 2.0.0
 tags: ["weekly-review", "planning", "productivity", "calendar"]
 ---
 
@@ -37,3 +37,25 @@ Untuk rutin mingguan, buat follow-up lewat schedule_followup (satu kali per ming
 - [ ] Minggu lalu DAN horizon tercakup, atau celah disebut.
 - [ ] Setiap tanda macet/menunggu merujuk ke catatan/acara/utas tertentu.
 - [ ] Tidak ada mutasi tanpa persetujuan; perubahan yang disetujui sudah dibaca ulang.
+
+## Kapan tidak dipakai
+Untuk laporan ke atasan/direksi pakai `weekly-executive-report`; untuk briefing harian pakai `daily-briefing-morning`; untuk menangani satu inbox pakai `email-triage-and-draft`.
+
+## Sumber yang disarankan
+Janji dan tenggat: `reminder-and-followup-tracker`. Pajak/kewajiban: `tax-compliance-id`. Piutang: `invoice-chase`. Rapat minggu lalu: notulen dari `meeting-notes-to-followup`. Catatan keputusan: `conversation-journal`.
+
+## Contoh keluaran ringkas
+```
+1 Capaian: 5 komitmen selesai (kontrak PT Maju, rilis v2.3, ...)
+2 Terlambat/berisiko: PPh 21 (jatuh tempo 10 Des), proposal Q1 (tanpa next action)
+3 Menunggu: balasan vendor X (sejak 24 Nov) -> usul follow-up Selasa via WA
+4 Proyek macet: Migrasi data (tidak ada next action 3 minggu)
+5 Minggu depan: 3 hasil utama; kapasitas kalender 14 jam kosong dari 40
+6 Usulan menunggu persetujuan: 4 perubahan tugas, 2 blok kalender
+7 Celah: inbox Telegram tidak terhubung
+```
+
+## Aturan tambahan
+- Hitung kapasitas dari jam kosong nyata (kalender dikurangi rapat tetap dan buffer 20-30%), bukan dari jam kerja teoretis.
+- Beri tiap hasil mingguan satu pemilik dan satu bukti selesai yang jelas.
+- Bila sumber tugas dan kalender bertentangan, nyatakan pemenangnya di langkah 1; jangan mencampur diam-diam.

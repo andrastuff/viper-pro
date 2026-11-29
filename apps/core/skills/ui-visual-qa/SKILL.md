@@ -1,7 +1,7 @@
 ---
 name: ui-visual-qa
 description: "Periksa tampilan UI di browser sebelum menyatakan perubahan selesai: screenshot, cek logo/teks/kontras, mode terang dan gelap, laporan jujur apa yang diperiksa."
-version: 1.0.0
+version: 2.0.0
 tags: ["ui", "qa", "screenshot", "frontend"]
 ---
 
@@ -40,3 +40,26 @@ Gunakan setelah mengubah komponen UI (logo, layout, warna, modal) dan sebelum me
 ## Pitfalls
 - Penyebab EXECUTION_FAILED pada browser_session_open ke http://localhost:3100 (diverifikasi 2026-11-27): penjaga SSRF di apps/core/src/browser/guard.ts memblokir alamat privat/loopback dengan sengaja. Browser sendiri sehat (https://example.com terbuka dan screenshot berhasil). Jangan mengulang panggilan localhost. Untuk QA UI lokal pakai skill computer-use (open_url + capture di browser pengguna) atau screencapture, jangan menonaktifkan guard.
 - browser_session_open dan browser_screenshot tercatat gagal di ledger (EXECUTION_FAILED). Jangan ulangi panggilan identik: ganti jalur tangkapan (sesi browser, headless, atau screencapture) dan sebutkan jalur yang dipakai di laporan.
+
+## Format laporan
+```
+Halaman: /chat (mode terang & gelap, 1280 px & 375 px)
+Bukti: output/qa/before-chat-1280.png, after-chat-1280.png, after-chat-375-dark.png
+Diperiksa: badge konteks (cincin terlihat, tidak terpotong), tooltip, menu klik, kontras gelap
+Temuan: [Medium] pada 375 px teks "47k / 1.0M" tertutup tombol lain -> disembunyikan di <sm (disengaja?)
+Tidak diperiksa: Safari, layar sentuh
+```
+
+## Daftar periksa tambahan
+- Teks panjang/berbahasa Indonesia dan Inggris tidak meluap atau terpotong tanpa elipsis.
+- Skeleton/loading dan keadaan kosong terlihat wajar.
+- Animasi tidak mengganggu (hormati `prefers-reduced-motion` bila ada).
+- Tombol berikon punya nama aksesibel (`aria-label`).
+- Tidak ada layout shift saat konten dimuat.
+
+## Kasus tepi
+- Tidak ada browser yang dapat dipakai: nyatakan "belum diverifikasi secara visual" dan berikan 3-5 langkah cek manual yang spesifik.
+- Perbedaan kecil antara screenshot: sebut bagian yang berubah; jangan menyimpulkan "sama" dari tampilan sekilas.
+
+## Skill terkait
+`computer-use`, `screen-record`, `dogfood`, `desktop-capture-readonly`.

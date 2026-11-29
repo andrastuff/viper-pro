@@ -23,9 +23,34 @@ type DocState =
   | { status: "docx"; html: string }
   | { status: "text"; text: string; isMarkdown: boolean }
   | { status: "pdf"; url: string }
-  | { status: "image"; url: string };
+  | { status: "image"; url: string }
+  | { status: "video"; url: string }
+  | { status: "audio"; url: string }
+  | { status: "binary" };
 
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif"]);
+const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv"]);
+const AUDIO_EXTS = new Set([".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac", ".opus"]);
+
+/** A NUL byte in the first 8 KB means binary data: showing it as text only produces mojibake. */
+async function looksBinary(blob: Blob): Promise<boolean> {
+  const head = new Uint8Array(await blob.slice(0, 8192).arrayBuffer());
+  return head.includes(0);
+}
+
+function MediaView({ kind, url, fileName }: { readonly kind: "video" | "audio"; readonly url: string; readonly fileName: string }) {
+  return (
+    <div className="flex size-full min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl border border-border/80 bg-black/90 p-4 shadow-xl">
+      {kind === "video" ? (
+        <video controls playsInline preload="metadata" src={url} title={fileName} className="max-h-full max-w-full rounded-lg">
+          <track kind="captions" />
+        </video>
+      ) : (
+        <audio controls preload="metadata" src={url} title={fileName} className="w-full max-w-xl" />
+      )}
+    </div>
+  );
+}
 
 function parseWorkbookBuffer(arrayBuffer: ArrayBuffer): SheetData[] {
   const wb = XLSX.read(arrayBuffer, { type: "array", cellDates: true });
@@ -148,19 +173,26 @@ async function loadDocxFromBlob(blob: Blob, fileName: string): Promise<DocState>
   return { status: "docx", html: json.html || "<p>Dokumen kosong.</p>" };
 }
 
+type UrlKind = "pdf" | "image" | "video" | "audio";
+/** Files shown from an object URL, by extension or MIME prefix (checked in this order). */
+const URL_KINDS: readonly (readonly [UrlKind, (ext: string) => boolean, string])[] = [
+  ["pdf", (ext) => ext === ".pdf", "application/pdf"],
+  ["image", (ext) => IMAGE_EXTS.has(ext), "image/"],
+  ["video", (ext) => VIDEO_EXTS.has(ext), "video/"],
+  ["audio", (ext) => AUDIO_EXTS.has(ext), "audio/"],
+];
+
+function urlKind(ext: string, mimes: readonly string[]): UrlKind | undefined {
+  const match = URL_KINDS.find(([, byExt, mime]) => byExt(ext) || mimes.some((m) => m.startsWith(mime)));
+  return match?.[0];
+}
+
 async function processFileContent(blob: Blob, fileName: string, ext: string, mimeType?: string): Promise<DocState> {
-  if ([".xlsx", ".xls", ".csv", ".tsv"].includes(ext)) {
-    return loadSpreadsheetFromBlob(blob);
-  }
-  if (ext === ".pdf") {
-    return { status: "pdf", url: URL.createObjectURL(blob) };
-  }
-  if (IMAGE_EXTS.has(ext) || mimeType?.startsWith("image/") || blob.type.startsWith("image/")) {
-    return { status: "image", url: URL.createObjectURL(blob) };
-  }
-  if (ext === ".docx") {
-    return loadDocxFromBlob(blob, fileName);
-  }
+  if ([".xlsx", ".xls", ".csv", ".tsv"].includes(ext)) return loadSpreadsheetFromBlob(blob);
+  const kind = urlKind(ext, [mimeType ?? "", blob.type].filter(Boolean));
+  if (kind) return { status: kind, url: URL.createObjectURL(blob) };
+  if (ext === ".docx") return loadDocxFromBlob(blob, fileName);
+  if (await looksBinary(blob)) return { status: "binary" };
   const text = await blob.text();
   return { status: "text", text: text.slice(0, 200_000), isMarkdown: ext === ".md" };
 }
@@ -178,7 +210,7 @@ function useDocumentLoader(fileUrl: string, fileName: string, mimeType?: string)
         const blob = await obtainFileBlob(fileUrl);
         if (cancelled) return;
         const res = await processFileContent(blob, fileName, ext, mimeType);
-        if ((res.status === "pdf" || res.status === "image") && res.url.startsWith("blob:")) objectUrlRef.current = res.url;
+        if ("url" in res && res.url.startsWith("blob:")) objectUrlRef.current = res.url;
         if (!cancelled) setState(res);
       } catch (err) {
         if (!cancelled) setState({ status: "error", message: err instanceof Error ? err.message : "Gagal memuat pratinjau dokumen." });
@@ -195,6 +227,24 @@ function useDocumentLoader(fileUrl: string, fileName: string, mimeType?: string)
   }, [fileName, fileUrl, mimeType]);
 
   return state;
+}
+
+/** Views for files loaded as a URL or HTML (docx, pdf, image, media) and for binaries without a preview; null for the rest. */
+function FileStateView({ state, fileName, onDownload }: { readonly state: DocState; readonly fileName: string; readonly onDownload: () => void }) {
+  switch (state.status) {
+    case "docx": return <DocxView fileName={fileName} html={state.html} />;
+    case "pdf": return <PdfView fileName={fileName} url={state.url} onDownload={onDownload} />;
+    case "image":
+      return (
+        <div className="flex size-full min-h-0 flex-1 flex-col overflow-hidden">
+          <ImageEditor src={state.url} fileName={fileName} />
+        </div>
+      );
+    case "video":
+    case "audio": return <MediaView kind={state.status} url={state.url} fileName={fileName} />;
+    case "binary": return <DocErrorView message="Pratinjau tidak tersedia untuk jenis file ini." onDownload={onDownload} />;
+    default: return null;
+  }
 }
 
 function DocStateRenderer({
@@ -224,15 +274,8 @@ function DocStateRenderer({
       </div>
     );
   }
-  if (state.status === "docx") return <DocxView fileName={fileName} html={state.html} />;
-  if (state.status === "pdf") return <PdfView fileName={fileName} url={state.url} onDownload={onDownload} />;
-  if (state.status === "image") {
-    return (
-      <div className="flex size-full min-h-0 flex-1 flex-col overflow-hidden">
-        <ImageEditor src={state.url} fileName={fileName} />
-      </div>
-    );
-  }
+  const fileView = FileStateView({ state, fileName, onDownload });
+  if (fileView) return fileView;
   if (state.status === "text") {
     return (
       <div className="size-full overflow-y-auto rounded-xl border border-border/80 bg-card p-6 shadow-xl">

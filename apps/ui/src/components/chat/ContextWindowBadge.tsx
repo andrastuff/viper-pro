@@ -41,10 +41,10 @@ export function ContextWindowBadge() {
   const { usedTokens, windowTokens, pct, severity } = computeContextUsage(
     state.messages, catalog.current.provider, catalog.current.model, catalog,
   );
-  const barTone = severity === "critical" ? "bg-amber-500" : severity === "warning" ? "bg-sky-500" : "bg-emerald-500";
-  const textTone = severity === "critical"
-    ? "text-amber-700 border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/15 dark:text-amber-400"
-    : "text-muted-foreground border-border/70 bg-muted/40 hover:bg-accent";
+  const ringTone = severity === "critical" ? "stroke-amber-500" : severity === "warning" ? "stroke-sky-500" : "stroke-emerald-500";
+  const buttonTone = severity === "critical"
+    ? "bg-amber-500/10 text-amber-700 hover:bg-amber-500/15 dark:text-amber-400"
+    : "text-muted-foreground hover:bg-accent hover:text-foreground";
   const isEn = locale === "en";
   const title = isEn
     ? `Estimated history text: ~${usedTokens.toLocaleString()} of ${windowTokens.toLocaleString()} tokens (rough estimate of on-screen text; older history is compacted automatically). Click for details.`
@@ -53,11 +53,12 @@ export function ContextWindowBadge() {
   return (
     <div ref={boxRef} className="relative shrink-0">
       <button type="button" onClick={() => setOpen((v) => !v)} title={title} aria-label={title} aria-expanded={open}
-        className={cn("flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors", textTone)}>
-        <span className="hidden sm:block h-1.5 w-8 overflow-hidden rounded-full bg-background/80 ring-1 ring-border/50">
-          <span className={cn("block h-full rounded-full transition-all", barTone)} style={{ width: `${Math.max(4, pct)}%` }} />
+        className={cn("flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium transition-colors", buttonTone)}>
+        <UsageRing pct={pct} tone={ringTone} />
+        <span className="tabular-nums">
+          {formatCompactTokens(usedTokens)}
+          <span className="hidden text-muted-foreground/60 sm:inline"> / {formatCompactTokens(windowTokens)}</span>
         </span>
-        <span className="tabular-nums">{isEn ? "History" : "Riwayat"} ~{formatCompactTokens(usedTokens)} / {formatCompactTokens(windowTokens)}</span>
       </button>
       {open ? (
         <ContextActionMenu usedTokens={usedTokens} windowTokens={windowTokens} isEn={isEn}
@@ -65,6 +66,18 @@ export function ContextWindowBadge() {
           onNewBlank={() => { close(); window.dispatchEvent(new CustomEvent("viper:new-chat")); }} />
       ) : null}
     </div>
+  );
+}
+
+/** A small ring that fills with context usage (at least a sliver, so it never looks empty). */
+function UsageRing({ pct, tone }: { readonly pct: number; readonly tone: string }) {
+  const radius = 6, circumference = 2 * Math.PI * radius;
+  const filled = Math.min(100, Math.max(6, pct)) / 100 * circumference;
+  return (
+    <svg viewBox="0 0 16 16" className="size-4 -rotate-90" aria-hidden="true">
+      <circle cx="8" cy="8" r={radius} fill="none" strokeWidth="2" className="stroke-border" />
+      <circle cx="8" cy="8" r={radius} fill="none" strokeWidth="2" strokeLinecap="round" strokeDasharray={`${filled} ${circumference}`} className={cn("transition-all", tone)} />
+    </svg>
   );
 }
 

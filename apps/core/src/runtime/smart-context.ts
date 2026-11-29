@@ -181,16 +181,17 @@ function compactedMessage(msg: ToolResultMessage, note: string): ToolResultMessa
 export const PRUNE_BATCH = 4;
 
 /** Highest step number that may be pruned: moves only in PRUNE_BATCH jumps, always at least KEEP_RECENT_TOOL_MESSAGES behind the tail. */
-function frozenBoundary(totalSteps: number): number {
-  return Math.floor(Math.max(0, totalSteps - KEEP_RECENT_TOOL_MESSAGES) / PRUNE_BATCH) * PRUNE_BATCH;
+function frozenBoundary(totalSteps: number, batch = PRUNE_BATCH): number {
+  return Math.floor(Math.max(0, totalSteps - KEEP_RECENT_TOOL_MESSAGES) / batch) * batch;
 }
 
 function pruneToolMessages(
   messages: readonly Message[],
   analysis: ContextAnalysis,
   cachedPrefixMsgCount = 0,
+  batch = PRUNE_BATCH,
 ): Message[] {
-  const boundary = frozenBoundary(analysis.steps.length);
+  const boundary = frozenBoundary(analysis.steps.length, Math.max(1, batch));
   if (boundary === 0) return [...messages];
   // Supersede is decided on the frozen part only, so a re-read/edit never rewrites an old message before the next boundary.
   const frozen = analysis.steps.filter(step => step.callIndex <= boundary);
@@ -267,12 +268,12 @@ function withNote(msg: Message, note: string): Message {
  */
 export function applySmartContext(
   messages: readonly Message[],
-  options?: { readonly observationMasking?: boolean; readonly cachedPrefixMsgCount?: number },
+  options?: { readonly observationMasking?: boolean; readonly cachedPrefixMsgCount?: number; readonly pruneBatch?: number },
 ): { readonly messages: readonly Message[]; readonly analysis: ContextAnalysis } {
   const cachedPrefix = Math.max(0, options?.cachedPrefixMsgCount ?? 0);
   const analysis = analyzeMessageHistory(messages);
   const maskEnabled = options?.observationMasking ?? isObservationMaskingEnabled();
-  const pruned = maskEnabled ? pruneToolMessages(messages, analysis, cachedPrefix) : [...messages];
+  const pruned = maskEnabled ? pruneToolMessages(messages, analysis, cachedPrefix, options?.pruneBatch) : [...messages];
   const notes = steeringNotes(analysis.steps);
   const annotated = notes.size === 0 ? pruned : pruned.map((msg, idx) => (idx >= cachedPrefix && notes.has(idx) ? withNote(msg, notes.get(idx)!) : msg));
   return { messages: annotated, analysis };

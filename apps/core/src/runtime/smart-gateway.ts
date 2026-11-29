@@ -5,6 +5,8 @@ import { placeRunContextAtRunStart, runContextPlacementEnabled } from "./run-con
 import { compactionStabilizerEnabled, sharedCompactionStabilizer } from "./compaction-stabilizer.js";
 import { compactConversationState, shouldCompactPreTurn } from "./compaction.js";
 import { selectLazyToolSurface } from "../tools/tool-search.js";
+import { estimateTokens, PRESSURE_PRUNE_BATCH, underPrunePressure } from "./context-pressure.js";
+import { isObservationMaskingEnabled } from "./optimization-settings.js";
 
 const CORE_DIRECT_TOOLS = new Set([
   "os_file_read", "os_file_write", "os_file_edit", "os_grep", "os_code_outline",
@@ -28,11 +30,14 @@ export interface SmartGatewayHooks {
 function prepareRequest(request: ModelRequest, contextWindow: number | undefined) {
   // First freeze the engine's compaction cut (it moves almost every step), then prune and place the run context on that stable list.
   const stabilized = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), request.messages) : request.messages;
-  const estimatedTokens = Math.ceil(JSON.stringify(stabilized).length / 4);
-  const stable = shouldCompactPreTurn({ estimatedTokens, contextWindow: contextWindow ?? 200_000 })
+  const window = contextWindow ?? 200_000;
+  const estimatedTokens = estimateTokens(stabilized);
+  const stable = shouldCompactPreTurn({ estimatedTokens, contextWindow: window })
     ? compactConversationState(stabilized).messages
     : stabilized;
-  const smart = applySmartContext(stable);
+  // Pruning rewrites the provider cache from the system prompt onward, so it runs only under real context pressure, in big batches.
+  const pressured = underPrunePressure(estimatedTokens, window);
+  const smart = applySmartContext(stable, { observationMasking: pressured && isObservationMaskingEnabled(), pruneBatch: PRESSURE_PRUNE_BATCH });
   const messages = runContextPlacementEnabled() ? placeRunContextAtRunStart(smart.messages) : smart.messages;
   const surface = selectLazyToolSurface(request.tools.map((t) => t.name), CORE_DIRECT_TOOLS, 25);
   const tools = surface.lazyActive ? request.tools.filter((t) => surface.direct.includes(t.name)) : request.tools;

@@ -1,0 +1,11 @@
+{"entry":"scripts/transcribe.py","inputSchema":{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["audioFile"],
+  "properties": {
+    "audioFile": {"type": "string", "minLength": 1, "maxLength": 4096, "description": "Workspace-relative path of the audio/video file"},
+    "model": {"type": "string", "enum": ["tiny", "base", "small", "medium", "large-v3"], "default": "small"},
+    "language": {"type": "string", "pattern": "^(auto|[a-z]{2})$", "default": "id"},
+    "outputDir": {"type": "string", "maxLength": 4096, "description": "Workspace-relative folder; default output/transcripts"}
+  }
+}}

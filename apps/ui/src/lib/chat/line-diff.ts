@@ -88,6 +88,11 @@ function assignLineNumbers(lines: DiffLine[], startOld: number, startNew: number
   });
 }
 
+/** Line-level LCS diff of two line arrays, numbered from the given starts. Callers must bound the sizes (MAX_DIFF_LINES). */
+export function diffLineArrays(a: readonly string[], b: readonly string[], startOld = 1, startNew = 1): DiffLine[] {
+  return backtrackLcs(a, b, buildLcsTable(a, b), startOld, startNew);
+}
+
 /** Computes a unified diff hunk between oldText and newText using LCS. */
 export function diffText(oldText: string, newText: string, header?: string, startOld = 1, startNew = 1): DiffHunk {
   const oldLines = splitLines(oldText);

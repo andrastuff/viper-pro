@@ -64,6 +64,7 @@ import { registerEvalBenchmarkRoutes } from "../evolution/benchmark-route.js";
 import { sharedPlanLock } from "./plan-lock.js";
 import { bearer, fail } from "../auth/http.js";
 import { HeartbeatRunner } from "../jobs/heartbeat.js";
+import { startFolderWatcher } from "../watcher/start-watcher.js";
 import { runThreePhaseDreaming } from "../dreaming/consolidation.js";
 
 function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
@@ -246,6 +247,7 @@ function startBackground(
 ) {
   followups.start();
   dreaming.start();
+  startFolderWatcher();
   const heartbeat = new HeartbeatRunner((probe, res) => {
     console.log(JSON.stringify({ event: "heartbeat_anomaly", id: probe.id, exitCode: res.exitCode, stdout: res.stdout.slice(0, 200) }));
   });

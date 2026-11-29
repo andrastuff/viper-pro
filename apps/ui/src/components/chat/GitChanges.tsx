@@ -159,8 +159,9 @@ export function GitChanges() {
       if (!res.ok || !json.message) throw new Error(json.error ?? `HTTP ${res.status}`);
       setMessage(json.message);
     } catch (err) {
+      // AI failures (e.g. rate limits) fall back to the file-name suggestion silently; only say something if there is no fallback.
       if (git?.suggestion) setMessage(git.suggestion);
-      setNotice(isEn ? `AI unavailable (${err instanceof Error ? err.message : "failed"}), using file name suggestion.` : `AI tidak tersedia (${err instanceof Error ? err.message : "gagal"}), memakai saran dari nama file.`);
+      else setNotice(isEn ? "Could not generate a commit message." : "Gagal membuat pesan commit.");
     } finally {
       setGenerating(false);
     }

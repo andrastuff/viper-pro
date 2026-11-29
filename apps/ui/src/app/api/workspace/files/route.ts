@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 function findWorkspaceRoot(): string {
   let cur = process.cwd();
@@ -22,6 +26,18 @@ function isSafePath(resolved: string, root: string): boolean {
   return norm.startsWith(normRoot) && !norm.includes("\0");
 }
 
+/** The committed (git HEAD) text of a file, used as the diff baseline. Untracked files have an empty baseline. */
+async function headVersion(root: string, resolved: string) {
+  const rel = path.relative(root, resolved).split(path.sep).join("/");
+  if (!rel || rel.startsWith("..")) return NextResponse.json({ ok: false, error: "Jalur tidak valid" }, { status: 400 });
+  try {
+    const { stdout } = await execFileAsync("git", ["show", `HEAD:${rel}`], { cwd: root, maxBuffer: 4 * 1024 * 1024 });
+    return NextResponse.json({ ok: true, tracked: true, content: stdout });
+  } catch {
+    return NextResponse.json({ ok: true, tracked: false, content: "" });
+  }
+}
+
 export async function GET(request: Request) {
   const root = findWorkspaceRoot();
   const url = new URL(request.url);
@@ -31,6 +47,8 @@ export async function GET(request: Request) {
   if (!isSafePath(resolved, root)) {
     return NextResponse.json({ ok: false, error: "Akses di luar workspace ditolak" }, { status: 403 });
   }
+
+  if (url.searchParams.get("base") === "head") return headVersion(root, resolved);
 
   if (!fs.existsSync(resolved)) {
     return NextResponse.json({ ok: false, error: "File tidak ditemukan" }, { status: 404 });

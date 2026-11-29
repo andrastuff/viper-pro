@@ -14,6 +14,7 @@ const createBody = z.object({
   intervalMinutes: z.number().int().min(5).max(43_200),
   notifyChannel: z.enum(["none", "telegram", "email", "both"]).optional(),
   notifyTarget: z.string().trim().max(200).optional(),
+  startAt: z.iso.datetime({ offset: true }).optional(),
 }).strict();
 
 const toggleBody = z.object({

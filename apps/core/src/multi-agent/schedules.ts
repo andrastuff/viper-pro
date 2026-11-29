@@ -24,6 +24,8 @@ export interface CreateScheduleInput {
   readonly intervalMinutes: number;
   readonly notifyChannel?: NotifyChannel | undefined;
   readonly notifyTarget?: string | undefined;
+  /** ISO time of the first run (e.g. 08:00 local). Later runs stay on this wall-clock grid. */
+  readonly startAt?: string | undefined;
 }
 
 export interface DeliveryPayload {
@@ -50,6 +52,13 @@ interface DeliveryRow {
 
 const owner = (scope: TrustedScope) => [scope.actorId, scope.appId, scope.tenantId ?? ""];
 const stamp = (ms: number) => new Date(ms).toISOString();
+
+/** Next grid slot after `now`, anchored on the previous due time so runs do not drift; missed slots are skipped. */
+export function nextAnchored(dueAt: string, intervalMinutes: number, now: number): number {
+  const step = Math.max(5, intervalMinutes) * 60_000, due = Date.parse(dueAt);
+  if (!Number.isFinite(due) || due > now) return now + step;
+  return due + (Math.floor((now - due) / step) + 1) * step;
+}
 const activeStatuses = "'queued','running','waiting_for_input','waiting_for_approval','waiting_for_agents'";
 
 function toView(row: ScheduleRow): AgentScheduleView {
@@ -111,7 +120,8 @@ export class ScheduleStore {
     if (!exists.rows[0]) throw new AgentInboxError(404, "Agent not found.");
     const at = this.now();
     const interval = Math.max(5, Math.min(43_200, Math.round(input.intervalMinutes)));
-    const nextAt = stamp(at + interval * 60_000);
+    const start = input.startAt ? Date.parse(input.startAt) : NaN;
+    const nextAt = stamp(Number.isFinite(start) && start > at ? start : at + interval * 60_000);
     const channel = input.notifyChannel ?? "none";
     const target = input.notifyTarget?.trim() || null;
     const id = randomUUID();
@@ -164,7 +174,7 @@ export class ScheduleStore {
     for (const row of dueRes.rows as ScheduleRow[]) {
       const scope = rowScope(row);
       const model = await resolveModel(scope).catch(() => undefined);
-      const nextDue = stamp(this.now() + Math.max(5, row.interval_minutes) * 60_000);
+      const nextDue = stamp(nextAnchored(row.next_run_at, row.interval_minutes, this.now()));
       if (!model) {
         await this.pool.query("UPDATE viper_pro.agent_schedules SET next_run_at=$2 WHERE id=$1", [row.id, nextDue]);
         continue;

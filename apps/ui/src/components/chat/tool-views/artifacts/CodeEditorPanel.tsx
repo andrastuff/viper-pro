@@ -10,10 +10,12 @@ import {
   ExternalLink,
   Search,
   FileText,
+  GitCompare,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { tokenizeLine, TOKEN_CLASS } from "./code-highlight";
+import { EditorDiffView } from "./EditorDiffView";
 
 interface FileResponse {
   ok: boolean;
@@ -42,6 +44,8 @@ export function CodeEditorPanel({
   const [saving, setSaving] = React.useState(false);
   const [statusMessage, setStatusMessage] = React.useState<{ text: string; type: "ok" | "err" } | null>(null);
   const [cursorPos, setCursorPos] = React.useState({ line: 1, col: 1 });
+  const [diffMode, setDiffMode] = React.useState<"off" | "saved" | "head">("off");
+  const [headText, setHeadText] = React.useState<string | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const lineNumbersRef = React.useRef<HTMLDivElement>(null);
   const highlightRef = React.useRef<HTMLDivElement>(null);
@@ -101,6 +105,21 @@ export function CodeEditorPanel({
     window.addEventListener("viper:open-editor", handler);
     return () => window.removeEventListener("viper:open-editor", handler);
   }, [loadFile]);
+
+  // Git HEAD baseline for the diff view; refetched when the file changes or the user switches to it.
+  React.useEffect(() => {
+    if (diffMode !== "head" || !loadedPath) return;
+    let alive = true;
+    setHeadText(null);
+    fetch(`/api/workspace/files?base=head&path=${encodeURIComponent(loadedPath)}`)
+      .then((r) => r.json() as Promise<{ ok: boolean; content?: string }>)
+      .then((d) => { if (alive) setHeadText(d.ok ? (d.content ?? "") : ""); })
+      .catch(() => { if (alive) setHeadText(""); });
+    return () => { alive = false; };
+  }, [diffMode, loadedPath]);
+
+  const cycleDiff = () => setDiffMode((m) => (m === "off" ? "head" : m === "head" ? "saved" : "off"));
+  const diffLabel = diffMode === "head" ? "Diff: git HEAD" : diffMode === "saved" ? (isEn ? "Diff: saved" : "Diff: tersimpan") : "Diff";
 
   const saveFile = async () => {
     if (!loadedPath) return;
@@ -231,6 +250,17 @@ export function CodeEditorPanel({
 
           <button
             type="button"
+            onClick={cycleDiff}
+            title={isEn ? "Toggle diff: git HEAD / saved / off" : "Ganti diff: git HEAD / tersimpan / mati"}
+            className={cn("flex items-center gap-1 rounded-md border px-2 py-1 text-xs",
+              diffMode === "off" ? "border-white/10 text-zinc-400 hover:bg-white/10" : "border-[var(--brand-viper)] text-zinc-100")}
+          >
+            <GitCompare className="size-3.5" />
+            {diffLabel}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setContent(originalContent)}
             disabled={!isDirty || saving}
             title={isEn ? "Revert to original" : "Kembalikan isi asli"}
@@ -256,8 +286,14 @@ export function CodeEditorPanel({
         </div>
       </div>
 
-      {/* Editor Body with Line Numbers */}
-      <div className="relative flex flex-1 overflow-hidden font-mono text-xs">
+      {diffMode !== "off" ? (
+        diffMode === "head" && headText === null
+          ? <div className="flex flex-1 items-center justify-center text-xs text-zinc-500">{isEn ? "Loading git HEAD..." : "Memuat git HEAD..."}</div>
+          : <EditorDiffView base={diffMode === "head" ? (headText ?? "") : originalContent} current={content} ext={ext} />
+      ) : null}
+
+      {/* Editor Body with Line Numbers (kept mounted so cursor and scroll survive the diff view) */}
+      <div className={cn("relative flex flex-1 overflow-hidden font-mono text-xs", diffMode !== "off" && "hidden")}>
         {/* Line Numbers */}
         <div
           ref={lineNumbersRef}

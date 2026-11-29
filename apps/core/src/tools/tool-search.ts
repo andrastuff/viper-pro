@@ -111,20 +111,32 @@ export function registerToolSearchTool(server: McpServer, getCatalog: () => Tool
  * tools plus `viper_tool_search` & `viper_code_mode` in the initial prompt, deferring
  * the rest to on-demand discovery.
  */
+/** Engine tool aliases are `<namespace>__<tool>` (os__os_file_read); policy lists use the bare tool name. */
+function bareToolName(name: string): string {
+  const cut = name.indexOf("__");
+  return cut > 0 ? name.slice(cut + 2) : name;
+}
+
+/** Name of the engine's discovery tool (viper-engine TOOL_SEARCH_NAME). */
+export const ENGINE_SEARCH_TOOL = "viper__search_tools";
+
 export function selectLazyToolSurface(
   allToolNames: readonly string[],
   coreToolNames: ReadonlySet<string>,
   maxDirectTools = 25,
 ): { readonly direct: readonly string[]; readonly deferred: readonly string[]; readonly lazyActive: boolean } {
-  if (allToolNames.length <= maxDirectTools) {
+  // The engine's own discovery already narrows the list (search tool + pinned + loaded): narrowing again by name only drops tools.
+  if (allToolNames.length <= maxDirectTools || allToolNames.includes(ENGINE_SEARCH_TOOL)) {
     return { direct: [...allToolNames], deferred: [], lazyActive: false };
   }
   const alwaysInclude = new Set([...coreToolNames, "viper_tool_search", "viper_code_mode", "viper_batch_tools"]);
   const direct: string[] = [];
   const deferred: string[] = [];
   for (const name of allToolNames) {
-    if (alwaysInclude.has(name)) direct.push(name);
+    if (alwaysInclude.has(name) || alwaysInclude.has(bareToolName(name))) direct.push(name);
     else deferred.push(name);
   }
+  // Never send a model an empty tool list: it then writes tool calls as plain text.
+  if (direct.length === 0) return { direct: [...allToolNames], deferred: [], lazyActive: false };
   return { direct, deferred, lazyActive: true };
 }

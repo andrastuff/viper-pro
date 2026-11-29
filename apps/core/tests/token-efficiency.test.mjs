@@ -63,3 +63,23 @@ test("smart-context prunes newly added noisy tools after KEEP_RECENT + PRUNE_BAT
     assert.equal(toolResults[i].content[0].text, bigOutput);
   }
 });
+
+test("the model always gets its tools: engine aliases and the engine's own discovery survive the lazy tool surface", async () => {
+  const { wrapSmartModel } = await import("../src/runtime/smart-gateway.js");
+  const { CORE_PINNED_TOOLS } = await import("../src/config/core-tools.js");
+  // What the engine sends with discovery on: its search tool plus every pinned tool, namespaced by connection.
+  const tools = ["viper__search_tools", ...CORE_PINNED_TOOLS.map((name) => `os__${name}`)].map((name) => ({ name, description: name, inputSchema: { type: "object" } }));
+  assert.ok(tools.length > 25);
+  let sent;
+  const model = wrapSmartModel({ provider: "anthropic", model: "m", gateway: { capabilities: {}, generate: async (request) => { sent = request.tools; return {}; } } });
+  await model.gateway.generate({ runId: "r", modelCallId: "c", conversationId: "k", messages: [{ id: "u", role: "user", content: [{ type: "text", text: "hi" }] }], tools });
+  assert.equal(sent.length, tools.length);
+
+  // Without engine discovery, a long aliased list is narrowed to the core tools, matched by their bare names, never to nothing.
+  const many = Array.from({ length: 40 }, (_, i) => ({ name: `hub__extra_${i}`, description: "x", inputSchema: { type: "object" } }));
+  await model.gateway.generate({ runId: "r2", modelCallId: "c", conversationId: "k2", messages: [{ id: "u", role: "user", content: [{ type: "text", text: "hi" }] }],
+    tools: [...many, { name: "os__os_file_read", description: "r", inputSchema: { type: "object" } }] });
+  assert.deepEqual(sent.map((t) => t.name), ["os__os_file_read"]);
+  await model.gateway.generate({ runId: "r3", modelCallId: "c", conversationId: "k3", messages: [{ id: "u", role: "user", content: [{ type: "text", text: "hi" }] }], tools: many });
+  assert.equal(sent.length, many.length);
+});

@@ -14,7 +14,7 @@ status: draft
 3. `os_shell_exec`
 
 ## Known Pitfalls & Recovery
-- `os_shell_exec`: recovered after failure in 48 run(s) — verify inputs before retrying.
+- `os_shell_exec`: recovered after failure in 49 run(s) — verify inputs before retrying.
 - `os_file_edit`: recovered after failure in 22 run(s) — verify inputs before retrying.
 - `os_file_read`: recovered after failure in 7 run(s) — verify inputs before retrying.
 

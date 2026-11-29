@@ -18,9 +18,9 @@ test('VIPER_CONTEXT_TARGET_TOKENS defaults to 1_000_000, can be overridden or tu
   const real = resolveModelContextBudget('gemini', 'gemini-4-hydrogen', { VIPER_CONTEXT_TARGET_TOKENS: 'off' });
   assert.equal(real.windowTokens, 1_000_000, 'off = real window');
   const capped = resolveModelContextBudget('gemini', 'gemini-4-hydrogen', { VIPER_CONTEXT_TARGET_TOKENS: '100000' });
-  assert.equal(capped.windowTokens, 100_000);
+  assert.equal(capped.windowTokens, 85_000, 'explicit target minus the estimator margin (engine undercounts JSON/code)');
   assert.ok(capped.framingReserveTokens < capped.windowTokens);
-  assert.equal(resolveModelContextBudget('qwen', 'qwen3.8-flash', { VIPER_CONTEXT_TARGET_TOKENS: '900000' }).windowTokens, 900_000);
+  assert.equal(resolveModelContextBudget('qwen', 'qwen3.8-flash', { VIPER_CONTEXT_TARGET_TOKENS: '900000' }).windowTokens, 765_000);
   for (const bad of ['abc', '1000', '-5', '', '1.5e5x']) {
     assert.equal(resolveModelContextBudget('gemini', 'gemini-4-hydrogen', { VIPER_CONTEXT_TARGET_TOKENS: bad }).windowTokens, 1_000_000, `ignored -> default: ${bad}`);
   }

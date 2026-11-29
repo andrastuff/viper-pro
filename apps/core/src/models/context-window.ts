@@ -27,9 +27,18 @@ function contextTarget(env: NodeJS.ProcessEnv): number | undefined {
   return Number.isSafeInteger(value) && value >= 32_768 ? value : DEFAULT_CONTEXT_TARGET_TOKENS;
 }
 
+/**
+ * The engine's estimator (chars/3.5 blended with words*1.3) undercounts JSON and code: with a 200k target, DeepSeek billed
+ * 236k input tokens per call (measured 2026-11-30, ratio 1.18). An explicit target is therefore handed to the engine with this
+ * margin, so the provider-counted input lands near the target. The model's real window is never scaled.
+ */
+export const TARGET_ESTIMATOR_MARGIN = 0.85;
+
 export function resolveModelContextBudget(provider: string, model: string, env: NodeJS.ProcessEnv = process.env): ContextBudget {
   const real = Math.min(2_000_000, Math.max(8_192, resolveModelContextWindow(provider, model)));
-  const windowTokens = Math.min(real, contextTarget(env) ?? real);
+  const target = contextTarget(env);
+  const explicit = target !== undefined && Number(env.VIPER_CONTEXT_TARGET_TOKENS?.trim()) === target;
+  const windowTokens = target === undefined ? real : Math.min(real, explicit ? Math.floor(target * TARGET_ESTIMATOR_MARGIN) : target);
   const maxInputBytes = Math.min(16_777_216, Math.max(4_194_304, windowTokens * 4));
   const framingReserveTokens = Math.min(4096, Math.max(2048, Math.floor(windowTokens * 0.02)));
   return {

@@ -4,6 +4,16 @@ import { browserFetch } from "../../../browser/fetch.js";
 import { browserExtract, webReadDocument } from "../../../browser/structured.js";
 import { webSearch } from "../../../browser/search.js";
 import { takeScreenshot } from "../../../browser/screenshot.js";
+import { recordPage } from "../../../browser/record.js";
+
+const recordAction = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("wait"), ms: z.number().int().min(0).max(60000) }).strict(),
+  z.object({ type: z.literal("scroll"), to: z.union([z.enum(["top", "bottom"]), z.number().int().min(0), z.string().min(1).max(200)]),
+    durationMs: z.number().int().min(100).max(60000).optional() }).strict(),
+  z.object({ type: z.literal("hover"), selector: z.string().min(1).max(200) }).strict(),
+  z.object({ type: z.literal("click"), selector: z.string().min(1).max(200) }).strict(),
+]);
+
 
 export const browserTools = [
   define(
@@ -73,5 +83,22 @@ export const browserTools = [
     },
     true,
     (args, signal) => takeScreenshot({ ...args, signal }),
+  ),
+
+  define(
+    "browser_record",
+    "Record a web page as an MP4 video (no audio) to output/browser/: a public URL, or htmlPath = a self-contained HTML mockup in the workspace (inline CSS/JS, data: or https assets). Plays actions in order: wait {ms}, scroll {to: top|bottom|pixels|CSS selector, durationMs} (smooth, eased), hover/click {selector}; CSS/JS animations are captured live. Size e.g. 1080x1920 (vertical/Reels) or 1920x1080; max 120 s of actions. Add narration/music afterwards with ffmpeg.",
+    {
+      url: z.string().min(1).max(2048).optional(),
+      htmlPath: z.string().min(1).max(4096).optional(),
+      name: z.string().max(100).optional(),
+      width: z.number().int().min(240).max(2160).optional(),
+      height: z.number().int().min(240).max(3840).optional(),
+      fps: z.number().int().min(10).max(60).optional(),
+      actions: z.array(recordAction).max(50).optional(),
+      timeoutMs: z.number().int().min(1000).max(120000).optional(),
+    },
+    true,
+    (args, signal) => recordPage({ ...args, signal }),
   ),
 ];

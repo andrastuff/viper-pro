@@ -17,6 +17,12 @@ export interface BrowserPoolOptions {
   cleanupTimeoutMs?: number | undefined;
 }
 
+function pageContextOptions(options: { viewport?: { width: number; height: number } | undefined; recordVideoDir?: string | undefined }) {
+  const viewport = options.viewport ?? { width: 1280, height: 800 };
+  const recordVideo = options.recordVideoDir ? { recordVideo: { dir: options.recordVideoDir, size: viewport } } : {};
+  return { userAgent: DEFAULT_UA, acceptDownloads: false, serviceWorkers: "block" as const, viewport, ...recordVideo };
+}
+
 export class BrowserPool {
   private browser: Browser | null = null;
   private idleTimer: NodeJS.Timeout | null = null;
@@ -86,14 +92,16 @@ export class BrowserPool {
     return this.launchPromise;
   }
 
-  async withPage<T>(fn: (page: Page) => Promise<T>, options: { signal?: AbortSignal | undefined; allowPrivateForTesting?: boolean | undefined } = {}): Promise<T> {
+  async withPage<T>(fn: (page: Page) => Promise<T>, options: { signal?: AbortSignal | undefined; allowPrivateForTesting?: boolean | undefined;
+    /** browser_record: viewport size and a directory Playwright writes the page's video to (finished when the context closes). */
+    viewport?: { width: number; height: number } | undefined; recordVideoDir?: string | undefined } = {}): Promise<T> {
     options.signal?.throwIfAborted(); const release = this.gate.reserve(); this.resetIdleTimer();
     let context: BrowserContext | undefined, closing: Promise<void> | undefined;
     const stop = () => closing ??= context?.close() ?? Promise.resolve();
     const abort = () => { void stop().catch(() => undefined); };
     try {
       const browser = await this.getBrowser(); options.signal?.throwIfAborted();
-      context = await browser.newContext({ userAgent: DEFAULT_UA, acceptDownloads: false, serviceWorkers: "block", viewport: { width: 1280, height: 800 } });
+      context = await browser.newContext(pageContextOptions(options));
       this.contexts.add(context); this.releases.set(context, release);
       await configureRouting(context, options.allowPrivateForTesting ?? !!this.options.allowPrivateForTesting, options.signal);
       const page = await context.newPage();

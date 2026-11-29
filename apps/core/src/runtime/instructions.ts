@@ -61,6 +61,7 @@ Alat browsing yang tersedia:
 - browser_action: Aksi interaktif pada web (click, fill, type, select, scroll, wait, press) dengan ref (e1, e2...).
 - browser_snapshot: Mengambil snapshot DOM terbaru dan daftar elemen interaktif.
 - browser_screenshot & browser_session_screenshot: Mengambil tangkapan layar web PNG (otomatis dilampirkan).
+- browser_record: Merekam halaman web atau mockup HTML (htmlPath) jadi MP4 dengan scroll halus/hover/klik dan animasi live; untuk video, tambahkan suara lewat ffmpeg.
 - browser_login & browser_login_handover: Menangani login web dan 2FA/OTP.
 
 KEMAMPUAN COMPUTER USE & DESKTOP AUTOMATION:

@@ -113,9 +113,14 @@ export class ResilientModelGateway implements Gateway {
     const outer = options.signal;
     const unbind = bindAbortSignal(controller, outer);
     const monitor = monitorIdle(controller, options, this.options.idleTimeoutMs);
-    monitor.arm();
+    // A non-streaming gateway (Antigravity) rejects an event callback and emits no events to reset an idle timer: it keeps its own
+    // request timeout, and only gets the retries here.
+    const streams = this.delegate.capabilities.streaming || options.onEvent !== undefined;
+    if (streams) monitor.arm();
     try {
-      const result = await abortable(controller.signal, () => this.delegate.generate(request, { signal: controller.signal, onEvent: monitor.onEvent }));
+      const result = await abortable(controller.signal, () => this.delegate.generate(request, streams
+        ? { signal: controller.signal, onEvent: monitor.onEvent }
+        : { signal: controller.signal }));
       const finalResult = timedOut(monitor, outer) ? timeoutResult(this.options.idleTimeoutMs) : result;
       return { result: finalResult, streamed: monitor.isStreamed() };
     } catch (error) {

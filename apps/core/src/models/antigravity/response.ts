@@ -61,7 +61,11 @@ function responseParts(raw: unknown) {
   const response = object(object(raw).response), candidates = response.candidates;
   if (!Array.isArray(candidates) || candidates.length !== 1) throw new Error("Invalid Antigravity candidate count");
   const candidate = object(candidates[0]);
-  if (candidate.finishReason !== "STOP") throw new Error("Antigravity response incomplete or blocked");
+  if (candidate.finishReason === "MAX_TOKENS") throw new Error("Antigravity response hit the output limit");
+  if (candidate.finishReason !== "STOP") {
+    const reason = typeof candidate.finishReason === "string" ? candidate.finishReason.replace(/[^A-Z_]/g, "").slice(0, 40) : "none";
+    throw new Error(`Antigravity response incomplete or blocked (${reason})`);
+  }
   const parts = object(candidate.content).parts;
   if (!Array.isArray(parts)) throw new Error("Invalid Antigravity content");
   return { response, parts };

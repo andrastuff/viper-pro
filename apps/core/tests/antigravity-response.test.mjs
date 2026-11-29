@@ -20,7 +20,8 @@ test("an unsigned call still runs but stores nothing (history replays it as text
   const result = await interpretAntigravityResponse(reply([{ functionCall: { name: 'x', args: {} } }]), scope, 'c', store);
   assert.equal(result.decision.kind, 'tool_calls');
   assert.equal(result.decision.calls[0].name, 'x');
-  await assert.rejects(interpretAntigravityResponse({ response: { candidates: [{ finishReason: 'MAX_TOKENS' }] } }, scope, 'c', store), /incomplete/);
+  await assert.rejects(interpretAntigravityResponse({ response: { candidates: [{ finishReason: 'MAX_TOKENS' }] } }, scope, 'c', store), /output limit/);
+  await assert.rejects(interpretAntigravityResponse({ response: { candidates: [{ finishReason: 'MALFORMED_FUNCTION_CALL' }] } }, scope, 'c', store), /incomplete or blocked \(MALFORMED_FUNCTION_CALL\)/);
 });
 
 test("a signature Gemini put on an earlier thought/text part is used for the first unsigned call only", async () => {

@@ -11,21 +11,48 @@ type Options = NonNullable<Parameters<Gateway["generate"]>[1]>;
 type Result = Awaited<ReturnType<Gateway["generate"]>>;
 const unavailable: Result["usage"] = { source: "unavailable", inputTokens: null, outputTokens: null, totalTokens: null };
 
+/** Network errors from fetch carry no "Antigravity" text; their name and system code (ECONNRESET, ENOTFOUND) are safe to show. */
+function networkReason(error: unknown): string {
+  if (!(error instanceof Error)) return "request failed";
+  const cause = (error as { cause?: { code?: unknown } }).cause;
+  const code = typeof cause?.code === "string" ? cause.code.replace(/[^A-Z0-9_]/g, "").slice(0, 40) : "";
+  return [`request failed (${error.name})`, code].filter(Boolean).join(" ");
+}
+
+/** A quota that resets in an hour or more ("Resets in 2h50m") will not clear within a retry: report it at once so fallback or the user can act. */
+function longQuotaReset(message: string): boolean {
+  return /Resets in \d+h/i.test(message);
+}
+
+/** Transient failures worth retrying: dropped connection, timeout, short rate limit, a candidate that stopped early (not a safety block). */
+function isRetryable(code: string, message: string): boolean {
+  if (code === "timeout" || code === "transport") return true;
+  if (code === "rate_limited") return !longQuotaReset(message);
+  return code === "invalid_response" && /incomplete or blocked \((?!SAFETY|RECITATION|PROHIBITED|BLOCKLIST|SPII)/.test(message);
+}
+
 function failure(error: unknown, signal: AbortSignal | undefined, model: string): Result {
   const message = error instanceof Error ? error.message : "";
   const code = signal?.aborted ? "cancelled" : failureCode(error, message);
-  const reason = /^Antigravity /.test(message) ? message.slice(0, 340) : "request failed";
+  const reason = /^Antigravity /.test(message) ? message.slice(0, 340) : networkReason(error);
   if (code === "rate_limited") sharedRateLimitTracker.record({ provider: "antigravity", model, message: reason });
   if (code !== "cancelled") console.log(JSON.stringify({ event: "antigravity_failure", code, reason }));
-  return { ok: false, error: { code, message: `Antigravity model request failed: ${reason}`, retryable: code === "rate_limited" || code === "timeout" || code === "transport" }, usage: unavailable };
+  return { ok: false, error: { code, message: `Antigravity model request failed: ${reason}`, retryable: isRetryable(code, reason) }, usage: unavailable };
 }
 
+const HTTP_CODES: readonly (readonly [RegExp, Extract<Result, { ok: false }>["error"]["code"]])[] = [
+  [/HTTP 401|not connected/, "authentication_required"],
+  [/HTTP 403/, "permission"],
+  [/HTTP 429/, "rate_limited"],
+  [/HTTP 5\d\d/, "transport"],
+  [/not supported/, "unsupported"],
+];
+
 function failureCode(error: unknown, message: string) {
-  if (/HTTP 401|not connected/.test(message)) return "authentication_required";
-  if (/HTTP 403/.test(message)) return "permission";
-  if (/HTTP 429/.test(message)) return "rate_limited";
-  if (/not supported/.test(message)) return "unsupported";
+  const known = HTTP_CODES.find(([pattern]) => pattern.test(message));
+  if (known) return known[1];
   if (/timed out|timeout/i.test(message) || (error instanceof Error && error.name === "TimeoutError")) return "timeout";
+  if (/output limit/.test(message)) return "output_limit";
   if (/signature|metadata|response|candidate|content/i.test(message)) return "invalid_response";
   return "transport";
 }

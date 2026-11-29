@@ -28,6 +28,28 @@ export interface PlanTaskItem {
   updatedAt?: string;
 }
 
+/** Names under projects/ that the root package name could refer to (e.g. "viper-pro-monorepo" -> "viper-pro"). */
+function packageProjectCandidates(root: string): string[] {
+  try {
+    const pkgPath = path.join(root, "package.json");
+    if (!fs.existsSync(pkgPath)) return [];
+    const name = String(JSON.parse(fs.readFileSync(pkgPath, "utf-8")).name ?? "").replace(/^@[^/]+\//, "");
+    return name ? [name, name.replace(/-(monorepo|root|workspace)$/, "")] : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Which project's plans to show. An explicit `project` (or the active repo's folder name) is honoured even when it has no plans yet.
+ * Without one, the root package name is only used when a project of that name exists; otherwise every project is listed instead of nothing.
+ */
+function resolveTargetProject(root: string, projectsDir: string, project: string | null, activeRepo: string | null): string | null {
+  if (project) return project;
+  if (activeRepo) return path.basename(activeRepo);
+  return packageProjectCandidates(root).find((name) => fs.existsSync(path.join(projectsDir, name))) ?? null;
+}
+
 export async function GET(request: Request) {
   try {
     const root = findWorkspaceRoot();
@@ -36,22 +58,7 @@ export async function GET(request: Request) {
     const activeRepo = url.searchParams.get("repo");
     const projectsDir = path.join(root, "projects");
 
-    // Determine current target project
-    let targetProject = filterProject;
-    if (!targetProject && activeRepo) {
-      targetProject = path.basename(activeRepo);
-    }
-    if (!targetProject) {
-      try {
-        const pkgPath = path.join(root, "package.json");
-        if (fs.existsSync(pkgPath)) {
-          const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
-          if (pkg.name) {
-            targetProject = String(pkg.name).replace(/^@[^/]+\//, "");
-          }
-        }
-      } catch {}
-    }
+    const targetProject = resolveTargetProject(root, projectsDir, filterProject, activeRepo);
 
     const plans: PlanTaskItem[] = [];
 
@@ -116,6 +123,7 @@ export async function GET(request: Request) {
       }
     }
 
+    plans.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))); // most recently touched first
     return NextResponse.json({ ok: true, plans });
   } catch (err: any) {
     return NextResponse.json({ ok: false, error: err.message }, { status: 500 });

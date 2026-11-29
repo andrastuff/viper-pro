@@ -258,3 +258,70 @@ test("GitHubCredentials seals tokens and GitHubClient reads/edits files directly
     globalThis.fetch = origFetch;
   }
 });
+
+test("Eval Benchmark Suite passes all efficiency, caching, discovery, safety, and orchestration checks", async () => {
+  const { createDefaultEfficiencyBenchmark, runBenchmarkSuite } = await import("../src/evolution/benchmark.ts");
+  const report = await runBenchmarkSuite(createDefaultEfficiencyBenchmark());
+  assert.equal(report.total, 5);
+  assert.equal(report.passed, 5);
+  assert.equal(report.failed, 0);
+  assert.equal(report.passRate, 1);
+});
+
+test("HeartbeatRunner runs 0-token probes and wakes agent only on anomaly outside cooldown", async () => {
+  const { HeartbeatRunner } = await import("../src/jobs/heartbeat.ts");
+  let clock = 1_000_000;
+  let wakes = 0;
+  const runner = new HeartbeatRunner(async () => { wakes += 1; }, () => clock);
+
+  const quiet = await runner.runProbe({ id: "ci-check", binary: "true", triggerWhen: "non_empty_stdout" });
+  assert.equal(quiet.triggered, false);
+  assert.equal(quiet.wokeAgent, false);
+
+  const alert1 = await runner.runProbe({ id: "ci-check", binary: "echo", args: ["alert"], triggerWhen: "non_empty_stdout", cooldownMs: 60_000 });
+  assert.equal(alert1.triggered, true);
+  assert.equal(alert1.wokeAgent, true);
+  assert.equal(wakes, 1);
+
+  clock += 10_000;
+  const suppressed = await runner.runProbe({ id: "ci-check", binary: "echo", args: ["alert"], triggerWhen: "non_empty_stdout", cooldownMs: 60_000 });
+  assert.equal(suppressed.triggered, true);
+  assert.equal(suppressed.skippedCooldown, true);
+  assert.equal(wakes, 1);
+});
+
+test("Multi-Profile Isolation resolves isolated profile paths and rejects invalid names", async () => {
+  const { resolveProfileHome } = await import("../src/config/profile.ts");
+  const def = resolveProfileHome({ argv: [], env: {}, workspaceRoot: "/tmp/viper-ws" });
+  assert.equal(def.profile, "default");
+  assert.equal(def.homeDir, "/tmp/viper-ws/.viper");
+
+  const work = resolveProfileHome({ argv: ["--profile", "work"], env: {}, workspaceRoot: "/tmp/viper-ws" });
+  assert.equal(work.profile, "work");
+  assert.equal(work.homeDir, "/tmp/viper-ws/.viper/profiles/work");
+  assert.equal(work.skillsDir, "/tmp/viper-ws/.viper/profiles/work/skills");
+
+  assert.throws(() => resolveProfileHome({ argv: ["--profile", "../bad"], env: {} }), /Invalid profile name/);
+});
+
+test("ACP JSON-RPC handler supports initialize, session/new, session/prompt, and session/cancel", async () => {
+  const { handleAcpRequest } = await import("../src/cli/acp.ts");
+  let cancelled = "";
+  const deps = {
+    createSession: () => "sess-1",
+    runPrompt: async ({ sessionId, prompt }) => ({ text: `${sessionId}:${prompt}` }),
+    cancelSession: (id) => { cancelled = id; },
+  };
+  const init = await handleAcpRequest({ id: 1, method: "initialize" }, deps);
+  assert.equal(init.result.protocolVersion, 1);
+
+  const created = await handleAcpRequest({ id: 2, method: "session/new" }, deps);
+  assert.equal(created.result.sessionId, "sess-1");
+
+  const prompted = await handleAcpRequest({ id: 3, method: "session/prompt", params: { sessionId: "sess-1", prompt: "hi" } }, deps);
+  assert.equal(prompted.result.text, "sess-1:hi");
+
+  const cancel = await handleAcpRequest({ id: 4, method: "session/cancel", params: { sessionId: "sess-1" } }, deps);
+  assert.equal(cancel.result.cancelled, true);
+  assert.equal(cancelled, "sess-1");
+});

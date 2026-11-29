@@ -3,8 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import * as XLSX from "xlsx";
 import mammoth from "mammoth";
-import { standaloneAuth } from "@/lib/auth/session";
-import { sessionToken } from "@/lib/auth/session-cookie";
+import { requireAccountSession } from "@/lib/auth/route-guard";
 
 function findWorkspaceRoot(): string {
   let cur = process.cwd();
@@ -73,9 +72,8 @@ async function processBuffer(buffer: Buffer, fileName: string) {
 }
 
 export async function GET(request: NextRequest) {
-  if (standaloneAuth() && !sessionToken(request.cookies)) {
-    return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
-  }
+  const denied = await requireAccountSession(request);
+  if (denied) return denied;
   const rawPath = request.nextUrl.searchParams.get("path");
   if (!rawPath) return NextResponse.json({ error: "Parameter path wajib diisi." }, { status: 400 });
 
@@ -91,9 +89,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (standaloneAuth() && !sessionToken(request.cookies)) {
-    return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
-  }
+  const denied = await requireAccountSession(request);
+  if (denied) return denied;
   try {
     const formData = await request.formData();
     const file = formData.get("file");

@@ -4,8 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { standaloneAuth } from "@/lib/auth/session";
-import { sessionToken } from "@/lib/auth/session-cookie";
+import { requireAccountSession } from "@/lib/auth/route-guard";
 import { pruneInputDirectory } from "./cleanup";
 
 const VIDEO_EXTS = new Set([".mp4", ".mov", ".webm", ".mkv", ".avi"]);
@@ -85,9 +84,8 @@ async function parseAttachmentPayload(request: Request, contentType: string) {
 }
 
 export async function GET(request: NextRequest) {
-  if (standaloneAuth() && !sessionToken(request.cookies)) {
-    return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
-  }
+  const denied = await requireAccountSession(request);
+  if (denied) return denied;
   const rawPath = request.nextUrl.searchParams.get("path")?.trim().replace(/\\/g, "/") ?? "";
   if (!/^input\/[a-zA-Z0-9._-]+$/.test(rawPath)) {
     return NextResponse.json({ error: "Invalid attachment path" }, { status: 400 });
@@ -119,6 +117,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: Request) {
+  const denied = await requireAccountSession(request);
+  if (denied) return denied;
   try {
     const contentType = request.headers.get("content-type") || "";
     const parsed = await parseAttachmentPayload(request, contentType);

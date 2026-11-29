@@ -1,0 +1,41 @@
+# Viper video-producer: encodes a render bundle (frames, subtitle cues, narration, plan.json) with ffmpeg.
+# Install as .github/workflows/render-video.yml on the DEFAULT branch of a PRIVATE repo, then set
+# VIPER_VIDEO_RENDER_REPO=owner/name (or pass githubRepo). The skill creates a temporary pre-release holding the
+# bundle, dispatches this workflow, downloads video.mp4/video.jpg from the release and deletes it.
+name: Render video
+run-name: Render ${{ inputs.release }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Temporary release tag holding the render bundle
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render-${{ inputs.release }}
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.release }}
+    steps:
+      - name: Check tag
+        run: '[[ "$TAG" =~ ^video-render-[a-z0-9-]{1,80}$ ]] || { echo "invalid tag"; exit 1; }'
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null && ffmpeg -version | head -1
+      - name: Fetch bundle
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.tar.gz' --dir in
+          mkdir job && tar --no-same-owner -xzf in/*.tar.gz -C job
+      - name: Render
+        run: python3 job/plan.py job 2
+      - name: Upload result
+        run: gh release upload "$TAG" job/video.mp4 job/video.jpg --repo "$GITHUB_REPOSITORY" --clobber

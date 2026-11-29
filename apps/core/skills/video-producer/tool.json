@@ -1,0 +1,29 @@
+{"entry":"scripts/produce.py","inputSchema":{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "storyboard": {"type": "string", "minLength": 1, "maxLength": 4096, "description": "Workspace-relative JSON storyboard (scenes + settings). Direct parameters override it."},
+    "scenes": {"type": "array", "minItems": 1, "maxItems": 40, "description": "Inline scenes when no storyboard file: {narration, visual:{type,...}, transition?, minDuration?, duration?}",
+      "items": {"type": "object"}},
+    "title": {"type": "string", "maxLength": 200},
+    "footer": {"type": "string", "maxLength": 120, "description": "Small label top-left on every card; default: title"},
+    "format": {"type": "string", "enum": ["landscape-1080p", "landscape-1440p", "landscape-4k", "vertical-1080p", "vertical-4k", "square-1080p"], "default": "landscape-1080p"},
+    "fps": {"type": "integer", "enum": [24, 25, 30, 60], "default": 30},
+    "codec": {"type": "string", "enum": ["h264", "hevc"], "default": "h264"},
+    "voice": {"type": "string", "maxLength": 40, "default": "Kore"},
+    "voiceStyle": {"type": "string", "maxLength": 300, "description": "Direction for the narrator (tone, pace, persona); never read aloud"},
+    "ttsModel": {"type": "string", "maxLength": 80, "default": "gemini-3.8-flash-tts"},
+    "ttsFallback": {"type": "boolean", "default": true, "description": "Use the offline macOS voice for ALL scenes when Gemini fails"},
+    "subtitles": {"type": "string", "enum": ["burn", "sidecar", "off"], "default": "burn"},
+    "transition": {"type": "string", "maxLength": 30, "default": "fade"},
+    "transitionDuration": {"type": "number", "minimum": 0.2, "maximum": 1.5, "default": 0.6},
+    "music": {"type": "string", "maxLength": 4096, "description": "Workspace-relative background music (licensed); ducked under narration"},
+    "musicVolume": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.16},
+    "loudness": {"type": "number", "minimum": -24, "maximum": -9, "default": -14},
+    "brand": {"type": "object", "description": "{background, background2, primary, accent, text, muted: '#RRGGBB', logo: path, font: path}"},
+    "output": {"type": "string", "maxLength": 4096, "description": "Workspace-relative .mp4 path; default output/video/<title>.mp4"},
+    "renderOn": {"type": "string", "enum": ["local", "github"], "description": "Where ffmpeg encodes. Default: github when VIPER_VIDEO_RENDER_REPO is set, else local"},
+    "githubRepo": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "description": "Private repo with the render-video workflow; default VIPER_VIDEO_RENDER_REPO"},
+    "keepWork": {"type": "boolean", "default": false}
+  }
+}}

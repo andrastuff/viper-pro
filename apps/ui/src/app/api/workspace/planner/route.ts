@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import fs from "node:fs";
 import path from "node:path";
 import { parseMarkdownChecklist, formatPlanToMarkdown } from "@/lib/chat/plan";
+import { requireWorkspaceAccess } from "@/lib/auth/route-guard";
 
 function findWorkspaceRoot(): string {
   let cur = process.cwd();
@@ -51,6 +52,8 @@ function resolveTargetProject(root: string, projectsDir: string, project: string
 }
 
 export async function GET(request: Request) {
+  const denied = await requireWorkspaceAccess(request);
+  if (denied) return denied;
   try {
     const root = findWorkspaceRoot();
     const url = new URL(request.url);
@@ -131,6 +134,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const denied = await requireWorkspaceAccess(request);
+  if (denied) return denied;
   try {
     const root = findWorkspaceRoot();
     const body = await request.json();

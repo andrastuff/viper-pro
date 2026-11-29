@@ -33,3 +33,11 @@ describe("isInsideWorkspace", () => {
     expect(isInsideWorkspace(path.join(root, "link", "new.txt"), root)).toBe(false);
   });
 });
+
+import { isSensitivePath } from "./workspace-path";
+describe("isSensitivePath", () => {
+  it("blocks secrets, keys and git/Viper internals but not ordinary or example files", () => {
+    for (const p of [".env", ".env.local", "apps/core/.env.production", ".git/config", "a/.git/HEAD", ".viper/db/pro.db", "x/.ssh/id_rsa", "certs/site.pem", "k/private.key", "id_ed25519", "a\\.env"]) expect(isSensitivePath(p), p).toBe(true);
+    for (const p of [".env.example", ".env.sample", "src/environment.ts", "README.md", "apps/ui/src/keyboard.ts", "docs/.github/workflows/ci.yml", "monkey.txt", ""]) expect(isSensitivePath(p), p).toBe(false);
+  });
+});

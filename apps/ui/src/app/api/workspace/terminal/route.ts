@@ -3,6 +3,7 @@ import { exec } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { isInsideWorkspace } from "@/lib/workspace-path";
+import { requireWorkspaceAccess } from "@/lib/auth/route-guard";
 
 function findWorkspaceRoot(): string {
   let cur = process.cwd();
@@ -18,6 +19,8 @@ function findWorkspaceRoot(): string {
 }
 
 export async function POST(request: Request) {
+  const denied = await requireWorkspaceAccess(request);
+  if (denied) return denied;
   const root = findWorkspaceRoot();
   try {
     const body = (await request.json()) as { command?: string; cwd?: string; timeoutMs?: number };

@@ -25,3 +25,12 @@ export function isInsideWorkspace(target: string, root: string): boolean {
   const rel = path.relative(realExisting(root), realExisting(target));
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
+
+/** Files an in-browser editor has no business opening or writing: secrets, keys, and git/Viper internals. */
+export function isSensitivePath(relativePath: string): boolean {
+  const segments = relativePath.replace(/\\/g, "/").split("/").filter(Boolean);
+  if (segments.some((segment) => segment === ".git" || segment === ".viper" || segment === ".ssh")) return true;
+  const name = (segments.at(-1) ?? "").toLowerCase();
+  if (/^\.env(\..+)?$/.test(name) && !/\.(example|sample|template)$/.test(name)) return true;
+  return /\.(pem|key|p12|pfx)$/.test(name) || /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/.test(name);
+}

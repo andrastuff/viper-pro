@@ -10,7 +10,8 @@ const write = (project: string, task: string, body: string) => {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "PROGRESS.md"), body);
 };
-const plans = async (query = "") => ((await (await GET(new Request(`http://x/api/workspace/planner${query}`))).json()) as { plans: { id: string; status: string }[] }).plans;
+const local = { headers: { host: "localhost:3100" } };
+const plans = async (query = "") => ((await (await GET(new Request(`http://localhost:3100/api/workspace/planner${query}`, local))).json()) as { plans: { id: string; status: string }[] }).plans;
 
 describe("planner GET", () => {
   beforeEach(() => {
@@ -37,6 +38,15 @@ describe("planner GET", () => {
     expect((await plans("?project=other")).map((p) => p.id)).toEqual(["other/t3"]);
     expect((await plans("?repo=/some/path/viper-pro")).length).toBe(2);
     expect(await plans("?project=brand-new")).toEqual([]);
+  });
+
+  it("is refused for visitors that are not on this computer, and for writes from another origin", async () => {
+    const remote = await GET(new Request("http://viper.example.com/api/workspace/planner", { headers: { host: "viper.example.com" } }));
+    expect(remote.status).toBe(403);
+    const { POST } = await import("./route");
+    const foreign = await POST(new Request("http://localhost:3100/api/workspace/planner", { method: "POST", headers: { host: "localhost:3100", origin: "https://evil.example", "content-type": "application/json" }, body: JSON.stringify({ project: "p", task: "t" }) }));
+    expect(foreign.status).toBe(403);
+    expect(fs.existsSync(path.join(root, "projects", "p"))).toBe(false); // nothing was written
   });
 
   it("reads both JSON and markdown-checklist progress files", async () => {

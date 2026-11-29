@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { exec } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { requireWorkspaceAccess } from "@/lib/auth/route-guard";
 
 function findWorkspaceRoot(): string {
   let cur = process.cwd();
@@ -50,6 +51,8 @@ function parseTypecheckOutput(output: string): DiagnosticIssue[] {
 }
 
 export async function POST(request: Request) {
+  const denied = await requireWorkspaceAccess(request);
+  if (denied) return denied;
   const root = findWorkspaceRoot();
   try {
     const body = (await request.json().catch(() => ({}))) as { target?: string };

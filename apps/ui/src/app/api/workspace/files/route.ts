@@ -4,7 +4,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { isInsideWorkspace } from "@/lib/workspace-path";
+import { isInsideWorkspace, isSensitivePath } from "@/lib/workspace-path";
+import { requireWorkspaceAccess } from "@/lib/auth/route-guard";
 
 const execFileAsync = promisify(execFile);
 
@@ -33,7 +34,11 @@ async function headVersion(root: string, resolved: string) {
   }
 }
 
+const sensitiveRefused = () => NextResponse.json({ ok: false, error: "Berkas sensitif (rahasia, kunci, internal git/Viper) tidak dapat dibuka atau diubah dari editor." }, { status: 403 });
+
 export async function GET(request: Request) {
+  const denied = await requireWorkspaceAccess(request);
+  if (denied) return denied;
   const root = findWorkspaceRoot();
   const url = new URL(request.url);
   const relPath = url.searchParams.get("path") ?? "";
@@ -42,6 +47,8 @@ export async function GET(request: Request) {
   if (!isInsideWorkspace(resolved, root)) {
     return NextResponse.json({ ok: false, error: "Akses di luar workspace ditolak" }, { status: 403 });
   }
+
+  if (isSensitivePath(path.relative(root, resolved))) return sensitiveRefused();
 
   if (url.searchParams.get("base") === "head") return headVersion(root, resolved);
 
@@ -90,6 +97,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const denied = await requireWorkspaceAccess(request);
+  if (denied) return denied;
   const root = findWorkspaceRoot();
   try {
     const body = (await request.json()) as { path?: string; content?: string };
@@ -105,6 +114,7 @@ export async function POST(request: Request) {
     if (!isInsideWorkspace(resolved, root)) {
       return NextResponse.json({ ok: false, error: "Akses di luar workspace ditolak" }, { status: 403 });
     }
+    if (isSensitivePath(path.relative(root, resolved))) return sensitiveRefused();
 
     // Atomic write via temp file
     const dir = path.dirname(resolved);

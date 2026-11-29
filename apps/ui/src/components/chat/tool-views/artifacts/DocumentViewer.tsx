@@ -4,6 +4,7 @@ import * as React from "react";
 import { Loader2, AlertCircle, FileText, Download } from "lucide-react";
 import * as XLSX from "xlsx";
 import { SpreadsheetViewer, type SheetData } from "./SpreadsheetViewer";
+import { ImageEditor } from "./ImageEditor";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { fetchArtifact, saveBlob } from "@/lib/viper/download";
 
@@ -227,14 +228,8 @@ function DocStateRenderer({
   if (state.status === "pdf") return <PdfView fileName={fileName} url={state.url} onDownload={onDownload} />;
   if (state.status === "image") {
     return (
-      <div className="flex size-full min-h-0 flex-1 items-center justify-center overflow-auto rounded-xl border border-border/80 bg-card p-4 shadow-xl">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={state.url}
-          alt={fileName}
-          className="max-h-full max-w-full rounded-lg object-contain transition-transform duration-150"
-          style={{ transform: zoom !== 1 ? `scale(${zoom})` : undefined, transformOrigin: "center center" }}
-        />
+      <div className="flex size-full min-h-0 flex-1 flex-col overflow-hidden">
+        <ImageEditor src={state.url} fileName={fileName} />
       </div>
     );
   }

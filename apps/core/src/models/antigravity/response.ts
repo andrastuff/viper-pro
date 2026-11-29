@@ -67,24 +67,33 @@ function responseParts(raw: unknown) {
   return { response, parts };
 }
 
-/** Never dispatch a partial, blocked or malformed response. Signature handling: see toolCall(). */
-export async function interpretAntigravityResponse(raw: unknown, scope: TrustedScope, conversationId: string,
-  signatures: Pick<AntigravitySignatureStore, "save">): Promise<Result> {
-  const { response, parts } = responseParts(raw);
-  const text: string[] = [], calls = [];
+type ToolCall = Awaited<ReturnType<typeof toolCall>>["call"];
+
+/** Visible text and tool calls of the response's parts. A thought-signature belongs to exactly one call (see toolCall()). */
+async function collectParts(parts: readonly unknown[], scope: TrustedScope, conversationId: string,
+  signatures: Pick<AntigravitySignatureStore, "save">): Promise<{ text: string[]; calls: ToolCall[] }> {
+  const text: string[] = [], calls: ToolCall[] = [];
   let hasSignedCall = false, pending: string | null = null;
   for (const rawPart of parts) {
     const part = object(rawPart);
     if (typeof part.text === "string" && !part.thought) text.push(part.text);
     if (part.functionCall !== undefined) {
       const saved = await toolCall(part, scope, conversationId, signatures, pending, hasSignedCall);
-      if (saved.usedInherited) pending = null; // a signature belongs to one call only
+      if (saved.usedInherited) pending = null;
       if (saved.signed) hasSignedCall = true;
       calls.push(saved.call);
     } else if (ownSignature(part)) {
       pending = ownSignature(part);
     }
   }
+  return { text, calls };
+}
+
+/** Never dispatch a partial, blocked or malformed response. Signature handling: see toolCall(). */
+export async function interpretAntigravityResponse(raw: unknown, scope: TrustedScope, conversationId: string,
+  signatures: Pick<AntigravitySignatureStore, "save">): Promise<Result> {
+  const { response, parts } = responseParts(raw);
+  const { text, calls } = await collectParts(parts, scope, conversationId, signatures);
   const content = parseContent(text.map(value => ({ type: "text", text: value })));
   if (!calls.length && !content.length) throw new Error("Antigravity response has no usable content");
   return { ok: true, decision: calls.length ? { kind: "tool_calls", calls, content } : { kind: "final", content }, usage: usage(response.usageMetadata) };

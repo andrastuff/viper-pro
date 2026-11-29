@@ -32,25 +32,32 @@ export function resolveProfileHome(options?: {
   readonly workspaceRoot?: string;
 }): ViperProfilePaths {
   const env = options?.env ?? process.env;
-  const argv = options?.argv ?? process.argv.slice(2);
-  const rawProfile = parseProfileFlag(argv) ?? env.VIPER_PROFILE?.trim();
-  const explicitHome = env.VIPER_HOME?.trim();
-
-  if (rawProfile && !SAFE_PROFILE.test(rawProfile)) {
-    throw new Error(`Invalid profile name '${rawProfile}'. Use lowercase alphanumeric, '-' or '_' (max 32 chars).`);
-  }
-
-  const root = options?.workspaceRoot ? path.resolve(options.workspaceRoot) : appRoot(env);
-  const baseHome = explicitHome ? path.resolve(explicitHome) : path.join(root, ".viper");
-  const profile = rawProfile || "default";
+  const rawProfile = requestedProfile(options?.argv ?? process.argv.slice(2), env);
+  const baseHome = baseHomeFor(options?.workspaceRoot, env);
   const homeDir = rawProfile ? path.join(baseHome, "profiles", rawProfile) : baseHome;
 
   return {
-    profile,
+    profile: rawProfile || "default",
     homeDir,
     stateDir: path.join(homeDir, "state"),
     dataDir: path.join(homeDir, "data"),
     skillsDir: path.join(homeDir, "skills"),
     logsDir: path.join(homeDir, "logs"),
   };
+}
+
+/** VIPER_HOME when set, else `<workspace>/.viper`. */
+function baseHomeFor(workspaceRoot: string | undefined, env: Readonly<Record<string, string | undefined>>): string {
+  const explicitHome = env.VIPER_HOME?.trim();
+  if (explicitHome) return path.resolve(explicitHome);
+  return path.join(workspaceRoot ? path.resolve(workspaceRoot) : appRoot(env), ".viper");
+}
+
+/** `--profile` wins over VIPER_PROFILE; a name that is not safe for a folder is refused. */
+function requestedProfile(argv: readonly string[], env: Readonly<Record<string, string | undefined>>): string | undefined {
+  const rawProfile = parseProfileFlag(argv) ?? env.VIPER_PROFILE?.trim();
+  if (rawProfile && !SAFE_PROFILE.test(rawProfile)) {
+    throw new Error(`Invalid profile name '${rawProfile}'. Use lowercase alphanumeric, '-' or '_' (max 32 chars).`);
+  }
+  return rawProfile;
 }

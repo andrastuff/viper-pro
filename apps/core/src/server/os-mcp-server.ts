@@ -45,8 +45,7 @@ import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.
 import type { AwarenessOptions } from "../memory/mcp.js";
 import { ToolCatalogIndex, registerToolSearchTool } from "../tools/tool-search.js";
 import { registerCodeModeTools } from "../tools/code-mode.js";
-import type { RpcToolHandler } from "../python/rpc-bridge.js";
-import { sharedPlanLock } from "../runtime/plan-lock.js";
+import { osCodeModeHandlers } from "./code-mode-handlers.js";
 
 export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly history?: ConversationHistoryReader;
@@ -158,11 +157,7 @@ function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions)
   if (options.workspaces && options.workspaceContext) registerWorkspaceTools(server, options.workspaces, options.workspaceContext.scope,
     options.workspaceContext.workspace.id, options.workspaceContext.workspaceRoot, options);
   const scope = options.workspaceContext?.scope ?? options.scope;
-  if (options.workspaceContext?.operator !== false) {
-    options.telegram?.registerMcp(server, scope);
-    options.email?.registerMcp(server, scope);
-    options.google?.registerMcp(server, scope);
-  }
+  registerOperatorIntegrations(server, options, scope);
   registerEvolution(server, options);
   registerStatus(server, options);
   registerHistory(server, options);
@@ -170,6 +165,14 @@ function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions)
   if (options.followups) registerFollowupTools(server, options.followups, scope);
   registerToolSearchAndCodeMode(server, options, scope);
   registerMcpReloadTool(server, options);
+}
+
+/** Telegram, email and Google tools act for the account owner, so a non-operator workspace never gets them. */
+function registerOperatorIntegrations(server: McpServer, options: OsSuiteOptions, scope: TrustedScope | undefined) {
+  if (options.workspaceContext?.operator === false) return;
+  options.telegram?.registerMcp(server, scope);
+  options.email?.registerMcp(server, scope);
+  options.google?.registerMcp(server, scope);
 }
 
 function registerToolSearchAndCodeMode(server: McpServer, options: OsSuiteOptions, scope: TrustedScope | undefined) {
@@ -182,25 +185,18 @@ function registerToolSearchAndCodeMode(server: McpServer, options: OsSuiteOption
   );
   registerToolSearchTool(server, () => catalog);
 
-  const root = options.workspaceContext?.workspaceRoot ?? options.workspaceRoot ?? process.cwd();
-  const dispatchOpts = {
-    workspaceRoot: root,
+  const allowed = (name: string) => !options.workspaceContext || permittedOsTool(name, options.workspaceContext.operator);
+  registerCodeModeTools(server, osCodeModeHandlers(codeModeDispatchOptions(options, scope), scope, allowed));
+}
+
+function codeModeDispatchOptions(options: OsSuiteOptions, scope: TrustedScope | undefined) {
+  const ctx = options.workspaceContext;
+  return {
+    workspaceRoot: ctx?.workspaceRoot ?? options.workspaceRoot ?? process.cwd(),
     ...(scope ? { scope } : {}),
-    ...(options.workspaceContext?.isolation ? { isolation: options.workspaceContext.isolation } : {}),
-    ...(options.workspaceContext?.operator ? { operator: options.workspaceContext.operator } : {}),
+    ...(ctx?.isolation ? { isolation: ctx.isolation } : {}),
+    ...(ctx?.operator ? { operator: ctx.operator } : {}),
   };
-  const handlers: Record<string, RpcToolHandler> = {};
-  const sessionKey = String(scope?.actorId ?? "default");
-  for (const entry of OS_REGISTRY) {
-    if (!options.workspaceContext || permittedOsTool(entry.name, options.workspaceContext.operator)) {
-      handlers[entry.name] = async (args) => {
-        const check = sharedPlanLock.checkTool(sessionKey, entry.name);
-        if (!check.allowed) throw new Error(check.message ?? "Plan Mode is locked");
-        return dispatchOsTool(entry.name, args, dispatchOpts);
-      };
-    }
-  }
-  registerCodeModeTools(server, handlers);
 }
 function registerMcpReloadTool(server: McpServer, options: OsSuiteOptions) {
   server.registerTool("os_mcp_reload", {

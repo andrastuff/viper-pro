@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { exec } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { isInsideWorkspace } from "@/lib/workspace-path";
 
 function findWorkspaceRoot(): string {
   let cur = process.cwd();
@@ -16,12 +17,6 @@ function findWorkspaceRoot(): string {
   return process.cwd();
 }
 
-function isSafePath(resolved: string, root: string): boolean {
-  const norm = path.normalize(resolved);
-  const normRoot = path.normalize(root);
-  return norm.startsWith(normRoot) && !norm.includes("\0");
-}
-
 export async function POST(request: Request) {
   const root = findWorkspaceRoot();
   try {
@@ -32,7 +27,7 @@ export async function POST(request: Request) {
     }
 
     const targetCwd = body.cwd ? path.resolve(root, body.cwd) : root;
-    if (!isSafePath(targetCwd, root)) {
+    if (!isInsideWorkspace(targetCwd, root)) {
       return NextResponse.json({ ok: false, error: "Target directory outside workspace" }, { status: 403 });
     }
 

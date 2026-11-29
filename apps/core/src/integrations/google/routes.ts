@@ -18,6 +18,8 @@ const callbackBody = z.union([
   z.object({ code: z.string().min(4).max(2000), state: z.string().min(8).max(200) }).strict(),
   z.object({ redirected: z.string().min(10).max(4000) }).strict(),
 ]);
+const emailQuery = z.object({ email: z.string().email().max(254).optional() });
+const defaultBody = z.object({ email: z.string().email().max(254) }).strict();
 /** Path of the UI route that receives Google's redirect (apps/ui/src/app/api/integrations/google/callback). */
 export const CALLBACK_PATH = "/api/integrations/google/callback";
 /** Hosted Viper + Desktop client: Google may only redirect to loopback; the page fails and the user pastes the URL. */
@@ -83,8 +85,18 @@ export function registerGoogleRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     await deps.onGoogleChanged?.(account.actorId);
     return status(google, account);
   }));
-  app.delete(`${base}/connection`, withOwner(deps, async (account) => {
-    await google.disconnect(account.id);
+  // ?email=<address> disconnects that Google account only; without it every connected account is disconnected.
+  app.delete(`${base}/connection`, withOwner(deps, async (account, request, reply) => {
+    const query = emailQuery.safeParse(request.query);
+    if (!query.success) return fail(reply, 400, "INVALID_INPUT", issues(query.error));
+    await google.disconnect(account.id, query.data.email);
+    await deps.onGoogleChanged?.(account.actorId);
+    return status(google, account);
+  }));
+  app.put(`${base}/default`, withOwner(deps, async (account, request, reply) => {
+    const body = defaultBody.safeParse(request.body);
+    if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));
+    await google.setDefault(account.id, body.data.email);
     await deps.onGoogleChanged?.(account.actorId);
     return status(google, account);
   }));
@@ -93,11 +105,16 @@ export function registerGoogleRoutes(app: FastifyInstance, deps: AuthRouteDeps):
 
 async function status(google: GoogleCredentials, account: Account) {
   const client = await google.client();
-  const connection = await google.connection(account.id);
+  const { default: preferred, items } = await google.list(account.id);
+  const primary = await google.connection(account.id);
+  const accounts = items.map((item) => ({ email: item.email, services: servicesIn(item.scopes), connectedAt: item.connectedAt,
+    isDefault: item.email?.toLowerCase() === (primary?.email ?? preferred ?? "").toLowerCase() }));
   return {
     client: client ? { configured: true, type: client.type, clientId: maskId(client.clientId), rawClientId: client.clientId, shared: google.shared() !== null } : { configured: false },
-    connection: connection ? { connected: true, email: connection.email, services: servicesIn(connection.scopes), connectedAt: connection.connectedAt }
+    // `connection` stays the default account so existing callers keep working; `accounts` lists them all.
+    connection: primary ? { connected: true, email: primary.email, services: servicesIn(primary.scopes), connectedAt: primary.connectedAt }
       : { connected: false, services: [] },
+    accounts,
     callbackPath: CALLBACK_PATH,
   };
 }

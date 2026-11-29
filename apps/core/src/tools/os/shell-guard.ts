@@ -33,16 +33,15 @@ export function hasUnquotedPosixChain(command: string): boolean {
  * also uses `||`, a here-string, or puts `&&` inside a group: those keep the explicit rejection instead of a guess.
  */
 export function splitTopLevelAndChain(command: string): string[] | undefined {
-  if (/@['"]\s*$/m.test(command) || /^\s*['"]@/m.test(command)) return undefined;
+  if (hasHereString(command)) return undefined;
   let quote: "'" | '"' | null = null, depth = 0, start = 0;
   const parts: string[] = [];
   for (let i = 0; i < command.length; i++) {
-    const ch = command[i]!, prev = i > 0 ? command[i - 1]! : "";
-    const nextQuote = advanceQuote(ch, prev, quote);
+    const ch = command[i]!;
+    const nextQuote = advanceQuote(ch, i > 0 ? command[i - 1]! : "", quote);
     if (nextQuote !== quote) { quote = nextQuote; continue; }
     if (quote !== null) continue;
-    if (ch === "(" || ch === "{" || ch === "[") depth++;
-    else if (ch === ")" || ch === "}" || ch === "]") depth = Math.max(0, depth - 1);
+    depth = bracketDepth(ch, depth);
     const pair = command.slice(i, i + 2);
     if (pair === "||") return undefined;
     if (pair === "&&") {
@@ -51,6 +50,13 @@ export function splitTopLevelAndChain(command: string): string[] | undefined {
     }
   }
   parts.push(command.slice(start));
+  return nonEmptyChain(parts);
+}
+
+const hasHereString = (command: string) => /@['"]\s*$/m.test(command) || /^\s*['"]@/m.test(command);
+const bracketDepth = (ch: string, depth: number) => (ch === "(" || ch === "{" || ch === "[" ? depth + 1 : ch === ")" || ch === "}" || ch === "]" ? Math.max(0, depth - 1) : depth);
+/** A chain needs at least two parts and none may be empty (`a && && b`, a trailing `&&`). */
+function nonEmptyChain(parts: readonly string[]): string[] | undefined {
   const trimmed = parts.map(part => part.trim());
   return trimmed.length > 1 && trimmed.every(Boolean) ? trimmed : undefined;
 }

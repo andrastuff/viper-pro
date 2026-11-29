@@ -11,14 +11,23 @@ function shellQuote(value: string): string {
 }
 
 /** Builds validated non-interactive SSH CLI arguments for remote sandboxed execution. */
-export function buildSshArgs(config: SshSandboxConfig, command: string): readonly string[] {
+function assertSafe(value: string | undefined, pattern: RegExp, message: string) {
+  if (value && !pattern.test(value)) throw new Error(message);
+}
+
+const validPort = (port: number) => Number.isInteger(port) && port >= 1 && port <= 65535;
+
+/** Every value that ends up in the ssh argument list must match a strict allow-list (no option or shell injection). */
+function validateSshConfig(config: SshSandboxConfig) {
   if (!SAFE_HOST.test(config.host)) throw new Error("Invalid SSH sandbox host");
-  if (config.user && !SAFE_USER.test(config.user)) throw new Error("Invalid SSH sandbox user");
-  if (config.port !== undefined && (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535)) {
-    throw new Error("Invalid SSH sandbox port");
-  }
-  if (config.identityFile && !SAFE_PATH.test(config.identityFile)) throw new Error("Invalid SSH identityFile");
-  if (config.remoteWorkdir && !SAFE_PATH.test(config.remoteWorkdir)) throw new Error("Invalid SSH remoteWorkdir");
+  assertSafe(config.user, SAFE_USER, "Invalid SSH sandbox user");
+  if (config.port !== undefined && !validPort(config.port)) throw new Error("Invalid SSH sandbox port");
+  assertSafe(config.identityFile, SAFE_PATH, "Invalid SSH identityFile");
+  assertSafe(config.remoteWorkdir, SAFE_PATH, "Invalid SSH remoteWorkdir");
+}
+
+export function buildSshArgs(config: SshSandboxConfig, command: string): readonly string[] {
+  validateSshConfig(config);
 
   const args: string[] = [
     "-o", "BatchMode=yes",

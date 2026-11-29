@@ -92,3 +92,23 @@ test('route: login required, membership enforced, expiry, headers, range, html a
   assert.equal((await get(url, 'tok-a')).statusCode, 410);
   await app.close();
 });
+
+test('resolveArtifact: a workspace reached through a symlinked folder works, but links inside output/ that leave it are refused', async () => {
+  const real = await workspace();
+  const alias = path.join(os.tmpdir(), `viper-art-alias-${Date.now()}`);
+  try {
+    await fs.symlink(real, alias); // the configured root is a symlink to the real workspace
+    const file = await resolveArtifact(alias, 'output/docs/memo.pdf');
+    assert.equal(file.relPath, 'output/docs/memo.pdf');
+    assert.equal(file.absolute, path.join(await fs.realpath(real), 'output', 'docs', 'memo.pdf'));
+
+    await fs.symlink(path.join(real, 'secret.txt'), path.join(real, 'output', 'leak.pdf'));
+    await assert.rejects(resolveArtifact(alias, 'output/leak.pdf'), /Linked artifact paths are not supported/);
+    await assert.rejects(resolveArtifact(real, 'output/leak.pdf'), /Linked artifact paths are not supported/);
+    await fs.symlink(os.tmpdir(), path.join(real, 'output', 'tmpdir'));
+    await assert.rejects(resolveArtifact(real, 'output/tmpdir/anything.pdf'), /Linked artifact paths are not supported|outside/);
+  } finally {
+    await fs.rm(alias, { force: true });
+    await fs.rm(real, { recursive: true, force: true });
+  }
+});

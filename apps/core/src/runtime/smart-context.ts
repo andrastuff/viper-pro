@@ -7,6 +7,7 @@ import {
   type ToolStepRecord,
 } from "./thrashing-guard.js";
 import { isObservationMaskingEnabled } from "./optimization-settings.js";
+import { extractObservationMeta } from "./observation-meta.js";
 
 export type { RecoveredPitfall, ToolStepRecord };
 
@@ -119,6 +120,14 @@ function recordWriteStep(
   }
 }
 
+/** A repeated identical scan (same tool and arguments) supersedes the earlier result. */
+function recordScanStep(step: ToolStepRecord, lastScanByKey: Map<string, number>, superseded: Map<number, string>) {
+  const scanKey = `${step.call.name}:${JSON.stringify(step.call.arguments ?? {})}`;
+  const prevScan = lastScanByKey.get(scanKey);
+  if (prevScan !== undefined) superseded.set(prevScan, `[Superseded: hasil scan ${step.call.name} digantikan oleh langkah #${step.callIndex}.]`);
+  lastScanByKey.set(scanKey, step.msgIndex);
+}
+
 function findSupersededReadsAndDirty(steps: readonly ToolStepRecord[]) {
   const lastReadByFile = new Map<string, { msgIndex: number; file: string }>();
   const lastScanByKey = new Map<string, number>();
@@ -126,14 +135,7 @@ function findSupersededReadsAndDirty(steps: readonly ToolStepRecord[]) {
   const dirty = new Set<string>();
   for (const step of steps) {
     if (isVerificationCommand(step)) dirty.clear();
-    if (step.logicalOk && SCAN_TOOLS.has(step.call.name)) {
-      const scanKey = `${step.call.name}:${JSON.stringify(step.call.arguments ?? {})}`;
-      const prevScan = lastScanByKey.get(scanKey);
-      if (prevScan !== undefined) {
-        superseded.set(prevScan, `[Superseded: hasil scan ${step.call.name} digantikan oleh langkah #${step.callIndex}.]`);
-      }
-      lastScanByKey.set(scanKey, step.msgIndex);
-    }
+    if (step.logicalOk && SCAN_TOOLS.has(step.call.name)) recordScanStep(step, lastScanByKey, superseded);
     const file = normalizedPath(step.call.arguments.path);
     if (!file || !step.logicalOk) continue;
     if (FILE_READ_TOOLS.has(step.call.name)) recordReadStep(step, file, lastReadByFile, superseded);
@@ -153,39 +155,6 @@ export function analyzeMessageHistory(messages: readonly Message[]): ContextAnal
     ...(detectThrashing(steps) ? { thrashingAlert: detectThrashing(steps) } : {}),
     recoveredPitfalls: collectRecoveredPitfalls(steps),
   };
-}
-
-function extractObservationMeta(step: ToolStepRecord): string {
-  const trimmed = step.text.trim();
-  if (trimmed.startsWith("{")) {
-    try {
-      const obj = JSON.parse(trimmed) as Record<string, unknown>;
-      const parts: string[] = [];
-      if (typeof obj.startLine === "number" && typeof obj.endLine === "number") {
-        const total = typeof obj.totalLines === "number" ? `/${obj.totalLines}` : "";
-        parts.push(`lines=${obj.startLine}..${obj.endLine}${total}`);
-      }
-      if (typeof obj.sha256 === "string" && obj.sha256.length >= 12) {
-        parts.push(`sha256=${obj.sha256.slice(0, 12)}`);
-      }
-      if (!step.logicalOk) {
-        const errObj = obj.error && typeof obj.error === "object" ? (obj.error as Record<string, unknown>) : undefined;
-        const errMsg = typeof errObj?.message === "string" ? errObj.message
-          : typeof obj.error === "string" ? obj.error
-          : typeof obj.stderr === "string" ? obj.stderr.split(/\r?\n/)[0]
-          : undefined;
-        if (errMsg) parts.push(`err=${errMsg.replace(/\s+/g, " ").slice(0, 80)}`);
-      }
-      if (parts.length > 0) return `, ${parts.join(", ")}`;
-    } catch {
-      // fall through to plain-text error extraction
-    }
-  }
-  if (!step.logicalOk) {
-    const firstLine = trimmed.split(/\r?\n/).find(l => l.trim().length > 0);
-    if (firstLine) return `, err=${firstLine.trim().slice(0, 80)}`;
-  }
-  return "";
 }
 
 function summarizeOldStep(step: ToolStepRecord): string {

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { TrustedScope } from "viper-engine";
 import { toolFailure } from "../../server/tool-errors.js";
-import { call, failed, json, type GoogleToolDeps } from "./tools.js";
+import { call, failed, json, withAccountChoice, type GoogleToolDeps } from "./tools.js";
 
 /**
  * Gmail, Calendar, Contacts and Drive tools for the signed-in account, on the token its Google connection granted.
@@ -98,6 +98,11 @@ function registerGmail(server: McpServer, deps: GoogleToolDeps, scope: TrustedSc
   }));
 }
 
+interface CalendarTime { dateTime?: string; date?: string }
+const whenOf = (time?: CalendarTime) => time?.dateTime ?? time?.date ?? "";
+const eventOf = (e: { id?: string; summary?: string; location?: string; start?: CalendarTime; end?: CalendarTime }) =>
+  ({ id: e.id ?? "", title: e.summary ?? "", location: e.location ?? "", start: whenOf(e.start), end: whenOf(e.end) });
+
 function registerCalendarContactsDrive(server: McpServer, deps: GoogleToolDeps, scope: TrustedScope | undefined, run: Run) {
   const iso = z.string().trim().min(10).max(40).refine((v) => !Number.isNaN(Date.parse(v)), "Use an ISO 8601 date-time, e.g. 2026-12-01T09:00:00+07:00.");
 
@@ -108,7 +113,7 @@ function registerCalendarContactsDrive(server: McpServer, deps: GoogleToolDeps, 
   }, ({ from, to }) => run(async () => {
     const start = from ? new Date(from) : new Date(); const end = to ? new Date(to) : new Date(start.getTime() + 7 * 86_400_000);
     const data = await call(deps, scope, "calendar", `${CALENDAR}?singleEvents=true&orderBy=startTime&maxResults=50&timeMin=${encodeURIComponent(start.toISOString())}&timeMax=${encodeURIComponent(end.toISOString())}`) as { items?: { id?: string; summary?: string; location?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } }[] };
-    const events = (data.items ?? []).map((e) => ({ id: e.id ?? "", title: e.summary ?? "", location: e.location ?? "", start: e.start?.dateTime ?? e.start?.date ?? "", end: e.end?.dateTime ?? e.end?.date ?? "" }));
+    const events = (data.items ?? []).map(eventOf);
     return json({ events }, `${events.length} acara.`);
   }));
 
@@ -161,7 +166,8 @@ async function runTool<T>(work: () => Promise<T>) {
   try { return await work(); } catch (error) { return toolFailure(error); }
 }
 
-export function registerGoogleWorkspaceTools(server: McpServer, deps: GoogleToolDeps, scope?: TrustedScope) {
+export function registerGoogleWorkspaceTools(plainServer: McpServer, deps: GoogleToolDeps, scope?: TrustedScope) {
+  const server = withAccountChoice(plainServer);
   registerGmail(server, deps, scope, runTool);
   registerCalendarContactsDrive(server, deps, scope, runTool);
 }

@@ -193,6 +193,17 @@ const importSkillSchema = z.object({
   name: z.string().optional(),
 }).strict();
 
+const ALLOWED_SKILL_HOSTS = new Set(["raw.githubusercontent.com", "agentskills.io"]);
+
+/** `https://github.com/<owner>/<repo>/blob/<ref>/<path>` as its raw.githubusercontent.com address, or undefined for any other github.com link. */
+function githubBlobToRaw(parsed: URL): string | undefined {
+  if (parsed.hostname !== "github.com") return undefined;
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  if (parts.length < 5 || parts[2] !== "blob") return undefined;
+  return `https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/${parts[3]}/${parts.slice(4).join("/")}`;
+}
+
+/** Only these places may be fetched: owner/repo/path on GitHub, a github.com blob link, or an https URL on an allowed host. */
 function toRawGitHubUrl(input: z.infer<typeof importSkillSchema>): string {
   if (input.owner && input.repo && input.path) {
     const cleanPath = input.path.replace(/^\/+/, "");
@@ -201,16 +212,36 @@ function toRawGitHubUrl(input: z.infer<typeof importSkillSchema>): string {
   if (!input.url) throw new Error("Provide either url or owner/repo/path");
   const parsed = new URL(input.url);
   if (parsed.protocol !== "https:") throw new Error("Only https:// skill URLs are allowed");
-  if (parsed.hostname === "github.com") {
-    const parts = parsed.pathname.split("/").filter(Boolean);
-    if (parts.length >= 5 && parts[2] === "blob") {
-      return `https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/${parts[3]}/${parts.slice(4).join("/")}`;
-    }
-  }
-  if (parsed.hostname !== "raw.githubusercontent.com" && parsed.hostname !== "agentskills.io") {
-    throw new Error("Only github.com, raw.githubusercontent.com, or agentskills.io URLs are allowed");
-  }
+  const blob = githubBlobToRaw(parsed);
+  if (blob) return blob;
+  if (!ALLOWED_SKILL_HOSTS.has(parsed.hostname)) throw new Error("Only github.com, raw.githubusercontent.com, or agentskills.io URLs are allowed");
   return parsed.toString();
+}
+
+type Outcome = { readonly status: number; readonly body: unknown };
+const rejection = (status: number, code: string, message: string): Outcome => ({ status, body: { error: { code, message } } });
+
+/** Downloads the skill text and checks its size and content; the text, or the rejection to send. */
+async function fetchSkillText(rawUrl: string): Promise<string | Outcome> {
+  const res = await fetch(rawUrl, { signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) return rejection(400, "FETCH_FAILED", `Failed to fetch skill (HTTP ${res.status})`);
+  const content = await res.text();
+  if (content.length < 10 || content.length > 65536) return rejection(400, "INVALID_SKILL", "Skill content size out of bounds");
+  const guard = detectMemoryPoisoning(content);
+  if (!guard.safe) return rejection(400, "SECURITY_REJECTED", `Skill rejected by security guard: ${guard.reason}`);
+  return content;
+}
+
+/** Writes the skill (keeping a version snapshot), refreshes the loader and tells listeners. Built-in skills are never overwritten. */
+async function installSkill(loader: SkillLoader, onChanged: (() => Promise<void>) | undefined, content: string, name: string | undefined, rawUrl: string): Promise<Outcome> {
+  const { metadata } = parseSkillMarkdown(content, name ?? "imported-skill");
+  if (BUILTIN_SKILLS.has(metadata.name)) return rejection(403, "FORBIDDEN", "Cannot overwrite built-in skills");
+  await snapshotSkillVersion(loader.skillsDir, metadata.name, "import");
+  await writeSkillFiles(path.resolve(loader.skillsDir, metadata.name), content);
+  await loader.refresh();
+  if (onChanged) await onChanged().catch(() => {});
+  const loaded = await loader.get(metadata.name);
+  return { status: 201, body: { ok: true, sourceUrl: rawUrl, skill: loaded ? { ...loaded.metadata, revision: loaded.revision } : metadata } };
 }
 
 function handleImportSkill(loader: SkillLoader, onChanged?: () => Promise<void>) {
@@ -221,32 +252,11 @@ function handleImportSkill(loader: SkillLoader, onChanged?: () => Promise<void>)
     }
     try {
       const rawUrl = toRawGitHubUrl(parsed.data);
-      const res = await fetch(rawUrl, { signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) {
-        return reply.code(400).send({ error: { code: "FETCH_FAILED", message: `Failed to fetch skill (HTTP ${res.status})` } });
-      }
-      const content = await res.text();
-      if (content.length < 10 || content.length > 65536) {
-        return reply.code(400).send({ error: { code: "INVALID_SKILL", message: "Skill content size out of bounds" } });
-      }
-      const guard = detectMemoryPoisoning(content);
-      if (!guard.safe) {
-        return reply.code(400).send({ error: { code: "SECURITY_REJECTED", message: `Skill rejected by security guard: ${guard.reason}` } });
-      }
-      const { metadata } = parseSkillMarkdown(content, parsed.data.name ?? "imported-skill");
-      if (BUILTIN_SKILLS.has(metadata.name)) {
-        return reply.code(403).send({ error: { code: "FORBIDDEN", message: "Cannot overwrite built-in skills" } });
-      }
-      const targetDir = path.resolve(loader.skillsDir, metadata.name);
-      await snapshotSkillVersion(loader.skillsDir, metadata.name, "import");
-      await writeSkillFiles(targetDir, content);
-      await loader.refresh();
-      if (onChanged) await onChanged().catch(() => {});
-      const loaded = await loader.get(metadata.name);
-      return reply.code(201).send({ ok: true, sourceUrl: rawUrl, skill: loaded ? { ...loaded.metadata, revision: loaded.revision } : metadata });
+      const fetched = await fetchSkillText(rawUrl);
+      const outcome = typeof fetched === "string" ? await installSkill(loader, onChanged, fetched, parsed.data.name, rawUrl) : fetched;
+      return reply.code(outcome.status).send(outcome.body);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to import skill";
-      return reply.code(400).send({ error: { code: "IMPORT_FAILED", message } });
+      return reply.code(400).send({ error: { code: "IMPORT_FAILED", message: err instanceof Error ? err.message : "Failed to import skill" } });
     }
   };
 }

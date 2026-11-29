@@ -28,6 +28,7 @@ export class GitWorktrees {
       await gitCommand(this.store.root, ["-c", "core.hooksPath=", "worktree", "add", "-b", branch, "--", target, base], { raw: true });
       record.state = "ready"; await this.store.save(record);
       const dependencies = options.linkDependencies === false ? [] : await linkDependencies(this.store.root, target);
+      await ignoreLinkedDependencies(this.store.root, target, dependencies);
       return { ...record, path: target, includesWorkingTree: options.includeWorkingTree !== false, dependencies,
         next: "Use this path as cwd for edits/checks; inspect os_git_worktree_diff. Source files/index/HEAD were not changed. No automatic merge."
           + (dependencies.length ? " node_modules are linked to the source tree's (shared, read as-is): run npm install only if this experiment changes dependencies, after removing the link." : "") };
@@ -111,6 +112,27 @@ async function linkDependencies(root: string, target: string) {
     } catch { /* not a package here, or links not permitted */ }
   }
   return linked;
+}
+/**
+ * A symlinked node_modules is not matched by the directory-only rule `node_modules/`, so on macOS/Linux it would show as an
+ * untracked change (and could be committed). Exclude exactly the links we made, in the repository's local info/exclude.
+ */
+async function ignoreLinkedDependencies(root: string, target: string, dirs: readonly string[]) {
+  try {
+    const patterns: string[] = [];
+    for (const dir of dirs) {
+      const rel = path.posix.join(dir === "." ? "" : dir, "node_modules");
+      if ((await gitCommand(target, ["check-ignore", "--quiet", rel], { allowFail: true })).exitCode !== 0) patterns.push("/" + rel);
+    }
+    if (patterns.length === 0) return;
+    const common = path.resolve(root, (await gitCommand(root, ["rev-parse", "--git-common-dir"])).stdout.trim());
+    const exclude = await workspacePath(root, path.join(common, "info/exclude"));
+    const current = await fs.readFile(exclude, "utf8").catch(() => "");
+    const missing = patterns.filter((pattern) => !current.split(/\r?\n/).includes(pattern));
+    if (missing.length === 0) return;
+    await fs.mkdir(path.dirname(exclude), { recursive: true });
+    await fs.appendFile(exclude, `\n# Viper linked dependencies\n${missing.join("\n")}\n`, "utf8");
+  } catch { /* best effort: the link still works, it is just visible to git */ }
 }
 async function findLinkedDependencies(target: string) {
   const linked: string[] = [];

@@ -17,7 +17,7 @@ export interface GitHubUserProfile {
 
 export interface GitHubStoredCredentials {
   readonly token: string;
-  readonly authType: "pat" | "gh_cli";
+  readonly authType: "pat" | "gh_cli" | "oauth";
   readonly user: GitHubUserProfile;
   readonly scopes?: readonly string[];
   readonly connectedAt: string;
@@ -25,15 +25,18 @@ export interface GitHubStoredCredentials {
 
 export interface GitHubConnectionStatus {
   readonly connected: boolean;
-  readonly authType?: "pat" | "gh_cli";
+  readonly authType?: "pat" | "gh_cli" | "oauth";
   readonly user?: GitHubUserProfile;
   readonly scopes?: readonly string[];
   readonly connectedAt?: string;
   readonly localGhAvailable: boolean;
   readonly localGhUser?: string;
+  /** The server has a GitHub OAuth App configured, so "Sign in with GitHub" works. */
+  readonly oauthAvailable?: boolean;
 }
 
-const SETTING_KEY = "github:credentials";
+// Setting keys allow only a-z 0-9 . _ - (database CHECK constraint), so no ":".
+const SETTING_KEY = "github.credentials";
 
 export class GitHubCredentials {
   constructor(
@@ -134,36 +137,35 @@ export class GitHubCredentials {
           "User-Agent": "Viper-Pro/1.0",
         },
       });
-
-      if (!response.ok) {
-        const text = await response.text();
-        let message = `GitHub API HTTP ${response.status}`;
-        try {
-          const json = JSON.parse(text) as { message?: string };
-          if (json.message) message = json.message;
-        } catch {
-          // ignore
-        }
-        return { ok: false, error: message };
-      }
-
+      if (!response.ok) return { ok: false, error: await failureMessage(response) };
       const scopesHeader = response.headers.get("x-oauth-scopes");
       const scopes = scopesHeader ? scopesHeader.split(",").map((s) => s.trim()).filter(Boolean) : [];
-      const data = (await response.json()) as Record<string, unknown>;
-
-      const user: GitHubUserProfile = {
-        login: String(data["login"] ?? ""),
-        ...(typeof data["id"] === "number" ? { id: data["id"] } : {}),
-        ...(typeof data["name"] === "string" ? { name: data["name"] } : {}),
-        ...(typeof data["avatar_url"] === "string" ? { avatar_url: data["avatar_url"] } : {}),
-        ...(typeof data["html_url"] === "string" ? { html_url: data["html_url"] } : {}),
-        ...(typeof data["public_repos"] === "number" ? { public_repos: data["public_repos"] } : {}),
-        ...(typeof data["bio"] === "string" ? { bio: data["bio"] } : {}),
-      };
-
-      return { ok: true, user, scopes };
+      return { ok: true, user: profileFrom((await response.json()) as Record<string, unknown>), scopes };
     } catch (err) {
       return { ok: false, error: (err as Error).message };
     }
   }
+}
+
+/** GitHub's own message when the error body has one, else the HTTP status. */
+async function failureMessage(response: Response): Promise<string> {
+  const text = await response.text();
+  let message = `GitHub API HTTP ${response.status}`;
+  try {
+    const json = JSON.parse(text) as { message?: string };
+    if (json.message) message = json.message;
+  } catch {
+    // not JSON: keep the status text
+  }
+  return message;
+}
+
+/** The profile fields we keep; a field of the wrong type is left out. */
+function profileFrom(data: Record<string, unknown>): GitHubUserProfile {
+  const text = (key: string) => (typeof data[key] === "string" ? { [key]: data[key] as string } : {});
+  const count = (key: string) => (typeof data[key] === "number" ? { [key]: data[key] as number } : {});
+  return {
+    login: String(data["login"] ?? ""),
+    ...count("id"), ...text("name"), ...text("avatar_url"), ...text("html_url"), ...count("public_repos"), ...text("bio"),
+  };
 }

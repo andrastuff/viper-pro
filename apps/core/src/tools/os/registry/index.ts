@@ -36,11 +36,16 @@ const BOUNDARY_HANDLERS = {
   os_repo_map: buildRepoMap,
 } as const;
 
+/** Execution policy, and no native browser rendering when the operator requires Docker. */
+function assertDispatchAllowed(name: string, args: Record<string, unknown>, options: DispatchOptions) {
+  assertExecutionPolicy(name, options.requireDocker);
+  if (options.requireDocker && args.renderJs === true) throw new Error("Docker sandbox requested: native browser rendering is disabled");
+}
+
 export async function dispatchOsTool(name: string, args: Record<string, unknown>, options: DispatchOptions = {}) {
   const tool = OS_REGISTRY.find(candidate => candidate.name === name);
   if (!tool) throw new Error("Unknown OS tool");
-  assertExecutionPolicy(name, options.requireDocker);
-  if (options.requireDocker && args.renderJs === true) throw new Error("Docker sandbox requested: native browser rendering is disabled");
+  assertDispatchAllowed(name, args, options);
   if (name.startsWith("sandbox_")) return dispatchSandbox(name, tool.schema.parse(args), options);
   const input: Record<string, unknown> = { ...args };
   if (options.workspaceRoot) await scopePaths(name, input, options.workspaceRoot, options.unrestricted === true);

@@ -62,21 +62,28 @@ export class WhatsAppChannelAdapter implements ChannelAdapter {
     const token = readToken(this.tokenPath);
     if (!token) return { ok: false, error: "bridge.token missing" };
     const endpoint = payload.mediaPath ? "/send-media" : "/send";
-    const body = payload.mediaPath
-      ? { chatId: target.chatId, filePath: payload.mediaPath, ...(payload.caption ? { caption: payload.caption } : {}) }
-      : { chatId: target.chatId, text: payload.text };
     try {
       const res = await this.fetcher(`${this.bridgeUrl}${endpoint}`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-bridge-token": token },
-        body: JSON.stringify(body),
+        body: JSON.stringify(bridgeBody(target, payload)),
         signal: AbortSignal.timeout(10_000),
       });
-      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; id?: string; error?: string };
-      if (!res.ok || !json.ok) return { ok: false, error: json.error ?? `HTTP ${res.status}` };
-      return { ok: true, ...(json.id ? { id: json.id } : {}) };
+      return bridgeOutcome(res.ok, res.status, (await res.json().catch(() => ({}))) as BridgeReply);
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : "send failed" };
     }
   }
+}
+
+interface BridgeReply { ok?: boolean; id?: string; error?: string }
+
+function bridgeBody(target: ChannelTarget, payload: OutboundMessage) {
+  if (!payload.mediaPath) return { chatId: target.chatId, text: payload.text };
+  return { chatId: target.chatId, filePath: payload.mediaPath, ...(payload.caption ? { caption: payload.caption } : {}) };
+}
+
+function bridgeOutcome(httpOk: boolean, status: number, json: BridgeReply) {
+  if (!httpOk || !json.ok) return { ok: false, error: json.error ?? `HTTP ${status}` };
+  return { ok: true, ...(json.id ? { id: json.id } : {}) };
 }

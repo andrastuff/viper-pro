@@ -107,6 +107,28 @@ export interface CallUsageRow {
   readonly failureDetail?: string;
 }
 
+const optionalMs = (value: unknown) => (value === null || value === undefined ? null : num(value));
+
+/** The failure code/detail of a call, only when present (detail is clipped). */
+function failureFields(row: Record<string, unknown>) {
+  const failureCode = row.failure_code ? String(row.failure_code) : undefined;
+  const failureDetail = row.failure_detail ? String(row.failure_detail).slice(0, 300) : undefined;
+  return { ...(failureCode ? { failureCode } : {}), ...(failureDetail ? { failureDetail } : {}) };
+}
+
+/** One model call as a row, plus its start time so the next call can compute the gap since this one. */
+function callUsage(value: unknown, index: number, previous: number | null): { readonly call: CallUsageRow; readonly start: number | null } {
+  const row = value as Record<string, unknown>;
+  const start = optionalMs(row.started_ms), end = optionalMs(row.ended_ms);
+  const inputTokens = num(row.input_tokens), cacheWriteTokens = num(row.cache_write_tokens);
+  const call: CallUsageRow = { n: index + 1, modelCallId: String(row.id ?? ""), outcome: String(row.outcome),
+    gapMs: previous !== null && start !== null ? Math.max(0, Math.round(start - previous)) : null,
+    durationMs: start !== null && end !== null ? Math.max(0, Math.round(end - start)) : null,
+    inputTokens, outputTokens: num(row.output_tokens), cacheReadTokens: num(row.cache_read_tokens), cacheWriteTokens,
+    writeShare: inputTokens > 0 ? Math.round((cacheWriteTokens / inputTokens) * 1000) / 1000 : null, ...failureFields(row) };
+  return { call, start };
+}
+
 /**
  * Every model call of ONE run, in order, with the gap since the previous call. A healthy loop writes only the new tail to the
  * prompt cache each step; a full rewrite right after a long gap means the TTL expired, a full rewrite on every step means the
@@ -122,19 +144,11 @@ export async function usageByCall(db: Queryable, scope: TrustedScope, input: { r
     WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND run_id = $4
     ORDER BY ${started} ASC LIMIT ${limit}`, [scope.actorId, scope.appId, scope.tenantId ?? "", input.runId]);
   let previous: number | null = null;
-  const calls: CallUsageRow[] = result.rows.map((value, index) => {
-    const row = value as Record<string, unknown>;
-    const start = row.started_ms === null || row.started_ms === undefined ? null : num(row.started_ms);
-    const end = row.ended_ms === null || row.ended_ms === undefined ? null : num(row.ended_ms);
-    const inputTokens = num(row.input_tokens), cacheWriteTokens = num(row.cache_write_tokens);
-    const gapMs = previous !== null && start !== null ? Math.max(0, Math.round(start - previous)) : null;
+  const calls: CallUsageRow[] = [];
+  result.rows.forEach((value, index) => {
+    const { call, start } = callUsage(value, index, previous);
     if (start !== null) previous = start;
-    const failureCode = row.failure_code ? String(row.failure_code) : undefined;
-    const failureDetail = row.failure_detail ? String(row.failure_detail).slice(0, 300) : undefined;
-    return { n: index + 1, modelCallId: String(row.id ?? ""), outcome: String(row.outcome), gapMs, durationMs: start !== null && end !== null ? Math.max(0, Math.round(end - start)) : null,
-      inputTokens, outputTokens: num(row.output_tokens), cacheReadTokens: num(row.cache_read_tokens), cacheWriteTokens,
-      writeShare: inputTokens > 0 ? Math.round((cacheWriteTokens / inputTokens) * 1000) / 1000 : null,
-      ...(failureCode ? { failureCode } : {}), ...(failureDetail ? { failureDetail } : {}) };
+    calls.push(call);
   });
   return { runId: input.runId, calls };
 }

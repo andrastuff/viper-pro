@@ -139,6 +139,14 @@ const EFFORTS: readonly EffortInfo[] = [
 
 export type CatalogDynamicInput = Partial<Record<Provider, readonly ModelInfo[]>> | readonly string[] | null;
 
+const hasEnv = (name: string) => Boolean(process.env[name]?.trim());
+
+/** Ollama models arrive either as a plain list of ids or inside the per-provider map. */
+function ollamaIds(dynamicInput: CatalogDynamicInput): readonly string[] | null {
+  if (Array.isArray(dynamicInput)) return dynamicInput as readonly string[];
+  return (dynamicInput as Partial<Record<Provider, readonly ModelInfo[]>> | null)?.ollama?.map(model => model.id) ?? null;
+}
+
 export function getProviderCatalog(
   currentProvider: Provider,
   currentModel: string,
@@ -146,17 +154,14 @@ export function getProviderCatalog(
   dynamicInput: CatalogDynamicInput = null,
 ): ModelCatalog {
   const keys = {
-    anthropic: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
-    gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
-    openai: Boolean(process.env.OPENAI_API_KEY?.trim()),
-    qwen: Boolean(process.env.DASHSCOPE_API_KEY?.trim()),
-    deepseek: Boolean(process.env.DEEPSEEK_API_KEY?.trim()),
+    anthropic: hasEnv("ANTHROPIC_API_KEY"),
+    gemini: hasEnv("GEMINI_API_KEY"),
+    openai: hasEnv("OPENAI_API_KEY"),
+    qwen: hasEnv("DASHSCOPE_API_KEY"),
+    deepseek: hasEnv("DEEPSEEK_API_KEY"),
   };
   const config = loadModelsConfig();
-  // Ollama models arrive either as a plain list or inside the per-provider map.
-  const ollama = Array.isArray(dynamicInput) ? dynamicInput as readonly string[]
-    : (dynamicInput as Partial<Record<Provider, readonly ModelInfo[]>> | null)?.ollama?.map(model => model.id) ?? null;
-  const rawProviders = [...staticProviders(keys), ollamaProvider(ollama)];
+  const rawProviders = [...staticProviders(keys), ollamaProvider(ollamaIds(dynamicInput))];
   const providers = rawProviders.map((provider) => {
     const customModels = config.providers?.[provider.id];
     const models = mergeProviderModels(provider.models, customModels).map((model) => ({

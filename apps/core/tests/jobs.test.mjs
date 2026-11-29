@@ -53,3 +53,16 @@ test('python jobs run a hashed workspace script in the managed venv with args, p
     assert.equal(status.project, 'job-demo'); assert.equal(status.file, 'projects/job-demo/work.py');
   } finally { await jobs.close(); await python.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }); }
 });
+
+test('script mode runs a 0-token check: triggered when it prints something, skipped when silent, and needs a command', { timeout: 60000 }, async () => {
+  if (win) return;
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'viper-jobs-script-')); const jobs = new JobManager(root);
+  try {
+    const hit = await jobs.start({ kind: 'shell', mode: 'script', command: 'echo anomaly' });
+    assert.deepEqual([hit.jobId, hit.state, hit.triggered, hit.next], ['script', 'triggered', true, 'Trigger condition met.']);
+    assert.match(hit.stdout, /anomaly/);
+    const quiet = await jobs.start({ kind: 'shell', mode: 'script', command: 'true' });
+    assert.deepEqual([quiet.state, quiet.triggered, quiet.next], ['skipped', false, 'No change.']);
+    await assert.rejects(jobs.start({ kind: 'shell', mode: 'script' }), /Invalid job parameters|script mode requires a command/);
+  } finally { await jobs.close?.(); await fs.rm(root, { recursive: true, force: true }); }
+});

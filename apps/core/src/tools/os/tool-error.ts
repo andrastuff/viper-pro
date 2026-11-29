@@ -1,3 +1,5 @@
+import { realpathSync } from "node:fs";
+
 /**
  * Error whose `detail` is safe to show the model (no credentials, no raw arguments).
  * Generic classification alone hides *why* an edit or check failed, which blocks self-correction.
@@ -22,9 +24,17 @@ function systemDetail(error: unknown, workspaceRoot?: string) {
 function relativeTo(file: string, root?: string) {
   if (!root) return file;
   const normalize = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "");
-  const base = normalize(root), target = normalize(file);
-  const inside = process.platform === "win32" ? target.toLowerCase().startsWith(base.toLowerCase() + "/") : target.startsWith(base + "/");
-  return inside ? target.slice(base.length + 1) : file;
+  const target = normalize(file);
+  // Node reports the real path, so a workspace reached through a symlink (macOS /var, a linked home) must match by its real path too.
+  for (const candidate of [root, realRoot(root)]) {
+    const base = normalize(candidate);
+    const inside = process.platform === "win32" ? target.toLowerCase().startsWith(base.toLowerCase() + "/") : target.startsWith(base + "/");
+    if (inside) return target.slice(base.length + 1);
+  }
+  return file;
+}
+function realRoot(root: string) {
+  try { return realpathSync(root); } catch { return root; }
 }
 
 export function errorDetail(error: unknown, workspaceRoot?: string) {

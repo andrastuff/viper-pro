@@ -56,38 +56,46 @@ async function resolveEmail(refreshToken: string, resolveClient?: () => Promise<
   } catch { return undefined; }
 }
 
+type ModelQuotas = Record<string, { remainingPercent?: number; resetAt?: number }>;
+
+/** Per-model remaining quota in percent. Non-fatal when Google's API is temporarily unreachable: the status is just shown without it. */
+async function readQuotas(deps: Deps, identity: TrustedScope): Promise<ModelQuotas | undefined> {
+  if (!deps.client?.modelsWithQuota) return undefined;
+  try {
+    const res = await deps.client.modelsWithQuota(identity);
+    const modelQuotas: ModelQuotas = {};
+    for (const [id, q] of res.quotas.entries()) {
+      modelQuotas[id] = {
+        ...(q.remainingFraction !== undefined ? { remainingPercent: Math.round(q.remainingFraction * 100) } : {}),
+        ...(q.resetAt !== undefined ? { resetAt: q.resetAt } : {}),
+      };
+    }
+    return modelQuotas;
+  } catch {
+    return undefined;
+  }
+}
+
+async function connectionStatus(deps: Deps, attempts: ReadonlyMap<string, LoginAttempt>, account: Account) {
+  const identity = scope(account, deps.appId);
+  const info = await readTokenStatus(deps, identity);
+  const attempt = attempts.get(account.actorId)?.status() ?? "idle";
+  const modelQuotas = info.connected ? await readQuotas(deps, identity) : undefined;
+  return {
+    credentialSaved: info.connected,
+    ...(info.email ? { email: info.email } : {}),
+    attempt,
+    ...(modelQuotas ? { modelQuotas } : {}),
+  };
+}
+
 /** Local import or direct loopback Google OAuth never accepts a path or token supplied by the browser. */
 export function registerAntigravityRoutes(app: FastifyInstance, deps: Deps) {
   const base = "/api/pro/integrations/antigravity";
   const attempts = new Map<string, LoginAttempt>();
   const closeAttempt = (actorId: string) => { attempts.get(actorId)?.close(); attempts.delete(actorId); };
 
-  app.get(base, authorized(deps, async account => {
-    const identity = scope(account, deps.appId);
-    const info = await readTokenStatus(deps, identity);
-    const attempt = attempts.get(account.actorId)?.status() ?? "idle";
-    let modelQuotas: Record<string, { remainingPercent?: number; resetAt?: number }> | undefined;
-    if (info.connected && deps.client?.modelsWithQuota) {
-      try {
-        const res = await deps.client.modelsWithQuota(identity);
-        modelQuotas = {};
-        for (const [id, q] of res.quotas.entries()) {
-          modelQuotas[id] = {
-            ...(q.remainingFraction !== undefined ? { remainingPercent: Math.round(q.remainingFraction * 100) } : {}),
-            ...(q.resetAt !== undefined ? { resetAt: q.resetAt } : {}),
-          };
-        }
-      } catch {
-        // Non-fatal if Google API is temporarily unreachable
-      }
-    }
-    return {
-      credentialSaved: info.connected,
-      ...(info.email ? { email: info.email } : {}),
-      attempt,
-      ...(modelQuotas ? { modelQuotas } : {}),
-    };
-  }));
+  app.get(base, authorized(deps, account => connectionStatus(deps, attempts, account)));
 
   app.post(`${base}/connect`, authorized(deps, async (account, request, reply) => {
     if (viaNetwork(request)) return fail(reply, 403, "LOCAL_ONLY", "Connect from the machine running Viper.");

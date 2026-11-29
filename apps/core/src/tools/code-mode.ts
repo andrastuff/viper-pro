@@ -52,6 +52,26 @@ function interpolateValue(value: unknown, byId: ReadonlyMap<string, unknown>, by
   return value;
 }
 
+/** One batch step: the handler's result, or a failed result (unknown tool or thrown error). Either way the step's index slot is filled for later `$ref:`s. */
+async function runBatchStep(step: BatchStep, index: number, handlers: Readonly<Record<string, RpcToolHandler>>,
+  byId: Map<string, unknown>, byIndex: unknown[]): Promise<BatchStepResult> {
+  const id = step.id ?? String(index);
+  const handler = Object.hasOwn(handlers, step.tool) ? handlers[step.tool] : undefined;
+  if (!handler) {
+    byIndex.push(undefined);
+    return { id, tool: step.tool, ok: false, error: `Unknown tool: ${step.tool}` };
+  }
+  try {
+    const data = await handler(interpolateValue(step.args ?? {}, byId, byIndex) as Record<string, unknown>);
+    byId.set(id, data);
+    byIndex.push(data);
+    return { id, tool: step.tool, ok: true, data };
+  } catch (err) {
+    byIndex.push(undefined);
+    return { id, tool: step.tool, ok: false, error: err instanceof Error ? err.message : "Tool execution failed" };
+  }
+}
+
 /**
  * Executes a multi-tool batch macro in a single turn, supporting `$ref:<id|index>.<field>`
  * value passing between steps without extra LLM round-trips.
@@ -70,30 +90,33 @@ export async function runToolBatch(
 
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i]!;
-    const stepId = step.id ?? String(i);
-    const handler = handlers[step.tool];
-    if (!handler) {
-      const errResult: BatchStepResult = { id: stepId, tool: step.tool, ok: false, error: `Unknown tool: ${step.tool}` };
-      results.push(errResult);
-      byIndex.push(undefined);
-      if (!step.continueOnError) return { ok: false, results, durationMs: Date.now() - started };
-      continue;
-    }
-    try {
-      const resolvedArgs = interpolateValue(step.args ?? {}, byId, byIndex) as Record<string, unknown>;
-      const data = await handler(resolvedArgs);
-      byId.set(stepId, data);
-      byIndex.push(data);
-      results.push({ id: stepId, tool: step.tool, ok: true, data });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Tool execution failed";
-      results.push({ id: stepId, tool: step.tool, ok: false, error: message });
-      byIndex.push(undefined);
-      if (!step.continueOnError) return { ok: false, results, durationMs: Date.now() - started };
-    }
+    const result = await runBatchStep(step, i, handlers, byId, byIndex);
+    results.push(result);
+    if (!result.ok && !step.continueOnError) return { ok: false, results, durationMs: Date.now() - started };
   }
 
   return { ok: true, results, durationMs: Date.now() - started };
+}
+
+/** A context with only `callTool`, a bounded `log` and a few safe built-ins; string and wasm code generation are off. */
+function createCodeModeContext(callTool: (name: string, args?: Record<string, unknown>) => Promise<unknown>, logs: string[]) {
+  return vm.createContext(
+    {
+      callTool,
+      log: (...items: unknown[]) => {
+        if (logs.length < 50) logs.push(items.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+      },
+      JSON,
+      Math,
+      Array,
+      Object,
+      String,
+      Number,
+      Boolean,
+      Promise,
+    },
+    { codeGeneration: { strings: false, wasm: false } },
+  );
 }
 
 /**
@@ -113,29 +136,13 @@ export async function runJsCodeMode(
 
   const callTool = async (name: string, args: Record<string, unknown> = {}) => {
     if (toolCalls >= maxCalls) throw new Error(`Code Mode exceeded max tool calls (${maxCalls})`);
-    const handler = handlers[name];
+    const handler = Object.hasOwn(handlers, name) ? handlers[name] : undefined;
     if (!handler) throw new Error(`Unknown tool: ${name}`);
     toolCalls += 1;
     return handler(args);
   };
 
-  const sandbox = vm.createContext(
-    {
-      callTool,
-      log: (...items: unknown[]) => {
-        if (logs.length < 50) logs.push(items.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
-      },
-      JSON,
-      Math,
-      Array,
-      Object,
-      String,
-      Number,
-      Boolean,
-      Promise,
-    },
-    { codeGeneration: { strings: false, wasm: false } },
-  );
+  const sandbox = createCodeModeContext(callTool, logs);
 
   const wrapped = `(async () => {\n${code}\n})()`;
   let timer: ReturnType<typeof setTimeout> | undefined;

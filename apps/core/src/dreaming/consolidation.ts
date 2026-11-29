@@ -38,31 +38,35 @@ function computeDreamScore(item: DreamCandidate): number {
  * 2. REM Sleep: score recurring patterns by frequency, recall utility, and cross-context spread.
  * 3. Deep Sleep: promote high-scoring safe insights and reject poisoned payloads.
  */
-export function runThreePhaseDreaming(
-  candidates: readonly DreamCandidate[],
-  options?: { readonly promotionThreshold?: number },
-): ThreePhaseDreamReport {
-  const threshold = options?.promotionThreshold ?? 0.6;
-
-  // Phase 1: Light Sleep (Ingest & Deduplicate)
+/** Phase 1 (light sleep): ingest and deduplicate candidates by normalized title. */
+function mergeCandidates(candidates: readonly DreamCandidate[]): Map<string, DreamCandidate> {
   const merged = new Map<string, DreamCandidate>();
   for (const c of candidates) {
     const key = normalizedTitleKey(c.title);
     if (!key) continue;
     const prev = merged.get(key);
-    if (!prev) {
-      merged.set(key, c);
-    } else {
-      merged.set(key, {
-        id: prev.id,
-        title: prev.title,
-        body: c.body.length > prev.body.length ? c.body : prev.body,
-        frequency: prev.frequency + c.frequency,
-        recallCount: prev.recallCount + c.recallCount,
-        multiContextCount: Math.max(prev.multiContextCount, c.multiContextCount) + 1,
-      });
-    }
+    merged.set(key, prev ? combine(prev, c) : c);
   }
+  return merged;
+}
+
+function combine(prev: DreamCandidate, c: DreamCandidate): DreamCandidate {
+  return {
+    id: prev.id,
+    title: prev.title,
+    body: c.body.length > prev.body.length ? c.body : prev.body,
+    frequency: prev.frequency + c.frequency,
+    recallCount: prev.recallCount + c.recallCount,
+    multiContextCount: Math.max(prev.multiContextCount, c.multiContextCount) + 1,
+  };
+}
+
+export function runThreePhaseDreaming(
+  candidates: readonly DreamCandidate[],
+  options?: { readonly promotionThreshold?: number },
+): ThreePhaseDreamReport {
+  const threshold = options?.promotionThreshold ?? 0.6;
+  const merged = mergeCandidates(candidates);
 
   // Phase 2 & 3: REM Sleep (Score) & Deep Sleep (Promote / Defer / Reject)
   const promoted: ScoredDreamCandidate[] = [];
@@ -76,18 +80,11 @@ export function runThreePhaseDreaming(
       continue;
     }
     const scored: ScoredDreamCandidate = { ...item, score: computeDreamScore(item) };
-    if (scored.score >= threshold) promoted.push(scored);
-    else deferred.push(scored);
+    (scored.score >= threshold ? promoted : deferred).push(scored);
   }
 
   promoted.sort((a, b) => b.score - a.score);
   deferred.sort((a, b) => b.score - a.score);
 
-  return {
-    ingestedCount: candidates.length,
-    deduplicatedCount: merged.size,
-    promoted,
-    deferred,
-    rejected,
-  };
+  return { ingestedCount: candidates.length, deduplicatedCount: merged.size, promoted, deferred, rejected };
 }

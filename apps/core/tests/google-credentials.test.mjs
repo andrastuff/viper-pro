@@ -62,7 +62,7 @@ test('connect: PKCE URL, state bound to the account, sealed refresh token, cache
   const state2 = new URL(await credentials.begin('acc-1', ['gmail', 'calendar'], 'http://localhost:3100/cb')).searchParams.get('state');
   const connection = await credentials.complete('acc-1', 'good-code', state2);
   assert.equal(connection.email, 'owner@gmail.com');
-  assert.ok(!store.map.get('google.connection.acc-1').includes('rt-secret-1'), 'refresh token is sealed');
+  assert.ok(!store.map.get('google.connections.acc-1').includes('rt-secret-1'), 'refresh token is sealed');
   assert.equal(google.calls.find((c) => c.body.grant_type === 'authorization_code').body.code_verifier.length > 40, true);
   await assert.rejects(credentials.complete('acc-1', 'good-code', state2), /expired/, 'a state works once');
 
@@ -109,4 +109,87 @@ test('shared client from the environment: used for everyone, cannot be replaced 
 test('sheets and docs scopes are requested and recognised when granted', () => {
   assert.deepEqual(scopesFor(['sheets', 'docs']), ['openid', 'email', 'https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/documents']);
   assert.deepEqual(servicesIn(['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive']), ['drive', 'sheets']);
+});
+
+/** Fake Google with two accounts: the code decides who signs in; each has its own refresh/access tokens. */
+function twoAccountGoogle() {
+  const calls = []; const emailByAccess = { 'at-a': 'ana@gmail.com', 'at-b': 'budi@kantor.id' };
+  const SCOPE = 'openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events';
+  const fetcher = async (url, init = {}) => {
+    const body = init.body ? Object.fromEntries(new URLSearchParams(String(init.body))) : {};
+    calls.push({ url: String(url), body, auth: init.headers?.Authorization });
+    if (String(url).includes('/token') && body.grant_type === 'authorization_code') {
+      const who = body.code === 'code-a' ? 'a' : body.code === 'code-b' ? 'b' : null;
+      return who ? Response.json({ access_token: `at-${who}`, refresh_token: `rt-${who}`, expires_in: 3600, scope: SCOPE }) : Response.json({ error: 'invalid_grant' }, { status: 400 });
+    }
+    if (String(url).includes('/token')) return Response.json({ access_token: `fresh-${body.refresh_token}`, expires_in: 3600 });
+    if (String(url).includes('userinfo')) return Response.json({ email: emailByAccess[String(init.headers?.Authorization).replace('Bearer ', '')] });
+    return new Response(null, { status: 200 });
+  };
+  return { fetcher, calls };
+}
+
+async function signIn(credentials, accountId, code) {
+  const state = new URL(await credentials.begin(accountId, ['gmail', 'calendar'], 'http://localhost:3100/cb')).searchParams.get('state');
+  return credentials.complete(accountId, code, state);
+}
+
+test('multiple Google accounts: add, pick by email, default, per-account token cache, disconnect one', async () => {
+  let now = 1_000_000;
+  const store = memoryStore(); const google = twoAccountGoogle();
+  const credentials = new GoogleCredentials(store, new SecretBox('f'.repeat(64)), google.fetcher, () => now, {});
+  await credentials.saveClient(parseClient({ clientId: CLIENT_ID, clientSecret: 'GOCSPX-secret-value' }));
+
+  await signIn(credentials, 'acc-1', 'code-a');
+  await signIn(credentials, 'acc-1', 'code-b');
+  const list = await credentials.list('acc-1');
+  assert.deepEqual(list.items.map((item) => item.email), ['ana@gmail.com', 'budi@kantor.id']);
+  assert.equal(list.default, 'ana@gmail.com', 'the first account stays the default');
+  assert.ok(!store.map.get('google.connections.acc-1').includes('rt-a'), 'refresh tokens are sealed');
+
+  assert.equal((await credentials.connection('acc-1')).email, 'ana@gmail.com');
+  assert.equal((await credentials.connection('acc-1', 'BUDI@kantor.id')).email, 'budi@kantor.id', 'email match ignores case');
+  assert.equal(await credentials.connection('acc-1', 'nobody@gmail.com'), null);
+  assert.equal(await credentials.accessToken('acc-1', ['gmail']), 'at-a', 'default account');
+  assert.equal(await credentials.accessToken('acc-1', ['gmail'], undefined, 'budi@kantor.id'), 'at-b', 'named account');
+  await assert.rejects(credentials.accessToken('acc-1', ['gmail'], undefined, 'nobody@gmail.com'), /nobody@gmail\.com is not connected/);
+
+  now += 3_600_000; // both expire; each refreshes with its own refresh token
+  assert.equal(await credentials.accessToken('acc-1'), 'fresh-rt-a');
+  assert.equal(await credentials.accessToken('acc-1', [], undefined, 'budi@kantor.id'), 'fresh-rt-b');
+
+  await credentials.setDefault('acc-1', 'budi@kantor.id');
+  assert.equal((await credentials.connection('acc-1')).email, 'budi@kantor.id');
+  await assert.rejects(credentials.setDefault('acc-1', 'nobody@gmail.com'), /not connected/);
+
+  await signIn(credentials, 'acc-1', 'code-a'); // signing in again replaces, never duplicates
+  assert.equal((await credentials.list('acc-1')).items.length, 2);
+  assert.equal((await credentials.list('acc-1')).default, 'budi@kantor.id', 'default is kept');
+
+  await credentials.disconnect('acc-1', 'budi@kantor.id');
+  assert.ok(google.calls.some((c) => c.url.includes('/revoke') && c.body.token === 'rt-b'));
+  assert.ok(!google.calls.some((c) => c.url.includes('/revoke') && c.body.token === 'rt-a'), 'the other account is untouched');
+  const after = await credentials.list('acc-1');
+  assert.deepEqual(after.items.map((item) => item.email), ['ana@gmail.com']);
+  assert.equal(after.default, 'ana@gmail.com', 'default moves to a remaining account');
+
+  await credentials.disconnect('acc-1'); // no email: everything goes
+  assert.equal(await credentials.connection('acc-1'), null);
+  assert.equal(store.map.get('google.connections.acc-1'), '');
+});
+
+test('accounts stay separate between Viper accounts, and a pre-multi-account connection is read and upgraded', async () => {
+  const store = memoryStore(); const google = twoAccountGoogle(); const box = new SecretBox('g'.repeat(64));
+  const credentials = new GoogleCredentials(store, box, google.fetcher, () => 5_000_000, {});
+  await credentials.saveClient(parseClient({ clientId: CLIENT_ID, clientSecret: 'GOCSPX-secret-value' }));
+  // Old format: one sealed connection under google.connection.<id>
+  store.map.set('google.connection.old', box.seal(JSON.stringify({ refreshToken: 'rt-a', scopes: ['openid', 'email', 'https://www.googleapis.com/auth/gmail.modify'], email: 'ana@gmail.com', connectedAt: '2026-01-01T00:00:00.000Z' })));
+  assert.equal((await credentials.connection('old')).email, 'ana@gmail.com');
+  assert.equal((await credentials.list('old')).items.length, 1);
+  assert.equal(await credentials.accessToken('old', ['gmail']), 'fresh-rt-a');
+
+  await signIn(credentials, 'old', 'code-b'); // adding a second account upgrades the record
+  assert.equal((await credentials.list('old')).items.length, 2);
+  assert.equal(store.map.get('google.connection.old'), '', 'the legacy record is cleared');
+  assert.equal(await credentials.connection('someone-else'), null, 'another Viper account sees nothing');
 });

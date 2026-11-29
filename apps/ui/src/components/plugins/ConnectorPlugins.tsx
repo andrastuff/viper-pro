@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { PluginGroup, PluginList, PluginRow } from "./plugin-ui";
-import { CredentialVaultIcon, DiscordLogo, GitHubLogo, NotionLogo, PostgreSqlLogo, SpotifyLogo } from "./BrandIcons";
+import { CredentialVaultIcon, DiscordLogo, NotionLogo, PostgreSqlLogo, SpotifyLogo } from "./BrandIcons";
 
 export interface ConnectorPluginConfig {
   readonly id: string;
@@ -13,7 +13,6 @@ export interface ConnectorPluginConfig {
 }
 
 const PLUGINS: readonly ConnectorPluginConfig[] = [
-  { id: "github", name: "GitHub", desc: "Review code, pull request, commit, dan issue", category: "dev", icon: GitHubLogo },
   { id: "database", name: "Database (PostgreSQL)", desc: "Query data dan inspeksi skema tabel", category: "dev", icon: PostgreSqlLogo },
   { id: "discord", name: "Discord", desc: "Kirim ringkasan dan notifikasi ke channel", category: "social", icon: DiscordLogo },
   { id: "notion", name: "Notion", desc: "Sinkronisasi halaman workspace dan database", category: "productivity", icon: NotionLogo },
@@ -31,7 +30,7 @@ export function ConnectorPlugins() {
 
   return (
     <PluginGroup title="Konektor Bawaan (Segera Hadir)"
-      description="Sedang disiapkan. Untuk sekarang, hubungkan layanan lain lewat Server MCP di atas.">
+      description="Sementara, pakai Server MCP.">
       <PluginList>
         {PLUGINS.map((plugin) => (
           <RoadmapCard key={plugin.id} plugin={plugin} />

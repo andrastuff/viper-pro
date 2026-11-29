@@ -101,36 +101,37 @@ async function fetchQwenModels(apiKey?: string): Promise<CustomModelItem[]> {
   }
 }
 
+async function fetchDeepSeekModels(apiKey: string): Promise<CustomModelItem[]> {
+  const baseUrl = compatibleBaseUrl("deepseek", process.env);
+  const res = await fetch(`${baseUrl}/models`, { headers: { authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(6000), redirect: "error" });
+  if (!res.ok) throw new Error(`DeepSeek menjawab ${res.status}`);
+  const body = (await res.json()) as { data?: readonly { id?: unknown }[] };
+  return (body.data ?? [])
+    .filter((m): m is { id: string } => typeof m?.id === "string" && validModelId(m.id))
+    .map(m => ({ id: m.id, name: m.id, description: "Model DeepSeek" }));
+}
+
+async function fetchOllamaModels(): Promise<CustomModelItem[]> {
+  const local = await listOllamaModels();
+  return (local ?? []).slice(0, 4).map((id) => ({ id, name: id, badge: "Local", description: "Model lokal Ollama" }));
+}
+
+/** Providers whose model list needs an API key: the key's variable name (for the error message) and how to list models with it. */
+const KEYED_SYNC: Readonly<Record<string, { readonly env: string; readonly fetch: (apiKey: string) => Promise<CustomModelItem[]> }>> = {
+  gemini: { env: "GEMINI_API_KEY", fetch: fetchGeminiModels },
+  anthropic: { env: "ANTHROPIC_API_KEY", fetch: fetchAnthropicModels },
+  openai: { env: "OPENAI_API_KEY", fetch: fetchOpenAiModels },
+  deepseek: { env: "DEEPSEEK_API_KEY", fetch: fetchDeepSeekModels },
+};
+
 async function fetchModelsForProvider(provider: Provider, apiKey?: string): Promise<CustomModelItem[]> {
-  if (provider === "gemini") {
-    if (!apiKey) throw new Error("GEMINI_API_KEY belum dikonfigurasi.");
-    return fetchGeminiModels(apiKey);
+  const keyed = Object.hasOwn(KEYED_SYNC, provider) ? KEYED_SYNC[provider] : undefined;
+  if (keyed) {
+    if (!apiKey) throw new Error(`${keyed.env} belum dikonfigurasi.`);
+    return keyed.fetch(apiKey);
   }
-  if (provider === "anthropic") {
-    if (!apiKey) throw new Error("ANTHROPIC_API_KEY belum dikonfigurasi.");
-    return fetchAnthropicModels(apiKey);
-  }
-  if (provider === "openai") {
-    if (!apiKey) throw new Error("OPENAI_API_KEY belum dikonfigurasi.");
-    return fetchOpenAiModels(apiKey);
-  }
-  if (provider === "qwen") {
-    return fetchQwenModels(apiKey);
-  }
-  if (provider === "deepseek") {
-    if (!apiKey) throw new Error("DEEPSEEK_API_KEY belum dikonfigurasi.");
-    const baseUrl = compatibleBaseUrl("deepseek", process.env);
-    const res = await fetch(`${baseUrl}/models`, { headers: { authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(6000), redirect: "error" });
-    if (!res.ok) throw new Error(`DeepSeek menjawab ${res.status}`);
-    const body = (await res.json()) as { data?: readonly { id?: unknown }[] };
-    return (body.data ?? [])
-      .filter((m): m is { id: string } => typeof m?.id === "string" && validModelId(m.id))
-      .map(m => ({ id: m.id, name: m.id, description: "Model DeepSeek" }));
-  }
-  if (provider === "ollama") {
-    const local = await listOllamaModels();
-    return (local ?? []).slice(0, 4).map((id) => ({ id, name: id, badge: "Local", description: "Model lokal Ollama" }));
-  }
+  if (provider === "qwen") return fetchQwenModels(apiKey);
+  if (provider === "ollama") return fetchOllamaModels();
   throw new Error(`Auto-sync tidak didukung untuk provider ${provider}`);
 }
 

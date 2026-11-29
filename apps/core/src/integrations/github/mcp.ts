@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { toolFailure } from "../../server/tool-errors.js";
+import { DetailedToolError } from "../../tools/os/tool-error.js";
 import { GitHubClient } from "./client.js";
 import type { GitHubCredentials } from "./credentials.js";
 
@@ -19,16 +20,16 @@ async function githubResult(work: () => Promise<unknown>) {
 async function clientFor(credentials: GitHubCredentials): Promise<GitHubClient> {
   const token = await credentials.getToken();
   if (!token) {
-    throw new Error("GitHub belum terhubung. Hubungkan akun GitHub (PAT atau gh CLI) di Plugins terlebih dahulu.");
+    // A detailed error, so the agent can tell the user what to do instead of seeing a generic failure.
+    throw new DetailedToolError("GitHub is not connected.", "GitHub belum terhubung. Hubungkan akun GitHub (login, PAT atau gh CLI) di Pengaturan → Plugins terlebih dahulu.");
   }
   return new GitHubClient(token);
 }
 
-/** Registers GitHub read, edit, branch, PR, and issue MCP tools for direct agent access. */
-export function registerGitHubTools(server: McpServer, credentials: GitHubCredentials): void {
-  const owner = z.string().min(1).max(100).describe("GitHub repository owner/org");
-  const repo = z.string().min(1).max(100).describe("GitHub repository name");
+type Schema = ReturnType<typeof z.string>;
 
+/** Connection status, repositories, branches and file contents (read only). */
+function registerReadTools(server: McpServer, credentials: GitHubCredentials, owner: Schema, repo: Schema): void {
   server.registerTool(
     "github_status",
     {
@@ -73,7 +74,10 @@ export function registerGitHubTools(server: McpServer, credentials: GitHubCreden
     },
     (args) => githubResult(async () => (await clientFor(credentials)).getContent(args.owner, args.repo, args.path, args.ref)),
   );
+}
 
+/** Create or update a file (needs the user's approval). */
+function registerPutFileTool(server: McpServer, credentials: GitHubCredentials, owner: Schema, repo: Schema): void {
   server.registerTool(
     "github_put_file",
     {
@@ -114,7 +118,10 @@ export function registerGitHubTools(server: McpServer, credentials: GitHubCreden
         });
       }),
   );
+}
 
+/** Delete a file (needs the user's approval). */
+function registerDeleteFileTool(server: McpServer, credentials: GitHubCredentials, owner: Schema, repo: Schema): void {
   server.registerTool(
     "github_delete_file",
     {
@@ -141,7 +148,16 @@ export function registerGitHubTools(server: McpServer, credentials: GitHubCreden
         }),
       ),
   );
+}
 
+/** Create/update and delete files. */
+function registerFileWriteTools(server: McpServer, credentials: GitHubCredentials, owner: Schema, repo: Schema): void {
+  registerPutFileTool(server, credentials, owner, repo);
+  registerDeleteFileTool(server, credentials, owner, repo);
+}
+
+/** Branches and pull requests. */
+function registerBranchAndPullTools(server: McpServer, credentials: GitHubCredentials, owner: Schema, repo: Schema): void {
   server.registerTool(
     "github_create_branch",
     {
@@ -197,7 +213,10 @@ export function registerGitHubTools(server: McpServer, credentials: GitHubCreden
         }),
       ),
   );
+}
 
+/** Issues. */
+function registerIssueTools(server: McpServer, credentials: GitHubCredentials, owner: Schema, repo: Schema): void {
   server.registerTool(
     "github_list_issues",
     {
@@ -234,4 +253,14 @@ export function registerGitHubTools(server: McpServer, credentials: GitHubCreden
         }),
       ),
   );
+}
+
+/** Registers GitHub read, edit, branch, PR, and issue MCP tools for direct agent access. */
+export function registerGitHubTools(server: McpServer, credentials: GitHubCredentials): void {
+  const owner = z.string().min(1).max(100).describe("GitHub repository owner/org");
+  const repo = z.string().min(1).max(100).describe("GitHub repository name");
+  registerReadTools(server, credentials, owner, repo);
+  registerFileWriteTools(server, credentials, owner, repo);
+  registerBranchAndPullTools(server, credentials, owner, repo);
+  registerIssueTools(server, credentials, owner, repo);
 }

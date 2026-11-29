@@ -80,7 +80,7 @@ export function McpHubPlugin() {
   const [addOpen, setAddOpen] = React.useState(false);
 
   return (
-    <PluginGroup title={isEn ? "MCP Servers" : "Server MCP"} description={isEn ? "Add external services so Viper can use their tools." : "Tambahkan layanan eksternal agar alatnya bisa dipakai Viper."}
+    <PluginGroup title={isEn ? "MCP Servers" : "Server MCP"} description={isEn ? "Add external tools." : "Tambah alat eksternal."}
       action={
         <>
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setAddOpen(true)} className="h-7 gap-1 px-2 text-[11px]">

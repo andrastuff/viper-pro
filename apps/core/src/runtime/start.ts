@@ -1,7 +1,6 @@
 import { assertSchemaReady, createEngineLearning, createEngineRecall, runEffortFromDatabase } from "viper-engine";
 import { ProcedureBank } from "../procedures/bank.js";
 import { ProcedureEvidenceReader } from "../procedures/evidence.js";
-import { ConversationHistoryReader } from "../conversations/reader.js";
 import { createProModelBinding } from "../models/binding.js";
 import { DynamicModelManager } from "../models/dynamic.js";
 import { PUBLIC_HOST_ROUTES, startProEngineHost } from "./host.js";
@@ -10,7 +9,7 @@ import { prepareAccounts, setupExposed } from "../auth/bootstrap.js";
 import { PUBLIC_AUTH_ROUTES } from "../auth/routes.js";
 import type { AppConfig } from "../config/env.js";
 import { createProEngineAdapters, createProHttpOptions } from "./engine-options.js";
-import { registerGoogleSummaryRoute } from "../models/quick-reply-route.js";
+import { registerGoogleSummaryRoute } from "../models/google-summary-route.js";
 import { authentication, type Authenticate } from "./authentication.js";
 import { ensureOsConnectionForActor, ensureOsMcpServer, touchConnectionRevision } from "./provisioning.js";
 import { lockProDatabase, openProDatabase } from "./database.js";
@@ -19,7 +18,6 @@ import { FollowupStore } from "../followups/store.js";
 import { registerFollowupRoutes } from "../followups/routes.js";
 import { loadOptimizationSettings, registerOptimizationRoutes } from "./optimization-settings.js";
 import { startupFingerprint } from "./fingerprint.js";
-import { WorkClaims, claimsFile } from "../coordination/claims.js";
 import { assertWorkspace } from "./workspace.js";
 import { WorkspaceStore } from "../workspace/store.js";
 import { WorkspaceResourcesPool } from "../workspace/resources.js";
@@ -33,11 +31,7 @@ import { artifactSigner } from "../artifacts/links.js";
 import { registerArtifactRoute } from "../artifacts/route.js";
 import { SkillLoader } from "../skills/loader.js";
 import { registerSkillsRoutes } from "../skills/route.js";
-import { synthesizeSkillsFromDb } from "../learning/synthesizer.js";
-import { readRecentLedger } from "../learning/ledger.js";
-import { status as fetchTelegramStatus } from "../channels/telegram/routes.js";
-import { claudeAuthSource, initClaudeIntegration } from "../integrations/claude/routes.js";
-import { userModelSelection } from "../models/user-selection.js";
+import { initClaudeIntegration } from "../integrations/claude/routes.js";
 import type { TrustedScope } from "viper-engine";
 import { upgradeSchema } from "./schema-upgrade.js";
 import { loadMcpHub } from "../integrations/mcp/config.js";
@@ -61,11 +55,10 @@ import { SecretBox } from "../auth/crypto.js";
 import { GitHubCredentials } from "../integrations/github/credentials.js";
 import { registerGitHubRoutes } from "../integrations/github/routes.js";
 import { registerEvalBenchmarkRoutes } from "../evolution/benchmark-route.js";
-import { sharedPlanLock } from "./plan-lock.js";
-import { bearer, fail } from "../auth/http.js";
-import { HeartbeatRunner } from "../jobs/heartbeat.js";
-import { startFolderWatcher } from "../watcher/start-watcher.js";
-import { runThreePhaseDreaming } from "../dreaming/consolidation.js";
+import { osServerOptions } from "./os-server-options.js";
+import { registerPlanModeRoutes } from "./plan-mode-routes.js";
+import { startBackground } from "./start-background.js";
+import { telegramLiveStatus } from "./telegram-live-status.js";
 
 function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
   let closing: Promise<void> | undefined;
@@ -115,24 +108,6 @@ function registerProRoutes(deps: RouteDeps) {
   if (deps.github) registerGitHubRoutes(deps.app, { store: deps.github.store, box: deps.github.box, github: deps.github.credentials });
 }
 
-function registerPlanModeRoutes(app: Parameters<typeof registerArtifactRoute>[0], authenticate: RouteDeps["authenticate"]) {
-  app.get("/api/pro/plan-mode", async (request, reply) => {
-    const token = bearer(request) ?? "";
-    const identity = token ? await authenticate(token) : undefined;
-    if (!identity) return fail(reply, 401, "AUTHENTICATION_REQUIRED", "Sign in again.");
-    return { ok: true, locked: sharedPlanLock.isLocked(identity.actorId) };
-  });
-  app.post("/api/pro/plan-mode", async (request, reply) => {
-    const token = bearer(request) ?? "";
-    const identity = token ? await authenticate(token) : undefined;
-    if (!identity) return fail(reply, 401, "AUTHENTICATION_REQUIRED", "Sign in again.");
-    const body = (request.body ?? {}) as { locked?: boolean };
-    if (body.locked) sharedPlanLock.lock(identity.actorId);
-    else sharedPlanLock.approve(identity.actorId);
-    return { ok: true, locked: sharedPlanLock.isLocked(identity.actorId) };
-  });
-}
-
 export interface ProDependencies {
   readonly createModel?: typeof createProModelBinding;
   readonly authenticate?: Authenticate;
@@ -140,10 +115,6 @@ export interface ProDependencies {
 }
 
 /** PLAN-CONVERSATION-SEARCH: owner-scoped chat history tools, on unless VIPER_CONVERSATION_HISTORY_ENABLED=false. */
-function historyOption(config: AppConfig, pool: ConstructorParameters<typeof ConversationHistoryReader>[0]) {
-  return config.conversationHistory ? { history: new ConversationHistoryReader(pool) } : {};
-}
-
 function legacyLocalAllowed(config: AppConfig) {
   return config.database.driver === "postgres" && !setupExposed(config);
 }
@@ -221,68 +192,12 @@ function createProAuthenticator(auth: ReturnType<typeof authentication>, pool: P
   };
 }
 
-function createActiveModelReader(accounts: AuthStore, workspaceRoot: string, getManager: () => DynamicModelManager | undefined) {
-  return async (scope: TrustedScope) => {
-    const modelManager = getManager();
-    if (!modelManager) return undefined;
-    const selection = await userModelSelection(accounts, modelManager).current(scope);
-    return { provider: selection.provider, model: selection.model, ...(selection.effort ? { effort: selection.effort } : {}),
-      ...(selection.provider === "anthropic" ? { authSource: claudeAuthSource(workspaceRoot) } : {}) };
-  };
-}
-
 function workspaceRouteOptions(pool: Awaited<ReturnType<typeof openProDatabase>>, appId: string, workspaces: WorkspaceResourcesPool) {
   return {
     rootFor: async (scope: TrustedScope, workspaceId: string) => (await workspaces.resolve(scope, workspaceId || undefined, false)).workspaceRoot,
     onSkillsChanged: async () => { await workspaces.refreshAllSkills(); await touchConnectionRevision(pool, undefined, appId); },
     onGoogleChanged: (actorId?: string) => touchConnectionRevision(pool, actorId, appId),
   };
-}
-
-function startBackground(
-  followups: FollowupStore,
-  dreaming: ReturnType<typeof createProDreaming>,
-  channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"],
-  synthesizer?: { readonly pool: Awaited<ReturnType<typeof openProDatabase>>; readonly skillsDir: string },
-) {
-  followups.start();
-  dreaming.start();
-  startFolderWatcher();
-  const heartbeat = new HeartbeatRunner((probe, res) => {
-    console.log(JSON.stringify({ event: "heartbeat_anomaly", id: probe.id, exitCode: res.exitCode, stdout: res.stdout.slice(0, 200) }));
-  });
-  const hbTimer = setInterval(() => {
-    void heartbeat.runProbe({ id: "core-health", binary: process.execPath, args: ["-e", "process.exit(0)"], triggerWhen: "non_zero_exit" }).catch(() => undefined);
-  }, 5 * 60_000);
-  hbTimer.unref();
-
-  if (synthesizer) {
-    const dreamTimer = setInterval(() => {
-      void (async () => {
-        const rows = await readRecentLedger(synthesizer.pool, 7).catch(() => []);
-        if (rows.length > 0) {
-          const candidates = rows.slice(0, 50).map((r, i) => ({
-            id: `dream-${i}`,
-            title: `${r.tool} ${r.status}`,
-            body: `Tool ${r.tool} executed with status ${r.status}`,
-            frequency: 1,
-            recallCount: r.status === "succeeded" ? 1 : 0,
-            multiContextCount: 1,
-          }));
-          runThreePhaseDreaming(candidates);
-        }
-      })();
-    }, 6 * 60 * 60_000);
-    dreamTimer.unref();
-  }
-  void channels.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));
-  if (synthesizer) {
-    const db = { query: (sql: string, values?: readonly unknown[]) => synthesizer.pool.query(sql, values ? [...values] : undefined),
-      ...("dialect" in synthesizer.pool ? { dialect: synthesizer.pool.dialect } : {}) };
-    const runSynth = () => void synthesizeSkillsFromDb(db, synthesizer.skillsDir).catch(() => undefined);
-    setTimeout(runSynth, 15_000).unref();
-    setInterval(runSynth, 10 * 60_000).unref();
-  }
 }
 
 export async function startPro(config: AppConfig, dependencies: ProDependencies = {}) {
@@ -310,15 +225,9 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     let modelManagerRef: DynamicModelManager | undefined;
     const githubBox = new SecretBox(antigravitySecret(config));
     const githubCreds = new GitHubCredentials(accounts, githubBox);
-    const fingerprint = await startupFingerprint(config); os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces,
-      artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs),
-      activeModel: createActiveModelReader(accounts, config.workspaceRoot, () => modelManagerRef),
-      telegram: accountRuntime.telegram, email: accountRuntime.email, google: accountRuntime.googleTools, ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
-      ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}),
-      hub, github: githubCreds, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,
-      loginHealth: async scope => scope.tenantId ? undefined : accounts.expiringSessions(scope.actorId),
-      onReloadMcp: async () => ({ reloaded: true, count: await touchConnectionRevision(pool, undefined, config.appId) }),
-      usageDb: { query: (sql, values) => pool.query(sql, values ? [...values] : undefined), ...("dialect" in pool ? { dialect: pool.dialect } : {}) }, followups, ...historyOption(config, pool) });
+    const fingerprint = await startupFingerprint(config);
+    os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", osServerOptions({ config, pool, accounts, workspaces, accountRuntime, hub, procedures, evolution, followups,
+      fingerprint, github: githubCreds, activeModelManager: () => modelManagerRef }));
     const osMcpUrl = os.url;
     await ensureOsMcpServer(pool, config.appId, osMcpUrl);
     await initClaudeIntegration(config.workspaceRoot);
@@ -357,22 +266,4 @@ async function prepareDatabase(pool: Awaited<ReturnType<typeof openProDatabase>>
 }
 
 function antigravitySecret(config: AppConfig) { return process.env.VIPER_SECRET_KEY?.trim() || config.cursorSecret; }
-
-function formatTelegramLiveStatus(res: NonNullable<Awaited<ReturnType<typeof fetchTelegramStatus>>>) {
-  if (!res.connected) return "Belum ada bot Telegram yang terhubung untuk akun ini.";
-  const state = res.paused ? "DIJEDA" : (res.state === "running" ? "AKTIF" : res.state.toUpperCase());
-  const chat = res.chat?.username ? `, paired dengan @${res.chat.username}` : "";
-  const users = res.allowedUsers.length ? res.allowedUsers.join(", ") : "semua (belum dibatasi)";
-  return `Bot Telegram @${res.bot.username} sedang ${state}${chat}. Allowed user IDs: ${users}.`;
-}
-
-async function telegramLiveStatus(accounts: AuthStore, telegram: Awaited<ReturnType<typeof prepareAccounts>>["telegram"], scope?: TrustedScope) {
-  if (!telegram) return undefined;
-  const owner = await accounts.owner();
-  const actor = scope?.actorId ? await accounts.byActorId(scope.actorId) : undefined;
-  const accountId = actor?.id ?? owner?.id;
-  if (!accountId) return undefined;
-  const res = await fetchTelegramStatus(telegram, accountId).catch(() => null);
-  return res ? formatTelegramLiveStatus(res) : undefined;
-}
 

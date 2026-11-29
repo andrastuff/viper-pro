@@ -135,3 +135,62 @@ test('helpers: decisions, chunks, callbacks, config validation, token format', (
   assert.throws(() => new TelegramApi('not-a-token'), /Invalid Telegram bot token/);
   assert.match(approvalText({ approvalId: 'a', revision: 1, status: 'pending', expiresAt: 0, arguments: { password: 'p' }, proposal: { tool: { name: 't' } } }), /\*\*\*/);
 });
+
+/** Like gateway(), with the optional /model, /usage and /schedules providers. */
+async function gatewayWith(extra, scripts = []) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'viper-tg-'));
+  const api = fakeApi(), client = fakeClient(scripts);
+  const gw = await new TelegramGateway({ api, client, store: new GatewayStateStore(path.join(dir, 'tg.json')), allowedChats: new Set([OWNER]),
+    maxAutoContinue: 2, follow: { pollMs: 1, sleep: async () => {} }, log: () => {}, ...extra }).init();
+  return { gw, api, client };
+}
+const last = (api) => api.sent.at(-1).text;
+
+test('chat commands: /id, /status, unknown command help, and @bot / upper-case forms', async () => {
+  const { gw, api } = await gatewayWith({});
+  await gw.handle(text(OWNER, '/id', 1)); assert.equal(last(api), `Chat ID: ${OWNER}`);
+  await gw.handle(text(OWNER, '/ID@viper_bot', 2)); assert.equal(last(api), `Chat ID: ${OWNER}`);
+  await gw.handle(text(OWNER, '/status', 3)); assert.ok(last(api).length > 0);
+  await gw.handle(text(OWNER, '/tidak-ada', 4)); assert.match(last(api), /\/stop/, 'help lists the commands');
+});
+
+test('chat commands: /model and /usage answer from their providers, or say they are unavailable, or report failures', async () => {
+  const none = await gatewayWith({});
+  await none.gw.handle(text(OWNER, '/model', 1)); assert.match(last(none.api), /belum tersedia/);
+  await none.gw.handle(text(OWNER, '/usage', 2)); assert.match(last(none.api), /belum tersedia/);
+
+  const seen = [];
+  const ok = await gatewayWith({ model: async (arg) => { seen.push(arg); return `model: ${arg ?? 'saat ini'}`; }, usage: async () => 'pemakaian: 3 run' });
+  await ok.gw.handle(text(OWNER, '/model', 1)); assert.equal(last(ok.api), 'model: saat ini');
+  await ok.gw.handle(text(OWNER, '/model sonnet', 2)); assert.equal(last(ok.api), 'model: sonnet');
+  assert.deepEqual(seen, [undefined, 'sonnet']);
+  await ok.gw.handle(text(OWNER, '/usage', 3)); assert.equal(last(ok.api), 'pemakaian: 3 run');
+
+  const broken = await gatewayWith({ model: async () => { throw new Error('x'); }, usage: async () => { throw new Error('x'); } });
+  await broken.gw.handle(text(OWNER, '/model', 1)); assert.match(last(broken.api), /Gagal mengakses model/);
+  await broken.gw.handle(text(OWNER, '/usage', 2)); assert.match(last(broken.api), /Gagal mengambil usage/);
+});
+
+test('chat commands: /schedules without a conversation, empty, and with items; /new starts a fresh conversation', async () => {
+  const items = [{ dueAt: '2026-12-01T01:00:00Z', phase: 'pending', prompt: 'cek build' }];
+  let list = [];
+  const { gw, api, client } = await gatewayWith({ followups: async () => list });
+  await gw.handle(text(OWNER, '/schedules', 1)); assert.match(last(api), /Belum ada jadwal\.$/, 'no conversation yet');
+  await gw.handle(text(OWNER, 'halo', 2)); await gw.idle();
+  await gw.handle(text(OWNER, '/schedules', 3)); assert.match(last(api), /Minta saja/);
+  list = items;
+  await gw.handle(text(OWNER, '/schedules', 4)); assert.match(last(api), /Jadwal aktif:\n• 2026-12-01T01:00:00Z \(pending\) — cek build/);
+  await gw.handle(text(OWNER, '/new', 5)); assert.match(last(api), /Percakapan baru/);
+  await gw.handle(text(OWNER, '/schedules', 6)); assert.match(last(api), /Belum ada jadwal\.$/, 'conversation was reset');
+  assert.equal(client.started.length, 1);
+});
+
+test('chat commands: /retry repeats the last prompt, and refuses when there is none or work is running or paused', async () => {
+  const { gw, api, client } = await gatewayWith({}, [[{ status: 'completed', text: 'satu' }], [{ status: 'completed', text: 'dua' }]]);
+  await gw.handle(text(OWNER, '/retry', 1)); assert.match(last(api), /Belum ada pesan untuk diulang/);
+  await gw.handle(text(OWNER, 'tugas A', 2)); await gw.idle();
+  await gw.handle(text(OWNER, '/retry', 3)); await gw.idle();
+  assert.deepEqual(client.started.map((s) => s.text), ['tugas A', 'tugas A']);
+  await gw.handle(text(OWNER, '/stop', 4)); await gw.idle();
+  await gw.handle(text(OWNER, '/retry', 5)); assert.match(last(api), /dijeda/);
+});

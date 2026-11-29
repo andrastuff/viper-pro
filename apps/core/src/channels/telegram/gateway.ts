@@ -111,32 +111,52 @@ export class TelegramGateway {
 
   private async command(chatId: number, name: string, args = "") {
     const chat = this.chat(chatId);
-    if (name === "/model") {
-      if (!this.deps.model) return this.say(chatId, "Pemilih model belum tersedia.");
-      return this.say(chatId, await this.deps.model(args || undefined).catch(() => "Gagal mengakses model."));
-    }
-    if (name === "/new") { delete chat.conversationId; chat.autoContinues = 0; await this.persist(); return this.say(chatId, "🆕 Percakapan baru dimulai."); }
-    if (name === "/schedules") {
-      if (!this.deps.followups || !chat.conversationId) return this.say(chatId, "Belum ada jadwal.");
-      const items = await this.deps.followups(chat.conversationId).catch(() => []);
-      if (!items.length) return this.say(chatId, "Belum ada jadwal. Minta saja, mis. \"ingatkan saya 30 menit lagi cek build\".");
-      return this.say(chatId, ["⏰ Jadwal aktif:", ...items.map(item => `• ${item.dueAt} (${item.phase}) — ${item.prompt.slice(0, 80)}`)].join("\n"));
-    }
-    if (name === "/usage") {
-      if (!this.deps.usage) return this.say(chatId, "Laporan usage belum tersedia.");
-      return this.say(chatId, await this.deps.usage().catch(() => "Gagal mengambil usage."));
-    }
-    if (name === "/retry") {
-      if (this.state.paused) return this.say(chatId, "⏸ Viper sedang dijeda. Ketik /resume dulu.");
-      if (chat.activeRunId) return this.say(chatId, "Masih ada pekerjaan berjalan. Ketik /stop atau tunggu.");
-      if (!chat.lastText) return this.say(chatId, "Belum ada pesan untuk diulang.");
-      return this.start(chatId, chat.lastText, `tg-${chatId}-retry-${Date.now()}`, true);
-    }
-    if (name === "/stop") return this.stop(chatId);
-    if (name === "/resume") { this.state.paused = false; await this.persist(); return this.say(chatId, "▶️ Viper aktif lagi."); }
-    if (name === "/status") return this.say(chatId, this.status(chat));
-    if (name === "/id") return this.say(chatId, `Chat ID: ${chatId}`);
-    return this.say(chatId, HELP);
+    const handlers: Record<string, () => unknown> = {
+      "/model": () => this.modelCommand(chatId, args),
+      "/new": () => this.newCommand(chatId, chat),
+      "/schedules": () => this.schedulesCommand(chatId, chat),
+      "/usage": () => this.usageCommand(chatId),
+      "/retry": () => this.retryCommand(chatId, chat),
+      "/stop": () => this.stop(chatId),
+      "/resume": () => this.resumeCommand(chatId),
+      "/status": () => this.say(chatId, this.status(chat)),
+      "/id": () => this.say(chatId, `Chat ID: ${chatId}`),
+    };
+    return (Object.hasOwn(handlers, name) ? handlers[name]! : () => this.say(chatId, HELP))();
+  }
+
+  private async modelCommand(chatId: number, args: string) {
+    if (!this.deps.model) return this.say(chatId, "Pemilih model belum tersedia.");
+    return this.say(chatId, await this.deps.model(args || undefined).catch(() => "Gagal mengakses model."));
+  }
+
+  private async newCommand(chatId: number, chat: ChatState) {
+    delete chat.conversationId; chat.autoContinues = 0; await this.persist();
+    return this.say(chatId, "🆕 Percakapan baru dimulai.");
+  }
+
+  private async schedulesCommand(chatId: number, chat: ChatState) {
+    if (!this.deps.followups || !chat.conversationId) return this.say(chatId, "Belum ada jadwal.");
+    const items = await this.deps.followups(chat.conversationId).catch(() => []);
+    if (!items.length) return this.say(chatId, "Belum ada jadwal. Minta saja, mis. \"ingatkan saya 30 menit lagi cek build\".");
+    return this.say(chatId, ["⏰ Jadwal aktif:", ...items.map(item => `• ${item.dueAt} (${item.phase}) — ${item.prompt.slice(0, 80)}`)].join("\n"));
+  }
+
+  private async usageCommand(chatId: number) {
+    if (!this.deps.usage) return this.say(chatId, "Laporan usage belum tersedia.");
+    return this.say(chatId, await this.deps.usage().catch(() => "Gagal mengambil usage."));
+  }
+
+  private async retryCommand(chatId: number, chat: ChatState) {
+    if (this.state.paused) return this.say(chatId, "⏸ Viper sedang dijeda. Ketik /resume dulu.");
+    if (chat.activeRunId) return this.say(chatId, "Masih ada pekerjaan berjalan. Ketik /stop atau tunggu.");
+    if (!chat.lastText) return this.say(chatId, "Belum ada pesan untuk diulang.");
+    return this.start(chatId, chat.lastText, `tg-${chatId}-retry-${Date.now()}`, true);
+  }
+
+  private async resumeCommand(chatId: number) {
+    this.state.paused = false; await this.persist();
+    return this.say(chatId, "▶️ Viper aktif lagi.");
   }
 
   private status(chat: ChatState) {

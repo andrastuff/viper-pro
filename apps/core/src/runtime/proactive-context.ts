@@ -145,24 +145,21 @@ export async function buildProactiveContext(
 const SECRET_TEXT = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|xox[bp]|vps)_[A-Za-z0-9]{16,}/i;
 const TRANSIENT_NOISE = /Call this tool separately; it was not executed/i;
 
+const asString = (value: unknown) => (typeof value === "string" ? value : undefined);
+const asRecord = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined);
+
+/** The first human-readable text among the usual error/status fields. */
+function messageOf(src: Record<string, unknown>, obj: Record<string, unknown>): string | undefined {
+  return asString(src.message) ?? asString(obj.error) ?? asString(src.detail) ?? asString(src.reason) ?? asString(src.summary) ?? asString(src.status);
+}
+
 function extractJsonSummary(parsed: unknown): string | undefined {
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
-  const obj = parsed as Record<string, unknown>;
-  const err = obj.error && typeof obj.error === "object" && !Array.isArray(obj.error)
-    ? (obj.error as Record<string, unknown>)
-    : undefined;
-  const src = err ?? obj;
-  const msg = typeof src.message === "string" ? src.message
-    : typeof obj.error === "string" ? obj.error
-    : typeof src.detail === "string" ? src.detail
-    : typeof src.reason === "string" ? src.reason
-    : typeof src.summary === "string" ? src.summary
-    : typeof src.status === "string" ? src.status
-    : undefined;
-  const code = typeof src.code === "string" ? src.code : undefined;
-  const field = typeof src.field === "string" ? src.field : undefined;
+  const obj = asRecord(parsed);
+  if (!obj) return undefined;
+  const src = asRecord(obj.error) ?? obj;
+  const msg = messageOf(src, obj);
   if (msg) {
-    const prefix = [code, field].filter(Boolean).join("/");
+    const prefix = [asString(src.code), asString(src.field)].filter(Boolean).join("/");
     return prefix ? `${prefix}: ${msg}` : msg;
   }
   const keys = Object.keys(obj).slice(0, 4);

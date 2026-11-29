@@ -96,21 +96,26 @@ function attachRateLimits(provider: ReturnType<DynamicModelManager["getCatalog"]
   return { ...provider, ...(providerLimit ? { rateLimit: providerLimit } : {}), ...(quota ? { quota } : {}), models };
 }
 
+/** The provider's models plus the user's saved custom ones (a scoped provider only keeps models its account may use). */
+function withSavedModels(providerId: string, source: readonly ModelInfo[], saved: SavedModel[], allowedIds: string[]): Map<string, ModelInfo> {
+  const models = new Map<string, ModelInfo>(source.map(model => [model.id, model]));
+  for (const entry of saved) {
+    if (entry && excludedModel(providerId, entry.model, allowedIds)) continue;
+    if (entry?.provider === providerId && !models.has(entry.model)) {
+      models.set(entry.model, { id: entry.model, name: entry.model, description: "Model kustom", badge: "Kustom", isCustom: true });
+    }
+  }
+  return models;
+}
+
 function mergeCatalogProvider(
   provider: ReturnType<DynamicModelManager["getCatalog"]>["providers"][number],
   saved: SavedModel[],
   scopedModels: readonly ModelInfo[],
   tracker: ModelRateLimitTracker = sharedRateLimitTracker,
 ) {
-  const allowedIds = scopedModels.map(m => m.id);
   const source = isScopedProvider(provider.id) ? scopedModels : provider.models;
-  const models = new Map<string, ModelInfo>(source.map(model => [model.id, model]));
-  for (const entry of saved) {
-    if (entry && excludedModel(provider.id, entry.model, allowedIds)) continue;
-    if (entry?.provider === provider.id && !models.has(entry.model)) {
-      models.set(entry.model, { id: entry.model, name: entry.model, description: "Model kustom", badge: "Kustom", isCustom: true });
-    }
-  }
+  const models = withSavedModels(provider.id, source, saved, scopedModels.map(m => m.id));
   const enriched = [...models.values()].map(model => ({
     ...model,
     contextWindow: resolveModelContextWindow(provider.id, model.id),

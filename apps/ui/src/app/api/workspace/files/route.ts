@@ -4,6 +4,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { isInsideWorkspace } from "@/lib/workspace-path";
 
 const execFileAsync = promisify(execFile);
 
@@ -18,12 +19,6 @@ function findWorkspaceRoot(): string {
     cur = up;
   }
   return process.cwd();
-}
-
-function isSafePath(resolved: string, root: string): boolean {
-  const norm = path.normalize(resolved);
-  const normRoot = path.normalize(root);
-  return norm.startsWith(normRoot) && !norm.includes("\0");
 }
 
 /** The committed (git HEAD) text of a file, used as the diff baseline. Untracked files have an empty baseline. */
@@ -44,7 +39,7 @@ export async function GET(request: Request) {
   const relPath = url.searchParams.get("path") ?? "";
   const resolved = path.resolve(root, relPath);
 
-  if (!isSafePath(resolved, root)) {
+  if (!isInsideWorkspace(resolved, root)) {
     return NextResponse.json({ ok: false, error: "Akses di luar workspace ditolak" }, { status: 403 });
   }
 
@@ -107,7 +102,7 @@ export async function POST(request: Request) {
     }
 
     const resolved = path.resolve(root, relPath);
-    if (!isSafePath(resolved, root)) {
+    if (!isInsideWorkspace(resolved, root)) {
       return NextResponse.json({ ok: false, error: "Akses di luar workspace ditolak" }, { status: 403 });
     }
 

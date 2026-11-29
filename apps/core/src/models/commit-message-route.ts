@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   scopeFromAuthenticatedIdentity,
   type ContentBlock,
+  type TrustedScope,
   type ConversationId,
   type EngineHostOptions,
   type EngineModel,
@@ -34,6 +35,40 @@ function cleanMessage(text: string): string {
   return text.replace(/^```[a-z]*\n?|\n?```$/g, "").replace(/^["'`]+|["'`]+$/g, "").trim();
 }
 
+type Generate = Parameters<EngineModel["gateway"]["generate"]>[0];
+
+/** The model's input: recent subjects (to match their style), the changed files, then the diff. */
+function commitPrompt({ diff, files, recent }: z.infer<typeof bodySchema>): string {
+  return [
+    recent?.length ? `Recent commit subjects:\n${recent.map(r => `- ${r}`).join("\n")}` : "",
+    files?.length ? `Changed files:\n${files.join("\n")}` : "",
+    `Diff:\n${diff}`,
+  ].filter(Boolean).join("\n\n");
+}
+
+function generateRequest(scope: TrustedScope, model: string, prompt: string): Generate {
+  return {
+    scope,
+    model,
+    conversationId: "git-commit-message" as ConversationId,
+    runId: crypto.randomUUID() as RunId,
+    stepId: crypto.randomUUID() as StepId,
+    modelCallId: crypto.randomUUID() as ModelCallId,
+    messages: [
+      { id: crypto.randomUUID() as MessageId, role: "system", content: [{ type: "text", text: SYSTEM }] },
+      { id: crypto.randomUUID() as MessageId, role: "user", content: [{ type: "text", text: prompt }] },
+    ],
+    tools: [],
+    maxOutputTokens: 300,
+  };
+}
+
+/** Text blocks of a final (or tool-calling) answer, joined by newlines. */
+function answerText(decision: { readonly kind: string; readonly content?: readonly ContentBlock[] | undefined }): string {
+  const blocks: readonly ContentBlock[] = decision.kind === "final" || decision.kind === "tool_calls" ? (decision.content ?? []) : [];
+  return blocks.filter((b): b is Extract<ContentBlock, { type: "text" }> => b.type === "text").map(b => b.text).join("\n");
+}
+
 /** POST /api/v1/git/commit-message: the signed-in user's selected model writes a commit message from a diff. */
 export function registerCommitMessageRoute(
   app: FastifyInstance,
@@ -53,30 +88,9 @@ export function registerCommitMessageRoute(
     const scope = scopeFromAuthenticatedIdentity(identity);
     const selection = await deps.preferences.current(scope);
     const engineModel = await deps.resolveRunModel({ provider: selection.provider, model: selection.model });
-    const { diff, files, recent } = parsed.data;
-    const prompt = [
-      recent?.length ? `Recent commit subjects:\n${recent.map(r => `- ${r}`).join("\n")}` : "",
-      files?.length ? `Changed files:\n${files.join("\n")}` : "",
-      `Diff:\n${diff}`,
-    ].filter(Boolean).join("\n\n");
-    const messages: Parameters<EngineModel["gateway"]["generate"]>[0]["messages"] = [
-      { id: crypto.randomUUID() as MessageId, role: "system", content: [{ type: "text", text: SYSTEM }] },
-      { id: crypto.randomUUID() as MessageId, role: "user", content: [{ type: "text", text: prompt }] },
-    ];
-    const result = await engineModel.gateway.generate({
-      scope,
-      model: selection.model,
-      conversationId: "git-commit-message" as ConversationId,
-      runId: crypto.randomUUID() as RunId,
-      stepId: crypto.randomUUID() as StepId,
-      modelCallId: crypto.randomUUID() as ModelCallId,
-      messages,
-      tools: [],
-      maxOutputTokens: 300,
-    });
+    const result = await engineModel.gateway.generate(generateRequest(scope, selection.model, commitPrompt(parsed.data)));
     if (!result.ok) return reply.code(502).send({ ok: false, error: result.error.code, message: result.error.message });
-    const blocks: readonly ContentBlock[] = result.decision.kind === "final" || result.decision.kind === "tool_calls" ? (result.decision.content ?? []) : [];
-    const text = cleanMessage(blocks.filter((b): b is Extract<ContentBlock, { type: "text" }> => b.type === "text").map(b => b.text).join("\n"));
+    const text = cleanMessage(answerText(result.decision));
     if (!text) return reply.code(502).send({ ok: false, error: "empty_message" });
     return reply.code(200).send({ ok: true, message: text });
   });

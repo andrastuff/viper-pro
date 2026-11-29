@@ -28,7 +28,7 @@ export async function loadWorkspaceSoul(workspaceRoot: string): Promise<string |
  * only in a topic then disappears exactly when a long-running job finishes and the file must be handed over.
  * Declared before CORE_PROMPT, which interpolates it at module load.
  */
-export const DELIVERABLES_RULE = "File hasil untuk pengguna: simpan di output/, lalu panggil artifact_publish sebelum jawaban akhir (output/ bukan lampiran otomatis). Sebut lampiran hanya setelah downloads[] terlihat. Untuk permintaan kelengkapan dokumen/formulir: otomatis cari & lampirkan file pendukung yang ada di workspace via artifact_publish, serta inisiatif buatkan file siap pakai (Excel .xlsx atau Docs .docx/.pdf terisi data yang sudah diketahui) di output/.";
+export const DELIVERABLES_RULE = "Hasil untuk pengguna: simpan di output/, panggil artifact_publish sebelum jawaban akhir (output/ bukan lampiran otomatis); sebut lampiran setelah downloads[] terlihat. Dokumen/formulir: lampirkan file pendukung yang ada dan buat .xlsx/.docx siap isi.";
 
 /**
  * Per-run nudge, injected only when the run used tools that typically write files and has not published anything.

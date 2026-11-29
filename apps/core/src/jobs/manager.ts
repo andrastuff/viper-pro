@@ -24,13 +24,7 @@ export class JobManager {
   async start(input: JobStartInput) {
     await this.init(); validate(input);
     if (this.closed) throw new Error("Job manager is shutting down");
-    if (input.mode === "script") {
-      const command = input.command ?? "";
-      if (!command) throw new Error("script mode requires a command");
-      const r = await runNoAgentCheck({ binary: "/bin/sh", args: ["-c", command], ...(input.cwd ? { cwd: input.cwd } : {}), ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}) });
-      return { jobId: "script", state: (r.triggered ? "triggered" : "skipped") as "triggered" | "skipped", triggered: r.triggered,
-        stdout: r.stdout, stderr: r.stderr, durationMs: r.durationMs, next: r.triggered ? "Trigger condition met." : "No change." };
-    }
+    if (input.mode === "script") return runScript(input);
     if (this.live.size + this.opening >= JOB_MAX_CONCURRENT) throw new DetailedToolError("Job limit reached", `Concurrent job limit: max ${JOB_MAX_CONCURRENT}. Wait for a job to finish or cancel it.`);
     const release = this.options.admission?.reserve() ?? (() => undefined); this.opening++;
     try { return await this.launch(input, release); } catch (error) { release(); throw error; } finally { this.opening--; }
@@ -95,4 +89,13 @@ function metadata(input: JobStartInput, spec: JobSpec, id: string, cwd: string):
   return { id, kind: input.kind, label: input.label?.slice(0, 80) ?? "", summary: spec.summary, cwd,
     state: "running", startedAt: Date.now(), timeoutMs: input.timeoutMs ?? JOB_TIMEOUT_DEFAULT_MS, stdoutBytes: 0, stderrBytes: 0, logTruncated: false,
     ...(spec.project ? { project: spec.project } : {}), ...(spec.file ? { file: spec.file } : {}), ...(spec.containerId ? { containerId: spec.containerId } : {}) };
+}
+
+/** Script mode: a 0-token check that only wakes the agent when its trigger condition is met. */
+async function runScript(input: JobStartInput) {
+  const command = input.command ?? "";
+  if (!command) throw new Error("script mode requires a command");
+  const r = await runNoAgentCheck({ binary: "/bin/sh", args: ["-c", command], ...(input.cwd ? { cwd: input.cwd } : {}), ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}) });
+  return { jobId: "script", state: (r.triggered ? "triggered" : "skipped") as "triggered" | "skipped", triggered: r.triggered,
+    stdout: r.stdout, stderr: r.stderr, durationMs: r.durationMs, next: r.triggered ? "Trigger condition met." : "No change." };
 }

@@ -32,11 +32,12 @@ const CLIENT_ID = /^[\w.-]{10,200}\.apps\.googleusercontent\.com$/;
  * GOOGLE_OAUTH_CLIENT_SECRET, optional GOOGLE_OAUTH_CLIENT_TYPE=web|desktop, default web). Users then only see Google's
  * consent screen. Null when unset; an invalid value is reported instead of silently ignored.
  */
+const envText = (env: NodeJS.ProcessEnv, key: string) => (env[key] ?? "").trim();
+
 export function clientFromEnv(env: NodeJS.ProcessEnv = process.env): GoogleClient | null {
-  const clientId = env.GOOGLE_OAUTH_CLIENT_ID?.trim() ?? "";
-  const clientSecret = env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() ?? "";
+  const clientId = envText(env, "GOOGLE_OAUTH_CLIENT_ID"), clientSecret = envText(env, "GOOGLE_OAUTH_CLIENT_SECRET");
   if (!clientId && !clientSecret) return null;
-  const type = env.GOOGLE_OAUTH_CLIENT_TYPE?.trim().toLowerCase() === "desktop" ? "desktop" : "web";
+  const type = envText(env, "GOOGLE_OAUTH_CLIENT_TYPE").toLowerCase() === "desktop" ? "desktop" : "web";
   try { return checked({ clientId, clientSecret, type }); }
   catch (error) {
     console.error(JSON.stringify({ event: "viper_pro_google_env_client_invalid", reason: error instanceof Error ? error.message : String(error) }));

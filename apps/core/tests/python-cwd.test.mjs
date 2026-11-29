@@ -4,7 +4,7 @@ import { parsePythonConfig } from '../src/config/python.ts'; import { PythonRunt
 
 // PLAN 12.7: the agent must never guess where relative paths in Python code resolve.
 test('python info and every execute result report the real kernel cwd and workspace root', { timeout: 180000 }, async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'viper-cwd-'));
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'viper-cwd-'))); // the kernel reports real paths (macOS tmp is a symlink)
   const ws = new PythonWorkspace(new PythonRuntime(parsePythonConfig({}, false), root));
   try {
     const listing = await ws.info();

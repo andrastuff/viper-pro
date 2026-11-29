@@ -97,6 +97,6 @@ describe("ConnectorPlugins", () => {
 
     expect(localStorage.getItem("viper:connector-plugins")).toBeNull();
     expect(screen.getByText(/Konektor Bawaan \(Segera Hadir\)/i)).toBeTruthy();
-    expect(screen.getAllByText("Segera Hadir").length).toBeGreaterThanOrEqual(6);
+    expect(screen.getAllByText("Segera Hadir").length).toBeGreaterThanOrEqual(5);
   });
 });

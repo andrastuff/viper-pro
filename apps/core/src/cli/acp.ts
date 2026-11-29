@@ -22,47 +22,41 @@ export interface AcpHandlerDeps {
   readonly cancelSession?: (sessionId: string) => Promise<void> | void;
 }
 
+type AcpResult = { readonly result: unknown } | { readonly error: { readonly code: number; readonly message: string } };
+type AcpMethod = (params: Record<string, unknown>, deps: AcpHandlerDeps) => Promise<AcpResult> | AcpResult;
+
+const text = (value: unknown, fallback: string) => (typeof value === "string" ? value : fallback);
+
+const METHODS: Readonly<Record<string, AcpMethod>> = {
+  initialize: (_params, deps) => ({
+    result: {
+      protocolVersion: 1,
+      agentInfo: { name: deps.agentName ?? "viper-pro", version: deps.agentVersion ?? "0.1.0" },
+      capabilities: { prompt: true, cancel: Boolean(deps.cancelSession) },
+    },
+  }),
+  "session/new": async (_params, deps) => ({ result: { sessionId: deps.createSession ? await deps.createSession() : `acp-${Date.now()}` } }),
+  "session/prompt": async (params, deps) => {
+    const prompt = text(params.prompt, "");
+    if (!prompt.trim()) return { error: { code: -32602, message: "Missing params.prompt" } };
+    const out = await deps.runPrompt({ sessionId: text(params.sessionId, "default"), prompt });
+    return { result: { stopReason: "end_turn", text: out.text } };
+  },
+  "session/cancel": async (params, deps) => {
+    await deps.cancelSession?.(text(params.sessionId, "default"));
+    return { result: { cancelled: true } };
+  },
+};
+
 /** Handles one JSON-RPC 2.0 ACP (Agent Client Protocol) request for IDE integration. */
 export async function handleAcpRequest(req: AcpRequest, deps: AcpHandlerDeps): Promise<AcpResponse> {
   const id = req.id ?? null;
-  const params = req.params ?? {};
   try {
-    if (req.method === "initialize") {
-      return {
-        jsonrpc: "2.0",
-        id,
-        result: {
-          protocolVersion: 1,
-          agentInfo: { name: deps.agentName ?? "viper-pro", version: deps.agentVersion ?? "0.1.0" },
-          capabilities: { prompt: true, cancel: Boolean(deps.cancelSession) },
-        },
-      };
-    }
-    if (req.method === "session/new") {
-      const sessionId = deps.createSession ? await deps.createSession() : `acp-${Date.now()}`;
-      return { jsonrpc: "2.0", id, result: { sessionId } };
-    }
-    if (req.method === "session/prompt") {
-      const sessionId = typeof params.sessionId === "string" ? params.sessionId : "default";
-      const prompt = typeof params.prompt === "string" ? params.prompt : "";
-      if (!prompt.trim()) {
-        return { jsonrpc: "2.0", id, error: { code: -32602, message: "Missing params.prompt" } };
-      }
-      const out = await deps.runPrompt({ sessionId, prompt });
-      return { jsonrpc: "2.0", id, result: { stopReason: "end_turn", text: out.text } };
-    }
-    if (req.method === "session/cancel") {
-      const sessionId = typeof params.sessionId === "string" ? params.sessionId : "default";
-      await deps.cancelSession?.(sessionId);
-      return { jsonrpc: "2.0", id, result: { cancelled: true } };
-    }
-    return { jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${req.method}` } };
+    const method = Object.hasOwn(METHODS, req.method) ? METHODS[req.method] : undefined;
+    const outcome = method ? await method(req.params ?? {}, deps) : { error: { code: -32601, message: `Method not found: ${req.method}` } };
+    return { jsonrpc: "2.0", id, ...outcome };
   } catch (err) {
-    return {
-      jsonrpc: "2.0",
-      id,
-      error: { code: -32000, message: err instanceof Error ? err.message : "Internal ACP error" },
-    };
+    return { jsonrpc: "2.0", id, error: { code: -32000, message: err instanceof Error ? err.message : "Internal ACP error" } };
   }
 }
 

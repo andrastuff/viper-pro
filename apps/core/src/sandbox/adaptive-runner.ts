@@ -74,20 +74,14 @@ export class AdaptiveSandboxRunner {
     if (preference === "ssh") return this.sshEngine.execute(options);
     if (preference === "cloud") return this.cloudEngine.execute(options);
     if (preference === "native" || (options.unrestricted && options.cwd !== undefined && preference === "auto")) return this.nativeEngine.execute(options);
+    return this.dockerOrNative(options, preference === "docker");
+  }
+
+  /** Docker when its daemon runs; an explicit Docker request fails without it, while auto mode falls back to the bounded native sandbox. */
+  private async dockerOrNative(options: SandboxExecutionOptions, dockerRequired: boolean): Promise<SandboxExecutionResult> {
     const docker = await this.getDockerState();
-
-    if (preference === "docker") {
-      if (!docker.daemonRunning) {
-        throw new Error("Docker sandbox requested, but Docker daemon is not available or running.");
-      }
-      return this.dockerEngine.execute(options);
-    }
-
-    // Auto mode: use Docker if running, fallback gracefully to Native Bounded Sandbox
-    if (docker.daemonRunning) {
-      return this.dockerEngine.execute(options);
-    }
-
+    if (docker.daemonRunning) return this.dockerEngine.execute(options);
+    if (dockerRequired) throw new Error("Docker sandbox requested, but Docker daemon is not available or running.");
     return this.nativeEngine.execute(options);
   }
 }

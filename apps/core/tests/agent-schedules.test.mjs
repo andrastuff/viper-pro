@@ -65,3 +65,35 @@ test("ScheduleStore creates, toggles, enqueues due runs, and triggers proactive 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a schedule with startAt first runs at that time and keeps the daily grid after a late run", async () => {
+  const root = await scratch("schedules-");
+  let clock = Date.parse("2026-11-26T10:00:00.000Z");
+  const db = await openProDatabase({ driver: "sqlite", directory: path.join(root, "db") });
+  try {
+    await migrateDatabase(db);
+    await upgradeSchema(db, true);
+    const scope = scopeFromAuthenticatedIdentity({ actorId: parseId("actor", "actor-sched2"), appId: parseId("app", "viper-pro") });
+    const inbox = new PersistentAgentStore(db, () => clock);
+    const schedules = new ScheduleStore(db, () => clock);
+    const agent = await inbox.create(scope, { name: "Briefing", instructions: "Susun briefing pagi." });
+    const model = async () => ({ provider: "anthropic", model: "claude-sonnet" });
+
+    const created = await schedules.create(scope, agent.id, { name: "Pagi", prompt: "briefing", intervalMinutes: 1440, startAt: "2026-11-27T08:00:00+07:00" });
+    assert.equal(created.nextRunAt, "2026-11-27T01:00:00.000Z");
+
+    clock = Date.parse("2026-11-27T00:59:00.000Z");
+    assert.equal(await schedules.enqueueDue(inbox, model), 0); // not yet 08:00 WIB
+
+    clock = Date.parse("2026-11-27T01:07:00.000Z"); // runs 7 minutes late
+    assert.equal(await schedules.enqueueDue(inbox, model), 1);
+    const [after] = await schedules.list(scope, agent.id);
+    assert.equal(after.nextRunAt, "2026-11-28T01:00:00.000Z"); // still 08:00 WIB, no drift
+
+    const past = await schedules.create(scope, agent.id, { name: "Lampau", prompt: "x", intervalMinutes: 60, startAt: "2020-01-01T00:00:00Z" });
+    assert.equal(past.nextRunAt, new Date(clock + 60 * 60_000).toISOString()); // a past startAt is ignored
+  } finally {
+    await db.end();
+    await rm(root, { recursive: true, force: true });
+  }
+});

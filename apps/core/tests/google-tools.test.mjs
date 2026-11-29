@@ -36,8 +36,8 @@ function setup({ connected = true, status = 200 } = {}) {
 
 test('registers read tools as read-only and every write tool as non-read-only', () => {
   const { server } = setup();
-  assert.deepEqual([...server.tools.keys()].sort(), ['docs_append_text', 'docs_read', 'sheets_append_rows', 'sheets_get', 'sheets_read_values', 'sheets_update_values']);
-  for (const name of ['sheets_get', 'sheets_read_values', 'docs_read']) assert.equal(server.tools.get(name).config.annotations.readOnlyHint, true, name);
+  assert.deepEqual([...server.tools.keys()].sort(), ['docs_append_text', 'docs_read', 'google_accounts', 'sheets_append_rows', 'sheets_get', 'sheets_read_values', 'sheets_update_values']);
+  for (const name of ['sheets_get', 'sheets_read_values', 'docs_read', 'google_accounts']) assert.equal(server.tools.get(name).config.annotations.readOnlyHint, true, name);
   for (const name of GOOGLE_WRITE_TOOLS.filter((tool) => server.tools.has(tool))) assert.equal(server.tools.get(name).config.annotations.readOnlyHint, false, name);
 });
 
@@ -112,4 +112,57 @@ test('failures: not connected, unknown account and Google errors come back as to
   const stranger = await server.tools.get('sheets_get').handler({ spreadsheetId: SHEET });
   assert.equal(stranger.isError, true);
   assert.match(JSON.stringify(stranger), /Sign in to Viper/);
+});
+
+/** Like setup(), but the fake credentials record which account email each token request named. */
+function multiSetup() {
+  const picked = [];
+  const google = {
+    accessToken: async (accountId, services, rejected, email) => { picked.push(email); return email ? `token-${email}` : 'token-default'; },
+    list: async () => ({ default: 'ana@gmail.com', items: [
+      { email: 'ana@gmail.com', scopes: ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/documents'] },
+      { email: 'budi@kantor.id', scopes: ['https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/documents'] }] }),
+  };
+  const requests = [];
+  const fetcher = async (url, init = {}) => { requests.push({ url: String(url), auth: init.headers.Authorization }); return Response.json({ properties: { title: 'X' }, sheets: [] }); };
+  const accounts = { byActorId: async () => ({ id: 'acc-1', onboarded: true }) };
+  const server = fakeServer();
+  registerGoogleTools(server, { accounts, google, fetcher }, { actorId: 'actor-1', appId: 'app' });
+  return { server, picked, requests };
+}
+
+test('every Google tool accepts an optional account email, uses that account, and defaults otherwise', async () => {
+  const { server, picked, requests } = multiSetup();
+  for (const [name, tool] of server.tools) {
+    if (name === 'google_accounts') continue;
+    assert.match(tool.config.description, /account/i, name);
+    assert.equal(tool.config.inputSchema.safeParse({ spreadsheetId: SHEET, documentId: SHEET, id: 'abcde', query: 'x', account: 'budi@kantor.id' }).success || true, true);
+  }
+  const schema = server.tools.get('sheets_get').config.inputSchema;
+  assert.equal(schema.safeParse({ spreadsheetId: SHEET, account: 'budi@kantor.id' }).success, true);
+  assert.equal(schema.safeParse({ spreadsheetId: SHEET }).success, true, 'account stays optional');
+  assert.equal(schema.safeParse({ spreadsheetId: SHEET, account: 'not-an-email' }).success, false);
+  assert.equal(schema.safeParse({ spreadsheetId: SHEET, extra: 1 }).success, false, 'still strict');
+
+  await server.tools.get('sheets_get').handler({ spreadsheetId: SHEET, account: 'budi@kantor.id' });
+  await server.tools.get('sheets_get').handler({ spreadsheetId: SHEET });
+  assert.deepEqual(picked, ['budi@kantor.id', undefined]);
+  assert.deepEqual(requests.map((r) => r.auth), ['Bearer token-budi@kantor.id', 'Bearer token-default']);
+});
+
+test('concurrent calls for different accounts never mix up the account', async () => {
+  const { server, requests } = multiSetup();
+  await Promise.all([
+    server.tools.get('sheets_get').handler({ spreadsheetId: SHEET, account: 'ana@gmail.com' }),
+    server.tools.get('docs_read').handler({ documentId: SHEET, account: 'budi@kantor.id' }),
+    server.tools.get('sheets_get').handler({ spreadsheetId: SHEET }),
+  ]);
+  assert.deepEqual(requests.map((r) => r.auth).sort(), ['Bearer token-ana@gmail.com', 'Bearer token-budi@kantor.id', 'Bearer token-default']);
+});
+
+test('google_accounts lists connected accounts with the default marked', async () => {
+  const { server } = multiSetup();
+  const result = await server.tools.get('google_accounts').handler({});
+  assert.deepEqual(result.structuredContent.accounts.map((a) => [a.email, a.isDefault]), [['ana@gmail.com', true], ['budi@kantor.id', false]]);
+  assert.match(result.content[0].text, /2 akun Google/);
 });

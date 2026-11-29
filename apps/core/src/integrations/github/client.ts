@@ -1,61 +1,7 @@
-export interface GitHubRepoSummary {
-  readonly id: number;
-  readonly name: string;
-  readonly full_name: string;
-  readonly private: boolean;
-  readonly html_url: string;
-  readonly description?: string;
-  readonly fork: boolean;
-  readonly default_branch: string;
-  readonly stargazers_count: number;
-  readonly open_issues_count: number;
-  readonly updated_at: string;
-}
+import type { GitHubBranchSummary, GitHubFileItem, GitHubIssueSummary, GitHubPRSummary, GitHubRepoSummary } from "./client-types.js";
+import { toBranch, toFile, toFileListing, toIssue, toPull, toRepo } from "./client-mappers.js";
 
-export interface GitHubFileItem {
-  readonly name: string;
-  readonly path: string;
-  readonly sha: string;
-  readonly size: number;
-  readonly type: "file" | "dir" | "symlink" | "submodule";
-  readonly content?: string;
-  readonly encoding?: string;
-}
-
-export interface GitHubBranchSummary {
-  readonly name: string;
-  readonly commit: {
-    readonly sha: string;
-    readonly url: string;
-  };
-  readonly protected?: boolean;
-}
-
-export interface GitHubPRSummary {
-  readonly id: number;
-  readonly number: number;
-  readonly title: string;
-  readonly state: string;
-  readonly html_url: string;
-  readonly created_at: string;
-  readonly user?: {
-    readonly login: string;
-    readonly avatar_url?: string;
-  };
-}
-
-export interface GitHubIssueSummary {
-  readonly id: number;
-  readonly number: number;
-  readonly title: string;
-  readonly state: string;
-  readonly html_url: string;
-  readonly created_at: string;
-  readonly user?: {
-    readonly login: string;
-    readonly avatar_url?: string;
-  };
-}
+export type { GitHubBranchSummary, GitHubFileItem, GitHubIssueSummary, GitHubPRSummary, GitHubRepoSummary } from "./client-types.js";
 
 export class GitHubClient {
   constructor(private readonly token: string) {}
@@ -104,40 +50,14 @@ export class GitHubClient {
     const repos = await this.request<Record<string, unknown>[]>(
       `/user/repos?sort=updated&per_page=${Math.min(limit, 100)}&affiliation=owner,collaborator`,
     );
-    return repos.map((r) => {
-      const item: GitHubRepoSummary = {
-        id: Number(r["id"]),
-        name: String(r["name"]),
-        full_name: String(r["full_name"]),
-        private: Boolean(r["private"]),
-        html_url: String(r["html_url"]),
-        fork: Boolean(r["fork"]),
-        default_branch: String(r["default_branch"] || "main"),
-        stargazers_count: Number(r["stargazers_count"] || 0),
-        open_issues_count: Number(r["open_issues_count"] || 0),
-        updated_at: String(r["updated_at"] || ""),
-        ...(typeof r["description"] === "string" ? { description: r["description"] } : {}),
-      };
-      return item;
-    });
+    return repos.map(toRepo);
   }
 
   async listBranches(owner: string, repo: string): Promise<GitHubBranchSummary[]> {
     const branches = await this.request<Record<string, unknown>[]>(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches?per_page=100`,
     );
-    return branches.map((b) => {
-      const commit = (b["commit"] ?? {}) as Record<string, string>;
-      const branch: GitHubBranchSummary = {
-        name: String(b["name"]),
-        commit: {
-          sha: String(commit["sha"] || ""),
-          url: String(commit["url"] || ""),
-        },
-        ...(typeof b["protected"] === "boolean" ? { protected: b["protected"] } : {}),
-      };
-      return branch;
-    });
+    return branches.map(toBranch);
   }
 
   async getContent(
@@ -155,34 +75,7 @@ export class GitHubClient {
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}${query}`,
     );
 
-    if (Array.isArray(raw)) {
-      return raw.map((item) => {
-        const res: GitHubFileItem = {
-          name: String(item["name"]),
-          path: String(item["path"]),
-          sha: String(item["sha"]),
-          size: Number(item["size"] || 0),
-          type: item["type"] as GitHubFileItem["type"],
-        };
-        return res;
-      });
-    }
-
-    let decodedContent: string | undefined;
-    if (typeof raw["content"] === "string" && raw["encoding"] === "base64") {
-      decodedContent = Buffer.from(raw["content"].replace(/\n/g, ""), "base64").toString("utf8");
-    }
-
-    const single: GitHubFileItem = {
-      name: String(raw["name"]),
-      path: String(raw["path"]),
-      sha: String(raw["sha"]),
-      size: Number(raw["size"] || 0),
-      type: raw["type"] as GitHubFileItem["type"],
-      ...(decodedContent !== undefined ? { content: decodedContent } : {}),
-      ...(typeof raw["encoding"] === "string" ? { encoding: raw["encoding"] } : {}),
-    };
-    return single;
+    return Array.isArray(raw) ? raw.map(toFileListing) : toFile(raw);
   }
 
   async putContent(params: {
@@ -282,24 +175,7 @@ export class GitHubClient {
     const prs = await this.request<Record<string, unknown>[]>(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=${encodeURIComponent(state)}&per_page=50`,
     );
-    return prs.map((pr) => {
-      const userObj = pr["user"] as Record<string, string> | undefined;
-      const item: GitHubPRSummary = {
-        id: Number(pr["id"]),
-        number: Number(pr["number"]),
-        title: String(pr["title"]),
-        state: String(pr["state"]),
-        html_url: String(pr["html_url"]),
-        created_at: String(pr["created_at"]),
-        ...(userObj ? {
-          user: {
-            login: String(userObj["login"] || ""),
-            ...(userObj["avatar_url"] ? { avatar_url: userObj["avatar_url"] } : {}),
-          },
-        } : {}),
-      };
-      return item;
-    });
+    return prs.map(toPull);
   }
 
   async createPullRequest(params: {
@@ -323,47 +199,15 @@ export class GitHubClient {
       },
     );
 
-    const userObj = pr["user"] as Record<string, string> | undefined;
-    return {
-      id: Number(pr["id"]),
-      number: Number(pr["number"]),
-      title: String(pr["title"]),
-      state: String(pr["state"]),
-      html_url: String(pr["html_url"]),
-      created_at: String(pr["created_at"]),
-      ...(userObj ? {
-        user: {
-          login: String(userObj["login"] || ""),
-          ...(userObj["avatar_url"] ? { avatar_url: userObj["avatar_url"] } : {}),
-        },
-      } : {}),
-    };
+    return toPull(pr);
   }
 
   async listIssues(owner: string, repo: string, state = "open"): Promise<GitHubIssueSummary[]> {
     const issues = await this.request<Record<string, unknown>[]>(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=${encodeURIComponent(state)}&per_page=50`,
     );
-    return issues
-      .filter((iss) => !iss["pull_request"]) // filter out PRs which GitHub includes in issues endpoint
-      .map((iss) => {
-        const userObj = iss["user"] as Record<string, string> | undefined;
-        const item: GitHubIssueSummary = {
-          id: Number(iss["id"]),
-          number: Number(iss["number"]),
-          title: String(iss["title"]),
-          state: String(iss["state"]),
-          html_url: String(iss["html_url"]),
-          created_at: String(iss["created_at"]),
-          ...(userObj ? {
-            user: {
-              login: String(userObj["login"] || ""),
-              ...(userObj["avatar_url"] ? { avatar_url: userObj["avatar_url"] } : {}),
-            },
-          } : {}),
-        };
-        return item;
-      });
+    // GitHub's issues endpoint also returns pull requests; drop them.
+    return issues.filter((iss) => !iss["pull_request"]).map(toIssue);
   }
 
   async createIssue(params: {
@@ -383,20 +227,6 @@ export class GitHubClient {
       },
     );
 
-    const userObj = iss["user"] as Record<string, string> | undefined;
-    return {
-      id: Number(iss["id"]),
-      number: Number(iss["number"]),
-      title: String(iss["title"]),
-      state: String(iss["state"]),
-      html_url: String(iss["html_url"]),
-      created_at: String(iss["created_at"]),
-      ...(userObj ? {
-        user: {
-          login: String(userObj["login"] || ""),
-          ...(userObj["avatar_url"] ? { avatar_url: userObj["avatar_url"] } : {}),
-        },
-      } : {}),
-    };
+    return toIssue(iss);
   }
 }

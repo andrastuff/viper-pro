@@ -4,7 +4,7 @@ import { GmailIcon, GoogleCalendarIcon, GoogleContactsIcon, GoogleDocsIcon, Goog
 /** Texts of Settings → Plugins (kept here, not in the shared dictionaries, while that area is still moving). */
 const id = {
   title: "Plugin", subtitle: "Hubungkan layanan agar Viper bisa bekerja dengan alat Anda.",
-  workspaceGroup: "Workspace", workspaceGroupDesc: "Hubungkan ekosistem kerja agar agen Viper dapat mengelola data Anda.",
+  workspaceGroup: "Workspace", workspaceGroupDesc: "Hubungkan aplikasi kerja Anda.",
   workspaceGoogle: "Google Workspace", workspaceMicrosoft: "Microsoft 365", workspaceDuluin: "Duluin Workspace",
   workspaceGoogleDesc: "Gmail, Google Kalender, Kontak, Drive, Sheets, dan Dokumen.",
   workspaceMicrosoftDesc: "Outlook, Kalender Teams, OneDrive, Excel, dan Word.",
@@ -38,13 +38,17 @@ const id = {
   saveClient: "Simpan client", saving: "Menyimpan…", clientSaved: "Client tersimpan (terenkripsi).", clientLabel: "OAuth client",
   removeClient: "Hapus client", removeConfirm: "Menghapus client juga memutus koneksi Google. Lanjutkan?", cancel: "Batal",
   genericError: "Terjadi kesalahan. Coba lagi.",
+  accountsTitle: "Akun Google", defaultBadge: "Default", makeDefault: "Jadikan default", addAccount: "Tambah akun Google",
+  accountsCount: (count: number) => `${count} akun Google`, disconnectAccount: "Putuskan akun",
+  disconnectAccountConfirm: (email: string) => `Memutus ${email}? Akun Google lain tetap terhubung.`,
+  accountsHint: "Agen memakai akun default, atau akun yang Anda sebut (mis. akun kantor).",
 };
 export type PluginLabels = typeof id;
 
 const en: PluginLabels = {
   ...id,
   title: "Plugins", subtitle: "Connect services so Viper can work with your tools.",
-  workspaceGroup: "Workspace", workspaceGroupDesc: "Connect workspace ecosystems so Viper agents can manage your data.",
+  workspaceGroup: "Workspace", workspaceGroupDesc: "Connect your work apps.",
   workspaceGoogle: "Google Workspace", workspaceMicrosoft: "Microsoft 365", workspaceDuluin: "Duluin Workspace",
   workspaceGoogleDesc: "Gmail, Google Calendar, Contacts, Drive, Sheets, and Docs.",
   workspaceMicrosoftDesc: "Outlook, Teams Calendar, OneDrive, Excel, and Word.",
@@ -76,6 +80,10 @@ const en: PluginLabels = {
   clientType: "Client type", redirectHint: "For a Web application client, register this redirect URI in Google Cloud:", copy: "Copy", copied: "Copied",
   saveClient: "Save client", saving: "Saving…", clientSaved: "Client saved (encrypted).", removeClient: "Remove client",
   removeConfirm: "Removing the client also disconnects Google. Continue?", cancel: "Cancel", genericError: "Something went wrong. Try again.",
+  accountsTitle: "Google accounts", defaultBadge: "Default", makeDefault: "Make default", addAccount: "Add a Google account",
+  accountsCount: (count: number) => `${count} Google accounts`, disconnectAccount: "Disconnect account",
+  disconnectAccountConfirm: (email: string) => `Disconnect ${email}? Your other Google accounts stay connected.`,
+  accountsHint: "The agent uses the default account, or the one you name (for example your work account).",
 };
 
 export const pluginLabels = (locale: string): PluginLabels => (locale === "en" ? en : id);

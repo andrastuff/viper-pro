@@ -5,29 +5,25 @@ import { ExternalLink, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmModal, Modal } from "@/components/ui/modal";
 import { BusyLabel, StatusText, failureText, useStatus } from "@/components/settings/settings-ui";
-import { consentPopup, googleApi, GOOGLE_SERVICES, type GoogleService, type GoogleStatus } from "@/lib/plugins/google-api";
+import { consentPopup, googleApi, GOOGLE_SERVICES, signedInSince, snapshotAccounts, type GoogleService, type GoogleStatus } from "@/lib/plugins/google-api";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { GoogleAccounts } from "./GoogleAccounts";
 import { GoogleClientSetup } from "./GoogleClientSetup";
 import { pluginLabels, SERVICE_ICONS } from "./plugin-labels";
 
 type Phase = { readonly kind: "pick" } | { readonly kind: "waiting"; readonly cancel: () => void } | { readonly kind: "paste"; readonly authUrl: string };
 
 /** Google plugin window: own OAuth client first (once), then choose services and connect (popup consent). */
-export function GoogleDialog({ open, status, onClose, onChange, onDisconnect }: {
-  readonly open: boolean; readonly status: GoogleStatus; readonly onClose: () => void; readonly onChange: (status: GoogleStatus) => void; readonly onDisconnect?: () => void;
+export function GoogleDialog({ open, status, onClose, onChange }: {
+  readonly open: boolean; readonly status: GoogleStatus; readonly onClose: () => void; readonly onChange: (status: GoogleStatus) => void;
 }) {
   const { locale } = useI18n();
   const l = pluginLabels(locale);
   const configured = status.client.configured;
   return (
     <Modal open={open} onClose={onClose} title={configured ? l.pickTitle : l.setupTitle} description={configured ? l.pickDesc : l.setupDesc}
-      closeLabel={l.cancel} className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto"
-      footer={status.connection.connected && onDisconnect ? (
-        <Button type="button" variant="ghost" size="sm" onClick={onDisconnect} className="text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700">
-          {l.disconnect}
-        </Button>
-      ) : undefined}>
+      closeLabel={l.cancel} className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
       {configured ? <ServicePicker status={status} onChange={onChange} /> : <GoogleClientSetup callbackPath={status.callbackPath} onSaved={onChange} />}
     </Modal>
   );
@@ -36,7 +32,7 @@ export function GoogleDialog({ open, status, onClose, onChange, onDisconnect }: 
 function ServicePicker({ status, onChange }: { readonly status: GoogleStatus; readonly onChange: (status: GoogleStatus) => void }) {
   const { t, locale } = useI18n();
   const l = pluginLabels(locale);
-  const granted = status.connection.services;
+  const granted = [...new Set(status.accounts.flatMap((account) => account.services))];
   const [selected, setSelected] = React.useState<readonly GoogleService[]>(granted.length ? granted : GOOGLE_SERVICES);
   const [phase, setPhase] = React.useState<Phase>({ kind: "pick" });
   const [result, setResult] = useStatus();
@@ -52,7 +48,7 @@ function ServicePicker({ status, onChange }: { readonly status: GoogleStatus; re
     const authorization = await googleApi.authorize(selected);
     if (!authorization.ok) return setResult({ kind: "error", text: failureText(authorization, t.account) });
     if (authorization.data.mode === "paste") return setPhase({ kind: "paste", authUrl: authorization.data.authUrl });
-    const popup = consentPopup(authorization.data.authUrl, selected);
+    const popup = consentPopup(authorization.data.authUrl, signedInSince(snapshotAccounts(status)));
     if (!popup) { setResult({ kind: "ok", text: l.popupBlocked }); window.location.assign(authorization.data.authUrl); return; }
     setPhase({ kind: "waiting", cancel: popup.cancel });
     const outcome = await popup.result;
@@ -68,7 +64,7 @@ function ServicePicker({ status, onChange }: { readonly status: GoogleStatus; re
             onToggle={(on) => setSelected(on ? [...selected, service] : selected.filter((item) => item !== service))} />
         ))}
       </ul>
-      {status.connection.connected && status.connection.email ? <p className="text-xs text-muted-foreground">{l.connectedAs(status.connection.email)}</p> : null}
+      <GoogleAccounts accounts={status.accounts} onChange={onChange} />
       {phase.kind === "waiting" ? (
         <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/50 px-4 py-3 text-sm">
           <span className="inline-flex items-center gap-2"><Loader2 className="size-4 animate-spin" />{l.waiting}</span>
@@ -76,7 +72,7 @@ function ServicePicker({ status, onChange }: { readonly status: GoogleStatus; re
         </div>
       ) : (
         <Button type="button" className="h-11 rounded-full text-[15px]" onClick={() => void connect()}>
-          {status.connection.connected ? l.reconnect : l.connectGoogle}
+          {status.accounts.length ? l.addAccount : l.connectGoogle}
         </Button>
       )}
       <StatusText status={result} />

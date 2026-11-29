@@ -71,9 +71,11 @@ export async function resolveArtifact(root: string, candidate: string): Promise<
   validateArtifactRelPath(candidate, relPath);
   const ext = path.extname(relPath).slice(1).toLowerCase(), mime = ARTIFACT_TYPES[ext];
   if (!mime) throw new Error(`File type .${ext || "?"} is not downloadable`);
-  const expected = path.resolve(root, relPath);
-  const canonical = await workspacePath(root, expected);
-  const output = path.resolve(root, OUTPUT_DIR);
+  // Compare against the real root: a workspace reached through a symlinked folder (macOS /var, a linked home) is still the same workspace.
+  const realRoot = await fs.realpath(root);
+  const expected = path.resolve(realRoot, relPath);
+  const canonical = await workspacePath(realRoot, expected);
+  const output = path.resolve(realRoot, OUTPUT_DIR);
   validateCanonicalPath(expected, canonical, output);
   const stat = await fs.stat(canonical);
   if (!stat.isFile()) throw new Error("Artifact is not a file");

@@ -24,6 +24,33 @@ export interface SmartGatewayHooks {
   readonly contextWindow?: number;
 }
 
+/** What is really sent for a request: a stabilised, pruned message list with the run context placed, and the tool list narrowed when discovery is lazy. */
+function prepareRequest(request: ModelRequest, contextWindow: number | undefined) {
+  // First freeze the engine's compaction cut (it moves almost every step), then prune and place the run context on that stable list.
+  const stabilized = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), request.messages) : request.messages;
+  const estimatedTokens = Math.ceil(JSON.stringify(stabilized).length / 4);
+  const stable = shouldCompactPreTurn({ estimatedTokens, contextWindow: contextWindow ?? 200_000 })
+    ? compactConversationState(stabilized).messages
+    : stabilized;
+  const smart = applySmartContext(stable);
+  const messages = runContextPlacementEnabled() ? placeRunContextAtRunStart(smart.messages) : smart.messages;
+  const surface = selectLazyToolSurface(request.tools.map((t) => t.name), CORE_DIRECT_TOOLS, 25);
+  const tools = surface.lazyActive ? request.tools.filter((t) => surface.direct.includes(t.name)) : request.tools;
+  return { messages, tools, analysis: smart.analysis };
+}
+
+/** Tells the hook once per run and tool when a failing tool call later succeeded (the set is bounded). */
+function notifyRecoveries(request: ModelRequest, recovered: readonly RecoveredPitfall[], hooks: SmartGatewayHooks, seen: Set<string>) {
+  if (!hooks.onPitfallRecovered) return;
+  for (const item of recovered) {
+    const dedupeKey = `${request.runId}:${item.tool}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    if (seen.size > 200) seen.clear();
+    void Promise.resolve(hooks.onPitfallRecovered(request.scope, item)).catch(() => undefined);
+  }
+}
+
 /**
  * Wraps any EngineModel gateway so outbound requests get Smart Working Memory pruning (batched),
  * thrashing/verification notes attached to the tool result that caused them, and pitfall recovery notifications.
@@ -39,29 +66,9 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
   const gateway: Gateway = {
     get capabilities() { return inner.capabilities; },
     generate: (request: ModelRequest, options?: ModelCallOptions) => {
-      // First freeze the engine's compaction cut (it moves almost every step), then prune and place the run context on that stable list.
-      const stabilized = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), request.messages) : request.messages;
-      const estimatedTokens = Math.ceil(JSON.stringify(stabilized).length / 4);
-      const stable = shouldCompactPreTurn({ estimatedTokens, contextWindow: hooks.contextWindow ?? 200_000 })
-        ? compactConversationState(stabilized).messages
-        : stabilized;
-      const smart = applySmartContext(stable);
-      const analysis = smart.analysis;
-      const messages = runContextPlacementEnabled() ? placeRunContextAtRunStart(smart.messages) : smart.messages;
-      const surface = selectLazyToolSurface(request.tools.map((t) => t.name), CORE_DIRECT_TOOLS, 25);
-      const tools = surface.lazyActive
-        ? request.tools.filter((t) => surface.direct.includes(t.name))
-        : request.tools;
+      const { messages, tools, analysis } = prepareRequest(request, hooks.contextWindow);
       try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, tools); } catch { /* diagnostics must never break a model call */ }
-      if (hooks.onPitfallRecovered && analysis.recoveredPitfalls.length > 0) {
-        for (const item of analysis.recoveredPitfalls) {
-          const dedupeKey = `${request.runId}:${item.tool}`;
-          if (seenRecoveries.has(dedupeKey)) continue;
-          seenRecoveries.add(dedupeKey);
-          if (seenRecoveries.size > 200) seenRecoveries.clear();
-          void Promise.resolve(hooks.onPitfallRecovered(request.scope, item)).catch(() => undefined);
-        }
-      }
+      notifyRecoveries(request, analysis.recoveredPitfalls, hooks, seenRecoveries);
       return inner.generate({ ...request, messages, tools }, options);
     },
   };

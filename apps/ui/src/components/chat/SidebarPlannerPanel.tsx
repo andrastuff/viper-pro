@@ -37,6 +37,19 @@ export interface PlanItem {
   updatedAt?: string;
 }
 
+/** File paths of the changes in /api/git's answer (each change carries its name in `path`); anything else is ignored. */
+export function changedPaths(data: unknown): string[] {
+  const changes = (data as { changes?: unknown } | null)?.changes;
+  if (!Array.isArray(changes)) return [];
+  return changes.flatMap((c: { path?: unknown }) => (typeof c?.path === "string" && c.path ? [c.path] : []));
+}
+
+/** All steps done -> done; reopening a step of a finished plan -> working again; the first progress on a planned one -> working. */
+export function statusAfterToggle(status: PlanItem["status"], remaining: number, completed: number): PlanItem["status"] {
+  if (remaining === 0 && completed > 0) return "done";
+  return status === "planned" || status === "done" ? "working" : status;
+}
+
 export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) {
   const { locale } = useI18n();
   const isEn = locale === "en";
@@ -53,6 +66,7 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
   const [statusFilter, setStatusFilter] = React.useState<"all" | PlanItem["status"]>("all");
   const [executing, setExecuting] = React.useState(false);
   const [changedFiles, setChangedFiles] = React.useState<readonly string[]>([]);
+  const [saveError, setSaveError] = React.useState<string | null>(null);
 
   const fetchChangedFiles = React.useCallback(async () => {
     try {
@@ -63,11 +77,7 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
       } catch {}
       const res = await fetch(`/api/git${repoParam}`);
       const data = await res.json();
-      if (data.changes && Array.isArray(data.changes)) {
-        setChangedFiles(data.changes.map((c: { file: string }) => c.file));
-      } else {
-        setChangedFiles([]);
-      }
+      setChangedFiles(changedPaths(data));
     } catch {}
   }, []);
 
@@ -83,16 +93,15 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
       const data = await res.json();
       if (data.ok && Array.isArray(data.plans)) {
         setPlans(data.plans);
-        if (data.plans.length > 0 && !selectedPlanId) {
-          setSelectedPlanId(data.plans[0].id);
-        }
+        // Keep the current selection while it still exists; otherwise fall back to the first plan.
+        setSelectedPlanId((current) => (current && data.plans.some((p: PlanItem) => p.id === current) ? current : (data.plans[0]?.id ?? null)));
       }
     } catch {
       // ignore
     } finally {
       setLoading(false);
     }
-  }, [selectedPlanId]);
+  }, []);
 
   React.useEffect(() => {
     if (enabled) {
@@ -116,17 +125,23 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
 
   const selectedPlan = plans.find((p) => p.id === selectedPlanId) || plans[0] || null;
 
-  const savePlanUpdate = async (updated: PlanItem) => {
-    setPlans((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+  const persistPlan = async (plan: PlanItem): Promise<boolean> => {
     try {
-      await fetch("/api/workspace/planner", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updated),
-      });
+      const res = await fetch("/api/workspace/planner", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(plan) });
+      return res.ok;
     } catch {
-      // retry or ignore
+      return false;
     }
+  };
+
+  /** Shows the change at once, saves it, and puts the previous version back (with a notice) when saving fails. */
+  const savePlanUpdate = async (updated: PlanItem) => {
+    const previous = plans.find((p) => p.id === updated.id);
+    setSaveError(null);
+    setPlans((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    if (await persistPlan(updated)) return;
+    if (previous) setPlans((prev) => prev.map((p) => (p.id === updated.id ? previous : p)));
+    setSaveError(isEn ? "Could not save the plan. Your change was undone." : "Rencana gagal disimpan. Perubahan dibatalkan.");
   };
 
   const handleToggleTask = (taskText: string, isCurrentlyCompleted: boolean) => {
@@ -146,7 +161,7 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
       ...selectedPlan,
       next: nextList,
       completed: completedList,
-      status: nextList.length === 0 && completedList.length > 0 ? "done" : selectedPlan.status === "planned" ? "working" : selectedPlan.status,
+      status: statusAfterToggle(selectedPlan.status, nextList.length, completedList.length),
     };
     void savePlanUpdate(updated);
   };
@@ -175,10 +190,12 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTaskSlug.trim() || !newGoal.trim()) return;
+    const task = newTaskSlug.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+    const project = plans[0]?.project ?? "viper-pro"; // same project as the plans already listed
     const newPlan: PlanItem = {
-      id: `viper-pro:${newTaskSlug.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`,
-      project: "viper-pro",
-      task: newTaskSlug.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-"),
+      id: `${project}/${task}`, // the id the server reports, so the selection survives a refresh
+      project,
+      task,
       goal: newGoal.trim(),
       status: "planned",
       completed: [],
@@ -192,14 +209,9 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
     setNewTaskSlug("");
     setNewGoal("");
 
-    try {
-      await fetch("/api/workspace/planner", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newPlan),
-      });
-    } catch {
-      // ignore
+    if (!(await persistPlan(newPlan))) {
+      setPlans((prev) => prev.filter((p) => p.id !== newPlan.id));
+      setSaveError(isEn ? "Could not create the plan." : "Rencana gagal dibuat.");
     }
   };
 
@@ -283,7 +295,7 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
           ) : null}
         </div>
         <div className="flex items-center gap-1">
-          {(["all", "working", "planned", "done"] as const).map((key) => (
+          {(["all", "working", "planned", "done", ...(plans.some((p) => p.status === "blocked") ? ["blocked" as const] : [])] as const).map((key) => (
             <button
               key={key}
               type="button"
@@ -301,7 +313,9 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
                   ? (isEn ? "Active" : "Aktif")
                   : key === "planned"
                     ? (isEn ? "Planned" : "Terencana")
-                    : (isEn ? "Done" : "Selesai")}
+                    : key === "blocked"
+                      ? (isEn ? "Blocked" : "Terblokir")
+                      : (isEn ? "Done" : "Selesai")}
             </button>
           ))}
           <span className="ml-auto text-[10.5px] tabular-nums text-muted-foreground">
@@ -309,6 +323,8 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
           </span>
         </div>
       </div>
+
+      {saveError ? <p role="alert" className="border-b border-destructive/20 bg-destructive/10 px-3 py-1.5 text-[11px] text-destructive">{saveError}</p> : null}
 
       {/* Main Body */}
       <div className="min-h-0 flex-1 overflow-y-auto p-2.5 space-y-3">
@@ -474,8 +490,9 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
                     >
                       <div className="flex min-w-0 items-center gap-1.5">
                         <FileCode2 className="size-3.5 shrink-0 text-muted-foreground group-hover:text-[var(--brand-viper)]" />
-                        <span className="truncate font-mono text-[11.5px] text-foreground">
-                          {file}
+                        <span className="min-w-0 truncate font-mono text-[11.5px] text-foreground" title={file}>
+                          {file.split("/").pop()}
+                          {file.includes("/") ? <span className="ml-1.5 text-[10.5px] text-muted-foreground">{file.slice(0, file.lastIndexOf("/"))}</span> : null}
                         </span>
                       </div>
                       <span className="shrink-0 text-[10.5px] font-medium text-[var(--brand-viper)] opacity-0 transition group-hover:opacity-100">
@@ -521,6 +538,7 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
                     <button
                       type="button"
                       onClick={() => handleToggleTask(task, false)}
+                      aria-label={`${isEn ? "Mark done" : "Tandai selesai"}: ${task}`}
                       className="mt-0.5 text-muted-foreground hover:text-[var(--brand-viper)]"
                     >
                       <Circle className="size-3.5" />
@@ -529,6 +547,7 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
                     <button
                       type="button"
                       onClick={() => handleDeleteTask(task, false)}
+                      aria-label={`${isEn ? "Delete step" : "Hapus langkah"}: ${task}`}
                       className="rounded p-0.5 text-muted-foreground opacity-0 hover:text-destructive group-hover:opacity-100"
                     >
                       <Trash2 className="size-3" />
@@ -544,6 +563,7 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
                     <button
                       type="button"
                       onClick={() => handleToggleTask(task, true)}
+                      aria-label={`${isEn ? "Reopen" : "Buka lagi"}: ${task}`}
                       className="mt-0.5 text-emerald-500 hover:text-muted-foreground"
                     >
                       <CheckCircle2 className="size-3.5 text-emerald-500" />
@@ -552,6 +572,7 @@ export function SidebarPlannerPanel({ enabled }: { readonly enabled: boolean }) 
                     <button
                       type="button"
                       onClick={() => handleDeleteTask(task, true)}
+                      aria-label={`${isEn ? "Delete step" : "Hapus langkah"}: ${task}`}
                       className="rounded p-0.5 text-muted-foreground opacity-0 hover:text-destructive group-hover:opacity-100"
                     >
                       <Trash2 className="size-3" />

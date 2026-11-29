@@ -14,13 +14,13 @@ import { ApprovalCard } from "./ApprovalCard";
 import { ChatErrorBanner } from "./ChatErrorBanner";
 import { ClarificationBox } from "./ClarificationBox";
 import { Composer, fillComposer } from "./Composer";
+import { DockedThread } from "./DockedThread";
 import { HistoryList } from "./HistoryList";
 import { SearchDialog } from "./SearchDialog";
 import { SettingsDialog } from "./SettingsDialog";
 import { OPEN_SETTINGS_EVENT, openSettingsTab, type SettingsTab } from "@/lib/settings/navigation";
 import { RiskAcknowledgementGate } from "./RiskAcknowledgement";
 import { IconButton, Sidebar } from "./Sidebar";
-import { Thread } from "./Thread";
 import { ArtifactPanel } from "./ArtifactPanel";
 import { SkillsDialog } from "./SkillsDialog";
 import { SystemStatusDialog } from "./SystemStatusDialog";
@@ -65,7 +65,7 @@ function useSuggestion(compact = false) {
 
 function Dock({ compact }: { readonly compact: boolean }) {
   return (
-    <div className={cn("mx-auto flex w-full shrink-0 flex-col gap-2", compact
+    <div className={cn("pointer-events-none mx-auto flex w-full shrink-0 flex-col gap-2 [&>*]:pointer-events-auto", compact
       ? "px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "max-w-4xl px-5 pb-5")}>
       <ChatErrorBanner />
       <ContextReminderBanner />
@@ -302,10 +302,7 @@ function PageLayout() {
             ) : state.messages.length === 0 ? (
               <EmptyHero onSuggestion={onSuggestion} dock={<Dock compact={false} />} />
             ) : (
-              <>
-                <Thread onSuggestion={onSuggestion} />
-                <Dock compact={false} />
-              </>
+              <DockedThread onSuggestion={onSuggestion} dock={<Dock compact={false} />} />
             )}
 
             {/* Bottom Terminal Drawer */}
@@ -378,8 +375,7 @@ function EmbedLayout() {
           </div>
         </div>
       ) : null}
-      <Thread compact onSuggestion={onSuggestion} />
-      <Dock compact />
+      <DockedThread compact onSuggestion={onSuggestion} dock={<Dock compact />} />
     </div>
   );
 }

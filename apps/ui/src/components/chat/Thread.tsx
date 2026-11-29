@@ -27,7 +27,7 @@ export function Thread({ compact = false, onSuggestion }: { readonly compact?: b
   return (
     <div className="relative flex flex-1 min-h-0 overflow-hidden">
       <div ref={scrollRef} onScroll={onScroll} className="thread-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className={cn("mx-auto flex w-full flex-col", compact ? "gap-5 px-3 py-4" : "gap-7 px-6 py-8 sm:px-8")}>
+        <div className={cn("mx-auto flex w-full flex-col", compact ? "gap-5 px-3 pb-[calc(var(--dock-h,0px)+1rem)] pt-4" : "gap-7 px-6 pb-[calc(var(--dock-h,0px)+2rem)] pt-8 sm:px-8")}>
           {state.messages.length === 0 ? (
             <EmptyState compact={compact} onSuggestion={onSuggestion} />
           ) : (
@@ -57,7 +57,7 @@ export function Thread({ compact = false, onSuggestion }: { readonly compact?: b
         </div>
       </div>
       {showScrollDown ? (
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+        <div className="absolute bottom-[calc(var(--dock-h,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-20 pointer-events-none">
           <button
             type="button"
             onClick={scrollToBottom}

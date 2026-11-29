@@ -228,7 +228,10 @@ function formClass(dragging: boolean, busy: boolean, compact: boolean) {
   const borderClass = dragging
     ? "border-dashed border-[var(--brand-viper)] bg-[var(--brand-viper)]/5"
     : busy ? "border-[var(--brand-viper)]/35" : "";
-  return cn("glass flex w-full flex-col rounded-[26px] border transition-all focus-within:ring-4 focus-within:ring-[var(--brand-viper)]/15 focus-within:border-[var(--brand-viper)]/40",
+  // Solid card surface instead of the translucent "glass": the composer floats over the messages and must stay readable.
+  const surface = dragging ? "glass" : "border-border bg-card shadow-lg";
+  return cn("flex w-full flex-col rounded-[26px] border transition-all", surface,
+    "focus-within:ring-4 focus-within:ring-[var(--brand-viper)]/15 focus-within:border-[var(--brand-viper)]/40",
     borderClass, compact ? "px-3 pb-2 pt-2.5" : "px-4 pb-3 pt-3.5");
 }
 

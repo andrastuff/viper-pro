@@ -6,7 +6,10 @@ import {
   type RecoveredPitfall,
   type ToolStepRecord,
 } from "./thrashing-guard.js";
+import { baseToolName } from "./thrashing-guard.js";
+import { CODE_FILE_EXT, FILE_WRITE_TOOLS, findSupersededReadsAndDirty, isVerificationCommand } from "./supersede.js";
 import { isObservationMaskingEnabled } from "./optimization-settings.js";
+import { readLoopNotes } from "./read-loop.js";
 import { dedupeRepeatedObservations, observationDedupeEnabled } from "./observation-dedupe.js";
 
 export type { RecoveredPitfall, ToolStepRecord };
@@ -16,14 +19,13 @@ const MAX_PRUNE_MIN_CHARS = 500;
 const MAX_GENERIC_MASK_MIN_CHARS = 1200;
 const MAX_READ_SUPERSEDE_MIN_CHARS = 160;
 const NOISY_OBSERVATION_TOOLS = new Set([
-  "os_file_read", "os_grep", "os_directory_list", "os_code_outline", "os_repo_map", "os_code_navigate",
+  "os_grep", "os_directory_list", "os_repo_map",
   "os_shell_exec", "sandbox_exec", "os_git_diff", "os_project_check", "os_docker_logs", "os_process_list",
   "browser_fetch", "browser_extract", "browser_snapshot", "web_search", "web_read_document",
   "viper_usage", "workspace_briefing",
 ]);
-const FILE_READ_TOOLS = new Set(["os_file_read"]);
-const FILE_WRITE_TOOLS = new Set(["os_file_write", "os_file_edit"]);
-const CODE_FILE_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx|py|json)$/i;
+// Code the model read is never masked, only superseded (same range re-read / file edited). Masking reads caused a 316-read loop (2026-11-29).
+const NEVER_MASK_TOOLS = new Set(["os_file_read", "os_code_outline", "os_code_navigate"]);
 
 export interface ContextAnalysis {
   readonly steps: readonly ToolStepRecord[];
@@ -76,52 +78,6 @@ function pairToolSteps(messages: readonly Message[]): ToolStepRecord[] {
     steps.push({ callIndex: steps.length + 1, msgIndex: i, call, result: msg, text, logicalOk: !isLogicalFailure(msg, text) });
   }
   return steps;
-}
-
-function isVerificationCommand(step: ToolStepRecord): boolean {
-  if (step.call.name === "os_project_check") return step.logicalOk;
-  if ((step.call.name !== "os_shell_exec" && step.call.name !== "sandbox_exec") || !step.logicalOk) return false;
-  const cmd = String(step.call.arguments.command ?? "");
-  return /\b(typecheck|tsc|vitest|pytest|eslint|node\s+.*--test|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|typecheck|lint|build)|cargo\s+test|go\s+test)\b/i.test(cmd);
-}
-
-function recordReadStep(
-  step: ToolStepRecord,
-  file: string,
-  lastReadByFile: Map<string, { msgIndex: number; file: string }>,
-  superseded: Map<number, string>,
-) {
-  const prev = lastReadByFile.get(file);
-  if (prev) superseded.set(prev.msgIndex, `[Superseded: file ${file} dibaca ulang pada langkah #${step.callIndex}.]`);
-  lastReadByFile.set(file, { msgIndex: step.msgIndex, file });
-}
-
-function recordWriteStep(
-  step: ToolStepRecord,
-  file: string,
-  lastReadByFile: Map<string, { msgIndex: number; file: string }>,
-  superseded: Map<number, string>,
-  dirty: Set<string>,
-) {
-  if (CODE_FILE_EXT.test(file)) dirty.add(file);
-  const prev = lastReadByFile.get(file);
-  if (!prev) return;
-  superseded.set(prev.msgIndex, `[Superseded: file ${file} telah diubah pada langkah #${step.callIndex}; baca ulang jika perlu isi terbaru.]`);
-  lastReadByFile.delete(file);
-}
-
-function findSupersededReadsAndDirty(steps: readonly ToolStepRecord[]) {
-  const lastReadByFile = new Map<string, { msgIndex: number; file: string }>();
-  const superseded = new Map<number, string>();
-  const dirty = new Set<string>();
-  for (const step of steps) {
-    if (isVerificationCommand(step)) dirty.clear();
-    const file = normalizedPath(step.call.arguments.path);
-    if (!file || !step.logicalOk) continue;
-    if (FILE_READ_TOOLS.has(step.call.name)) recordReadStep(step, file, lastReadByFile, superseded);
-    if (FILE_WRITE_TOOLS.has(step.call.name)) recordWriteStep(step, file, lastReadByFile, superseded, dirty);
-  }
-  return { superseded, dirtyFiles: [...dirty] };
 }
 
 /** Analyzes tool steps in the conversation for supersede pruning, dirty files, thrashing loops, and recoveries. */
@@ -220,7 +176,9 @@ function pruneToolMessages(messages: readonly Message[], analysis: ContextAnalys
     if (!step) return msg;
     const supersededNote = superseded.get(idx);
     if (supersededNote && step.text.length > MAX_READ_SUPERSEDE_MIN_CHARS) return compactedMessage(step.result, supersededNote);
-    const shouldMaskNoisy = step.logicalOk && step.text.length > MAX_PRUNE_MIN_CHARS && NOISY_OBSERVATION_TOOLS.has(step.call.name);
+    const name = baseToolName(step.call.name);
+    if (NEVER_MASK_TOOLS.has(name)) return msg;
+    const shouldMaskNoisy = step.logicalOk && step.text.length > MAX_PRUNE_MIN_CHARS && NOISY_OBSERVATION_TOOLS.has(name);
     const shouldMaskLarge = step.text.length > MAX_GENERIC_MASK_MIN_CHARS;
     if (shouldMaskNoisy || shouldMaskLarge) return compactedMessage(step.result, summarizeOldStep(step));
     return msg;
@@ -233,7 +191,7 @@ function dirtyTimeline(steps: readonly ToolStepRecord[]): string[][] {
   return steps.map(step => {
     if (isVerificationCommand(step)) dirty.clear();
     const file = normalizedPath(step.call.arguments.path);
-    if (file && step.logicalOk && FILE_WRITE_TOOLS.has(step.call.name) && CODE_FILE_EXT.test(file)) dirty.add(file);
+    if (file && step.logicalOk && FILE_WRITE_TOOLS.has(baseToolName(step.call.name)) && CODE_FILE_EXT.test(file)) dirty.add(file);
     return [...dirty];
   });
 }
@@ -244,6 +202,7 @@ function dirtyTimeline(steps: readonly ToolStepRecord[]): string[][] {
  */
 function steeringNotes(steps: readonly ToolStepRecord[]): Map<number, string> {
   const timeline = dirtyTimeline(steps);
+  const rereads = readLoopNotes(steps);
   const notes = new Map<number, string>();
   let lastDirty = "";
   let lastAlert: string | undefined;
@@ -267,6 +226,8 @@ function steeringNotes(steps: readonly ToolStepRecord[]): Map<number, string> {
     const alert = detectThrashing(steps.slice(Math.max(0, index - 9), index + 1));
     if (alert && alert !== lastAlert) parts.push(`[THRASHING GUARD] ${alert}`);
     lastAlert = alert;
+    const reread = rereads.get(index);
+    if (reread) parts.push(reread);
     if (parts.length > 0) notes.set(step.msgIndex, parts.join("\n"));
   });
   return notes;

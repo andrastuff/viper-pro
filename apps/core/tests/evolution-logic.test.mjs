@@ -166,7 +166,7 @@ test("prompt-cache stability: between batch boundaries every earlier message sta
   assert.ok(prefixChanges >= 1, "pruning still happens at the boundaries");
 });
 
-test("observation masking preserves file read sha256/lines, masks large unlisted/failed outputs, and keeps small outputs", () => {
+test("observation masking keeps file reads whole (never masked), masks large unlisted/failed outputs, and keeps small outputs", () => {
   const msgs = [
     sysMsg("s0", "STATIC"),
     userMsg("u1", "inspect"),
@@ -185,8 +185,7 @@ test("observation masking preserves file read sha256/lines, masks large unlisted
   }
   const { messages } = applySmartContext(msgs, MASKING);
   const t1 = messages.find(m => m.id === "t1").content[0].text;
-  assert.match(t1, /lines=1\.\.50\/120/);
-  assert.match(t1, /sha256=abcdef123456/);
+  assert.equal(t1, msgs.find(m => m.id === "t1").content[0].text, "code the model read is never masked (masking it caused a 316-read loop)");
 
   const t2 = messages.find(m => m.id === "t2").content[0].text;
   assert.match(t2, /Ringkas langkah lama #2 \| ext_custom_tool/);

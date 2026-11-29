@@ -25,6 +25,9 @@ function hasTool(set: ReadonlySet<string>, name: string): boolean {
   return sep !== -1 && set.has(name.slice(sep + 2));
 }
 
+/** MCP-style aliases ("os__os_file_read") follow the same rules as the plain name. */
+export const baseToolName = (name: string) => { const at = name.lastIndexOf("__"); return at === -1 ? name : name.slice(at + 2); };
+
 export function normalizedPath(raw: unknown): string | undefined {
   if (typeof raw !== "string" || !raw.trim()) return undefined;
   return raw.trim().replace(/\\/g, "/");

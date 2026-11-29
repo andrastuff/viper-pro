@@ -31,6 +31,11 @@ test("every internal route refuses non-loopback callers and wrong or missing tok
   assert.deepEqual((await post(app, "/api/internal/quick-reply", { prompt: "x" }, ok, "10.0.0.5")).json(), { ok: false, error: "loopback_only" });
   assert.equal((await post(app, "/api/internal/quick-reply", { prompt: "x" }, { "x-quick-reply-token": "nope" })).statusCode, 401);
   assert.equal((await post(app, "/api/internal/quick-reply", { prompt: "x" }, {})).statusCode, 401);
+  // A remote visitor forwarded by the web UI's proxy reaches core from 127.0.0.1; the proxy marks it, and even the right token is refused.
+  const forwarded = await post(app, "/api/internal/quick-reply", { prompt: "x" }, { ...ok, "x-viper-remote": "1" });
+  assert.deepEqual([forwarded.statusCode, forwarded.json().error], [403, "loopback_only"]);
+  assert.equal((await post(app, "/api/internal/quick-reply", { prompt: "x" }, { "x-quick-reply-token": TOKEN + "x" })).statusCode, 401, "a token that only starts like the real one");
+  assert.equal((await post(app, "/api/internal/quick-reply", { prompt: "x" }, { "x-quick-reply-token": TOKEN.slice(0, 10) })).statusCode, 401);
   await app.close();
 });
 

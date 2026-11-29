@@ -109,12 +109,32 @@ function GitHubForm({ status, id, onChanged, onDone }: {
           {busy ? <Loader2 className="size-3.5 animate-spin" /> : <GitHubLogo className="size-4" />}
           {status.connected ? (id ? "Masuk dengan akun lain" : "Sign in with another account") : (id ? "Masuk dengan GitHub" : "Sign in with GitHub")}
         </Button>
-      ) : <p className="rounded-xl border border-border bg-muted/30 p-3 text-muted-foreground">{id ? "Login GitHub belum diatur di server: isi GITHUB_OAUTH_CLIENT_ID dan GITHUB_OAUTH_CLIENT_SECRET." : "GitHub sign-in is not set up on the server: set GITHUB_OAUTH_CLIENT_ID and GITHUB_OAUTH_CLIENT_SECRET."}</p>}
+      ) : <OAuthSetupHint id={id} />}
       <OtherWays status={status} id={id} busy={busy} run={run} defaultOpen={!oauth} />
       {msg ? <p role="status" className={msg.ok ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>{msg.text}</p> : null}
       {status.connected ? (
         <DisconnectRow id={id} busy={busy} onClick={() => void run(() => githubApi.disconnect(), id ? "GitHub diputus." : "GitHub disconnected.", true)} />
       ) : null}
+    </div>
+  );
+}
+
+/** How to turn on "Sign in with GitHub": the exact callback URL to register and where the two values go. */
+function OAuthSetupHint({ id }: { readonly id: boolean }) {
+  const callback = `${typeof window === "undefined" ? "" : window.location.origin}/api/integrations/github/callback`;
+  return (
+    <div className="space-y-1.5 rounded-xl border border-border bg-muted/30 p-3 text-muted-foreground">
+      <p className="font-medium text-foreground">{id ? "Aktifkan login GitHub (sekali saja)" : "Turn on GitHub sign-in (once)"}</p>
+      <ol className="list-decimal space-y-1 pl-4">
+        <li>
+          <a href="https://github.com/settings/applications/new" target="_blank" rel="noreferrer noopener" className="font-medium text-[var(--brand-viper)] hover:underline">
+            {id ? "Buat OAuth App di GitHub" : "Create an OAuth App on GitHub"}
+          </a>
+        </li>
+        <li>{id ? "Callback URL:" : "Callback URL:"} <code className="select-all break-all rounded bg-background px-1 py-0.5 text-foreground">{callback}</code></li>
+        <li>{id ? "Isi Client ID dan Secret di .env: " : "Put the Client ID and Secret in .env: "}<code className="text-foreground">GITHUB_OAUTH_CLIENT_ID</code>, <code className="text-foreground">GITHUB_OAUTH_CLIENT_SECRET</code></li>
+        <li>{id ? "Restart core." : "Restart core."}</li>
+      </ol>
     </div>
   );
 }

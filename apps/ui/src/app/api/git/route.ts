@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { standaloneAuth } from "@/lib/auth/session";
-import { sessionToken } from "@/lib/auth/session-cookie";
+import { requireWorkspaceAccess } from "@/lib/auth/route-guard";
 
 const run = promisify(execFile);
 
@@ -168,10 +168,9 @@ function suggestMessage(changes: readonly GitChange[]): string {
   return `${verb} ${names.join(", ")}${rest > 0 ? ` and ${rest} more file${rest > 1 ? "s" : ""}` : ""}`;
 }
 
-function unauthorized(request: NextRequest) {
-  return standaloneAuth() && !sessionToken(request.cookies)
-    ? NextResponse.json({ error: "Unauthenticated" }, { status: 401 })
-    : null;
+/** Same guard as the other workspace routes: a verified session (not just a cookie), same origin for writes. */
+async function unauthorized(request: NextRequest) {
+  return requireWorkspaceAccess(request);
 }
 
 const SAFE_REF = /^[\w][\w./-]*$/;
@@ -257,7 +256,7 @@ async function listHistory(): Promise<GitCommit[]> {
 }
 
 export async function GET(request: NextRequest) {
-  const denied = unauthorized(request);
+  const denied = await unauthorized(request);
   if (denied) return denied;
   try {
     const browse = request.nextUrl.searchParams.get("browse");
@@ -331,7 +330,7 @@ async function readState(dir: string) {
 }
 
 export async function POST(request: NextRequest) {
-  const denied = unauthorized(request);
+  const denied = await unauthorized(request);
   if (denied) return denied;
   try {
     const body = (await request.json()) as { message?: unknown; paths?: unknown; action?: unknown; branch?: unknown; repo?: unknown; path?: unknown };

@@ -8,10 +8,12 @@ import { POST as runCommand } from "./terminal/route";
 import { POST as diagnose } from "./diagnostics/route";
 import { GET as readAttachment, POST as uploadAttachment } from "../attachment/route";
 import { GET as viewDocument } from "../document-view/route";
+import { GET as whatsappStatus, POST as whatsappAction } from "../integrations/whatsapp/route";
+import { GET as gitStatus, POST as gitAction } from "../git/route";
 
 let root = "";
-const nextCall = (handler: (r: NextRequest) => Promise<Response>, method: string, url: string, headers: Record<string, string> = {}) =>
-  handler(new NextRequest(`http://localhost:3100${url}`, { method, headers: { host: "localhost:3100", ...headers } }));
+const nextCall = (handler: (r: NextRequest) => Promise<Response>, method: string, url: string, headers: Record<string, string> = {}, payload?: unknown) =>
+  handler(new NextRequest(`http://localhost:3100${url}`, { method, headers: { host: "localhost:3100", "content-type": "application/json", ...headers }, ...(payload ? { body: JSON.stringify(payload) } : {}) }));
 const call = (handler: (r: Request) => Promise<Response>, method: string, url: string, headers: Record<string, string> = {}, payload?: unknown) =>
   handler(new Request(`http://localhost:3100${url}`, { method, headers: { host: "localhost:3100", "content-type": "application/json", ...headers }, ...(payload ? { body: JSON.stringify(payload) } : {}) }));
 
@@ -56,6 +58,23 @@ describe("attachments and document previews", () => {
     vi.stubEnv("STANDALONE_AUTH", "false");
     const res = await nextCall(readAttachment, "GET", "/api/attachment?path=input/a.txt");
     expect(res.status).not.toBe(401);
+  });
+});
+
+describe("WhatsApp and git routes", () => {
+  it("do not show the WhatsApp login QR, start processes, or run git for visitors without a verified session", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 }))); // core does not know the forged session
+    expect((await call(whatsappStatus, "GET", "/api/integrations/whatsapp")).status).toBe(401);
+    expect((await call(whatsappStatus, "GET", "/api/integrations/whatsapp", { cookie: "viper_session=forged" })).status).toBe(401);
+    expect((await call(whatsappAction, "POST", "/api/integrations/whatsapp", { origin: "http://localhost:3100" }, { action: "start_qr" })).status).toBe(401);
+    expect((await nextCall(gitStatus, "GET", "/api/git")).status).toBe(401);
+    expect((await nextCall(gitAction, "POST", "/api/git", { origin: "http://localhost:3100" }, { action: "push" })).status).toBe(401);
+    vi.unstubAllGlobals();
+  });
+  it("a cookie that merely exists is no longer enough for git", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
+    expect((await nextCall(gitStatus, "GET", "/api/git", { cookie: "viper_session=forged" })).status).toBe(401);
+    vi.unstubAllGlobals();
   });
 });
 

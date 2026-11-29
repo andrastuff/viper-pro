@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { requireWorkspaceAccess } from "@/lib/auth/route-guard";
 
 const BRIDGE_PORT = Number(process.env.WA_BRIDGE_PORT || 4789);
 const DATA_DIR = path.join(os.homedir(), "Library", "Application Support", "viper-whatsapp");
@@ -69,12 +70,17 @@ async function readBridgeHealth() {
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  // The login QR code lets whoever scans it link a device to the WhatsApp account, so it is only shown to the signed-in owner.
+  const denied = await requireWorkspaceAccess(request);
+  if (denied) return denied;
   const status = await readBridgeHealth();
   return NextResponse.json({ ok: true, ...status });
 }
 
 export async function POST(req: Request) {
+  const denied = await requireWorkspaceAccess(req);
+  if (denied) return denied;
   const body = (await req.json().catch(() => ({}))) as { action?: string };
   const action = body.action;
   const appDir = resolveWaAppDir();

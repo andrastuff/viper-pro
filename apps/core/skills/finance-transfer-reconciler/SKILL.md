@@ -43,3 +43,10 @@ tags: ["finance", "reconciliation", "gmail", "whatsapp"]
 
 ## Skill terkait
 `finance-cashflow-cfo`, `invoice-chase`, `email-triage-and-draft`, `whatsapp-daily-recap`.
+
+
+## Rules
+- Pisahkan transaksi pribadi pengurus dari transaksi rekening PT; tandai setoran modal atau pinjaman pemegang saham sebagai non-pendapatan agar tidak salah terhitung sebagai omzet kena pajak.
+
+## Procedure
+Untuk transaksi badan usaha (PT), tambahkan kolom opsional `Kategori Pajak (PPN / PPh 21 / PPh 23 / Non-Objek)` dan `Status Bukti Potong / Faktur Pajak` pada tabel rekonsiliasi Excel agar siap dipakai untuk pelaporan bulanan di Coretax DJP.

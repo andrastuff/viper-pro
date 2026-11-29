@@ -14,8 +14,8 @@ status: draft
 3. `os_project_check`
 
 ## Known Pitfalls & Recovery
+- `os_project_check`: recovered after failure in 22 run(s) — verify inputs before retrying.
 - `os_file_edit`: recovered after failure in 22 run(s) — verify inputs before retrying.
-- `os_project_check`: recovered after failure in 21 run(s) — verify inputs before retrying.
 - `os_file_read`: recovered after failure in 7 run(s) — verify inputs before retrying.
 
 ## Verification

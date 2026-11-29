@@ -397,7 +397,8 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     const history = await this.api.conversation(snapshot.conversationId);
     this.set({ messages: messagesFromHistory(history.messages) });
     const status = snapshot.status as RunStatus;
-    this.finish(status, status === "failed" || status === "partial" ? endError(snapshot.finalMessage?.id, undefined) : null);
+    const fallbackReason = status === "failed" ? "MODEL_FAILURE" : undefined;
+    this.finish(status, status === "failed" || status === "partial" ? endError(snapshot.finalMessage?.id, fallbackReason) : null);
     return true;
   }
   private applyPending(snapshot: RunSnapshot): void {

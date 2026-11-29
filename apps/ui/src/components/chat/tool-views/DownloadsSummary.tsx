@@ -19,13 +19,14 @@ export function DownloadsSummary({ message }: { readonly message: ChatMessage })
   if (items.length === 0) return null;
 
   return (
-    <section className="mt-2 space-y-2" aria-label={t.downloads.title(items.length)}>
+    <section className="@container mt-2 space-y-2" aria-label={t.downloads.title(items.length)}>
       <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
         <Sparkles className="size-3.5 text-[var(--brand-viper)]" aria-hidden />
         <span>{t.downloads.title(items.length)}:</span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+      {/* Grid adjusts based on container width, not viewport — works in narrow chat panel */}
+      <div className="grid grid-cols-2 gap-2 @[480px]:grid-cols-3 @[720px]:grid-cols-4">
         {items.map((item) => (
           <ArtifactCard key={item.downloadUrl} item={item} />
         ))}

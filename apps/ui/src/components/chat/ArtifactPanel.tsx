@@ -98,8 +98,27 @@ export function ArtifactPanel({ open, onClose }: { readonly open: boolean; reado
   const { t } = useI18n();
   const [filter, setFilter] = React.useState<FilterTab>("all");
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
-  const { width, startDrag, reset } = useResizableWidth();
+  const { width, setWidthPersist, startDrag, reset } = useResizableWidth();
   const desktop = typeof window !== "undefined" && window.innerWidth >= 768;
+
+  // Auto-expand panel to 2/3 screen width when a spreadsheet is opened
+  React.useEffect(() => {
+    const handle = (e: Event) => {
+      const doc = (e as CustomEvent<ActivePreviewDoc>).detail;
+      if (!doc) return;
+      const name = doc.name?.toLowerCase() ?? "";
+      const mime = doc.mime?.toLowerCase() ?? "";
+      const isSpreadsheet =
+        name.endsWith(".xlsx") || name.endsWith(".xls") || name.endsWith(".csv") ||
+        mime.includes("spreadsheet") || mime.includes("excel") || mime.includes("csv");
+      if (isSpreadsheet && typeof window !== "undefined") {
+        const twoThirds = Math.floor(window.innerWidth * (2 / 3));
+        setWidthPersist(twoThirds);
+      }
+    };
+    window.addEventListener("viper:open-preview", handle);
+    return () => window.removeEventListener("viper:open-preview", handle);
+  }, [setWidthPersist]);
 
   const artifacts = React.useMemo(() => extractConversationArtifacts(state.messages), [state.messages]);
   const hasCodeGraph = React.useMemo(() => state.messages.some((m) => m.tools.some((tool) => CODE_ACTIVITY_RE.test(tool.name))), [state.messages]);

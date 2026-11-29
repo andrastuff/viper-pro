@@ -24,6 +24,12 @@ function readSaved(): number {
 export function useResizableWidth() {
   const [width, setWidth] = React.useState(readSaved);
 
+  const setWidthPersist = React.useCallback((w: number) => {
+    const clamped = clampWidth(w);
+    setWidth(clamped);
+    try { localStorage.setItem(WIDTH_KEY, String(clamped)); } catch { /* ignore */ }
+  }, []);
+
   const startDrag = (event: React.PointerEvent) => {
     event.preventDefault();
     const startX = event.clientX;
@@ -46,7 +52,7 @@ export function useResizableWidth() {
     try { localStorage.removeItem(WIDTH_KEY); } catch { /* ignore */ }
   };
 
-  return { width, startDrag, reset };
+  return { width, setWidthPersist, startDrag, reset };
 }
 
 export function ResizeHandle({ onPointerDown, onReset }: { readonly onPointerDown: (e: React.PointerEvent) => void; readonly onReset: () => void }) {

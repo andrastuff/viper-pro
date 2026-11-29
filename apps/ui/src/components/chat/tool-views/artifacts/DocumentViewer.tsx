@@ -29,7 +29,7 @@ const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".
 function parseWorkbookBuffer(arrayBuffer: ArrayBuffer): SheetData[] {
   const wb = XLSX.read(arrayBuffer, { type: "array", cellDates: true });
   return wb.SheetNames.map((sheetName) => {
-    const ws = wb.Sheets[sheetName];
+    const ws = wb.Sheets[sheetName]!;
     const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, blankrows: false }) as (
       | string
       | number
@@ -38,7 +38,32 @@ function parseWorkbookBuffer(arrayBuffer: ArrayBuffer): SheetData[] {
     )[][];
     const data = raw.slice(0, 3000);
     const colCount = data.reduce((max, r) => Math.max(max, r ? r.length : 0), 0);
-    return { name: sheetName, rowCount: raw.length, colCount, data };
+
+    // Extract merge info from !merges
+    const merges: Array<{ s: { r: number; c: number }; e: { r: number; c: number } }> =
+      (ws["!merges"] as Array<{ s: { r: number; c: number }; e: { r: number; c: number } }> | undefined) ?? [];
+
+    // Extract column widths from !cols (wch = char width)
+    const cols: Array<number | undefined> = ((ws["!cols"] as Array<{ wch?: number; wpx?: number } | undefined> | undefined) ?? []).map(
+      (col) => {
+        if (!col) return undefined;
+        if (col.wch) return Math.round(col.wch * 7); // wch in chars → px approx
+        if (col.wpx) return col.wpx;
+        return undefined;
+      },
+    );
+
+    // Extract row heights from !rows (hpt = height in points)
+    const rows: Array<number | undefined> = ((ws["!rows"] as Array<{ hpt?: number; hpx?: number } | undefined> | undefined) ?? []).map(
+      (row) => {
+        if (!row) return undefined;
+        if (row.hpt) return Math.round(row.hpt * 1.333); // pt → px
+        if (row.hpx) return row.hpx;
+        return undefined;
+      },
+    );
+
+    return { name: sheetName, rowCount: raw.length, colCount, data, merges, colWidths: cols, rowHeights: rows };
   });
 }
 

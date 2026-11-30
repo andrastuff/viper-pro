@@ -18,8 +18,9 @@ import { cacheRewrite, modelFailure, readLoop, runBurn, toolFailures, type CallU
  * NOTICE_COOLDOWN_MS per account (pending anomalies are announced together), and Settings > Self-check "notify Viper" off
  * keeps recording for the audit page without putting anything in a prompt. Off entirely with VIPER_SELF_CHECK=off.
  */
-interface RunState { calls: number; inputTotal: number; pending: Anomaly[]; readonly notes: Map<string, string> }
-interface CallRequest { readonly runId: unknown; readonly scope: TrustedScope }
+/** toolsKey/toolsChanged: a call whose tool list differs from the previous one rewrites the cache by design (tool discovery). */
+interface RunState { calls: number; inputTotal: number; pending: Anomaly[]; readonly notes: Map<string, string>; toolsKey?: string; toolsChanged: boolean }
+interface CallRequest { readonly runId: unknown; readonly scope: TrustedScope; readonly tools?: readonly { readonly name: string }[] }
 type CallResult = { readonly ok: true; readonly usage: CallUsage } | { readonly ok: false; readonly error: { readonly code: string } };
 
 const MAX_RUNS = 100;
@@ -47,6 +48,12 @@ function withText(message: Message, text: string): Message {
   return { ...message, content: [...message.content, { type: "text", text: `\n${text}` }] } as Message;
 }
 
+function trackTools(state: RunState, request: CallRequest) {
+  const toolsKey = (request.tools ?? []).map(tool => tool.name).join(",");
+  state.toolsChanged = state.toolsKey !== undefined && state.toolsKey !== toolsKey;
+  state.toolsKey = toolsKey;
+}
+
 /** Index of the message that started the current run: tool steps before it belong to earlier runs. */
 function runStart(messages: readonly Message[]): number {
   for (let index = messages.length - 1; index >= 0; index--) if (messages[index]!.role === "user") return index;
@@ -64,6 +71,7 @@ export class SelfCheckGate {
   beforeCall(request: CallRequest, analyzed: readonly Message[], steps: readonly ToolStepRecord[], outbound: readonly Message[]): readonly Message[] {
     if (!this.enabled) return outbound;
     const state = this.state(String(request.runId));
+    trackTools(state, request);
     const start = runStart(analyzed);
     const current = steps.filter(step => step.msgIndex > start);
     for (const finding of [toolFailures(current), readLoop(current)]) if (finding) this.add(state, request, finding);
@@ -88,7 +96,8 @@ export class SelfCheckGate {
       else {
         const previous = state.inputTotal;
         state.inputTotal += result.usage.inputTokens ?? 0;
-        findings.push(cacheRewrite(callIndex, result.usage), runBurn(state.inputTotal, previous));
+        // A rewrite right after the tool list changed is tool discovery, not a defect (frequent tools are pinned instead).
+        findings.push(state.toolsChanged ? undefined : cacheRewrite(callIndex, result.usage), runBurn(state.inputTotal, previous));
       }
       for (const finding of findings) if (finding) this.add(state, request, finding);
     } catch { /* self-check must never break a model call */ }
@@ -115,7 +124,7 @@ export class SelfCheckGate {
   private state(runId: string): RunState {
     let state = this.runs.get(runId);
     if (!state) {
-      state = { calls: 0, inputTotal: 0, pending: [], notes: new Map() };
+      state = { calls: 0, inputTotal: 0, pending: [], notes: new Map(), toolsChanged: false };
       this.runs.set(runId, state);
       while (this.runs.size > MAX_RUNS) this.runs.delete(this.runs.keys().next().value as string);
     }

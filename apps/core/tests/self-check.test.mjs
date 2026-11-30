@@ -159,3 +159,19 @@ test("token economy: failing tests are not anomalies; notify off records silentl
   assert.match(later, /r3[\s\S]*r2|r2[\s\S]*r3/, "both pending ones together");
   assert.doesNotMatch(later, /self_check_list|self_check_resolve/, "no tool names: mentioning them invites a tool-list change mid-conversation");
 });
+
+test("a cache rewrite right after the tool list changed (tool discovery) is not an anomaly; one without a tool change is", () => {
+  const gate = new SelfCheckGate(new AnomalyLedger(), true, () => true);
+  const history = [prompt("p"), ...step(1, "os_file_read", { path: "a" }, "x")];
+  const tools = (...names) => names.map((name) => ({ name }));
+  const at = (runId, toolList, read, write) => {
+    const { analysis, messages } = applySmartContext(history, { observationMasking: false });
+    gate.beforeCall({ runId, scope, tools: toolList }, history, analysis.steps, messages);
+    gate.afterCall({ runId, scope, tools: toolList }, ok(read + write, read, write));
+  };
+  at("disc", tools("a"), 0, 130_000);
+  at("disc", tools("a", "os__elevenlabs_synthesize"), 0, 150_000);
+  assert.equal(gate.ledger.list(JSON.stringify(["owner", "viper", ""])).length, 0, "discovery rewrite is expected");
+  at("disc", tools("a", "os__elevenlabs_synthesize"), 0, 150_000);
+  assert.deepEqual(gate.ledger.list(JSON.stringify(["owner", "viper", ""])).map((a) => a.kind), ["token_leak"], "same tools, full rewrite: reported");
+});

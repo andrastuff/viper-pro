@@ -26,6 +26,9 @@ export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   "work_claims", "os_git_checkpoint", // 2.3% each
   // New: continuing after a restart or a long job is only possible if the agent sees this tool without searching for it first.
   "schedule_followup", "schedule_list", // measured: the first schedule_list call changed the tool list and dropped the cache
+  // 2026-11-30 (238 runs / 3 days; prefix-break log: the only tools that changed the list mid-run): each first use rewrote ~100k tokens.
+  "artifact_publish", // 5.5%
+  "os_image_read", // 5.0%
 ]);
 
 /** Pro default when the env does not choose its own pinned list. */

@@ -17,8 +17,12 @@ export const DEFAULT_CONTEXT_TARGET_TOKENS = 1_000_000;
 
 /**
  * VIPER_CONTEXT_TARGET_TOKENS (optional, min 32768, or "off"/"full"): the engine only compacts history once the request
- * exceeds the window, so with a 200k-1M window every step resends all earlier turns. Defaulting to 65536 keeps per-step
- * input bounded while preserving recent turns and summaries; setting VIPER_CONTEXT_TARGET_TOKENS in env overrides it.
+ * exceeds the window, so the target is what bounds per-step input. Default 1M (owner decision 4b04566); set a lower target
+ * in .env to bound cost (this installation uses 250000).
+ *
+ * Why the catalog's contextWindow is only a floor-raised hint (Math.max above): the catalog values are stale. Measured over
+ * 14 days (2026-11-30): 0 context-length failures, and accepted inputs far above the catalog, e.g. deepseek-v4-pro-0813
+ * 718k (catalog 131k), claude-opus-5-5 361k, claude-sonnet-5-5 348k. Re-check that before trusting the catalog again.
  */
 function contextTarget(env: NodeJS.ProcessEnv): number | undefined {
   const raw = env.VIPER_CONTEXT_TARGET_TOKENS?.trim().toLowerCase();

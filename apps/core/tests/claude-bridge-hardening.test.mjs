@@ -14,7 +14,7 @@ const HOUR = 3_600_000;
 async function managerWith(dir, oauth) {
   await fs.mkdir(path.join(dir, ".viper", "state"), { recursive: true });
   await fs.writeFile(path.join(dir, ".viper", "state", "claude-pro.json"), JSON.stringify(oauth));
-  const manager = new ClaudeCredentialsManager(dir);
+  const manager = new ClaudeCredentialsManager(dir, { systemFile: path.join(dir, "no-system-login.json") });
   await manager.init();
   return manager;
 }
@@ -76,16 +76,16 @@ test("a token close to expiry stays usable when its refresh fails", async (t) =>
 
 test("overlapping credential changes persist the last operation", async (t) => {
   const dir = await tmp(t);
-  const manager = new ClaudeCredentialsManager(dir, { secret: "test-deployment-secret" });
+  const manager = new ClaudeCredentialsManager(dir, { secret: "test-deployment-secret", systemFile: path.join(dir, "no-system-login.json") });
   await Promise.all([
     manager.connectManual("first-token-123"),
     manager.disconnect(),
     manager.connectManual("second-token-456"),
   ]);
-  const restored = new ClaudeCredentialsManager(dir, { secret: "test-deployment-secret" });
+  const restored = new ClaudeCredentialsManager(dir, { secret: "test-deployment-secret", systemFile: path.join(dir, "no-system-login.json") });
   assert.equal((await restored.init())?.accessToken, "second-token-456");
   await Promise.all([manager.connectManual("third-token-789"), manager.disconnect()]);
-  assert.equal(await new ClaudeCredentialsManager(dir, { secret: "test-deployment-secret" }).init(), null);
+  assert.equal(await new ClaudeCredentialsManager(dir, { secret: "test-deployment-secret", systemFile: path.join(dir, "no-system-login.json") }).init(), null);
 });
 
 test("disconnect while refresh is in flight keeps the account disconnected", async (t) => {
@@ -99,7 +99,7 @@ test("disconnect while refresh is in flight keeps the account disconnected", asy
   release();
   assert.equal(await refresh, null);
   assert.equal(await manager.getToken(), null);
-  assert.equal(await new ClaudeCredentialsManager(dir).init(), null);
+  assert.equal(await new ClaudeCredentialsManager(dir, { systemFile: path.join(dir, "no-system-login.json") }).init(), null);
 });
 
 /** Raw request, so Origin and Host can be set freely (fetch may forbid them). */

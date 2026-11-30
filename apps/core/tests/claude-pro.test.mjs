@@ -19,7 +19,7 @@ test("detectSystemClaude returns structured detection info", async () => {
 test("ClaudeCredentialsManager stores and clears manual credentials", async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "viper-claude-test-"));
   try {
-    const manager = new ClaudeCredentialsManager(tmpDir);
+    const manager = new ClaudeCredentialsManager(tmpDir, { systemFile: path.join(tmpDir, "no-system-login.json") });
     assert.equal(await manager.init(), null);
     assert.equal(await manager.getToken(), null);
 
@@ -29,7 +29,7 @@ test("ClaudeCredentialsManager stores and clears manual credentials", async () =
     assert.equal(await manager.getToken(), "test-token-xyz");
 
     // Re-init from file
-    const manager2 = new ClaudeCredentialsManager(tmpDir);
+    const manager2 = new ClaudeCredentialsManager(tmpDir, { systemFile: path.join(tmpDir, "no-system-login.json") });
     const restored = await manager2.init();
     assert.equal(restored?.accessToken, "test-token-xyz");
 
@@ -47,7 +47,7 @@ test("ClaudeBridgeServer starts loopback server and serves /v1/models", async ()
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.ANTHROPIC_BASE_URL;
   try {
-    const manager = new ClaudeCredentialsManager(tmpDir);
+    const manager = new ClaudeCredentialsManager(tmpDir, { systemFile: path.join(tmpDir, "no-system-login.json") });
     await manager.connectManual("test-token-bridge");
     const bridge = new ClaudeBridgeServer(manager);
 
@@ -82,7 +82,7 @@ test("ClaudeBridgeServer backs up and restores existing env ANTHROPIC_API_KEY an
   process.env.ANTHROPIC_API_KEY = "sk-ant-real-test-key";
   delete process.env.ANTHROPIC_BASE_URL;
   try {
-    const manager = new ClaudeCredentialsManager(tmpDir);
+    const manager = new ClaudeCredentialsManager(tmpDir, { systemFile: path.join(tmpDir, "no-system-login.json") });
     await manager.connectManual("oauth-pro-token", "claude_pro");
     assert.equal(manager.getCredentials()?.authMode, "claude_pro");
 
@@ -101,7 +101,7 @@ test("ClaudeBridgeServer backs up and restores existing env ANTHROPIC_API_KEY an
     assert.equal(process.env.ANTHROPIC_API_KEY, "sk-ant-real-test-key");
     assert.equal(process.env.ANTHROPIC_BASE_URL, undefined);
 
-    const reloaded = new ClaudeCredentialsManager(tmpDir);
+    const reloaded = new ClaudeCredentialsManager(tmpDir, { systemFile: path.join(tmpDir, "no-system-login.json") });
     const restored = await reloaded.init();
     assert.equal(restored?.authMode, "api_key");
   } finally {
@@ -221,7 +221,7 @@ test("ClaudeBridgeServer concurrent start() reuses one listener and keeps backup
   const prevKey = process.env.ANTHROPIC_API_KEY;
   process.env.ANTHROPIC_API_KEY = "sk-ant-concurrent";
   try {
-    const manager = new ClaudeCredentialsManager(tmpDir);
+    const manager = new ClaudeCredentialsManager(tmpDir, { systemFile: path.join(tmpDir, "no-system-login.json") });
     await manager.connectManual("oauth-pro-concurrent");
     const bridge = new ClaudeBridgeServer(manager);
     const [u1, u2] = await Promise.all([bridge.start(0), bridge.start(0)]);

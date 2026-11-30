@@ -167,3 +167,13 @@ test("stopping while the bridge starts leaves no listener and restores the envir
   assert.equal(process.env.ANTHROPIC_API_KEY, key);
   assert.equal(process.env.ANTHROPIC_BASE_URL, base);
 });
+
+test("bridge forwards the client's /v1/messages sub-route (count_tokens is not turned into a generation)", async () => {
+  const { messagesUpstreamPath } = await import("../src/integrations/claude/bridge-proxy.ts");
+  assert.equal(messagesUpstreamPath("/v1/messages"), "/v1/messages");
+  assert.equal(messagesUpstreamPath("/v1/messages/count_tokens?beta=true"), "/v1/messages/count_tokens");
+  assert.equal(messagesUpstreamPath("/v1/messages/batches"), "/v1/messages/batches");
+  assert.equal(messagesUpstreamPath("/v1/messages/../admin"), "/v1/messages", "no traversal to other endpoints");
+  assert.equal(messagesUpstreamPath("/v1/other"), "/v1/messages");
+  assert.equal(messagesUpstreamPath(undefined), "/v1/messages");
+});

@@ -75,7 +75,6 @@ export function splitTopLevelAndChain(command: string): string[] | undefined {
   return nonEmptyChain(parts);
 }
 
-const bracketDepth = (ch: string, depth: number) => (ch === "(" || ch === "{" || ch === "[" ? depth + 1 : ch === ")" || ch === "}" || ch === "]" ? Math.max(0, depth - 1) : depth);
 /** A chain needs at least two parts and none may be empty (`a && && b`, a trailing `&&`). */
 function nonEmptyChain(parts: readonly string[]): string[] | undefined {
   const trimmed = parts.map(part => part.trim());

@@ -125,3 +125,26 @@ test("Gemini and OpenAI-compatible bindings are protected; Anthropic keeps the e
   const qwen = createProModelBinding({ provider: "openai", apiKey: "k", model: "qwen-plus", maxRetries: 0, compatibility: "qwen" }, clock);
   assert.ok(qwen.gateway instanceof ResilientModelGateway);
 });
+
+test("a model that thinks silently before its first event is not cut off; after it, the idle timer applies (review 2026-11-30)", async () => {
+  const slowStart = { capabilities, generate: async (_r, options) => {
+    await new Promise((resolve) => setTimeout(resolve, 100)); // silent thinking, longer than idleTimeoutMs
+    await options.onEvent?.({ type: "text_delta", text: "h" });
+    return ok;
+  } };
+  const calls = [];
+  const thinker = new ResilientModelGateway({ ...slowStart, generate: (r, o) => { calls.push(o); return slowStart.generate(r, o); } }, clock,
+    fast({ idleTimeoutMs: 40, firstEventTimeoutMs: 500 }));
+  assert.equal((await thinker.generate(request())).ok, true);
+  assert.equal(calls.length, 1, "no retry, no second bill");
+
+  const stallsAfterFirst = { capabilities, generate: (_r, options) => new Promise((resolve) => {
+    void options.onEvent?.({ type: "text_delta", text: "h" });
+    options.signal.addEventListener("abort", () => resolve(fail("cancelled", false)), { once: true });
+  }) };
+  const started = Date.now();
+  const stalled = await new ResilientModelGateway(stallsAfterFirst, clock, fast({ idleTimeoutMs: 40, firstEventTimeoutMs: 5000 })).generate(request());
+  assert.equal(stalled.error.code, "timeout");
+  assert.ok(Date.now() - started < 2000, "the idle timeout, not the first-event timeout, ended it");
+  assert.equal(resilienceFromEnv({}).firstEventTimeoutMs, 300_000);
+});

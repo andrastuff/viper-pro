@@ -36,7 +36,8 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       const analysis = smart.analysis;
       const placed = runContextPlacementEnabled() ? placeRunContextAtRunStart(smart.messages) : smart.messages;
       const selfCheck = sharedSelfCheck();
-      const messages = selfCheck.beforeCall(request, stable, analysis.steps, placed);
+      selfCheck.beforeCall(request, stable, analysis.steps);
+      const messages = placed;
       try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools); } catch { /* diagnostics must never break a model call */ }
       if (hooks.onPitfallRecovered && analysis.recoveredPitfalls.length > 0) {
         for (const item of analysis.recoveredPitfalls) {

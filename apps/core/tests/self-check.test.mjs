@@ -8,6 +8,7 @@ import { AnomalyLedger } from "../src/runtime/self-check/ledger.ts";
 import { applySmartContext } from "../src/runtime/smart-context.ts";
 
 const scope = { actorId: "owner", appId: "viper", tenantId: undefined };
+const ownerKey = JSON.stringify(["owner", "viper", ""]);
 const prompt = (id) => ({ id, role: "user", content: [{ type: "text", text: "kerjakan" }] });
 function step(i, name, args, text, outcome = "success") {
   return [
@@ -15,52 +16,60 @@ function step(i, name, args, text, outcome = "success") {
     { id: `t${i}`, role: "tool", toolCallId: `c${i}`, outcome, content: [{ type: "text", text }] },
   ];
 }
-/** What the gateway does: analyze, then let the gate add its notes. */
-function call(gate, runId, messages) {
-  const { analysis, messages: smart } = applySmartContext(messages, { observationMasking: false });
-  return gate.beforeCall({ runId, scope }, messages, analysis.steps, smart);
+/** What the gateway does: analyze the history, let the gate look at it. */
+function call(gate, runId, messages, tools) {
+  const { analysis } = applySmartContext(messages, { observationMasking: false });
+  gate.beforeCall({ runId, scope, tools }, messages, analysis.steps);
 }
 const ok = (input, read, write) => ({ ok: true, usage: { inputTokens: input, cacheReadTokens: read, cacheWriteTokens: write } });
-const texts = (messages) => messages.flatMap((m) => m.content.map((b) => b.text ?? "")).join("\n");
+const kinds = (gate) => gate.ledger.list(ownerKey).map((a) => `${a.runId}:${a.kind}`);
 
-test("run 1 tool errors, run 2 token leak, run 3 is told about both (once); in-run notes are stable for the prompt cache", () => {
+test("record-only: anomalies of run 1 and run 2 are recorded, nothing is added to any request (0 tokens)", () => {
   const gate = new SelfCheckGate(new AnomalyLedger(), true);
-  // run 1: four failing shell commands
+  assert.equal(gate.beforeCall.length, 3, "beforeCall takes no outbound messages: it cannot change a request");
   let run1 = [prompt("p1")];
-  for (let i = 0; i < 4; i++) run1 = [...run1, ...step(i, "os_shell_exec", { command: `x${i}` }, `Command failed: exit 1 (${i})`, "error")];
-  const first = call(gate, "run-1", run1);
-  assert.match(texts(first), /\[SELF-CHECK\][\s\S]*4 dari 10 langkah terakhir gagal \(os_shell_exec\)/);
-  const again = call(gate, "run-1", [...run1, ...step(9, "os_shell_exec", { command: "ok" }, "ok")]);
-  assert.deepEqual(again.slice(0, first.length), first, "the note stays on the same message, byte-identical: cache-safe");
-  assert.equal(texts(again).match(/\[SELF-CHECK\]/g).length, 1, "recorded once per run");
-  // run 2: a mid-run cache rewrite of 120k tokens
+  for (let i = 0; i < 4; i++) run1 = [...run1, ...step(i, "os_shell_exec", { command: `x${i}` }, `CommandNotFoundException ${i}`, "error")];
+  assert.equal(call(gate, "run-1", run1), undefined);
   const run2 = [...run1, prompt("p2"), ...step(20, "os_file_read", { path: "a.ts" }, "x")];
   call(gate, "run-2", run2);
   gate.afterCall({ runId: "run-2", scope }, ok(130_000, 125_000, 2_000));
   gate.afterCall({ runId: "run-2", scope }, ok(133_000, 14_000, 119_000));
-  assert.doesNotMatch(texts(call(gate, "run-2", run2)), /4 dari 10/, "run 2 does not re-report run 1's failures");
-  // run 3: hears about both, the next run hears nothing more
-  const notice = gate.runContextNotice(scope);
-  assert.match(notice, /Run sebelumnya mencatat ketidakwajaran/);
-  assert.match(notice, /tool_error: 4 dari 10/);
-  assert.match(notice, /token_leak: Cache prompt ditulis ulang 119 ribu/);
-  assert.match(notice, /hanya dengan persetujuan pengguna/);
-  assert.equal(gate.runContextNotice(scope), undefined, "shown once");
-  assert.equal(gate.runContextNotice({ actorId: "other", appId: "viper" }), undefined, "per account");
+  assert.deepEqual(kinds(gate), ["run-1:tool_error", "run-2:token_leak"], "run 2 does not re-record run 1's failures");
+  assert.equal("runContextNotice" in gate, false, "no next-run prompt notice exists any more");
 });
 
 test("model errors, run token burn and read loops are detected; healthy calls and the first call of a run are not", () => {
   const gate = new SelfCheckGate(new AnomalyLedger(), true);
   gate.afterCall({ runId: "r", scope }, ok(100_000, 0, 100_000)); // first call: a cache write is normal
   gate.afterCall({ runId: "r", scope }, ok(101_000, 99_000, 2_000));
-  assert.equal(gate.ledger.list(JSON.stringify(["owner", "viper", ""])).length, 0);
+  assert.equal(gate.ledger.list(ownerKey).length, 0);
   gate.afterCall({ runId: "r", scope }, { ok: false, error: { code: "authentication_required" } });
   for (let i = 0; i < 30; i++) gate.afterCall({ runId: "r", scope }, ok(110_000, 105_000, 1_000));
   let loop = [prompt("p")];
   for (let i = 0; i < 6; i++) loop = [...loop, ...step(i, "os_file_read", { path: "src/store.ts", startLine: i }, "x")];
   call(gate, "r", loop);
-  const kinds = gate.ledger.list(JSON.stringify(["owner", "viper", ""])).map((a) => `${a.kind}/${a.severity}`);
-  assert.deepEqual(kinds.sort(), ["loop/warn", "model_error/critical", "token_leak/warn"]);
+  assert.deepEqual(gate.ledger.list(ownerKey).map((a) => `${a.kind}/${a.severity}`).sort(), ["loop/warn", "model_error/critical", "token_leak/warn"]);
+});
+
+test("failing tests and checks are results of the work, not anomalies", () => {
+  const gate = new SelfCheckGate(new AnomalyLedger(), true);
+  let work = [prompt("p")];
+  for (let i = 0; i < 5; i++) work = [...work, ...step(i, "os_shell_exec", { command: "npm test" }, "1 failing", "error")];
+  work = [...work, ...step(9, "os_project_check", {}, "2 errors", "error")];
+  call(gate, "tdd", work);
+  assert.equal(gate.ledger.list(ownerKey).length, 0);
+});
+
+test("a cache rewrite right after the tool list changed (tool discovery) is not an anomaly; one without a tool change is", () => {
+  const gate = new SelfCheckGate(new AnomalyLedger(), true);
+  const history = [prompt("p"), ...step(1, "os_file_read", { path: "a" }, "x")];
+  const tools = (...names) => names.map((name) => ({ name }));
+  const at = (toolList, read, write) => { call(gate, "disc", history, toolList); gate.afterCall({ runId: "disc", scope, tools: toolList }, ok(read + write, read, write)); };
+  at(tools("a"), 0, 130_000);
+  at(tools("a", "os__elevenlabs_synthesize"), 0, 150_000);
+  assert.equal(gate.ledger.list(ownerKey).length, 0, "discovery rewrite is expected");
+  at(tools("a", "os__elevenlabs_synthesize"), 0, 150_000);
+  assert.deepEqual(gate.ledger.list(ownerKey).map((a) => a.kind), ["token_leak"], "same tools, full rewrite: reported");
 });
 
 test("ledger persists to disk, survives a restart, is bounded; VIPER_SELF_CHECK=off disables everything", async () => {
@@ -75,11 +84,11 @@ test("ledger persists to disk, survives a restart, is bounded; VIPER_SELF_CHECK=
     assert.equal(reloaded.list("k").at(-1).summary, "s309");
     const off = new SelfCheckGate(new AnomalyLedger(), false);
     off.afterCall({ runId: "r", scope }, { ok: false, error: { code: "authentication_required" } });
-    assert.equal(off.runContextNotice(scope), undefined);
+    assert.equal(off.ledger.list(ownerKey).length, 0);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("audit API: account-scoped list, resolve one / all, resolved anomalies are never announced to a run", async () => {
+test("audit API: account-scoped list, resolve one / all", async () => {
   const { default: Fastify } = await import("fastify");
   const { registerSelfCheckRoutes } = await import("../src/runtime/self-check/routes.ts");
   const { sharedSelfCheck } = await import("../src/runtime/self-check/gate.ts");
@@ -98,9 +107,8 @@ test("audit API: account-scoped list, resolve one / all, resolved anomalies are 
   assert.ok(!("scopeKey" in list.anomalies[0]), "internal account key is not exposed");
   const one = await app.inject({ method: "POST", url: `/api/pro/self-check/${a.id}/resolve`, headers: { authorization: "Bearer owner" } });
   assert.deepEqual(one.json(), { resolved: 1 });
+  assert.equal(ledger.list(key("owner")).find((x) => x.id === a.id).resolvedBy, "owner");
   assert.equal((await app.inject({ method: "POST", url: `/api/pro/self-check/${a.id}/resolve`, headers: { authorization: "Bearer other" } })).statusCode, 404, "cannot touch another account");
-  assert.match(sharedSelfCheck().runContextNotice({ actorId: "owner", appId: "viper" }) ?? "", /tool y/);
-  assert.doesNotMatch(sharedSelfCheck().runContextNotice({ actorId: "owner", appId: "viper" }) ?? "", /loop x/);
   const all = await app.inject({ method: "POST", url: "/api/pro/self-check/resolve-all", headers: { authorization: "Bearer owner" } });
   assert.deepEqual(all.json(), { resolved: 1 });
   assert.equal((await get("owner")).json().open, 0);
@@ -123,55 +131,7 @@ test("Viper audits itself: self_check_list shows open anomalies, self_check_reso
   assert.equal(stored.resolvedBy, "viper");
   assert.equal(stored.audit.verdict, "expected");
   assert.equal((await tools.get("self_check_resolve").handler({ id: item.id, verdict: "expected", finding: "lagi, sudah ditutup" })).isError, true);
-  assert.equal((await tools.get("self_check_list").handler({ includeResolved: false, limit: 20 })).structuredContent.anomalies.length, 0);
   const none = new Map();
   registerSelfCheckTools({ registerTool: (name, meta, handler) => none.set(name, handler) }, undefined);
   assert.equal((await none.get("self_check_list")({ includeResolved: false, limit: 5 })).isError, true, "no scope, no data");
-});
-
-test("token economy: failing tests are not anomalies; notify off records silently; next-run notices at most once per 6 hours", () => {
-  // failing checks during normal work (TDD / fixing) are results, not a sick Viper
-  const tdd = new SelfCheckGate(new AnomalyLedger(), true, () => true);
-  let work = [prompt("p")];
-  for (let i = 0; i < 5; i++) work = [...work, ...step(i, "os_shell_exec", { command: "npm test" }, "1 failing", "error")];
-  work = [...work, ...step(9, "os_project_check", {}, "2 errors", "error")];
-  assert.doesNotMatch(texts(call(tdd, "tdd", work)), /SELF-CHECK/);
-  assert.equal(tdd.ledger.list(JSON.stringify(["owner", "viper", ""])).length, 0);
-  // notify off: recorded for the audit page, nothing in any prompt
-  const silent = new SelfCheckGate(new AnomalyLedger(), true, () => false);
-  let broken = [prompt("p")];
-  for (let i = 0; i < 4; i++) broken = [...broken, ...step(i, "os_shell_exec", { command: `missing-${i}` }, "CommandNotFoundException", "error")];
-  assert.doesNotMatch(texts(call(silent, "s1", broken)), /SELF-CHECK/);
-  assert.equal(silent.ledger.list(JSON.stringify(["owner", "viper", ""])).length, 1, "still recorded for Settings > Self-check");
-  assert.equal(silent.runContextNotice(scope), undefined);
-  assert.equal(silent.ledger.list(JSON.stringify(["owner", "viper", ""]))[0].notifiedAt, undefined, "not consumed while silent");
-  // cooldown: pending anomalies are announced together, at most once per 6 hours
-  let clock = 0;
-  const paced = new SelfCheckGate(new AnomalyLedger(), true, () => true, () => clock);
-  const record = (runId) => paced.ledger.record({ scopeKey: JSON.stringify(["owner", "viper", ""]), runId, kind: "loop", key: "loop:a", severity: "warn", summary: runId });
-  record("r1");
-  assert.match(paced.runContextNotice(scope), /r1/);
-  record("r2"); record("r3");
-  clock = 5 * 60 * 60 * 1000;
-  assert.equal(paced.runContextNotice(scope), undefined, "inside the cooldown");
-  clock = 6 * 60 * 60 * 1000 + 1;
-  const later = paced.runContextNotice(scope);
-  assert.match(later, /r3[\s\S]*r2|r2[\s\S]*r3/, "both pending ones together");
-  assert.doesNotMatch(later, /self_check_list|self_check_resolve/, "no tool names: mentioning them invites a tool-list change mid-conversation");
-});
-
-test("a cache rewrite right after the tool list changed (tool discovery) is not an anomaly; one without a tool change is", () => {
-  const gate = new SelfCheckGate(new AnomalyLedger(), true, () => true);
-  const history = [prompt("p"), ...step(1, "os_file_read", { path: "a" }, "x")];
-  const tools = (...names) => names.map((name) => ({ name }));
-  const at = (runId, toolList, read, write) => {
-    const { analysis, messages } = applySmartContext(history, { observationMasking: false });
-    gate.beforeCall({ runId, scope, tools: toolList }, history, analysis.steps, messages);
-    gate.afterCall({ runId, scope, tools: toolList }, ok(read + write, read, write));
-  };
-  at("disc", tools("a"), 0, 130_000);
-  at("disc", tools("a", "os__elevenlabs_synthesize"), 0, 150_000);
-  assert.equal(gate.ledger.list(JSON.stringify(["owner", "viper", ""])).length, 0, "discovery rewrite is expected");
-  at("disc", tools("a", "os__elevenlabs_synthesize"), 0, 150_000);
-  assert.deepEqual(gate.ledger.list(JSON.stringify(["owner", "viper", ""])).map((a) => a.kind), ["token_leak"], "same tools, full rewrite: reported");
 });

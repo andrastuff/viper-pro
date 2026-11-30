@@ -19,7 +19,7 @@ export interface Anomaly {
   readonly severity: AnomalySeverity;
   readonly summary: string;
   readonly at: string;
-  /** Set once a later run was told about it (shown once; it stays in the ledger for audit). */
+  /** Older records only: set when a later run was told about it (prompt notices were removed 2026-11-30). */
   notifiedAt?: string;
   /** Set when it was audited; resolved anomalies are never announced to a run. */
   resolvedAt?: string;
@@ -55,17 +55,6 @@ export class AnomalyLedger {
     this.records = [...this.records, anomaly].slice(-MAX_RECORDS);
     this.persist();
     return anomaly;
-  }
-
-  /** Anomalies of this account from OTHER runs that no run was told about yet, newest first; marks them notified. */
-  takeUnnotified(scopeKey: string, exceptRunId?: string, limit = 5, now = new Date()): Anomaly[] {
-    const pending = this.records.filter(item => item.scopeKey === scopeKey && item.notifiedAt === undefined && item.resolvedAt === undefined
-      && item.runId !== exceptRunId)
-      .reverse().slice(0, limit);
-    if (pending.length === 0) return [];
-    for (const item of pending) item.notifiedAt = now.toISOString();
-    this.persist();
-    return pending;
   }
 
   list(scopeKey: string): readonly Anomaly[] { return this.records.filter(item => item.scopeKey === scopeKey); }

@@ -67,19 +67,4 @@ describe("SelfCheckSection", () => {
     expect(container.textContent).toMatch(/Tidak perlu perubahan/);
   });
 
-  it("the Tell Viper switch saves selfCheckNotify through the runtime optimization API", async () => {
-    const calls: { url: string; method: string; body?: string }[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push({ url, method: init?.method ?? "GET", body: init?.body as string | undefined });
-      const body = url.endsWith("/runtime/optimization") ? { selfCheckNotify: true } : { anomalies: [], open: 0 };
-      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-    }));
-    const { container } = render(<I18nProvider><SelfCheckSection /></I18nProvider>);
-    const toggle = within(container).getByRole("switch");
-    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url.endsWith("/api/pro/runtime/optimization")
-      && c.body === JSON.stringify({ selfCheckNotify: false }))).toBe(true));
-  });
 });

@@ -3,6 +3,7 @@ import type { EngineHttpOptions } from "viper-engine";
 import { z } from "zod";
 import { bearer } from "../auth/http.js";
 import type { AuthStore } from "../auth/store.js";
+import { registerSelfCheckRoutes } from "./self-check/routes.js";
 
 export interface OptimizationSettings {
   readonly compactShellOutput: boolean;
@@ -73,6 +74,7 @@ export function registerOptimizationRoutes(
     readonly store?: Pick<AuthStore, "setting" | "saveSetting">;
   },
 ): void {
+  registerSelfCheckRoutes(app, deps);
   const isAuthed = async (request: FastifyRequest) => {
     const token = bearer(request);
     return token ? await deps.authenticate(token).catch(() => undefined) : undefined;

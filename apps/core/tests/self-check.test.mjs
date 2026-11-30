@@ -78,3 +78,31 @@ test("ledger persists to disk, survives a restart, is bounded; VIPER_SELF_CHECK=
     assert.equal(off.runContextNotice(scope), undefined);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("audit API: account-scoped list, resolve one / all, resolved anomalies are never announced to a run", async () => {
+  const { default: Fastify } = await import("fastify");
+  const { registerSelfCheckRoutes } = await import("../src/runtime/self-check/routes.ts");
+  const { sharedSelfCheck } = await import("../src/runtime/self-check/gate.ts");
+  const ledger = sharedSelfCheck().ledger;
+  const key = (actor) => JSON.stringify([actor, "viper", ""]);
+  const a = ledger.record({ scopeKey: key("owner"), runId: "api-1", kind: "loop", key: "loop:x", severity: "warn", summary: "loop x" });
+  ledger.record({ scopeKey: key("owner"), runId: "api-2", kind: "tool_error", key: "tool_error:y", severity: "warn", summary: "tool y" });
+  ledger.record({ scopeKey: key("other"), runId: "api-3", kind: "loop", key: "loop:z", severity: "warn", summary: "other z" });
+  const app = Fastify();
+  registerSelfCheckRoutes(app, { authenticate: async (token) => (token === "owner" || token === "other" ? { actorId: token, appId: "viper" } : undefined) });
+  const get = (token) => app.inject({ method: "GET", url: "/api/pro/self-check", headers: token ? { authorization: `Bearer ${token}` } : {} });
+  assert.equal((await get()).statusCode, 401);
+  const list = (await get("owner")).json();
+  assert.deepEqual(list.anomalies.map((x) => x.summary), ["tool y", "loop x"], "own anomalies only, newest first");
+  assert.equal(list.open, 2);
+  assert.ok(!("scopeKey" in list.anomalies[0]), "internal account key is not exposed");
+  const one = await app.inject({ method: "POST", url: `/api/pro/self-check/${a.id}/resolve`, headers: { authorization: "Bearer owner" } });
+  assert.deepEqual(one.json(), { resolved: 1 });
+  assert.equal((await app.inject({ method: "POST", url: `/api/pro/self-check/${a.id}/resolve`, headers: { authorization: "Bearer other" } })).statusCode, 404, "cannot touch another account");
+  assert.match(sharedSelfCheck().runContextNotice({ actorId: "owner", appId: "viper" }) ?? "", /tool y/);
+  assert.doesNotMatch(sharedSelfCheck().runContextNotice({ actorId: "owner", appId: "viper" }) ?? "", /loop x/);
+  const all = await app.inject({ method: "POST", url: "/api/pro/self-check/resolve-all", headers: { authorization: "Bearer owner" } });
+  assert.deepEqual(all.json(), { resolved: 1 });
+  assert.equal((await get("owner")).json().open, 0);
+  await app.close();
+});

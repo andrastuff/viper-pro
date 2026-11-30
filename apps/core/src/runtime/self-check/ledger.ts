@@ -21,9 +21,11 @@ export interface Anomaly {
   readonly at: string;
   /** Set once a later run was told about it (shown once; it stays in the ledger for audit). */
   notifiedAt?: string;
+  /** Set when the owner marked it audited (UI); resolved anomalies are never announced to a run. */
+  resolvedAt?: string;
 }
 
-export type NewAnomaly = Omit<Anomaly, "id" | "at" | "notifiedAt">;
+export type NewAnomaly = Omit<Anomaly, "id" | "at" | "notifiedAt" | "resolvedAt">;
 
 export const MAX_RECORDS = 300;
 
@@ -50,7 +52,8 @@ export class AnomalyLedger {
 
   /** Anomalies of this account from OTHER runs that no run was told about yet, newest first; marks them notified. */
   takeUnnotified(scopeKey: string, exceptRunId?: string, limit = 5, now = new Date()): Anomaly[] {
-    const pending = this.records.filter(item => item.scopeKey === scopeKey && item.notifiedAt === undefined && item.runId !== exceptRunId)
+    const pending = this.records.filter(item => item.scopeKey === scopeKey && item.notifiedAt === undefined && item.resolvedAt === undefined
+      && item.runId !== exceptRunId)
       .reverse().slice(0, limit);
     if (pending.length === 0) return [];
     for (const item of pending) item.notifiedAt = now.toISOString();
@@ -59,6 +62,14 @@ export class AnomalyLedger {
   }
 
   list(scopeKey: string): readonly Anomaly[] { return this.records.filter(item => item.scopeKey === scopeKey); }
+
+  /** Marks one anomaly (by id) or all open ones of this account as audited. Returns how many changed. */
+  resolve(scopeKey: string, id?: string, now = new Date()): number {
+    const targets = this.records.filter(item => item.scopeKey === scopeKey && item.resolvedAt === undefined && (id === undefined || item.id === id));
+    for (const item of targets) item.resolvedAt = now.toISOString();
+    if (targets.length > 0) this.persist();
+    return targets.length;
+  }
 
   /** Resolves once pending writes are on disk (tests, shutdown). */
   flush(): Promise<void> { return this.writing; }

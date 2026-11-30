@@ -1,3 +1,7 @@
+# Catatan konteks Viper Pro
+
+Catatan berikut adalah dokumentasi dan bukti historis UI asal, bukan spesifikasi terkini Viper Pro. Core Viper Pro berada di `apps/core`; periksa implementasi dan pengujian memori saat ini sebelum mengandalkan rincian di bawah.
+
 # Memori pengguna
 
 UM-01,21 November2026. Backend: viper-host dengan paket engine yang menyediakan memory API.

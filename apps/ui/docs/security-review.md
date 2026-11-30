@@ -1,3 +1,7 @@
+# Catatan konteks Viper Pro
+
+Review di bawah mencakup stack UI asal pada tanggal yang tertulis, bukan audit keamanan Viper Pro saat ini. Autentikasi Pro dijelaskan di [architecture.md](architecture.md); periksa kode dan pengujian aktual untuk perubahan keamanan.
+
 # Review keamanan embed (U3-04)
 
 Claude, 18 November 2026. Cakupan: viper-ui (`/chat`, `/embed`, `embed.js`) dan jalurnya ke viper-host.

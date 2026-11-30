@@ -20,15 +20,21 @@ export class ChatGptTokens {
   }
 
   async disconnect(scope: TrustedScope): Promise<boolean> {
-    const key = scopeKey(scope);
-    if (this.disconnecting.has(key)) return false;
-    this.disconnecting.add(key);
-    try {
-      await this.pending.get(key)?.catch(() => undefined);
+    return this.exclusive(scope, async () => {
       const credential = await this.store.load(scope);
       const revoked = credential ? await revoke(credential, this.fetcher) : true;
       await this.store.remove(scope);
       return revoked;
+    });
+  }
+
+  async exclusive<T>(scope: TrustedScope, action: () => Promise<T>): Promise<T> {
+    const key = scopeKey(scope);
+    if (this.disconnecting.has(key)) throw new Error("ChatGPT connection change in progress");
+    this.disconnecting.add(key);
+    try {
+      await this.pending.get(key)?.catch(() => undefined);
+      return await action();
     } finally { this.disconnecting.delete(key); }
   }
 

@@ -1,3 +1,7 @@
+# Catatan konteks Viper Pro
+
+Rencana berikut adalah riwayat UI asal dan bukan roadmap Viper Pro saat ini. Rujukan ke backend dan SSO lama tidak menetapkan dependensi Pro; lihat [architecture.md](architecture.md).
+
 # Development plan viper-ui
 
 Status: PLAN, 18 November 2026. Task ID dipakai di [checklist](development-checklist.md) dan [progress](progress.md).

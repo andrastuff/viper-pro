@@ -37,13 +37,11 @@ function QuotaPill({ quota, label }: { readonly quota?: QuotaStatus; readonly la
   );
 }
 
-function ModelRow({ model, active, connected, busy, labels, onActivate }: {
+function ModelRow({ model, active, connected, labels }: {
   readonly model: ModelInfo;
   readonly active: boolean;
   readonly connected: boolean;
-  readonly busy: boolean;
   readonly labels: AntigravityCopy;
-  readonly onActivate: () => void;
 }) {
   return (
     <div className="flex items-center justify-between rounded-xl border border-border/60 bg-background/80 p-3 transition-colors hover:border-input">
@@ -63,12 +61,7 @@ function ModelRow({ model, active, connected, busy, labels, onActivate }: {
         <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
           <Check className="size-3" /> {labels.activeInChat}
         </span>
-      ) : (
-        <Button type="button" size="sm" variant="outline" disabled={busy || !connected} onClick={onActivate}
-          className="h-7 shrink-0 text-xs hover:bg-[var(--brand-viper)] hover:text-white">
-          {labels.useModel}
-        </Button>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -108,13 +101,12 @@ function StatusBanner({ status, labels, onSwitchToAuth }: {
   );
 }
 
-export function AntigravityModelsView({ status, models, activeModelId, busy, labels, onActivateModel, onDisconnect, onSwitchToAuth }: {
+export function AntigravityModelsView({ status, models, activeModelId, busy, labels, onDisconnect, onSwitchToAuth }: {
   readonly status: AntigravityStatus;
   readonly models: readonly ModelInfo[];
   readonly activeModelId?: string;
   readonly busy: boolean;
   readonly labels: AntigravityCopy;
-  readonly onActivateModel: (modelId: string) => void;
   readonly onDisconnect: () => void;
   readonly onSwitchToAuth: () => void;
 }) {
@@ -122,10 +114,10 @@ export function AntigravityModelsView({ status, models, activeModelId, busy, lab
   return (
     <div className="space-y-4">
       <StatusBanner status={status} labels={labels} onSwitchToAuth={onSwitchToAuth} />
+      <p className="text-xs text-muted-foreground">{labels.chooseInChat}</p>
       <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
         {models.map((m) => (
-          <ModelRow key={m.id} model={m} active={activeModelId === m.id} connected={connected} busy={busy}
-            labels={labels} onActivate={() => onActivateModel(m.id)} />
+          <ModelRow key={m.id} model={m} active={activeModelId === m.id} connected={connected} labels={labels} />
         ))}
       </div>
       {connected ? (

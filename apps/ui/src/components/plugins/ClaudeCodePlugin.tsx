@@ -8,6 +8,7 @@ import { ClaudeLogo } from "./BrandIcons";
 import { ModelListView, OAuthConnectView } from "./ClaudeProConnectView";
 import { AntigravityPlugin } from "./AntigravityPlugin";
 import { ChatGptPlugin } from "./ChatGptPlugin";
+import { ModelBridgeTabs } from "./ModelBridgeTabs";
 
 function cardSubtitle(status: ClaudeStatus | null): string {
   if (status?.proConnected && status.activeAuthSource === "api_key") {
@@ -65,45 +66,6 @@ function ClaudeCard({
   );
 }
 
-function ModalTabs({
-  tab,
-  setTab,
-  modelCount,
-}: {
-  readonly tab: "models" | "auth";
-  readonly setTab: (t: "models" | "auth") => void;
-  readonly modelCount: number;
-}) {
-  return (
-    <div className="flex border-b border-border/70 mb-4 text-xs font-medium">
-      <button
-        type="button"
-        onClick={() => setTab("models")}
-        className={cn(
-          "pb-2 px-3 border-b-2 transition-colors",
-          tab === "models"
-            ? "border-[var(--brand-viper)] text-[var(--brand-viper)] font-semibold"
-            : "border-transparent text-muted-foreground hover:text-foreground"
-        )}
-      >
-        Model Tersedia ({modelCount})
-      </button>
-      <button
-        type="button"
-        onClick={() => setTab("auth")}
-        className={cn(
-          "pb-2 px-3 border-b-2 transition-colors",
-          tab === "auth"
-            ? "border-[var(--brand-viper)] text-[var(--brand-viper)] font-semibold"
-            : "border-transparent text-muted-foreground hover:text-foreground"
-        )}
-      >
-        Otorisasi & Akun Baru
-      </button>
-    </div>
-  );
-}
-
 function notifyModelChanged() {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("viper:model-changed"));
@@ -156,22 +118,11 @@ function useClaudeModalState(open: boolean) {
     } finally { setBusy(false); }
   };
 
-  const handleActivateModel = async (model: string) => {
-    setBusy(true); setError(null);
-    try {
-      const pick = await claudeApi.activateModel(model);
-      if (!pick.ok) { setError(pick.message || "Gagal mengaktifkan model Claude."); return; }
-      const res = await claudeApi.status();
-      if (res.ok) setStatus(res.data);
-      notifyModelChanged();
-    } finally { setBusy(false); }
-  };
-
-  return { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect, handleActivateModel };
+  return { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect };
 }
 
 export function ClaudeCodeModal({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }) {
-  const { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect, handleActivateModel } =
+  const { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect } =
     useClaudeModalState(open);
 
   if (!status && !busy) return null;
@@ -186,13 +137,12 @@ export function ClaudeCodeModal({ open, onClose }: { readonly open: boolean; rea
       className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto"
     >
       <div className="py-1">
-        <ModalTabs tab={tab} setTab={setTab} modelCount={status?.models?.length ?? 5} />
+        <ModelBridgeTabs tab={tab} setTab={setTab} modelsLabel={`Model Tersedia (${status?.models?.length ?? 0})`} authLabel="Otorisasi & Akun Baru" />
         {error ? <p role="alert" className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">{error}</p> : null}
         {tab === "models" && status ? (
           <ModelListView
             status={status}
             busy={busy}
-            onActivateModel={handleActivateModel}
             onSwitchAuth={handleSwitchAuth}
             onDisconnect={handleDisconnect}
           />

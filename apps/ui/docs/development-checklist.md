@@ -1,3 +1,7 @@
+# Catatan konteks Viper Pro
+
+Checklist berikut mencatat pekerjaan historis UI asal, bukan persyaratan setup atau daftar tugas Viper Pro saat ini. Lihat [architecture.md](architecture.md).
+
 # Development checklist viper-ui
 
 Centang **hanya** setelah acceptance di [plan](development-plan.md) terpenuhi dan bukti dicatat di [progress](progress.md).

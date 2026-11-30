@@ -213,6 +213,12 @@ the browser on the machine running Viper. After connecting, choose a model under
 directly to OpenAI's Responses API; Viper controls tool execution and approvals. The ChatGPT connection belongs to the
 signed-in Viper account and its tokens are encrypted at rest. Use **Manage usage** to view plan limits in ChatGPT.
 
+To use another ChatGPT account or Business workspace, enter an optional label and choose **Tambah workspace** in the
+ChatGPT plan plugin. Select the intended workspace and approve plan usage on OpenAI's authorization page. The plugin
+keeps each connection separately and lets you switch the active one; the label is chosen by you, not verified by OpenAI.
+Business plan usage also depends on the workspace administrator's app permissions and usage limits. If a connection
+is disconnected, select it and choose **Continue with ChatGPT** to sign in again.
+
 This integration currently permits interactive browser runs on the local machine; scheduled agent jobs are not enabled
 for ChatGPT plan. OpenAI's preview requires streamed, stateless requests and does not support `max_output_tokens`, so
 Viper cannot enforce a hard provider-side output cap before a response completes. Images and structured output are not

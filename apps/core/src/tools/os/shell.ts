@@ -3,7 +3,7 @@ import { spawnShell } from "./shell-runner.js";
 import { TOOL_TIMEOUT_DEFAULT_MS, TOOL_TIMEOUT_MAX_MS } from "../../config/limits.js";
 import type { ShellExecOptions, ShellExecResult } from "./types.js";
 import { shellHint } from "./shell-hints.js";
-import { findShellPitfall, rewritePowerShellAndChain, type ShellPitfall } from "./shell-guard.js";
+import { findShellPitfall, findShellReadBypass, rewritePowerShellAndChain, splitTopLevelAndChain, type ShellPitfall } from "./shell-guard.js";
 import { isCompactShellOutputEnabled } from "../../runtime/optimization-settings.js";
 
 function shellArgs(platform: string, command: string): string[] {
@@ -29,10 +29,14 @@ export async function executeShell(command: string, options: ShellExecOptions = 
   if (options.signal?.aborted) return { command, stdout: "", stderr: "Execution cancelled before launch", exitCode: 130,
     durationMs: 0, timedOut: false, cancelled: true, truncated: false };
   const os = await detectOs();
+  // The read/listing guard runs before the && rewrite (review 2026-11-30: 'cd src && cat big.log' skipped it), on the
+  // whole command and on each part, since patterns such as a bare 'cat file' only match one part.
+  const bypass = [command, ...(splitTopLevelAndChain(command) ?? [])].map(findShellReadBypass).find(Boolean);
+  if (bypass) return pitfallResult(os.defaultShell, command, bypass);
   const rewritten = rewritePowerShellAndChain(os.platform, os.defaultShell, command);
   if (rewritten) {
     const result = finalizeShellResult({ ...(await spawnShell(os.defaultShell, shellArgs(os.platform, rewritten), command, options)), shell: os.defaultShell });
-    const note = "'&&' was run as PowerShell 5.1 stop-on-failure steps (next time use '; if (-not $?) { exit 1 }; ').";
+    const note = "'&&' was run as PowerShell 5.1 stop-on-failure steps (next time write 'a; if ($LASTEXITCODE) { exit $LASTEXITCODE }; b').";
     return { ...result, suggestion: result.suggestion ? `${note} ${result.suggestion}` : note };
   }
   const pitfall = findShellPitfall(os.platform, os.defaultShell, command);

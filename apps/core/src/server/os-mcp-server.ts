@@ -57,6 +57,7 @@ export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoo
   readonly followups?: FollowupStore;
   readonly telegram?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   readonly email?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
+  readonly elevenlabs?: { registerMcp(server: McpServer, scope?: TrustedScope, opts?: { workspaceRoot?: string }): void };
   readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
 function withImage(result: Awaited<ReturnType<typeof formatted>>, image: AttachedImage) {
   if (!image.blocks.length && !image.note) return result;
@@ -155,6 +156,7 @@ function registerWorkspaceScopedTools(server: McpServer, options: OsSuiteOptions
   if (options.workspaceContext?.operator !== false) {
     options.telegram?.registerMcp(server, scope);
     options.email?.registerMcp(server, scope);
+    options.elevenlabs?.registerMcp(server, scope, options.workspaceRoot ? { workspaceRoot: options.workspaceRoot } : undefined);
   }
 }
 function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions) {

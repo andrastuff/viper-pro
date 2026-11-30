@@ -174,6 +174,13 @@ export class DreamingStore {
     return rows[0] ? publicRun(rows[0] as unknown as RunRow) : null;
   }
 
+  async windowTaken(ownerKey: string, windowKey: string): Promise<boolean> {
+    const { rows } = await this.db.query(`SELECT status FROM viper_pro.dreaming_runs
+      WHERE owner_key = $1 AND window_key = $2`, [ownerKey, windowKey]);
+    const row = rows[0] as { status: string } | undefined;
+    return Boolean(row && row.status !== "running");
+  }
+
   async runs(ownerKey: string, limit: number, before?: { readonly updatedAt: string; readonly id: string }) {
     const take = Math.min(50, Math.max(1, limit));
     const values = before ? [ownerKey, take + 1, Date.parse(before.updatedAt), before.id] : [ownerKey, take + 1];

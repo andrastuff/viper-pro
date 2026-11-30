@@ -16,6 +16,7 @@ import { assertExecutionPolicy } from "../../../sandbox/policy.js";
 import type { WorkspaceIsolation } from "../../../sandbox/isolation.js";
 import { takeScreenshot } from "../../../browser/screenshot.js";
 import type { ScreenshotOptions } from "../../../browser/screenshot.js";
+import { readImage, type ImageReadOptions } from "../../../browser/image-view.js";
 import { recordPage, type RecordOptions } from "../../../browser/record.js";
 import { navigateCode } from "../code/language-service.js";
 import { buildRepoMap } from "../code/repo-graph.js";
@@ -52,6 +53,13 @@ function invokeScopedTool(
   }
   if (name === "browser_record") {
     return recordPage({ ...(tool.schema.parse(input) as unknown as RecordOptions), workspaceRoot: options.workspaceRoot ?? process.cwd(), signal: options.signal });
+  }
+  if (name === "os_image_read") {
+    return readImage({
+      ...(tool.schema.parse(input) as unknown as ImageReadOptions),
+      workspaceRoot: options.workspaceRoot ?? process.cwd(),
+      signal: options.signal,
+    });
   }
   if (name in BOUNDARY_HANDLERS) {
     return dispatchBounded(name as keyof typeof BOUNDARY_HANDLERS, tool.schema.parse(input), options);

@@ -4,6 +4,7 @@ import { browserFetch } from "../../../browser/fetch.js";
 import { browserExtract, webReadDocument } from "../../../browser/structured.js";
 import { webSearch } from "../../../browser/search.js";
 import { takeScreenshot } from "../../../browser/screenshot.js";
+import { readImage } from "../../../browser/image-view.js";
 import { recordPage } from "../../../browser/record.js";
 
 const recordAction = z.discriminatedUnion("type", [
@@ -13,7 +14,6 @@ const recordAction = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hover"), selector: z.string().min(1).max(200) }).strict(),
   z.object({ type: z.literal("click"), selector: z.string().min(1).max(200) }).strict(),
 ]);
-
 
 export const browserTools = [
   define(
@@ -100,5 +100,20 @@ export const browserTools = [
     },
     true,
     (args, signal) => recordPage({ ...args, signal }),
+  ),
+
+  define(
+    "os_image_read",
+    "View a workspace image (png/jpg/webp/gif/svg/bmp/avif) yourself: returns it as an image block plus size metadata. Use it to check generated graphics or user uploads before reporting. Large images are downscaled (maxEdge, default 1024, max 1600); pass crop {x,y,width,height} in source pixels to inspect details at full resolution.",
+    {
+      path: z.string().min(1).max(4096),
+      maxEdge: z.number().int().min(256).max(1600).optional(),
+      crop: z.object({
+        x: z.number().int().min(0), y: z.number().int().min(0),
+        width: z.number().int().min(1), height: z.number().int().min(1),
+      }).strict().optional(),
+    },
+    true,
+    (args, signal) => readImage({ ...args, signal }),
   ),
 ];

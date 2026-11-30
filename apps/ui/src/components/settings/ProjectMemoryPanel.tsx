@@ -6,9 +6,10 @@ import { ConfirmModal } from "@/components/ui/modal";
 import { useI18n } from "@/lib/i18n";
 import { projectMemory, type ProjectMemoryHit, type ProjectMemoryNote } from "@/lib/memory/project";
 
-export function ProjectMemoryPanel() {
+export function ProjectMemoryPanel({ defaultOpen = false }: { readonly defaultOpen?: boolean } = {}) {
   const { locale } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+  if (defaultOpen) return <ProjectNotes />;
   return <section className="mt-5 border-t border-border pt-4">
     <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(value => !value)}>
       {locale === "id" ? "Memori proyek" : "Project memory"}
@@ -49,11 +50,13 @@ function ProjectNotes() {
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
     {!items && !error ? <p role="status" className="text-sm">{t.memory.loading}</p> : null}
     {items?.length === 0 ? <p className="text-sm text-muted-foreground">{t.memory.empty}</p> : null}
-    <ul className="max-h-52 space-y-2 overflow-y-auto">
-      {items?.map(item => <li key={item.id} className="rounded-lg border border-border px-3 py-2 text-sm">
-        <button type="button" className="text-left font-medium hover:underline" disabled={loadingNote} onClick={() => void read(item.id)}>{item.title}</button>
-        <p className="text-xs text-muted-foreground">{item.project} · {item.kind}</p>
-        <p className="mt-1 break-words">{item.snippet}</p>
+    <ul className="max-h-72 space-y-2 overflow-y-auto pr-1">
+      {items?.map(item => <li key={item.id} className="rounded-xl border border-border/70 bg-background/80 px-3.5 py-2.5 text-sm transition-colors hover:border-border">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button type="button" className="text-left font-medium text-foreground hover:underline" disabled={loadingNote} onClick={() => void read(item.id)}>{item.title}</button>
+          <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{item.project} · {item.kind}</span>
+        </div>
+        <p className="mt-1 break-words text-xs leading-relaxed text-muted-foreground">{item.snippet}</p>
       </li>)}
     </ul>
     {note ? <NoteEditor key={`${note.id}:${note.revision}`} note={note} onClose={() => setNote(null)} onChanged={updated} /> : null}

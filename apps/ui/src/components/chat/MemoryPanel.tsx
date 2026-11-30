@@ -57,9 +57,9 @@ function MemoryRow({ note, onEdit, onDeleted }: {
     catch (reason) { if (service.current()) setError(memoryError(reason, t.memory)); }
     finally { setBusy(false); }
   };
-  return <li className="rounded-lg border border-border p-3">
-    <p className="whitespace-pre-wrap break-words text-sm">{note.text}</p>
-    <div className="mt-1 flex gap-1">
+  return <li className="rounded-xl border border-border/70 bg-background/80 p-3.5 transition-colors hover:border-border">
+    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{note.text}</p>
+    <div className="mt-2 flex gap-1.5">
       <Button size="sm" variant="ghost" disabled={busy} onClick={onEdit}>{t.memory.edit}</Button>
       <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(true)}>{t.memory.remove}</Button>
     </div>

@@ -1,5 +1,7 @@
 "use client";
 
+export { useAgentActivity } from "@/lib/agents/use-activity";
+
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { authRequiredAction, performAuthAction } from "@/lib/auth/auth-required";
 import { discardStaleSession } from "@/lib/auth/pro-auth";

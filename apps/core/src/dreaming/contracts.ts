@@ -62,6 +62,8 @@ export const dreamCandidateSchema = z.object({
   kind: z.enum(["fact", "decision", "lesson", "pitfall", "preference", "audit_finding"]),
   action: z.enum(["propose", "flag_duplicate", "flag_conflict", "flag_stale"]),
   summary: shortText,
+  expiresAt: timestamp.optional(),
+  relatedMemory: z.object({ kind: z.enum(["project", "user"]), id }).strict().optional(),
   evidence: z.array(dreamEvidenceSchema).min(1).max(8),
   revision,
   state: z.enum(["pending", "accepted", "rejected", "expired"]),

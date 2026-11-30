@@ -48,7 +48,7 @@ Riwayat obrolan lain: conversation_recent atau conversation_search lalu conversa
     text: `WORKSPACE: tool biasa memakai workspace pribadi. workspace_list untuk proyek bersama dan workspace_tool {workspaceId,tool,input} per panggilan. Jangan membaca progres/file pengguna lain; viewer tidak boleh mengubah data.` },
   { id: "evolution", tools: ["evolution_"],
     words: /evolution|self[- ]?improv|perbaiki dirimu|tingkatkan dirimu|upgrade viper/i,
-    text: `EVOLUTION: self-improvement hanya lewat evolution_propose/prepare/evaluate/review bila tersedia untuk operator. Kandidat harus lolos evaluasi dan approval; approved bukan berarti deployed. Jangan hot-patch, merge, atau restart layanan otomatis.` },
+    text: `EVOLUTION: evolution_triage membaca observasi audit operator; reproduksi temuan sebelum mengusulkan perbaikan. Self-improvement lewat evolution_propose/prepare/evaluate/review bila tersedia. Kandidat harus lolos evaluasi dan approval; approved bukan berarti deployed. Jangan hot-patch, merge, atau restart layanan otomatis.` },
   { id: "service", tools: ["self_restart"],
     words: /restart|mulai ulang|service|layanan|matikan viper|hidupkan|status viper|\.env\b|repack/i,
     text: `LAYANAN: restart Viper hanya bila diminta pengguna, melalui tool self_restart dengan persetujuan. Gunakan autoFollowup hanya jika pengguna meminta percakapan dilanjutkan. Jadikan restart aksi terakhir dan laporkan bahwa restart dijadwalkan. Jika tool tidak tersedia, arahkan operator ke CLI Viper. Status: "node scripts/service.mjs status". Di container, start/stop dikelola Docker.

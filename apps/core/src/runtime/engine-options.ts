@@ -1,5 +1,5 @@
 import { subAgentEngineOptions } from "../agents/run-model.js";
-import { configureSelfCheck, sharedSelfCheck } from "./self-check/gate.js";
+import { configureSelfCheck } from "./self-check/gate.js";
 import type { EngineHttpOptions, ViperEngineOptions, TrustedScope, RunCheckpoint } from "viper-engine";
 import { parseId, parseMessage } from "viper-engine";
 import type { AppConfig } from "../config/env.js";
@@ -35,7 +35,7 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
   readOnly.add("self_check_list");
   readOnly.add("telegram_channel_status"); readOnly.add("email_status");
   for (const name of ["procedure_search", "procedure_read", "procedure_proposals", "procedure_outcome", "procedure_runs", "procedure_proposal_read"]) readOnly.add(name);
-  for (const name of ["workspace_list", "progress_read", "progress_list", "evolution_list", "evolution_read"]) readOnly.add(name);
+  for (const name of ["workspace_list", "progress_read", "progress_list", "evolution_list", "evolution_read", "evolution_triage"]) readOnly.add(name);
   for (const name of ["conversation_recent", "conversation_search", "conversation_read"]) readOnly.add(name);
   for (const name of [...MEMORY_READ_TOOLS, ...LEARNING_READ_TOOLS]) readOnly.add(name);
   const local = (scope: TrustedScope) => ({ ok: true as const, credential: { kind: "bearer" as const, token: credentialForScope?.(scope) ?? osMcpToken } });
@@ -69,7 +69,7 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
         getProactiveContext ? getProactiveContext(_scope, checkpoint.history).catch(() => undefined) : Promise.resolve(undefined),
       ]);
       const shellLine = osInfo ? `Shell aktif: ${osInfo.defaultShell} (${osInfo.platform}).` : undefined;
-      const runtimeStatus = [shellLine, liveTelegram, proactive, sharedSelfCheck().runContextNotice(_scope)].filter((item): item is string => Boolean(item)).join("\n") || undefined;
+      const runtimeStatus = [shellLine, liveTelegram, proactive].filter((item): item is string => Boolean(item)).join("\n") || undefined;
       // Live status is per-run text: it goes in the second message so the first stays cacheable.
       return promptMessagesV2(checkpoint, config.autonomyLevel, activeModel?.(),
         { enabled: subAgentsEnabled(), followParentModel: followParentByEnv() }, runtimeStatus).map(message => parseMessage(message));

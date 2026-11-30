@@ -19,10 +19,63 @@ import { toAntigravityRequest } from "../src/models/antigravity/request.js";
 import { sanitizeSchema } from "../src/models/antigravity/schema.js";
 import { grepFiles } from "../src/tools/os/files/grep.js";
 import { ProjectMemoryStore } from "../src/memory/store.js";
+import { EvolutionService } from "../src/evolution/service.js";
+import { dreamingEvolutionTriage } from "../src/evolution/dreaming-triage.js";
+import { defaultDreamingSettings } from "../src/dreaming/contracts.js";
+import { decideProTool } from "../src/runtime/tool-policy.js";
 // These tests exercise observation masking: request it explicitly instead of relying on the default (off since 2026-11-30).
 const MASKING = { observationMasking: true };
 
 const scope = { actorId: "a1", appId: "viper-pro" };
+
+test("evolution triage requires an operator and enabled audit and only reads scoped status", async () => {
+  let enabled = false;
+  const queries = [];
+  const db = { dialect: "sqlite", query: async (sql, params) => {
+    queries.push({ sql, params });
+    if (sql.includes("dreaming_settings")) return { rows: [{ body: JSON.stringify({ ...defaultDreamingSettings("installation_audit", "UTC"), enabled }) }] };
+    return { rows: sql.includes("model_calls") ? [{ id: "m1", status: "failed", code: "timeout" }] : [] };
+  } };
+  const triage = dreamingEvolutionTriage(db, () => Date.parse("2026-11-28T00:00:00Z"));
+  const service = new EvolutionService("unused", { operator: s => s.actorId === "a1" }, {}, async () => ({}), false, undefined, triage);
+  assert.throws(() => service.triage({ ...scope, actorId: "other" }), /operator/);
+  assert.equal(queries.length, 0);
+  await assert.rejects(service.triage(scope), /not enabled/);
+  assert.equal(queries.length, 1);
+  enabled = true;
+  const result = await service.triage(scope);
+  assert.equal(result.candidates[0].status, "needs_reproduction");
+  const readonly = new Set(["evolution_triage"]);
+  assert.equal(decideProTool({ safeMode: true, requireDocker: false }, readonly, "evolution_triage"), "execute");
+  assert.equal(decideProTool({ safeMode: true, requireDocker: false }, readonly, "evolution_propose"), "requires_approval");
+  assert.equal(decideProTool({ safeMode: true, requireDocker: false }, readonly, "evolution_propose_from_audit"), "requires_approval");
+  assert.equal(decideProTool({ safeMode: true, requireDocker: false }, readonly, "evolution_prepare"), "requires_approval");
+  assert.ok(queries.every(query => query.sql.trimStart().startsWith("SELECT")));
+  assert.ok(queries.every(query => query.params[0] === scope.appId || query.params[0] === JSON.stringify(["installation_audit", scope.appId])));
+});
+
+test("audit proposals retain scoped evidence, reject duplicates and require approval policy", async () => {
+  const fingerprint = "a".repeat(64);
+  const candidate = { fingerprint, kind: "model", count: 2, total: 10, evidence: ["event-1"], status: "needs_reproduction",
+    goal: "Investigate model failures", acceptance: ["Reproduce the issue"] };
+  const open = [];
+  const store = { openAuditProposals: async () => open, create: async (_scope, goal, acceptance, provenance) => {
+    const body = { goal, acceptance, provenance }; open.push(body); return body;
+  } };
+  const service = new EvolutionService("unused", { operator: s => s.actorId === "a1" }, store, async () => ({}), false, undefined,
+    async () => ({ candidates: [candidate] }));
+  await assert.rejects(service.proposeFromAudit({ ...scope, actorId: "other" }, fingerprint), /operator/);
+  await assert.rejects(service.proposeFromAudit(scope, "b".repeat(64)), /no longer present/);
+  const proposal = await service.proposeFromAudit(scope, fingerprint);
+  assert.equal(proposal.provenance.reproduced, false);
+  assert.deepEqual(proposal.provenance.evidence, ["event-1"]);
+  await assert.rejects(service.proposeFromAudit(scope, fingerprint), /already has an open proposal/);
+  open.push(...Array.from({ length: 4 }, (_, i) => ({ provenance: { type: "dreaming_audit", fingerprint: String(i).repeat(64) } })));
+  const next = { ...candidate, fingerprint: "b".repeat(64) };
+  const capped = new EvolutionService("unused", { operator: () => true }, store, async () => ({}), false, undefined,
+    async () => ({ candidates: [next] }));
+  await assert.rejects(capped.proposeFromAudit(scope, next.fingerprint), /Too many open audit proposals/);
+});
 
 const sysMsg = (id, text) => ({ id, role: "system", content: [{ type: "text", text }] });
 const userMsg = (id, text) => ({ id, role: "user", content: [{ type: "text", text }] });

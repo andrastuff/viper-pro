@@ -5,15 +5,17 @@ import path from "node:path";
 import { test } from "node:test";
 import pg from "pg";
 import Fastify from "fastify";
-import { createDatabasePool, engineTransactionStores, migrateDatabase, parseId, parseMessage, scopeFromAuthenticatedIdentity } from "viper-engine";
+import { createDatabasePool, createUserMemory, engineTransactionStores, migrateDatabase, parseId, parseMessage, scopeFromAuthenticatedIdentity } from "viper-engine";
 import { openProDatabase, proTransaction } from "../src/runtime/database.ts";
 import { migrateProDatabase } from "../src/workspace/schema.ts";
 import { WorkspaceStore } from "../src/workspace/store.ts";
 import { DreamingEvidenceStore } from "../src/dreaming/evidence.ts";
+import { collectInstallationAudit } from "../src/dreaming/audit.ts";
 import { privateDreamingKey } from "../src/dreaming/access.ts";
 import { defaultDreamingSettings } from "../src/dreaming/contracts.ts";
 import { createPersonalDreamRunner } from "../src/dreaming/personal-runner.ts";
-import { readDreamingProposals } from "../src/dreaming/proposal-store.ts";
+import { acceptDreamingProposal, insertPendingProposals, readDreamingProposals, readProposalEvidence, rejectDreamingProposal } from "../src/dreaming/proposal-store.ts";
+import { ProjectMemoryStore } from "../src/memory/store.ts";
 import { tickDreaming } from "../src/dreaming/scheduler.ts";
 import { DreamingStore } from "../src/dreaming/store.ts";
 import { registerDreamingRoutes } from "../src/dreaming/routes.ts";
@@ -116,6 +118,10 @@ async function verifyProposals(db, dialect) {
   let at = now;
   const a = scope("tenant-proposals"), b = scope("tenant-foreign-proposals");
   const workspaces = new WorkspaceStore(db);
+  const audit = await collectInstallationAudit(db, "viper-pro", at, "fixture");
+  assert.equal(audit.findings.length, 5);
+  assert.equal(audit.version, "fixture");
+  assert.ok(audit.findings.every(finding => finding.count <= finding.total));
   const owner = { scope: a, workspaceId: (await workspaces.personal(a)).id };
   const other = { scope: b, workspaceId: (await workspaces.personal(b)).id };
   const evidence = new DreamingEvidenceStore(db, () => at);
@@ -160,7 +166,11 @@ async function verifyProposals(db, dialect) {
   assert.equal(saved.candidate.evidence.length, 2);
   assert.deepEqual((await store.digest(key, first.id)).candidateIds, [saved.candidate.id]);
   assert.deepEqual(await read(first.id, other), []);
-  await verifyProposalApi(store, owner, other, first.id, saved, read);
+  await verifyProposalApi(db, evidence, store, owner, other, first.id, saved, read);
+  const grants = (await evidence.snapshots(owner, null, 10)).map(({ conversationId, grantId }) => ({ conversationId, grantId }));
+  const duplicate = { ...saved, candidate: { ...saved.candidate, id: randomUUID(), state: "pending" }, grants };
+  assert.deepEqual(await proTransaction(db, tx => insertPendingProposals(tx, owner, [duplicate])), [],
+    "rejected suggestion with identical evidence is suppressed");
   assert.deepEqual(await evidence.snapshots(owner, null, 10, true), []);
 
   next();
@@ -178,7 +188,10 @@ async function verifyProposals(db, dialect) {
   assert.deepEqual(await evidence.snapshots(owner, null, 10, true), before);
   next();
   assert.equal(await run(({ evidence: rows }) => draft(rows, phrase.toUpperCase())), "completed");
-  assert.deepEqual((await store.digest(key, (await latest()).id)).candidateIds, []);
+  const replayRun = await latest(), replayed = await read(replayRun.id);
+  assert.equal(replayed.length, 1, "new evidence can reopen a previously rejected suggestion");
+  assert.deepEqual((await store.digest(key, replayRun.id)).candidateIds, [replayed[0].candidate.id]);
+  assert.equal((await read(first.id))[0].candidate.state, "rejected", "the original decision remains available");
 
   next();
   const stillAllowed = await add("proposal-e"), revoked = await add("proposal-f");
@@ -196,9 +209,90 @@ async function verifyProposals(db, dialect) {
   assert.equal((await latest()).reason, "budget_exhausted");
   await evidence.revoke(owner, "proposal-a");
   assert.deepEqual(await read(first.id), [], "published proposals with revoked evidence are hidden");
+  assert.equal(await readProposalEvidence(db, evidence, owner, first.id, saved.candidate.id), null);
+
+  next();
+  assert.equal(await run(({ evidence: rows }) => ({ drafts: [{ kind: "fact", summary: "Proyek menjalankan typecheck.",
+    citations: [{ id: rows[0].id, excerpt: phrase }], rationale: "Dinyatakan pengguna." }], tokens: 100 })), "completed");
+  const factRun = await latest(), [fact] = await read(factRun.id);
+  const accept = (target, revision = 0, title = "Pemeriksaan proyek") =>
+    acceptDreamingProposal(db, evidence, target, factRun.id, fact.candidate.id, revision, "demo", title, () => at);
+  assert.equal(await accept(other), null);
+  assert.equal(await accept(owner, 5), null);
+  const memory = new ProjectMemoryStore(db, owner.workspaceId);
+  await memory.save(a, { project: "demo", kind: "fact", title: "Pemeriksaan proyek", body: "Sudah ada" });
+  assert.equal(await accept(owner), null, "existing memory is not overwritten");
+  assert.equal((await read(factRun.id))[0].candidate.state, "pending");
+  const accepted = await verifyAcceptApi(db, evidence, store, owner, other, factRun.id, fact);
+  assert.equal(accepted.candidate.state, "accepted");
+  assert.equal(accepted.review.actorId, a.actorId);
+  assert.equal((await memory.read(accepted.review.memoryId)).body, "Proyek menjalankan typecheck.");
+  assert.equal(await accept(owner, 0, "Lain"), null);
+
+  next();
+  const later = await add("proposal-z");
+  assert.equal(await run(({ evidence: rows }) => ({ drafts: [{ kind: "lesson", summary: "Selalu gunakan typecheck.",
+    citations: [{ id: rows[0].id, excerpt: phrase }], rationale: "Dinyatakan pengguna." }], tokens: 100 })), "completed");
+  const revokedRun = await latest(), [revokedProposal] = await read(revokedRun.id);
+  await evidence.revoke(owner, later);
+  assert.equal(await acceptDreamingProposal(db, evidence, owner, revokedRun.id, revokedProposal.candidate.id,
+    0, "demo", "Sumber dicabut"), null);
+
+  next();
+  await add("preference-x"); await add("preference-y");
+  assert.equal(await run(({ evidence: rows }) => draft(rows, "Saya memilih pemeriksaan typecheck sebelum PR.")), "completed");
+  const preferenceRun = await latest(), [preference] = await read(preferenceRun.id);
+  const acceptedPreference = await verifyAcceptApi(db, evidence, store, owner, other, preferenceRun.id, preference, true);
+  assert.equal(acceptedPreference.candidate.state, "accepted");
+  const ownNotes = await createUserMemory(db).list(a);
+  const otherNotes = await createUserMemory(db).list(b);
+  assert.ok(JSON.stringify(ownNotes).includes("Saya memilih pemeriksaan typecheck sebelum PR."));
+  assert.ok(!JSON.stringify(otherNotes).includes("Saya memilih pemeriksaan typecheck sebelum PR."));
+  assert.equal(await acceptDreamingProposal(db, evidence, owner, preferenceRun.id, preference.candidate.id, 0), null);
+
+  next();
+  await add("duplicate-project");
+  assert.equal(await run(({ evidence: rows }) => ({ drafts: [{ kind: "fact", summary: "Proyek menjalankan typecheck.",
+    citations: [{ id: rows[0].id, excerpt: phrase }], rationale: "Dinyatakan pengguna." }], tokens: 100 })), "completed");
+  const duplicateRun = await latest(), [duplicateFlag] = await read(duplicateRun.id);
+  assert.equal(duplicateFlag.candidate.action, "flag_duplicate");
+  assert.equal(duplicateFlag.candidate.relatedMemory.id, accepted.review.memoryId);
+  assert.equal(await acceptDreamingProposal(db, evidence, owner, duplicateRun.id, duplicateFlag.candidate.id, 0, "demo", "Lain"), null);
+  next();
+  await add("flag-a"); await add("flag-b");
+  assert.equal(await run(({ evidence: rows }) => ({ drafts: [{ kind: "decision", action: "flag_conflict",
+    summary: "Keputusan perlu ditinjau.", rationale: "Ada perbedaan.", citations: rows.map(row => ({ id: row.id, excerpt: phrase })) }], tokens: 100 })), "completed");
+  const flagRun = await latest(), [flag] = await read(flagRun.id);
+  assert.equal(await rejectDreamingProposal(db, evidence, other, flagRun.id, flag.candidate.id, 0, "", () => at, "acknowledged"), null);
+  const acknowledged = await rejectDreamingProposal(db, evidence, owner, flagRun.id, flag.candidate.id, 0, "", () => at, "acknowledged");
+  assert.equal(acknowledged.review.decision, "acknowledged");
+  assert.equal(acknowledged.review.memoryId, undefined, "acknowledging a flag does not write active memory");
+  assert.equal(await rejectDreamingProposal(db, evidence, owner, flagRun.id, flag.candidate.id, 0, "", () => at, "acknowledged"), null);
 }
 
-async function verifyProposalApi(store, owner, other, id, proposal, read) {
+async function verifyAcceptApi(db, evidence, store, owner, other, runId, proposal, preference = false) {
+  const app = Fastify();
+  registerDreamingRoutes(app, { store, timezone: "UTC", consent: async () => undefined,
+    identify: async request => ({ "Bearer fixture": owner.scope, "Bearer foreign": other.scope })[request.headers.authorization] ?? null,
+    access: async (scope, workspaceId) => ({ scope, workspaceId, operator: false,
+      canReadWorkspace: workspaceId === (scope.tenantId === owner.scope.tenantId ? owner.workspaceId : other.workspaceId) }),
+    accept: (target, run, id, revision, project, title) =>
+      acceptDreamingProposal(db, evidence, target, run, id, revision, project, title, () => now),
+  });
+  const url = `/api/pro/dreaming/runs/${owner.workspaceId}/${runId}/proposals/${proposal.candidate.id}/accept`;
+  const request = (token, payload) => app.inject({ method: "POST", url, headers: { authorization: `Bearer ${token}` }, payload });
+  try {
+    assert.equal((await request("foreign", { revision: 0, project: "demo", title: "Kebiasaan typecheck" })).statusCode, 404);
+    assert.equal((await request("fixture", { revision: 0, project: "../bad", title: "Kebiasaan typecheck" })).statusCode, 400);
+    const payload = preference ? { revision: 0 } : { revision: 0, project: "demo", title: "Kebiasaan typecheck" };
+    const result = await request("fixture", payload);
+    assert.equal(result.statusCode, 200, result.body);
+    assert.equal((await request("fixture", { revision: 0, project: "demo", title: "Ulang" })).statusCode, 409);
+    return result.json().proposal;
+  } finally { await app.close(); }
+}
+
+async function verifyProposalApi(db, evidence, store, owner, other, id, proposal, read) {
   const app = Fastify();
   registerDreamingRoutes(app, {
     store, timezone: "UTC", consent: async () => undefined,
@@ -206,6 +300,8 @@ async function verifyProposalApi(store, owner, other, id, proposal, read) {
     access: async (scope, workspaceId) => ({ scope, workspaceId, operator: false, canReadWorkspace: workspaceId ===
       (scope.tenantId === owner.scope.tenantId ? owner.workspaceId : other.workspaceId) }),
     proposals: (target, run) => read(run, target),
+    reject: (target, run, item, revision, reason) => rejectDreamingProposal(db, evidence, target, run, item, revision, reason, () => now),
+    proposalEvidence: (target, run, item) => readProposalEvidence(db, evidence, target, run, item),
   });
   const url = workspaceId => `/api/pro/dreaming/runs/${workspaceId}/${id}/proposals`;
   const get = (workspace, token) => app.inject({ method: "GET", url: url(workspace), headers: { authorization: `Bearer ${token}` } });
@@ -217,6 +313,26 @@ async function verifyProposalApi(store, owner, other, id, proposal, read) {
     assert.equal(response.statusCode, 200);
     assert.equal(response.headers["cache-control"], "private, no-store");
     assert.deepEqual(response.json().items, [proposal]);
+    const evidenceUrl = `${url(owner.workspaceId)}/${proposal.candidate.id}/evidence`;
+    assert.equal((await app.inject({ method: "GET", url: evidenceUrl, headers: { authorization: "Bearer foreign" } })).statusCode, 404);
+    const evidenceResponse = await app.inject({ method: "GET", url: evidenceUrl, headers: { authorization: "Bearer fixture" } });
+    assert.equal(evidenceResponse.statusCode, 200);
+    assert.equal(evidenceResponse.json().items.length, 2);
+    assert.equal(evidenceResponse.json().items[0].text, "Gunakan typecheck sebelum mengirim pull request.");
+    const rejectUrl = `${url(owner.workspaceId)}/${proposal.candidate.id}/reject`;
+    const reject = (token, payload) => app.inject({ method: "POST", url: rejectUrl,
+      headers: { authorization: `Bearer ${token}` }, payload });
+    assert.equal((await reject("foreign", { revision: 0 })).statusCode, 404);
+    assert.equal((await reject("fixture", { revision: -1 })).statusCode, 400);
+    const results = await Promise.all([reject("fixture", { revision: 0, reason: "Tidak sesuai" }),
+      reject("fixture", { revision: 0, reason: "Duplikat" })]);
+    assert.deepEqual(results.map(result => result.statusCode).sort(), [200, 409]);
+    const saved = (await get(owner.workspaceId, "fixture")).json().items[0];
+    assert.equal(saved.candidate.state, "rejected");
+    assert.equal(saved.candidate.revision, 1);
+    assert.equal(saved.review.decision, "rejected");
+    assert.equal(saved.review.actorId, owner.scope.actorId);
+    assert.equal((await reject("fixture", { revision: 1 })).statusCode, 409);
   } finally { await app.close(); }
 }
 

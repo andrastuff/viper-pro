@@ -142,3 +142,7 @@ Shrink the repro to the smallest scenario that still goes red. Cut inputs, confi
 ### 4. If Fix Doesn't Work — Rule of Three
 - If < 3 fixes tried: Return to Phase 1.
 - If >= 3 fixes tried: STOP. Question the architecture, coupling, and fundamental assumptions before attempting Fix #4.
+
+
+## Rules
+- Ringkasan eksekusi Viper Pro: (1) Baca error & trace penuh dulu (`os_file_read`, `os_grep`); (2) Jangan edit sebelum akar masalah terbukti; (3) Verifikasi tiap hipotesis dengan `os_project_check`; (4) Jika 3 perbaikan gagal beruntun, hentikan dan evaluasi ulang arsitektur.

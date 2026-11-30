@@ -28,16 +28,15 @@ export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   "schedule_followup", "schedule_list", // measured: the first schedule_list call changed the tool list and dropped the cache
   // 2026-11-30 (238 runs / 3 days; prefix-break log: the only tools that changed the list mid-run): each first use rewrote ~100k tokens.
   "artifact_publish", // 5.5%
+  "os_image_read", // 5.0%
   // 2026-11-30 (258 runs / 3 days): every remaining "read 0" rewrite mid-run (120-160k tokens each, gap 0-4 s, so not TTL) was a
   // tool discovered mid-run. Break-even is far below 2%: a pinned schema (~150-300 tokens) is read from cache at ~10% of the
   // price on each call, one discovery rewrites the whole conversation once (x1.25). So pinned from >= 1.5% of runs, plus the
   // tools the prefix-break log showed being added together with them.
   "self_restart", // 5.8%
   "web_search", // 3.5%
-  "web_read_document", "browser_fetch", "skill_read", "os_git_worktree_create", "computer_use", // 1.9%
-  "conversation_read", // added with them
-  // os_image_read (5.0%) and elevenlabs_* (1.6-1.9%) are pinned in the working tree only until their tools are committed:
-  // tests/core-pinned.test.mjs rejects pinned names that no committed source defines.
+  "web_read_document", "browser_fetch", "skill_read", "elevenlabs_synthesize", "os_git_worktree_create", "computer_use", // 1.9%
+  "elevenlabs_voices", "elevenlabs_status", "conversation_read", // 1.6% / added with them
   "browser_screenshot", "os_git_worktree_verify", // 1.2%
 ]);
 

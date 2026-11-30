@@ -9,6 +9,12 @@ Status: **P0-P2 selesai dan teruji; P3 sebagian (profil kustom, metrik)** (2026-
   profil yang mempersempit tool, `GET /api/v1/runs/{id}/agents`. Tes end-to-end PostgreSQL dan SQLite lulus.
 - Core: profil bawaan, tier model per run anak (`agents/run-model.ts`), saklar `VIPER_SUB_AGENTS=on` (default mati).
 - UI: kartu sub-agent dan persetujuan sub-agent di chat induk.
+- UI aktivitas: selama jawaban aktif, tiap anak dipantau lewat stream event run anak. Kartu menampilkan status,
+  aktivitas terbaru, waktu pembaruan, dan maksimal 20 aktivitas lifecycle/tool. Koneksi putus ditampilkan terpisah
+  dari kegagalan agent; stream disambungkan ulang dari cursor terakhir. Tidak ada panggilan model tambahan.
+  Badge hasil spawn diberi label "Saat dibuat" karena hasil tool tersebut adalah snapshot awal. Waktu aktivitas
+  dan koneksi stream tidak dianggap sebagai bukti bahwa agent pasti sehat atau macet. Riwayat aktivitas ini
+  bersifat sementara di browser; setelah reload, laporan hasil agent tetap tersedia melalui riwayat tool induk.
 - Uji sungguhan 2026-11-24 (Qwen via DashScope): dua sub-agent paralel, parkir dan bangun, laporan dirangkum (P1);
   eskalasi tier explorer ke deepseek-v4-pro-0813, penulis kedua ditolak, persetujuan penulis muncul dan kedaluwarsa
   dengan aman saat tidak dijawab (P2). Argumen agent_wait berupa string JSON atau kunci kini diterima.

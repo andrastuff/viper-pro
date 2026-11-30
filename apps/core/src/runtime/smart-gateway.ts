@@ -3,6 +3,7 @@ import { applySmartContext, type RecoveredPitfall } from "./smart-context.js";
 import { sharedPrefixProbe } from "./prefix-probe.js";
 import { placeRunContextAtRunStart, runContextPlacementEnabled } from "./run-context-placement.js";
 import { compactionStabilizerEnabled, sharedCompactionStabilizer } from "./compaction-stabilizer.js";
+import { sharedSelfCheck } from "./self-check/gate.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -33,7 +34,9 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       const stable = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), request.messages) : request.messages;
       const smart = applySmartContext(stable);
       const analysis = smart.analysis;
-      const messages = runContextPlacementEnabled() ? placeRunContextAtRunStart(smart.messages) : smart.messages;
+      const placed = runContextPlacementEnabled() ? placeRunContextAtRunStart(smart.messages) : smart.messages;
+      const selfCheck = sharedSelfCheck();
+      const messages = selfCheck.beforeCall(request, stable, analysis.steps, placed);
       try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools); } catch { /* diagnostics must never break a model call */ }
       if (hooks.onPitfallRecovered && analysis.recoveredPitfalls.length > 0) {
         for (const item of analysis.recoveredPitfalls) {
@@ -44,7 +47,7 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
           void Promise.resolve(hooks.onPitfallRecovered(request.scope, item)).catch(() => undefined);
         }
       }
-      return inner.generate({ ...request, messages }, options);
+      return inner.generate({ ...request, messages }, options).then(result => { selfCheck.afterCall(request, result); return result; });
     },
   };
 

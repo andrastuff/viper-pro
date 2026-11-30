@@ -5,7 +5,6 @@ import { ChatStore } from "@/lib/chat/store";
 import type { ChatDriver, ChatState, ConversationSummary, SendOptions } from "@/lib/chat/types";
 import { EMPTY_CHAT } from "@/lib/chat/types";
 import { agentsApi } from "@/lib/agents/api";
-import { claudeApi } from "@/lib/plugins/claude-api";
 import { OPEN_SETTINGS_EVENT } from "@/lib/settings/navigation";
 import { updatePrefs } from "@/lib/prefs";
 import { ApprovalCard } from "./ApprovalCard";
@@ -247,17 +246,21 @@ describe("Settings", () => {
 });
 
 describe("Error banner and approval", () => {
-  it("retry only for a failed run that may be retried; never for a failed delete", () => {
+  it("a stopped run is a centred divider with the reason and no buttons (retry used to replace the answer)", () => {
     const driver = new FakeDriver();
     driver.setState({
-      status: "failed", error: { kind: "provider", message: "Gagal" },
+      status: "failed", error: { kind: "provider", message: "Viper tidak dapat menyelesaikan permintaan ini." },
       messages: [{ id: "u", role: "user", text: "Halo", streaming: false, tools: [], createdAt: 1 }]
     });
-    mount(driver, <ChatErrorBanner />);
-    fireEvent.click(screen.getByRole("button", { name: "Coba lagi" }));
-    expect(driver.retry).toHaveBeenCalledTimes(1);
-    act(() => driver.setState({ error: { kind: "unknown", message: "Masih diproses", retryable: false } }));
-    expect(screen.queryByRole("button", { name: "Coba lagi" })).toBeNull();
+    const { container } = mount(driver, <ChatErrorBanner />);
+    expect(screen.getByRole("status").textContent).toMatch(/Viper terhenti/);
+    expect(screen.getByRole("status").getAttribute("title")).toMatch(/tidak dapat menyelesaikan/);
+    expect(container.querySelectorAll("button")).toHaveLength(0);
+    expect(driver.retry).not.toHaveBeenCalled();
+    act(() => driver.setState({ error: { kind: "network", message: "offline" } }));
+    expect(screen.getByRole("status").textContent).toMatch(/Koneksi terputus/);
+    act(() => driver.setState({ error: null }));
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("approval shows every argument in full and sends the decision once", async () => {
@@ -274,37 +277,17 @@ describe("Error banner and approval", () => {
     await waitFor(() => expect(driver.decideApproval).toHaveBeenCalledWith("reject"));
   });
 
-  it("shows quick API Key switch + retry button on provider quota failure and renders ContextWindowBadge", async () => {
-    vi.stubEnv("STANDALONE_AUTH", "true");
-    vi.spyOn(claudeApi, "status").mockResolvedValue({
-      ok: true,
-      data: {
-        connected: true, proConnected: true, hasEnvApiKey: true, activeAuthSource: "claude_pro",
-        detected: false, models: [], mcpConnected: false, mcpConfigPath: "", launcherPath: "", toolsCount: 0, workspaceRoot: "",
-      },
-    });
-    const switchSpy = vi.spyOn(claudeApi, "switchAuth").mockResolvedValue({
-      ok: true,
-      data: {
-        connected: true, proConnected: true, hasEnvApiKey: true, activeAuthSource: "api_key",
-        detected: false, models: [], mcpConnected: false, mcpConfigPath: "", launcherPath: "", toolsCount: 0, workspaceRoot: "",
-      },
-    });
-
+  it("a quota failure reads as a model-limit divider without actions, next to the ContextWindowBadge", () => {
     const driver = new FakeDriver();
     driver.setState({
       status: "failed",
       error: { kind: "provider", message: "Quota exceeded (429)" },
       messages: [{ id: "u", role: "user", text: "Analisis file ini ya", streaming: false, tools: [], createdAt: 1 }],
     });
-    mount(driver, <><ContextWindowBadge /><ChatErrorBanner /></>);
-
+    const { container } = mount(driver, <><ContextWindowBadge /><ChatErrorBanner /></>);
     expect(screen.getByText(/\/ 1\.0M/i)).toBeTruthy();
-    expect(screen.getByText("Model Limit Tercapai")).toBeTruthy();
-    const switchBtn = await screen.findByRole("button", { name: /Pindah ke API Key \(\.env\) & Coba Lagi/i });
-    fireEvent.click(switchBtn);
-    await waitFor(() => expect(switchSpy).toHaveBeenCalledWith("api_key"));
-    await waitFor(() => expect(driver.retry).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("status").textContent).toMatch(/Batas model tercapai/);
+    expect(container.querySelectorAll("[role=status] button")).toHaveLength(0);
   });
 
   it("hides workspace attachment note text from user bubble, restores thumbnail from path, and opens Lightbox on click", () => {

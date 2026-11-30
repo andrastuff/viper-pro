@@ -48,10 +48,21 @@ export class BrowserPool {
     this.idleTimer.unref();
   }
 
-  private async launchCandidate(executablePath?: string, channel?: string): Promise<Browser> {
+  /**
+   * Chromium refuses to start as root unless the sandbox is disabled
+   * ("Running as root without --no-sandbox is not supported"), so a root-owned
+   * service could never open a page. Keep the sandbox for every other user.
+   */
+  private launchSettings() {
     const headless = this.options.headless ?? true;
-    const settings = { headless, timeout: 10000, env: shellEnvironment(), chromiumSandbox: true,
-      args: ["--disable-quic", "--dns-prefetch-disable", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] };
+    const root = typeof process.getuid === "function" && process.getuid() === 0;
+    return { headless, timeout: 10000, env: shellEnvironment(), chromiumSandbox: !root,
+      args: ["--disable-quic", "--dns-prefetch-disable", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        ...(root ? ["--no-sandbox", "--disable-setuid-sandbox"] : [])] };
+  }
+
+  private async launchCandidate(executablePath?: string, channel?: string): Promise<Browser> {
+    const settings = this.launchSettings();
     if (executablePath) {
       return chromium.launch({ ...settings, executablePath });
     }

@@ -34,6 +34,7 @@ const COPY = {
     open: "Belum diaudit", all: "Semua", resolveAll: "Tandai semua sudah diaudit", resolve: "Sudah diaudit", refresh: "Muat ulang",
     empty: "Tidak ada ketidakwajaran yang perlu diaudit.", emptyAll: "Belum ada catatan.", failed: "Gagal memuat catatan self-check.",
     critical: "kritis", notified: "sudah diberitahukan ke run berikutnya", resolved: "diaudit",
+    notify: "Beri tahu Viper", notifyDesc: "Nyala: Viper menerima catatan singkat saat ada ketidakwajaran (paling sering sekali per 6 jam untuk run berikutnya). Mati: tetap dicatat di sini, tanpa token tambahan.",
     audit: "Audit oleh Viper", byViper: "diaudit oleh Viper", byOwner: "ditandai oleh Anda", fix: "Usulan perbaikan",
     verdicts: { expected: "disengaja / wajar", viper_bug: "bug Viper", environment: "lingkungan", provider: "provider model", user_task: "tugas pengguna" },
     kinds: { tool_error: "Error tool", token_leak: "Kebocoran token", loop: "Loop", model_error: "Error model" },
@@ -43,6 +44,7 @@ const COPY = {
     open: "Needs audit", all: "All", resolveAll: "Mark all audited", resolve: "Audited", refresh: "Reload",
     empty: "Nothing needs an audit.", emptyAll: "No records yet.", failed: "Could not load self-check records.",
     critical: "critical", notified: "announced to the next run", resolved: "audited",
+    notify: "Tell Viper", notifyDesc: "On: Viper gets a short note when something is off (next-run notices at most once per 6 hours). Off: still recorded here, no extra tokens.",
     audit: "Audit by Viper", byViper: "audited by Viper", byOwner: "marked by you", fix: "Proposed fix",
     verdicts: { expected: "expected", viper_bug: "Viper bug", environment: "environment", provider: "model provider", user_task: "user task" },
     kinds: { tool_error: "Tool error", token_leak: "Token leak", loop: "Loop", model_error: "Model error" },
@@ -82,6 +84,47 @@ function AuditInfo({ item, copy }: { readonly item: SelfCheckAnomaly; readonly c
     <div className="mt-1 space-y-1 rounded-lg bg-muted/50 p-2 text-sm">
       <p><span className="font-medium">{verdict}:</span> {item.audit.finding}</p>
       {item.audit.proposedFix ? <p><span className="font-medium">{copy.fix}:</span> {item.audit.proposedFix}</p> : null}
+    </div>
+  );
+}
+
+function optimizationUrl() {
+  return `${(process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api").replace(/\/$/, "")}/api/pro/runtime/optimization`;
+}
+
+/** Settings > Self-check "notify Viper" (runtime optimization setting selfCheckNotify, default on). */
+function useNotifySetting(): [boolean, (next: boolean) => void] {
+  const [on, setOn] = React.useState(true);
+  React.useEffect(() => {
+    const token = readBrowserToken();
+    if (!token) return;
+    void fetch(optimizationUrl(), { cache: "no-store", headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { selfCheckNotify?: boolean } | null) => { if (typeof data?.selfCheckNotify === "boolean") setOn(data.selfCheckNotify); })
+      .catch(() => undefined);
+  }, []);
+  const change = (next: boolean) => {
+    setOn(next);
+    const token = readBrowserToken();
+    if (!token) return;
+    void fetch(optimizationUrl(), { method: "PUT", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ selfCheckNotify: next }) }).catch(() => undefined);
+  };
+  return [on, change];
+}
+
+function NotifyToggle({ copy }: { readonly copy: (typeof COPY)["id" | "en"] }) {
+  const [on, change] = useNotifySetting();
+  return (
+    <div className="flex items-start justify-between gap-4 rounded-xl border border-border/70 p-3">
+      <div className="min-w-0">
+        <div className="text-sm font-medium">{copy.notify}</div>
+        <p className="text-xs text-muted-foreground">{copy.notifyDesc}</p>
+      </div>
+      <button type="button" role="switch" aria-checked={on} aria-label={copy.notify} onClick={() => change(!on)}
+        className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", on ? "bg-[var(--brand-viper)]" : "bg-muted-foreground/30")}>
+        <span className={cn("absolute top-0.5 size-5 rounded-full bg-white shadow transition-transform", on ? "translate-x-5" : "translate-x-0.5")} />
+      </button>
     </div>
   );
 }
@@ -167,6 +210,7 @@ export function SelfCheckSection() {
   return (
     <SettingsCard id="self-check" icon={<Activity />} title={copy.title} description={copy.desc}>
       <div className="space-y-3">
+        <NotifyToggle copy={copy} />
         <Toolbar copy={copy} showAll={showAll} setShowAll={setShowAll} openCount={open.length} total={anomalies.length}
           reload={reload} resolveAll={() => act("/resolve-all")} />
         {load.kind === "failed" ? <p className="text-sm text-destructive">{copy.failed}</p> : null}

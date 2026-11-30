@@ -3,6 +3,8 @@ import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { I18nProvider } from "@/lib/i18n";
 import { SelfCheckSection, auditPrompt } from "./SelfCheckSection";
 
+vi.mock("@/lib/auth/session", () => ({ readBrowserToken: () => "token" }));
+
 const anomalies = [
   { id: "a1", runId: "run-aaaa1111", kind: "token_leak", severity: "warn", summary: "Cache prompt ditulis ulang 119 ribu token", at: "2026-11-30T04:05:00Z", notifiedAt: "2026-11-30T04:08:00Z" },
   { id: "a2", runId: "run-bbbb2222", kind: "model_error", severity: "critical", summary: "Model menolak autentikasi", at: "2026-11-30T03:44:00Z" },
@@ -63,5 +65,21 @@ describe("SelfCheckSection", () => {
     expect(container.textContent).toMatch(/(diaudit oleh Viper|audited by Viper)/);
     expect(container.textContent).toMatch(/Pengguna sengaja menguji loop/);
     expect(container.textContent).toMatch(/Tidak perlu perubahan/);
+  });
+
+  it("the Tell Viper switch saves selfCheckNotify through the runtime optimization API", async () => {
+    const calls: { url: string; method: string; body?: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method ?? "GET", body: init?.body as string | undefined });
+      const body = url.endsWith("/runtime/optimization") ? { selfCheckNotify: true } : { anomalies: [], open: 0 };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    }));
+    const { container } = render(<I18nProvider><SelfCheckSection /></I18nProvider>);
+    const toggle = within(container).getByRole("switch");
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url.endsWith("/api/pro/runtime/optimization")
+      && c.body === JSON.stringify({ selfCheckNotify: false }))).toBe(true));
   });
 });

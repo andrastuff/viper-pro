@@ -3,6 +3,7 @@ import type { Message, TrustedScope } from "viper-engine";
 import { scopeKey as keyOf } from "../../workspace/access.js";
 import type { ToolStepRecord } from "../thrashing-guard.js";
 import { AnomalyLedger, type Anomaly } from "./ledger.js";
+import { isSelfCheckNotifyEnabled } from "../optimization-settings.js";
 import { cacheRewrite, modelFailure, readLoop, runBurn, toolFailures, type CallUsage, type Finding } from "./detectors.js";
 
 /**
@@ -13,13 +14,16 @@ import { cacheRewrite, modelFailure, readLoop, runBurn, toolFailures, type CallU
  *   run-context placement, also cache-safe), so run 3 hears about the tool errors of run 1 and the token leak of run 2.
  * - For audit: everything stays in .viper/state/anomalies.json. Fixing Viper itself is never automatic: the notes ask the
  *   agent to report and to change its approach; changes to the system need the user's approval.
- * Off with VIPER_SELF_CHECK=off.
+ * Token cost: 0 for a healthy run. Notes and notices only appear for an anomaly, a next-run notice at most once per
+ * NOTICE_COOLDOWN_MS per account (pending anomalies are announced together), and Settings > Self-check "notify Viper" off
+ * keeps recording for the audit page without putting anything in a prompt. Off entirely with VIPER_SELF_CHECK=off.
  */
 interface RunState { calls: number; inputTotal: number; pending: Anomaly[]; readonly notes: Map<string, string> }
 interface CallRequest { readonly runId: unknown; readonly scope: TrustedScope }
 type CallResult = { readonly ok: true; readonly usage: CallUsage } | { readonly ok: false; readonly error: { readonly code: string } };
 
 const MAX_RUNS = 100;
+export const NOTICE_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
 export function selfCheckEnabled(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
   return env.VIPER_SELF_CHECK?.trim().toLowerCase() !== "off";
@@ -35,7 +39,7 @@ export function inRunNote(anomalies: readonly Anomaly[]): string {
 export function nextRunNotice(anomalies: readonly Anomaly[]): string {
   return ["[SELF-CHECK] Run sebelumnya mencatat ketidakwajaran yang belum dilaporkan ke pengguna:",
     ...anomalies.map(item => `- ${item.at.slice(0, 16).replace("T", " ")} UTC, ${item.kind}${item.severity === "critical" ? " (kritis)" : ""}: ${item.summary}`),
-    "Sampaikan singkat ke pengguna bersama jawabanmu dan tawarkan audit (self_check_list, selidiki dengan viper_usage, tutup dengan self_check_resolve). "
+    "Sampaikan singkat ke pengguna bersama jawabanmu; audit dilakukan lewat Pengaturan > Self-check. "
     + "Perbaikan pada sistem Viper sendiri hanya dengan persetujuan pengguna."].join("\n");
 }
 
@@ -51,8 +55,10 @@ function runStart(messages: readonly Message[]): number {
 
 export class SelfCheckGate {
   private readonly runs = new Map<string, RunState>();
+  private readonly lastNotice = new Map<string, number>();
 
-  constructor(readonly ledger: AnomalyLedger = new AnomalyLedger(), private readonly enabled = selfCheckEnabled()) {}
+  constructor(readonly ledger: AnomalyLedger = new AnomalyLedger(), private readonly enabled = selfCheckEnabled(),
+    private readonly notify: () => boolean = isSelfCheckNotifyEnabled, private readonly now: () => number = Date.now) {}
 
   /** History-based detection, then the run's notes attached to the outbound messages (stable per message id). */
   beforeCall(request: CallRequest, analyzed: readonly Message[], steps: readonly ToolStepRecord[], outbound: readonly Message[]): readonly Message[] {
@@ -62,7 +68,8 @@ export class SelfCheckGate {
     const current = steps.filter(step => step.msgIndex > start);
     for (const finding of [toolFailures(current), readLoop(current)]) if (finding) this.add(state, request, finding);
     const last = outbound.at(-1);
-    if (state.pending.length > 0 && last?.role === "tool" && !state.notes.has(String(last.id))) {
+    // Notes already sent stay (removing one would change an old message and break the prompt cache); new ones only when notifying.
+    if (state.pending.length > 0 && this.notify() && last?.role === "tool" && !state.notes.has(String(last.id))) {
       state.notes.set(String(last.id), inRunNote(state.pending));
       state.pending = [];
     }
@@ -89,9 +96,13 @@ export class SelfCheckGate {
 
   /** Text for the per-run context of a new run: anomalies of earlier runs nobody was told about. Marks them notified. */
   runContextNotice(scope: TrustedScope): string | undefined {
-    if (!this.enabled) return undefined;
-    const pending = this.ledger.takeUnnotified(keyOf(scope));
-    return pending.length > 0 ? nextRunNotice(pending) : undefined;
+    if (!this.enabled || !this.notify()) return undefined;
+    const key = keyOf(scope), at = this.now();
+    if (at - (this.lastNotice.get(key) ?? -Infinity) < NOTICE_COOLDOWN_MS) return undefined;
+    const pending = this.ledger.takeUnnotified(key);
+    if (pending.length === 0) return undefined;
+    this.lastNotice.set(key, at);
+    return nextRunNotice(pending);
   }
 
   private add(state: RunState, request: CallRequest, finding: Finding) {

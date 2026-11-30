@@ -128,3 +128,34 @@ test("Viper audits itself: self_check_list shows open anomalies, self_check_reso
   registerSelfCheckTools({ registerTool: (name, meta, handler) => none.set(name, handler) }, undefined);
   assert.equal((await none.get("self_check_list")({ includeResolved: false, limit: 5 })).isError, true, "no scope, no data");
 });
+
+test("token economy: failing tests are not anomalies; notify off records silently; next-run notices at most once per 6 hours", () => {
+  // failing checks during normal work (TDD / fixing) are results, not a sick Viper
+  const tdd = new SelfCheckGate(new AnomalyLedger(), true, () => true);
+  let work = [prompt("p")];
+  for (let i = 0; i < 5; i++) work = [...work, ...step(i, "os_shell_exec", { command: "npm test" }, "1 failing", "error")];
+  work = [...work, ...step(9, "os_project_check", {}, "2 errors", "error")];
+  assert.doesNotMatch(texts(call(tdd, "tdd", work)), /SELF-CHECK/);
+  assert.equal(tdd.ledger.list(JSON.stringify(["owner", "viper", ""])).length, 0);
+  // notify off: recorded for the audit page, nothing in any prompt
+  const silent = new SelfCheckGate(new AnomalyLedger(), true, () => false);
+  let broken = [prompt("p")];
+  for (let i = 0; i < 4; i++) broken = [...broken, ...step(i, "os_shell_exec", { command: `missing-${i}` }, "CommandNotFoundException", "error")];
+  assert.doesNotMatch(texts(call(silent, "s1", broken)), /SELF-CHECK/);
+  assert.equal(silent.ledger.list(JSON.stringify(["owner", "viper", ""])).length, 1, "still recorded for Settings > Self-check");
+  assert.equal(silent.runContextNotice(scope), undefined);
+  assert.equal(silent.ledger.list(JSON.stringify(["owner", "viper", ""]))[0].notifiedAt, undefined, "not consumed while silent");
+  // cooldown: pending anomalies are announced together, at most once per 6 hours
+  let clock = 0;
+  const paced = new SelfCheckGate(new AnomalyLedger(), true, () => true, () => clock);
+  const record = (runId) => paced.ledger.record({ scopeKey: JSON.stringify(["owner", "viper", ""]), runId, kind: "loop", key: "loop:a", severity: "warn", summary: runId });
+  record("r1");
+  assert.match(paced.runContextNotice(scope), /r1/);
+  record("r2"); record("r3");
+  clock = 5 * 60 * 60 * 1000;
+  assert.equal(paced.runContextNotice(scope), undefined, "inside the cooldown");
+  clock = 6 * 60 * 60 * 1000 + 1;
+  const later = paced.runContextNotice(scope);
+  assert.match(later, /r3[\s\S]*r2|r2[\s\S]*r3/, "both pending ones together");
+  assert.doesNotMatch(later, /self_check_list|self_check_resolve/, "no tool names: mentioning them invites a tool-list change mid-conversation");
+});

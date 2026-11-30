@@ -38,9 +38,18 @@ export function runBurn(totalInput: number, previousTotal: number): Finding | un
     summary: `Run ini sudah mengirim ${kilo(totalInput)} token input; periksa apakah ada pengulangan atau konteks yang terlalu besar.` };
 }
 
-/** TOOL_FAILURE_STREAK failed tool results in the last 10 steps of the history. */
+const CHECK_COMMAND = /\b(typecheck|tsc|vitest|jest|pytest|eslint|node\s+.*--test|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|check|verify|typecheck|lint|build)|cargo\s+test|go\s+test|dotnet\s+test)\b/i;
+
+/** A failing test or check is a result of the work (TDD, fixing), not a sign that Viper itself is unwell. */
+export function isCheckStep(step: ToolStepRecord): boolean {
+  const name = baseToolName(step.call.name);
+  if (name === "os_project_check") return true;
+  return (name === "os_shell_exec" || name === "sandbox_exec") && CHECK_COMMAND.test(String((step.call.arguments as Record<string, unknown>).command ?? ""));
+}
+
+/** TOOL_FAILURE_STREAK failed tool results (tests and checks excluded) in the last 10 steps of the history. */
 export function toolFailures(steps: readonly ToolStepRecord[]): Finding | undefined {
-  const failed = steps.slice(-10).filter(step => !step.logicalOk);
+  const failed = steps.slice(-10).filter(step => !step.logicalOk && !isCheckStep(step));
   if (failed.length < TOOL_FAILURE_STREAK) return undefined;
   const names = [...new Set(failed.map(step => baseToolName(step.call.name)))].slice(0, 3).join(", ");
   const first = failed.at(-1)!.text.replace(/\s+/g, " ").slice(0, 140);

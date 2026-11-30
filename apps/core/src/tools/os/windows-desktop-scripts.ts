@@ -105,5 +105,5 @@ if (${includeAx ? "$true" : "$false"} -and $fg -ne [IntPtr]::Zero) {
     }
   } catch {}
 }
-[pscustomobject]@{ screen = @($vs.Width, $vs.Height); foregroundWindow = $fgInfo; elements = $elements } | ConvertTo-Json -Depth 4 -Compress`;
+[pscustomobject]@{ screen = @($vs.Width, $vs.Height); origin = @($vs.Left, $vs.Top); foregroundWindow = $fgInfo; elements = $elements } | ConvertTo-Json -Depth 4 -Compress`;
 }

@@ -134,7 +134,7 @@ export async function winCapture(mode?: "som" | "vision" | "ax") {
   const script = buildWinCaptureScript(b64Path, includeAx);
   try {
     const out = await runPowerShell(script);
-    const meta = out ? JSON.parse(out) as { screen?: number[]; foregroundWindow?: unknown; elements?: unknown[] } : {};
+    const meta = out ? JSON.parse(out) as { screen?: number[]; origin?: number[]; foregroundWindow?: unknown; elements?: unknown[] } : {};
     return {
       ok: true,
       platform: "win32",
@@ -143,6 +143,8 @@ export async function winCapture(mode?: "som" | "vision" | "ax") {
       path: fullPath,
       filename,
       screen: meta.screen,
+      // Image pixel (0,0) is this virtual-screen point; it is negative when a monitor sits left of / above the primary.
+      origin: meta.origin ?? [0, 0],
       foregroundWindow: meta.foregroundWindow ?? null,
       ...(includeAx ? { elements: meta.elements ?? [] } : {}),
     };

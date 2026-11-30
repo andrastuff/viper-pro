@@ -49,3 +49,10 @@ test("computer_use rejects invalid URLs, empty text/keys/app, and non-finite coo
   const waited = await executeComputerUse({ action: "wait", durationMs: 15 });
   assert.deepEqual(waited, { ok: true, waitedMs: 15 });
 });
+
+test("Windows capture reports the virtual-screen origin so image coordinates can be translated (multi-monitor)", async () => {
+  const { buildWinCaptureScript } = await import("../src/tools/os/windows-desktop-scripts.ts");
+  const script = buildWinCaptureScript("eA==", false);
+  assert.match(script, /origin = @\(\$vs\.Left, \$vs\.Top\)/);
+  assert.match(script, /CopyFromScreen\(\$vs\.Left, \$vs\.Top, 0, 0/);
+});

@@ -53,7 +53,7 @@ function StatusBadge({ status }: { readonly status: string }) {
 }
 
 export function AgentToolView({ tool }: { readonly tool: ToolActivity }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { agents, stillRunning, error } = agentResult(tool);
   const title = tool.name === "agent_spawn" ? t.agents.started : tool.name === "agent_wait" ? t.agents.reports
     : tool.name === "agent_cancel" ? t.agents.cancelled : t.agents.overview;
@@ -70,7 +70,7 @@ export function AgentToolView({ tool }: { readonly tool: ToolActivity }) {
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{agent.profile}</span>
               {agent.key ? <span className="font-mono text-muted-foreground">{agent.key}</span> : null}
-              <StatusBadge status={agent.status} />
+              {tool.name === "agent_spawn" ? <span className="text-muted-foreground">{locale === "id" ? "Saat dibuat" : "At creation"}: {t.agents.status[agent.status] ?? agent.status}</span> : <StatusBadge status={agent.status} />}
               <Usage agent={agent} />
             </div>
             {task ? <p className="line-clamp-3 text-muted-foreground"><span className="font-medium">{t.agents.task}: </span>{task}</p> : null}

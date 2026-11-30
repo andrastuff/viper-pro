@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { requireAccountSession } from "@/lib/auth/route-guard";
+import { authorizeAttachment } from "./auth";
 import { pruneInputDirectory } from "./cleanup";
 
 const VIDEO_EXTS = new Set([".mp4", ".mov", ".webm", ".mkv", ".avi"]);
@@ -83,9 +83,13 @@ async function parseAttachmentPayload(request: Request, contentType: string) {
   return parseBase64Attachment(request);
 }
 
+function refused(status: number) {
+  return NextResponse.json({ error: status === 403 ? "Cross-site request refused" : status === 503 ? "Sign-in check unavailable" : "Unauthenticated" }, { status });
+}
+
 export async function GET(request: NextRequest) {
-  const denied = await requireAccountSession(request);
-  if (denied) return denied;
+  const auth = await authorizeAttachment(request, false);
+  if (!auth.ok) return refused(auth.status);
   const rawPath = request.nextUrl.searchParams.get("path")?.trim().replace(/\\/g, "/") ?? "";
   if (!/^input\/[a-zA-Z0-9._-]+$/.test(rawPath)) {
     return NextResponse.json({ error: "Invalid attachment path" }, { status: 400 });
@@ -116,9 +120,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: Request) {
-  const denied = await requireAccountSession(request);
-  if (denied) return denied;
+export async function POST(request: NextRequest) {
+  const auth = await authorizeAttachment(request, true);
+  if (!auth.ok) return refused(auth.status);
   try {
     const contentType = request.headers.get("content-type") || "";
     const parsed = await parseAttachmentPayload(request, contentType);

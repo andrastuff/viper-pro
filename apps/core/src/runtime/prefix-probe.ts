@@ -44,6 +44,7 @@ export class PrefixProbe {
     const previous = this.runs.get(runId);
     const change = previous ? compare(previous, { hashes, ids, sizes, toolsHash, toolNames }, messages, modelCallId) : first(modelCallId, messages.length);
     const state: RunState = { hashes, ids, sizes, toolsHash, toolNames, changes: [...(previous?.changes ?? []), change].slice(-MAX_CHANGES) };
+    logBreak(runId, change);
     this.runs.delete(runId); // re-insert: Map order = recency
     this.runs.set(runId, state);
     while (this.runs.size > MAX_RUNS) this.runs.delete(this.runs.keys().next().value as string);
@@ -51,6 +52,15 @@ export class PrefixProbe {
 
   forRun(runId: string): readonly PrefixChange[] { return this.runs.get(runId)?.changes ?? []; }
   clear(): void { this.runs.clear(); }
+}
+
+/**
+ * A prefix break costs a full cache rewrite of everything after it, so it is logged (core.log) instead of living only in memory:
+ * the in-memory history is gone after a restart, which made the 2026-11-30 Anthropic rewrite (~50k tokens per call) undiagnosable.
+ */
+function logBreak(runId: string, change: PrefixChange) {
+  if (change.change === "first" || (change.change === "append" && !change.toolsChanged)) return;
+  console.warn(JSON.stringify({ event: "viper_prompt_prefix_break", runId, ...change }));
 }
 
 function first(modelCallId: string, count: number): PrefixChange {

@@ -15,7 +15,7 @@ export interface AntigravityCopy {
   readonly idleBannerDesc: string;
   readonly goConnect: string;
   readonly activeInChat: string;
-  readonly useModel: string;
+  readonly chooseInChat: string;
   readonly oauthCardTitle: string;
   readonly oauthCardSwitchTitle: string;
   readonly oauthCardDesc: string;
@@ -48,7 +48,7 @@ const COPY_ID: AntigravityCopy = {
   idleBannerDesc: "Masuk melalui tab Otorisasi & Akun Baru atau impor sesi Antigravity IDE lokal.",
   goConnect: "Hubungkan Akun",
   activeInChat: "Aktif di Chat",
-  useModel: "Gunakan",
+  chooseInChat: "Pilih model melalui pemilih model di chat.",
   oauthCardTitle: "Langkah 1: Login Akun Google",
   oauthCardSwitchTitle: "Ganti Akun Google (OAuth Browser)",
   oauthCardDesc: "Buka halaman login resmi Google di browser untuk memilih akun Google yang ingin dipakai Viper.",
@@ -81,7 +81,7 @@ const COPY_EN: AntigravityCopy = {
   idleBannerDesc: "Sign in under Authorization & Account or import a local Antigravity IDE session.",
   goConnect: "Connect Account",
   activeInChat: "Active in Chat",
-  useModel: "Use",
+  chooseInChat: "Choose a model using the chat model picker.",
   oauthCardTitle: "Step 1: Sign in with Google",
   oauthCardSwitchTitle: "Switch Google Account (Browser OAuth)",
   oauthCardDesc: "Open Google's official sign-in page in your browser to choose the Google account Viper should use.",

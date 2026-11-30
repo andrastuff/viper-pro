@@ -5,7 +5,8 @@ import fs from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { define } from "./definition.js";
-import { appPath } from "../../../config/app-root.js";
+import { appPath, appRoot } from "../../../config/app-root.js";
+import { readImage } from "../../../browser/image-view.js";
 import { winCapture, winClick, winFocusApp, winKey, winListApps, winScroll, winType } from "../windows-desktop.js";
 
 const execFileAsync = promisify(execFile);
@@ -123,12 +124,35 @@ export function buildMacClickSwift(x: number, y: number, kind: "click" | "double
   return `import CoreGraphics; let pt = CGPoint(x: ${x}, y: ${y}); let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: pt, mouseButton: .left); down?.post(tap: .cghidEventTap); let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: pt, mouseButton: .left); up?.post(tap: .cghidEventTap);`;
 }
 
+/**
+ * Review 2026-11-30: element ids from an older capture survived a vision/failed capture (clicks landed on a changed
+ * screen), and screenshot coordinates were sent to SetCursorPos without the virtual-screen origin (wrong monitor).
+ * Every capture now resets the element cache and the origin; image coordinates are translated on click/scroll.
+ */
+let captureOrigin: readonly [number, number] = [0, 0];
+const toScreen = ([x, y]: readonly [number, number]): readonly [number, number] => [x + captureOrigin[0], y + captureOrigin[1]];
+
+/** The model sees a capture only through a small JPEG preview (image-result.ts); os_image_read makes it. */
+async function withPreview<T extends { ok: boolean; path?: string }>(res: T): Promise<T> {
+  if (!res.ok || !res.path) return res;
+  const preview = await readImage({ path: res.path, workspaceRoot: appRoot() }).catch(() => undefined);
+  return preview ? { ...res, preview: path.join(appRoot(), preview.preview) } : res;
+}
+
+function rememberCapture(res: Awaited<ReturnType<typeof winCapture>>) {
+  if (!res.ok) return;
+  if ("elements" in res) cacheCapturedElements(res.elements);
+  if ("origin" in res && Array.isArray(res.origin)) captureOrigin = [Number(res.origin[0]) || 0, Number(res.origin[1]) || 0];
+}
+
 async function captureAction(mode?: ComputerUseArgs["mode"]) {
   const platform = os.platform();
+  lastCapturedElements.clear();
+  captureOrigin = [0, 0];
   if (platform === "win32") {
     const res = await winCapture(mode);
-    if (res.ok && "elements" in res) cacheCapturedElements(res.elements);
-    return res;
+    rememberCapture(res);
+    return withPreview(res);
   }
   if (platform !== "darwin") return unsupported(platform, "capture");
   const dir = appPath("output", "browser");
@@ -137,7 +161,7 @@ async function captureAction(mode?: ComputerUseArgs["mode"]) {
   const fullPath = path.join(dir, filename);
   try {
     await execFileAsync("screencapture", ["-x", fullPath]);
-    return { ok: true, action: "capture", path: fullPath, filename };
+    return withPreview({ ok: true, action: "capture", path: fullPath, filename });
   } catch (err) {
     return {
       ok: false, error: "SCREEN_CAPTURE_RESTRICTED",
@@ -151,7 +175,7 @@ function resolveClickCoordinate(
   coordinate?: readonly [number, number],
   element?: number,
 ): readonly [number, number] | { error: string } {
-  if (coordinate) return coordinate;
+  if (coordinate) return toScreen(coordinate);
   if (typeof element === "number") {
     const cached = lastCapturedElements.get(element);
     if (cached) return cached;
@@ -183,7 +207,7 @@ async function clickAction(
 
 async function scrollAction(deltaY = -240, coordinate?: readonly [number, number]) {
   const platform = os.platform();
-  if (platform === "win32") return winScroll(deltaY, coordinate);
+  if (platform === "win32") return winScroll(deltaY, coordinate ? toScreen(coordinate) : undefined);
   return unsupported(platform, "scroll");
 }
 

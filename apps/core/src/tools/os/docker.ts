@@ -1,4 +1,5 @@
 import { executeProgram } from "./shell.js";
+import type { ShellExecResult } from "./types.js";
 export interface DockerStatus { readonly available: boolean; readonly daemonRunning: boolean; readonly version?: string; readonly error?: string }
 export interface DockerContainer { readonly id: string; readonly names: string; readonly image: string; readonly status: string; readonly state: string; readonly ports: string }
 export interface DockerPsResult { readonly available: boolean; readonly containers: readonly DockerContainer[]; readonly totalCount: number; readonly truncated?: boolean; readonly error?: string }
@@ -7,7 +8,8 @@ export interface DockerLogsResult { readonly container: string; readonly logs: s
 export interface DockerExecOptions { readonly container: string; readonly command: string; readonly user?: string | undefined; readonly workingDir?: string | undefined }
 export interface DockerComposeOptions { readonly action: "up" | "down" | "restart" | "ps" | "logs" | "build";
   readonly composeFile?: string | undefined; readonly cwd?: string | undefined; readonly detached?: boolean | undefined }
-const docker = (args: string[], timeoutMs = 20000, cwd?: string) => executeProgram("docker", args, { timeoutMs, ...(cwd ? { cwd } : {}) });
+export type DockerRun = (args: string[], timeoutMs?: number, cwd?: string) => Promise<ShellExecResult>;
+const docker: DockerRun = (args, timeoutMs = 20000, cwd) => executeProgram("docker", args, { timeoutMs, ...(cwd ? { cwd } : {}) });
 function containerName(name: string) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(name)) throw new Error("Invalid container name"); return name;
 }
@@ -18,14 +20,28 @@ export async function checkDockerStatus(): Promise<DockerStatus> {
   return { available: true, daemonRunning: info.exitCode === 0, version: version.stdout.trim(),
     ...(info.exitCode === 0 ? {} : { error: "Docker daemon unavailable" }) };
 }
-export async function listDockerContainers(all = false): Promise<DockerPsResult> {
-  const result = await docker(["ps", ...(all ? ["-a"] : []), "--format", "{{json .}}"]);
+// A tab separated table is ~10x smaller than `{{json .}}`: a busy host overflowed the shell capture
+// limit (16 KiB), the elision marker corrupted one line and JSON.parse failed the whole tool.
+const PS_COLUMNS = ["{{.ID}}", "{{.Names}}", "{{.Image}}", "{{.Status}}", "{{.State}}", "{{.Ports}}"];
+/**
+ * Rows are trusted only when all six columns are present. The capture elides the middle of long
+ * stdout, so a row can arrive cut in half; dropping it keeps the rest of the listing usable.
+ */
+function parseContainerTable(stdout: string): DockerContainer[] {
+  const containers: DockerContainer[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const fields = line.split("\t");
+    if (fields.length !== PS_COLUMNS.length) continue;
+    const [id, names, image, status, state, ports] = fields as [string, string, string, string, string, string];
+    if (!id || !names) continue;
+    containers.push({ id, names, image, status, state, ports });
+  }
+  return containers;
+}
+export async function listDockerContainers(all = false, run: DockerRun = docker): Promise<DockerPsResult> {
+  const result = await run(["ps", ...(all ? ["-a"] : []), "--format", PS_COLUMNS.join("\t")]);
   if (result.exitCode !== 0) return { available: false, containers: [], totalCount: 0, error: "Docker container listing unavailable" };
-  const lines = result.stdout.split(/\r?\n/); if (result.truncated) lines.pop();
-  const containers = lines.filter(Boolean).map(line => {
-    const row = JSON.parse(line) as Record<string, string>;
-    return { id: row.ID ?? "", names: row.Names ?? "", image: row.Image ?? "", status: row.Status ?? "", state: row.State ?? "", ports: row.Ports ?? "" };
-  });
+  const containers = parseContainerTable(result.stdout);
   return { available: true, containers, totalCount: containers.length, truncated: result.truncated ?? false };
 }
 export async function getDockerLogs(options: DockerLogsOptions): Promise<DockerLogsResult> {

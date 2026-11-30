@@ -99,7 +99,7 @@ const cachePrefixCase: BenchmarkCase = {
     const big = "A".repeat(1500);
     const msgs = Array.from({ length: 16 }, (_, idx) =>
       idx % 2 === 0
-        ? { role: "assistant" as const, content: [], toolCalls: [{ id: `c${idx}`, name: "os_file_read", arguments: { path: `f${idx}.ts` } }] }
+        ? { role: "assistant" as const, content: [], toolCalls: [{ id: `c${idx}`, name: "os_grep", arguments: { pattern: `f${idx}`, path: "src" } }] }
         : { role: "tool" as const, toolCallId: `c${idx - 1}`, outcome: "success" as const, content: [{ type: "text" as const, text: big }] },
     );
     const { messages: out } = applySmartContext(

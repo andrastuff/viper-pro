@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Brain, Cpu, Database, Monitor, Moon, ShieldCheck, SlidersHorizontal, Sun, Zap } from "lucide-react";
+import { Cpu, Database, Monitor, Moon, ShieldCheck, SlidersHorizontal, Sun, Zap } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n, type Locale } from "@/lib/i18n";
 import { AUTO_CONTINUE_DEFAULT, updatePrefs, usePrefs, type Theme } from "@/lib/prefs";
@@ -10,17 +10,19 @@ import { AUTO_CONTINUE_CHOICES } from "@/lib/chat/auto-continue";
 import { Button } from "@/components/ui/button";
 import { ConfirmModal } from "@/components/ui/modal";
 import { refreshHistory } from "@/components/chat/use-conversations";
-import { MemoryPanel } from "@/components/chat/MemoryPanel";
-import { ProjectMemoryPanel } from "./ProjectMemoryPanel";
+export { MemorySection } from "./MemorySection";
 import { ModelSettings } from "@/components/chat/ModelSettings";
 import { cn } from "@/lib/utils";
 import { SettingsCard } from "./settings-ui";
 
-function Row({ label, children, description }: { readonly label: string; readonly children: React.ReactNode; readonly description?: string }) {
+function Row({ label, info, children, description }: { readonly label: string; readonly info?: React.ReactNode; readonly children: React.ReactNode; readonly description?: string }) {
   return (
     <div className="flex flex-col gap-2 border-b border-border/60 py-3.5 first:pt-0 last:border-b-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
-        <div className="text-sm font-medium">{label}</div>
+        <div className="flex items-center gap-1.5 text-sm font-medium">
+          <span>{label}</span>
+          {info}
+        </div>
         {description ? <p className="mt-0.5 text-sm text-muted-foreground">{description}</p> : null}
       </div>
       <div className="shrink-0">{children}</div>
@@ -88,11 +90,14 @@ function optimizationApiBase() {
 }
 
 /** Theme and interface language (stored per browser). */
-function SectionGroup({ title, children }: { readonly title: string; readonly children: React.ReactNode }) {
+function SectionGroup({ title, info, children }: { readonly title: string; readonly info?: React.ReactNode; readonly children: React.ReactNode }) {
   return (
     <div className="space-y-2">
-      <h3 className="px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
-      <div className="rounded-xl border border-border/60 bg-muted/15 px-4 py-1">{children}</div>
+      <div className="flex items-center gap-1.5 px-1">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
+        {info}
+      </div>
+      <div className="rounded-xl border border-border/60 bg-muted/15 px-4 py-3">{children}</div>
     </div>
   );
 }
@@ -143,9 +148,9 @@ function BehaviorGroup() {
   );
 }
 
-function ContextOptimizationGroup({ onUpdate }: { readonly onUpdate: (patch: { compactShellOutput?: boolean; observationMasking?: boolean }) => void }) {
+function ContextOptimizationGroup({ onUpdate }: { readonly onUpdate: (patch: { compactShellOutput?: boolean; observationMasking?: boolean; autoPitfallMemory?: boolean }) => void }) {
   const { t, locale } = useI18n();
-  const { compactShellOutput, observationMasking } = usePrefs();
+  const { compactShellOutput, observationMasking, autoPitfallMemory } = usePrefs();
   return (
     <SectionGroup title={locale === "id" ? "Optimasi Konteks" : "Context Optimization"}>
       <Row label={t.settings.compactShellOutput} description={t.settings.compactShellOutputDesc}>
@@ -153,6 +158,9 @@ function ContextOptimizationGroup({ onUpdate }: { readonly onUpdate: (patch: { c
       </Row>
       <Row label={t.settings.observationMasking} description={t.settings.observationMaskingDesc}>
         <ToggleSwitch label={t.settings.observationMasking} checked={observationMasking} onChange={(next) => onUpdate({ observationMasking: next })} />
+      </Row>
+      <Row label={t.settings.autoPitfallMemory} description={t.settings.autoPitfallMemoryDesc}>
+        <ToggleSwitch label={t.settings.autoPitfallMemory} checked={autoPitfallMemory} onChange={(next) => onUpdate({ autoPitfallMemory: next })} />
       </Row>
     </SectionGroup>
   );
@@ -171,18 +179,19 @@ export function GeneralSection() {
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { compactShellOutput?: boolean; observationMasking?: boolean } | null) => {
+      .then((data: { compactShellOutput?: boolean; observationMasking?: boolean; autoPitfallMemory?: boolean } | null) => {
         if (!data) return;
         updatePrefs({
           ...(typeof data.compactShellOutput === "boolean" ? { compactShellOutput: data.compactShellOutput } : {}),
           ...(typeof data.observationMasking === "boolean" ? { observationMasking: data.observationMasking } : {}),
+          ...(typeof data.autoPitfallMemory === "boolean" ? { autoPitfallMemory: data.autoPitfallMemory } : {}),
         });
       })
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
 
-  const updateOptimization = (patch: { compactShellOutput?: boolean; observationMasking?: boolean }) => {
+  const updateOptimization = (patch: { compactShellOutput?: boolean; observationMasking?: boolean; autoPitfallMemory?: boolean }) => {
     updatePrefs(patch);
     const token = readBrowserToken();
     if (!token) return;
@@ -232,28 +241,6 @@ export function DataSection() {
         confirmLabel={t.settings.clearAll}
         cancelLabel={t.common.cancel}
       />
-    </SettingsCard>
-  );
-}
-
-export function MemorySection() {
-  const { t, locale } = useI18n();
-  const { dreamingEnabled } = usePrefs();
-  return (
-    <SettingsCard id="memory" icon={<Brain />} title={t.memory.title} description={t.account.memoryDesc}>
-      <div className="space-y-5">
-        <SectionGroup title={locale === "id" ? "Konsolidasi Memori" : "Memory Consolidation"}>
-          <Row label={t.settings.dreamingTitle} description={`${t.settings.dreamingDesc} ${t.settings.dreamingPreviewNote}`}>
-            <ToggleSwitch
-              label={t.settings.dreamingTitle}
-              checked={dreamingEnabled}
-              onChange={(next) => updatePrefs({ dreamingEnabled: next })}
-            />
-          </Row>
-        </SectionGroup>
-        <MemoryPanel />
-        <ProjectMemoryPanel />
-      </div>
     </SettingsCard>
   );
 }

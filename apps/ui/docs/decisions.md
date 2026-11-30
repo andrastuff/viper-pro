@@ -1,3 +1,7 @@
+# Catatan konteks Viper Pro
+
+Isi di bawah adalah keputusan historis UI asal, bukan keputusan arsitektur Viper Pro saat ini. Untuk autentikasi dan backend Viper Pro, lihat [architecture.md](architecture.md). Keputusan terbuka lama tidak otomatis berlaku untuk fitur Pro.
+
 # Keputusan
 
 ## Sudah diputuskan

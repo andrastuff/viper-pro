@@ -179,7 +179,10 @@ function buildMimePayload(config: SmtpConfig, msg: EmailMessage, fromAddr: strin
   return `${headers.join("\r\n")}\r\n\r\n${dotStuffBody(msg.body)}\r\n.\r\n`;
 }
 
-async function negotiateSession(config: SmtpConfig, deps: SmtpDeps): Promise<{ session: SmtpSession; caps: string[] }> {
+/** Loopback relays never leave the machine, so plain AUTH there cannot be sniffed on the network. */
+const isLoopback = (host: string) => /^(localhost|127(?:\.\d{1,3}){3}|::1|\[::1\])$/i.test(host.trim());
+
+async function negotiateSession(config: SmtpConfig, deps: SmtpDeps): Promise<{ session: SmtpSession; caps: string[]; encrypted: boolean }> {
   const connectPlain = deps.connectPlain ?? defaultConnectPlain;
   const connectTls = deps.connectTls ?? defaultConnectTls;
   const sock = config.secure ? await connectTls(config.port, config.host) : await connectPlain(config.port, config.host);
@@ -187,20 +190,26 @@ async function negotiateSession(config: SmtpConfig, deps: SmtpDeps): Promise<{ s
   const greet = await session.readReply();
   if (greet.code !== 220) throw new Error(`SMTP greeting rejected (${greet.code})`);
   let caps = await session.command("EHLO viper.local", 250);
-  if (!config.secure && caps.some(line => line.toUpperCase().includes("STARTTLS"))) {
+  let encrypted = config.secure === true;
+  if (!encrypted && caps.some(line => line.toUpperCase().includes("STARTTLS"))) {
     await session.command("STARTTLS", 220);
     session.rebindTls(await connectTls(config.port, config.host, sock));
     caps = await session.command("EHLO viper.local", 250);
+    encrypted = true;
   }
-  return { session, caps };
+  return { session, caps, encrypted };
 }
 
 export async function sendSmtpEmail(config: SmtpConfig, msg: EmailMessage, deps: SmtpDeps = {}): Promise<{ ok: true; to: string }> {
   const fromAddr = validateEmailAddress(config.from || config.user);
   const toAddr = validateEmailAddress(msg.to);
-  const { session, caps } = await negotiateSession(config, deps);
+  const { session, caps, encrypted } = await negotiateSession(config, deps);
   try {
-    if (config.user && config.pass) await authenticate(session, caps, config.user, config.pass);
+    if (config.user && config.pass) {
+      // Review 2026-11-30: a stripped STARTTLS advertisement used to make AUTH go out in clear text.
+      if (!encrypted && !isLoopback(config.host)) throw new Error("SMTP server did not offer STARTTLS; refusing to send credentials unencrypted (use port 465 / secure, or a server with STARTTLS)");
+      await authenticate(session, caps, config.user, config.pass);
+    }
     await session.command(`MAIL FROM:<${fromAddr}>`, 250);
     await session.command(`RCPT TO:<${toAddr}>`, 250, 251);
     await session.command("DATA", 354);

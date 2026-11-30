@@ -11,6 +11,7 @@ import { GoogleDialog } from "./GoogleDialog";
 import { pluginLabels } from "./plugin-labels";
 import { TelegramPlugin } from "./TelegramPlugin";
 import { EmailPlugin } from "./EmailPlugin";
+import { ElevenLabsPlugin } from "./ElevenLabsPlugin";
 import { ClaudeCodePlugin } from "./ClaudeCodePlugin";
 import { McpHubPlugin } from "./McpHubPlugin";
 import { ConnectorPlugins } from "./ConnectorPlugins";
@@ -66,6 +67,7 @@ export function PluginsSection({ hideCardWrapper = false }: { readonly hideCardW
       <TelegramPlugin />
       <GitHubPlugin />
       <EmailPlugin />
+      <ElevenLabsPlugin />
       <ClaudeCodePlugin />
       <McpHubPlugin />
       <ConnectorPlugins />

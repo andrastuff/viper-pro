@@ -16,6 +16,8 @@ import { assertExecutionPolicy } from "../../../sandbox/policy.js";
 import type { WorkspaceIsolation } from "../../../sandbox/isolation.js";
 import { takeScreenshot } from "../../../browser/screenshot.js";
 import type { ScreenshotOptions } from "../../../browser/screenshot.js";
+import { readImage, type ImageReadOptions } from "../../../browser/image-view.js";
+import { recordPage, type RecordOptions } from "../../../browser/record.js";
 import { navigateCode } from "../code/language-service.js";
 import { buildRepoMap } from "../code/repo-graph.js";
 import { checkToolLoop } from "./loop-guard.js";
@@ -42,6 +44,35 @@ function assertDispatchAllowed(name: string, args: Record<string, unknown>, opti
   if (options.requireDocker && args.renderJs === true) throw new Error("Docker sandbox requested: native browser rendering is disabled");
 }
 
+function invokeScopedTool(
+  tool: (typeof OS_REGISTRY)[number],
+  name: string,
+  input: Record<string, unknown>,
+  options: DispatchOptions,
+) {
+  if (name === "browser_screenshot") {
+    return takeScreenshot({
+      ...(tool.schema.parse(input) as unknown as ScreenshotOptions),
+      workspaceRoot: options.workspaceRoot ?? process.cwd(),
+      signal: options.signal,
+    });
+  }
+  if (name === "browser_record") {
+    return recordPage({ ...(tool.schema.parse(input) as unknown as RecordOptions), workspaceRoot: options.workspaceRoot ?? process.cwd(), signal: options.signal });
+  }
+  if (name === "os_image_read") {
+    return readImage({
+      ...(tool.schema.parse(input) as unknown as ImageReadOptions),
+      workspaceRoot: options.workspaceRoot ?? process.cwd(),
+      signal: options.signal,
+    });
+  }
+  if (name in BOUNDARY_HANDLERS) {
+    return dispatchBounded(name as keyof typeof BOUNDARY_HANDLERS, tool.schema.parse(input), options);
+  }
+  return tool.invoke(input, options.signal);
+}
+
 export async function dispatchOsTool(name: string, args: Record<string, unknown>, options: DispatchOptions = {}) {
   const tool = OS_REGISTRY.find(candidate => candidate.name === name);
   if (!tool) throw new Error("Unknown OS tool");
@@ -50,10 +81,7 @@ export async function dispatchOsTool(name: string, args: Record<string, unknown>
   const input: Record<string, unknown> = { ...args };
   if (options.workspaceRoot) await scopePaths(name, input, options.workspaceRoot, options.unrestricted === true);
   checkToolLoop(options.workspaceRoot ?? "global", name, input);
-  if (name === "browser_screenshot") return takeScreenshot({ ...tool.schema.parse(input) as unknown as ScreenshotOptions,
-    workspaceRoot: options.workspaceRoot ?? process.cwd(), signal: options.signal });
-  if (name in BOUNDARY_HANDLERS) return dispatchBounded(name as keyof typeof BOUNDARY_HANDLERS, tool.schema.parse(input), options);
-  return tool.invoke(input, options.signal);
+  return invokeScopedTool(tool, name, input, options);
 }
 function dispatchBounded(name: keyof typeof BOUNDARY_HANDLERS, parsed: Record<string, unknown>, options: DispatchOptions) {
   const boundaryRoot = options.unrestricted ? undefined : options.workspaceRoot;

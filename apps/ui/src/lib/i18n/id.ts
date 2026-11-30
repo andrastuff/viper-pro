@@ -140,6 +140,8 @@ export const id: Dictionary = {
     compactShellOutputDesc: "Kompresi output shell berulang (progress bar, baris duplikat) untuk menghemat token.",
     observationMasking: "Observation masking",
     observationMaskingDesc: "Ringkas hasil tool lama yang besar di riwayat konteks agar prompt tetap hemat.",
+    autoPitfallMemory: "Memori auto-pitfall reflektif",
+    autoPitfallMemoryDesc: "Padatkan error tool yang pulih menjadi aturan singkat otomatis. Matikan jika berisiko menaikkan halusinasi.",
     dreamingTitle: "Dreaming (konsolidasi memori)",
     dreamingDesc: "Konsolidasi memori otomatis di latar belakang saat idle.",
     dreamingPreviewNote: "UI Preview — pengaturan ini disimpan lokal dan siap dihubungkan ke engine Dreaming.",
@@ -293,7 +295,6 @@ export const id: Dictionary = {
   },
   artifacts: {
     title: (count) => `Changes (${count})`,
-    heading: "Changes",
     empty: "Belum ada artefak dalam percakapan ini",
     all: "Semua",
     files: "File",

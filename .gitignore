@@ -2,6 +2,9 @@
 
 # dependencies and builds
 node_modules/
+apps/core/skills/news-short-video/template/out/
+apps/core/skills/news-short-video/template/node_modules/
+
 dist/
 *.tsbuildinfo
 .DS_Store

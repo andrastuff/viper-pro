@@ -58,7 +58,7 @@ export function osServerOptions(ctx: OsServerContext): OsOptions {
   return { workspaceRoot: config.workspaceRoot, workspaces: ctx.workspaces,
     artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs),
     activeModel: createActiveModelReader(accounts, config.workspaceRoot, ctx.activeModelManager),
-    telegram: ctx.accountRuntime.telegram, email: ctx.accountRuntime.email, google: ctx.accountRuntime.googleTools, ...(ctx.fingerprint ? { fingerprint: ctx.fingerprint } : {}),
+    telegram: ctx.accountRuntime.telegram, email: ctx.accountRuntime.email, elevenlabs: ctx.accountRuntime.elevenlabs, google: ctx.accountRuntime.googleTools, ...(ctx.fingerprint ? { fingerprint: ctx.fingerprint } : {}),
     claims: new WorkClaims(claimsFile(config.workspaceRoot)),
     ...(ctx.procedures ? { procedures: ctx.procedures } : {}), ...(ctx.evolution ? { evolution: ctx.evolution } : {}),
     hub: ctx.hub, github: ctx.github, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,

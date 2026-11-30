@@ -24,6 +24,50 @@ export function isPinned(tool: string, pinned: readonly string[]): boolean {
   return pinned.some(name => tool === name || tool.endsWith(`__${name}`));
 }
 
+async function fetchRunUsage(
+  db: Queryable,
+  scope: TrustedScope,
+  args: { runId: string; includeEvents: boolean; includeTools: boolean },
+) {
+  const [{ runId, calls }, diag, toolDiag] = await Promise.all([
+    usageByCall(db, scope, { runId: args.runId }),
+    args.includeEvents ? runDiagnostics(db, scope, { runId: args.runId }) : Promise.resolve(undefined),
+    args.includeTools ? runToolDiagnostics(db, scope, { runId: args.runId }) : Promise.resolve(undefined),
+  ]);
+  // Which message first differed from the previous request (this process only; absent for calls made before the last restart).
+  const probe = new Map(sharedPrefixProbe.forRun(args.runId).map(change => [change.modelCallId, change]));
+  const merged = calls.map(call => { const prefix = probe.get(call.modelCallId); return prefix ? { ...call, prefix } : call; });
+  return {
+    structuredContent: {
+      kind: "viper_usage_v1", runId, calls: merged,
+      ...(diag ? { run: diag.run, events: diag.events } : {}),
+      ...(toolDiag ? { tools: toolDiag.tools } : {}),
+    },
+    content: [{ type: "text" as const, text: "Usage attached." }],
+  };
+}
+
+async function fetchSummaryUsage(
+  db: Queryable,
+  scope: TrustedScope,
+  args: { days: number; topRuns: number; order: "cost" | "recent"; topTools: number },
+) {
+  const [byModel, byRun, byTool] = await Promise.all([
+    usageSummary(db, scope, { days: args.days }),
+    args.topRuns > 0 ? usageByRun(db, scope, { days: args.days, limit: args.topRuns, order: args.order }) : Promise.resolve({ runs: [] }),
+    args.topTools > 0 ? usageByTool(db, scope, { days: args.days, limit: args.topTools }) : Promise.resolve(undefined),
+  ]);
+  const pinned = byTool ? pinnedTools() : [];
+  const toolUsage = byTool ? { totalRuns: byTool.totalRuns, tools: byTool.tools.map(row => ({ ...row, pinned: isPinned(row.tool, pinned) })) } : undefined;
+  return {
+    structuredContent: {
+      kind: "viper_usage_v1", days: byModel.days, since: byModel.since, models: byModel.models, total: byModel.total, runs: byRun.runs,
+      ...(toolUsage ? { toolUsage } : {}),
+    },
+    content: [{ type: "text" as const, text: "Usage attached." }],
+  };
+}
+
 /**
  * Token usage of the caller's own runs, read from the engine ledger. The agent measures where tokens go (which model, which
  * runs, how large the context per call is) instead of guessing. Scope comes from the engine credential, never from arguments.
@@ -39,7 +83,9 @@ export function registerUsageTool(server: McpServer, db: Queryable, scope?: Trus
   }, async (args) => {
     try {
       if (!scope) throw new Error("Usage requires an engine-issued scoped credential");
-      return args.runId ? await runUsage(db, scope, { ...args, runId: args.runId }) : await summaryUsage(db, scope, args);
+      return args.runId
+        ? await fetchRunUsage(db, scope, { runId: args.runId, includeEvents: args.includeEvents, includeTools: args.includeTools })
+        : await fetchSummaryUsage(db, scope, args);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return { isError: true, structuredContent: { kind: "viper_usage_v1", error: { code: "USAGE_FAILED", message: message.slice(0, 300) } },

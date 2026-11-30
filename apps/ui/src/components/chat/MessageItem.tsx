@@ -1,6 +1,7 @@
 "use client";
 
 import { SubAgentApprovals } from "./SubAgentApprovals";
+import { SubAgentActivity } from "./SubAgentActivity";
 import * as React from "react";
 import { Bot, Check, ChevronDown, ChevronUp, Copy, Download, Eye, FileImage, FileSpreadsheet, FileText, GitFork, Maximize2, Play } from "lucide-react";
 import { openRightPreview } from "@/lib/chat/preview-event";
@@ -298,6 +299,7 @@ function AssistantMessage({ message, compact }: { readonly message: ChatMessage;
         <MemorySuggestions message={message} />
         <BrowserHandoverSection message={message} />
         <SubAgentApprovals message={message} />
+        <SubAgentActivity message={message} />
         <BrowserScreenshotsSection message={message} />
         <MessageCharts message={message} />
         <MessageContent message={message} compact={compact} isLimit={isLimit} />

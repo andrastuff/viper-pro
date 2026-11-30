@@ -29,6 +29,11 @@ export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   // Measured 2026-11-29: unpinned, the model called these by their bare name, got "Unknown tool", and rebuilt a skill by hand
   // (a video without narration) or could not publish the file.
   "skill_read", "skill_execute", "artifact_publish",
+  // 2026-11-30 (258 runs / 3 days): every remaining "read 0" rewrite mid-run was a tool discovered mid-run; pinned from >= 1.5% of runs.
+  "os_image_read", "self_restart", "web_search",
+  "web_read_document", "browser_fetch", "elevenlabs_synthesize", "os_git_worktree_create", "computer_use",
+  "elevenlabs_voices", "elevenlabs_status", "conversation_read",
+  "browser_screenshot", "os_git_worktree_verify",
 ]);
 
 /** Pro default when the env does not choose its own pinned list. */

@@ -14,6 +14,7 @@ const CORE_DIRECT_TOOLS = new Set([
   "python_execute", "workspace_briefing", "project_memory_search", "artifact_publish",
   "progress_update", "viper_status", "skill_list", "skill_read", "skill_execute",
 ]);
+import { sharedSelfCheck } from "./self-check/gate.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -41,7 +42,7 @@ function prepareRequest(request: ModelRequest, contextWindow: number | undefined
   const messages = runContextPlacementEnabled() ? placeRunContextAtRunStart(smart.messages) : smart.messages;
   const surface = selectLazyToolSurface(request.tools.map((t) => t.name), CORE_DIRECT_TOOLS, 25);
   const tools = surface.lazyActive ? request.tools.filter((t) => surface.direct.includes(t.name)) : request.tools;
-  return { messages, tools, analysis: smart.analysis };
+  return { messages, tools, analysis: smart.analysis, stable };
 }
 
 /** Tells the hook once per run and tool when a failing tool call later succeeded (the set is bounded). */
@@ -71,10 +72,12 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
   const gateway: Gateway = {
     get capabilities() { return inner.capabilities; },
     generate: (request: ModelRequest, options?: ModelCallOptions) => {
-      const { messages, tools, analysis } = prepareRequest(request, hooks.contextWindow);
+      const { messages, tools, analysis, stable } = prepareRequest(request, hooks.contextWindow);
+      const selfCheck = sharedSelfCheck();
+      selfCheck.beforeCall(request, stable, analysis.steps);
       try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, tools); } catch { /* diagnostics must never break a model call */ }
       notifyRecoveries(request, analysis.recoveredPitfalls, hooks, seenRecoveries);
-      return inner.generate({ ...request, messages, tools }, options);
+      return inner.generate({ ...request, messages, tools }, options).then(result => { selfCheck.afterCall(request, result); return result; });
     },
   };
 

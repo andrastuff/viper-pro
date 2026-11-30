@@ -14,7 +14,7 @@ export const workspaceCall = z.object({
   tool: z.string().min(1).max(100).describe("Tool name to run inside the selected workspace (e.g. 'os_file_read')."),
   input: z.record(z.string(), z.unknown()).describe("Arguments object for the target tool."),
 }).strict();
-const READ = new Set(["os_file_read", "os_code_outline", "os_directory_list", "os_grep", "sandbox_info", "python_environment_info", "job_status", "job_list", "skill_list", "skill_read", "progress_read", "progress_list",
+const READ = new Set(["os_file_read", "os_image_read", "os_code_outline", "os_directory_list", "os_grep", "sandbox_info", "python_environment_info", "job_status", "job_list", "skill_list", "skill_read", "progress_read", "progress_list",
   "web_search", "browser_fetch", "browser_extract", "web_read_document", ...MEMORY_READ_TOOLS]);
 const WRITE = new Set(["os_file_write", "os_file_edit", "sandbox_exec", "python_environment_prepare", "python_execute", "python_kernel_close", "job_start", "job_cancel", "progress_update",
   "project_memory_save", "project_memory_forget"]);

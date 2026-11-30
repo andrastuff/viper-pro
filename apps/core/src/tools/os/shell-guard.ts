@@ -28,37 +28,58 @@ export function hasUnquotedPosixChain(command: string): boolean {
   return false;
 }
 
+function hasHereString(command: string): boolean {
+  return /@['"]\s*$/m.test(command) || /^\s*['"]@/m.test(command);
+}
+
+function updateGroupDepth(ch: string, depth: number): number {
+  if (ch === "(" || ch === "{" || ch === "[") return depth + 1;
+  if (ch === ")" || ch === "}" || ch === "]") return Math.max(0, depth - 1);
+  return depth;
+}
+
+function findTopLevelAndIndices(command: string): number[] | undefined {
+  let quote: "'" | '"' | null = null, depth = 0;
+  const indices: number[] = [];
+  for (let i = 0; i < command.length; i++) {
+    const nextQuote = advanceQuote(command[i]!, i > 0 ? command[i - 1]! : "", quote);
+    if (nextQuote !== quote) { quote = nextQuote; continue; }
+    if (quote !== null) continue;
+    depth = updateGroupDepth(command[i]!, depth);
+    const pair = command.slice(i, i + 2);
+    if (pair === "||") return undefined;
+    if (pair === "&&") {
+      if (depth !== 0) return undefined;
+      indices.push(i);
+      i++;
+    }
+  }
+  return indices;
+}
+
 /**
  * Splits a command on top-level `&&` only (outside quotes and (), {}, [] groups). Returns undefined when the command
  * also uses `||`, a here-string, or puts `&&` inside a group: those keep the explicit rejection instead of a guess.
  */
 export function splitTopLevelAndChain(command: string): string[] | undefined {
   if (hasHereString(command)) return undefined;
-  let quote: "'" | '"' | null = null, depth = 0, start = 0;
+  const indices = findTopLevelAndIndices(command);
+  if (!indices || indices.length === 0) return undefined;
   const parts: string[] = [];
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i]!;
-    const nextQuote = advanceQuote(ch, i > 0 ? command[i - 1]! : "", quote);
-    if (nextQuote !== quote) { quote = nextQuote; continue; }
-    if (quote !== null) continue;
-    depth = bracketDepth(ch, depth);
-    const pair = command.slice(i, i + 2);
-    if (pair === "||") return undefined;
-    if (pair === "&&") {
-      if (depth !== 0) return undefined;
-      parts.push(command.slice(start, i)); start = i + 2; i++;
-    }
+  let start = 0;
+  for (const idx of indices) {
+    parts.push(command.slice(start, idx));
+    start = idx + 2;
   }
   parts.push(command.slice(start));
   return nonEmptyChain(parts);
 }
 
-const hasHereString = (command: string) => /@['"]\s*$/m.test(command) || /^\s*['"]@/m.test(command);
 const bracketDepth = (ch: string, depth: number) => (ch === "(" || ch === "{" || ch === "[" ? depth + 1 : ch === ")" || ch === "}" || ch === "]" ? Math.max(0, depth - 1) : depth);
 /** A chain needs at least two parts and none may be empty (`a && && b`, a trailing `&&`). */
 function nonEmptyChain(parts: readonly string[]): string[] | undefined {
   const trimmed = parts.map(part => part.trim());
-  return trimmed.length > 1 && trimmed.every(Boolean) ? trimmed : undefined;
+  return trimmed.every(Boolean) ? trimmed : undefined;
 }
 
 /**
@@ -69,9 +90,19 @@ export function rewritePowerShellAndChain(platform: string, defaultShell: string
   if (platform !== "win32" || !defaultShell.toLowerCase().endsWith("powershell.exe")) return undefined;
   const parts = splitTopLevelAndChain(command);
   if (!parts) return undefined;
-  const guard = "if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }";
-  return parts.join(`\n${guard}\n`);
+  return parts.map(part => `${CHAIN_BEFORE}\n${part}\n${CHAIN_AFTER}`).join("\n");
 }
+
+/**
+ * Stop-on-failure between `&&` parts. `$?` is NOT used for native commands: under the wrapper's `2>&1`, PS 5.1 turns
+ * native stderr into NativeCommandError records and sets `$?` false even on exit 0 (review 2026-11-30: `git fetch &&
+ * git status` stopped after fetch's progress output). A part fails when a native command exits non-zero (the exit code
+ * is reset first, so a stale one cannot leak) or when it added a non-native error record (a failing cmdlet).
+ */
+const CHAIN_BEFORE = "$viperErrorBase = $Error.Count; $global:LASTEXITCODE = 0";
+const CHAIN_AFTER = "if ($LASTEXITCODE) { exit $LASTEXITCODE }\n"
+  + "if ($Error.Count -gt $viperErrorBase -and @($Error[0..($Error.Count - $viperErrorBase - 1)] | "
+  + "Where-Object { $_ -is [System.Management.Automation.ErrorRecord] -and $_.FullyQualifiedErrorId -notlike 'NativeCommandError*' }).Count -gt 0) { exit 1 }";
 
 const RECURSIVE_LIST_RE = /\b(?:Get-ChildItem|gci)\b[^\n;|&]*\s-Recurse\b/i;
 const PYTHON_INLINE_RE = /\bpython(?:3)?(?:\.exe)?\s+-c\b/i;

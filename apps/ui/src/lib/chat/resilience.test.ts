@@ -130,6 +130,35 @@ describe("ViperClient SSE network drops & Core-ready auto-resume", () => {
     expect(driver.getState().error).toBeNull();
   });
 
+  it("a run the server already accepted is reloaded after an outage, never sent a second time", async () => {
+    vi.useFakeTimers();
+    let readyCalls = 0;
+    const failed: DurableEvent = { eventId: "e1", sequence: 1, runId: "r-acc", type: "run.failed",
+      payload: { revision: 3, reason: { code: "CONNECTION_UNAVAILABLE", message: "x" } } };
+    const api = {
+      ready: vi.fn(async () => { readyCalls += 1; return readyCalls >= 2; }),
+      createConversation: vi.fn(async () => ({ conversationId: "c-acc", revision: 1, updatedAt: 1, messages: [] })),
+      startRun: vi.fn(async () => ({ runId: "r-acc", conversationId: "c-acc", status: "queued" as const, revision: 1 })),
+      titleConversation: vi.fn(async () => ({ conversationId: "c-acc", title: "t" })),
+      run: vi.fn(async () => ({ runId: "r-acc", conversationId: "c-acc", status: "failed", revision: 3 })),
+      // after the outage the server shows the finished answer and no active run
+      conversation: vi.fn(async () => ({ conversationId: "c-acc", revision: 4, updatedAt: 2, messages: [
+        { id: "u1", role: "user", content: [{ type: "text", text: "deploy the release" }] },
+        { id: "a1", role: "assistant", content: [{ type: "text", text: "Deployed." }] },
+      ] })),
+      async *events() { yield { cursor: "k1", event: failed }; },
+    } as unknown as ViperClient;
+    let n = 0;
+    const driver = new HttpChatDriver(api, { reconnectDelaysMs: [0], readyPollMs: 10, newId: () => `id${++n}`, streamDelayMs: 0 });
+    const sending = driver.send("deploy the release");
+    await vi.advanceTimersByTimeAsync(5_000);
+    await sending;
+    expect(api.startRun).toHaveBeenCalledTimes(1);
+    expect(api.conversation).toHaveBeenCalled();
+    expect(driver.getState().messages.map((m) => m.text)).toContain("Deployed.");
+    expect(driver.getState().error).toBeNull();
+  });
+
   it("stops waiting for Core readiness cleanly when the user clicks stop", async () => {
     vi.useFakeTimers();
     const api = {

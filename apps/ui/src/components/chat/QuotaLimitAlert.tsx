@@ -7,6 +7,7 @@ import { usePrefs } from "@/lib/prefs";
 import { useI18n } from "@/lib/i18n";
 import { useSendOptions } from "@/lib/chat/use-send-options";
 import type { ChatMessage } from "@/lib/chat/types";
+import { ChatDivider } from "./ChatDivider";
 import { AUTO_CONTINUE_DELAY_MS, CONTINUE_TEXT, autoContinueAllowed, claimAutoContinue, isFreshLimit, limitNoticeDetails } from "@/lib/chat/auto-continue";
 
 export { isLimitNotice } from "@/lib/chat/auto-continue";
@@ -18,18 +19,7 @@ function isAlreadyContinued(messageId: string, messages: readonly ChatMessage[])
 }
 
 function ContinuedDivider() {
-  return (
-    <div className="my-2 flex items-center gap-2.5 text-xs text-muted-foreground/60 select-none" aria-hidden>
-      <div className="h-px flex-1 bg-border/60" />
-      <div className="flex items-center gap-1.5 rounded-full border border-border/60 bg-muted/20 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-        <svg className="size-3 text-muted-foreground/70" viewBox="0 0 24 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-          <path d="M1 6 C4 1, 8 11, 12 6 C16 1, 20 11, 23 6" />
-        </svg>
-        <span>Dilanjutkan</span>
-      </div>
-      <div className="h-px flex-1 bg-border/60" />
-    </div>
-  );
+  return <ChatDivider label="Dilanjutkan" icon={<svg viewBox="0 0 24 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M1 6 C4 1, 8 11, 12 6 C16 1, 20 11, 23 6" /></svg>} />;
 }
 
 /** Seconds left before an automatic continue, or null when auto-continue does not apply / was cancelled. */
@@ -50,6 +40,18 @@ function useAutoCountdown(active: boolean, onFire: () => void): [number | null, 
   return [active && !cancelled ? left : null, () => setCancelled(true)];
 }
 
+function canAutoContinue(
+  retrySafe: boolean,
+  fresh: boolean,
+  continued: boolean,
+  busy: boolean,
+  messageId: string,
+  messages: readonly ChatMessage[],
+  autoContinue: number,
+): boolean {
+  return retrySafe && fresh && !continued && !busy && autoContinueAllowed(messageId, messages, autoContinue);
+}
+
 /**
  * Checkpoint indicator when a run limit is reached. Continues automatically (bounded by the "auto-continue" setting)
  * with a visible countdown and a cancel button; otherwise waits for the user. Morphs into a divider once continued.
@@ -68,7 +70,7 @@ export function QuotaLimitAlert({ message, compact = false }: { readonly message
   }, [driver, options]);
   const detail = limitNoticeDetails(message.text);
   const [fresh] = React.useState(() => isFreshLimit(message.createdAt));
-  const auto = detail.retrySafe && fresh && !continued && !busy && autoContinueAllowed(message.id, state.messages, autoContinue);
+  const auto = canAutoContinue(detail.retrySafe, fresh, continued, busy, message.id, state.messages, autoContinue);
   const autoFire = React.useCallback(() => { if (claimAutoContinue(message.id)) handleContinue(); }, [message.id, handleContinue]);
   const [secondsLeft, cancelAuto] = useAutoCountdown(auto, autoFire);
 

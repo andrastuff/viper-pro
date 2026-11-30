@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Bot, Brain, ChevronRight, Cpu, Database, Info, KeyRound, KeySquare, Puzzle, RefreshCw, SlidersHorizontal, UserRound, X } from "lucide-react";
+import { Activity, Bot, Brain, ChevronRight, Cpu, Database, Info, KeyRound, KeySquare, Puzzle, RefreshCw, SlidersHorizontal, UserRound, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { ViperBadge } from "@/components/ui/viper-icon";
@@ -13,6 +13,7 @@ import { TokensSection } from "@/components/settings/TokensSection";
 import { AgentTeamSection } from "@/components/settings/AgentTeamSection";
 import { PersistentAgents } from "@/components/settings/PersistentAgents";
 import { SessionsSection } from "@/components/settings/SessionsSection";
+import { SelfCheckSection } from "@/components/settings/SelfCheckSection";
 import { accountApi, type AccountView } from "@/lib/auth/account-api";
 import { standaloneAuth } from "@/lib/auth/session";
 import { isMultiModelEnabled } from "@/lib/edition";
@@ -20,7 +21,7 @@ import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./ProfileMenu";
 
-type Tab = "profile" | "security" | "tokens" | "plugins" | "general" | "model" | "agents" | "data" | "memory" | "about";
+type Tab = "profile" | "security" | "tokens" | "plugins" | "general" | "model" | "agents" | "data" | "memory" | "selfcheck" | "about";
 interface NavItem { readonly id: Tab; readonly label: string; readonly icon: React.ReactNode }
 interface NavGroup { readonly label: string | null; readonly items: readonly NavItem[] }
 type AccountLoad = { readonly kind: "loading" } | { readonly kind: "failed" } | { readonly kind: "ready"; readonly view: AccountView };
@@ -78,6 +79,7 @@ function useNavGroups(standalone: boolean): readonly NavGroup[] {
     ...(standalone ? [{ id: "agents" as const, label: t.agentTeam.title, icon: <Bot /> }] : []),
     { id: "data", label: t.settings.data, icon: <Database /> },
     { id: "memory", label: t.memory.title, icon: <Brain /> },
+    { id: "selfcheck", label: "Self-check", icon: <Activity /> },
   ];
   if (!standalone) return [{ label: null, items: app }];
   return [
@@ -145,6 +147,7 @@ function Panel({ tab, account, setAccount, reload, agentId }: {
     case "agents": return <div className="grid gap-5"><PersistentAgents initialAgentId={agentId} /><AgentTeamSection /></div>;
     case "data": return <DataSection />;
     case "memory": return <MemorySection />;
+    case "selfcheck": return <SelfCheckSection />;
     case "security": return <div className="grid gap-5"><SecuritySection /><SessionsSection /></div>;
     case "tokens": return <TokensSection />;
     default: return <AccountPanel tab={tab} account={account} setAccount={setAccount} reload={reload} />;

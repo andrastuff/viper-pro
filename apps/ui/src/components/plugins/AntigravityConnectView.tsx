@@ -3,6 +3,7 @@
 import * as React from "react";
 import { AlertTriangle, Check, CheckCircle2, ExternalLink, Loader2, ShieldCheck, Unplug, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { AntigravityStatus } from "@/lib/plugins/antigravity-api";
 import type { ModelInfo, QuotaStatus } from "@/lib/viper/types";
@@ -60,15 +61,13 @@ function QuotaPill({ quota, label }: { readonly quota?: QuotaStatus; readonly la
   );
 }
 
-function ModelRow({ model, active, connected, busy, labels, id, onActivate }: {
+function ModelRow({ model, active, connected, labels }: {
   readonly model: ModelInfo;
   readonly active: boolean;
   readonly connected: boolean;
-  readonly busy: boolean;
   readonly labels: AntigravityCopy;
-  readonly id: boolean;
-  readonly onActivate: () => void;
 }) {
+  const id = useI18n().locale === "id";
   const isActive = active && connected;
   return (
     <div className={cn(
@@ -98,12 +97,7 @@ function ModelRow({ model, active, connected, busy, labels, id, onActivate }: {
         <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
           <Check className="size-3" /> {labels.activeInChat}
         </span>
-      ) : (
-        <Button type="button" size="sm" variant="outline" disabled={busy || !connected} onClick={onActivate}
-          className="h-7.5 shrink-0 rounded-xl px-3 text-xs hover:bg-[var(--brand-viper)] hover:text-white">
-          {labels.useModel}
-        </Button>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -144,14 +138,12 @@ function StatusBanner({ status, labels, onSwitchToAuth }: {
   );
 }
 
-export function AntigravityModelsView({ status, models, activeModelId, busy, labels, id = true, onActivateModel, onDisconnect, onSwitchToAuth }: {
+export function AntigravityModelsView({ status, models, activeModelId, busy, labels, onDisconnect, onSwitchToAuth }: {
   readonly status: AntigravityStatus;
   readonly models: readonly ModelInfo[];
   readonly activeModelId?: string;
   readonly busy: boolean;
   readonly labels: AntigravityCopy;
-  readonly id?: boolean;
-  readonly onActivateModel: (modelId: string) => void;
   readonly onDisconnect: () => void;
   readonly onSwitchToAuth: () => void;
 }) {
@@ -159,10 +151,10 @@ export function AntigravityModelsView({ status, models, activeModelId, busy, lab
   return (
     <div className="space-y-3.5">
       <StatusBanner status={status} labels={labels} onSwitchToAuth={onSwitchToAuth} />
-      <div className="max-h-72 space-y-2.5 overflow-y-auto pr-0.5">
+      <p className="text-xs text-muted-foreground">{labels.chooseInChat}</p>
+      <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
         {models.map((m) => (
-          <ModelRow key={m.id} model={m} active={activeModelId === m.id} connected={connected} busy={busy}
-            labels={labels} id={id} onActivate={() => onActivateModel(m.id)} />
+          <ModelRow key={m.id} model={m} active={activeModelId === m.id} connected={connected} labels={labels} />
         ))}
       </div>
       {connected ? (

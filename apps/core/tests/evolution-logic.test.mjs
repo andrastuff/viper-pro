@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { buildProactiveContext, extractPromptQuery, recordRecoveredPitfall, summarizeToolSnippet } from "../src/runtime/proactive-context.js";
+import { buildProactiveContext, distillPitfallRule, extractPromptQuery, recordRecoveredPitfall, summarizeToolSnippet } from "../src/runtime/proactive-context.js";
+import { setOptimizationSettings } from "../src/runtime/optimization-settings.js";
 import { KEEP_RECENT_TOOL_MESSAGES, PRUNE_BATCH, applySmartContext } from "../src/runtime/smart-context.js";
 import { wrapSmartModel } from "../src/runtime/smart-gateway.js";
 import { DirtyFileTracker } from "../src/tools/os/dirty-files.js";
@@ -18,8 +19,63 @@ import { toAntigravityRequest } from "../src/models/antigravity/request.js";
 import { sanitizeSchema } from "../src/models/antigravity/schema.js";
 import { grepFiles } from "../src/tools/os/files/grep.js";
 import { ProjectMemoryStore } from "../src/memory/store.js";
+import { EvolutionService } from "../src/evolution/service.js";
+import { dreamingEvolutionTriage } from "../src/evolution/dreaming-triage.js";
+import { defaultDreamingSettings } from "../src/dreaming/contracts.js";
+import { decideProTool } from "../src/runtime/tool-policy.js";
+// These tests exercise observation masking: request it explicitly instead of relying on the default (off since 2026-11-30).
+const MASKING = { observationMasking: true };
 
 const scope = { actorId: "a1", appId: "viper-pro" };
+
+test("evolution triage requires an operator and enabled audit and only reads scoped status", async () => {
+  let enabled = false;
+  const queries = [];
+  const db = { dialect: "sqlite", query: async (sql, params) => {
+    queries.push({ sql, params });
+    if (sql.includes("dreaming_settings")) return { rows: [{ body: JSON.stringify({ ...defaultDreamingSettings("installation_audit", "UTC"), enabled }) }] };
+    return { rows: sql.includes("model_calls") ? [{ id: "m1", status: "failed", code: "timeout" }] : [] };
+  } };
+  const triage = dreamingEvolutionTriage(db, () => Date.parse("2026-11-28T00:00:00Z"));
+  const service = new EvolutionService("unused", { operator: s => s.actorId === "a1" }, {}, async () => ({}), false, undefined, triage);
+  assert.throws(() => service.triage({ ...scope, actorId: "other" }), /operator/);
+  assert.equal(queries.length, 0);
+  await assert.rejects(service.triage(scope), /not enabled/);
+  assert.equal(queries.length, 1);
+  enabled = true;
+  const result = await service.triage(scope);
+  assert.equal(result.candidates[0].status, "needs_reproduction");
+  const readonly = new Set(["evolution_triage"]);
+  assert.equal(decideProTool({ safeMode: true, requireDocker: false }, readonly, "evolution_triage"), "execute");
+  assert.equal(decideProTool({ safeMode: true, requireDocker: false }, readonly, "evolution_propose"), "requires_approval");
+  assert.equal(decideProTool({ safeMode: true, requireDocker: false }, readonly, "evolution_propose_from_audit"), "requires_approval");
+  assert.equal(decideProTool({ safeMode: true, requireDocker: false }, readonly, "evolution_prepare"), "requires_approval");
+  assert.ok(queries.every(query => query.sql.trimStart().startsWith("SELECT")));
+  assert.ok(queries.every(query => query.params[0] === scope.appId || query.params[0] === JSON.stringify(["installation_audit", scope.appId])));
+});
+
+test("audit proposals retain scoped evidence, reject duplicates and require approval policy", async () => {
+  const fingerprint = "a".repeat(64);
+  const candidate = { fingerprint, kind: "model", count: 2, total: 10, evidence: ["event-1"], status: "needs_reproduction",
+    goal: "Investigate model failures", acceptance: ["Reproduce the issue"] };
+  const open = [];
+  const store = { openAuditProposals: async () => open, create: async (_scope, goal, acceptance, provenance) => {
+    const body = { goal, acceptance, provenance }; open.push(body); return body;
+  } };
+  const service = new EvolutionService("unused", { operator: s => s.actorId === "a1" }, store, async () => ({}), false, undefined,
+    async () => ({ candidates: [candidate] }));
+  await assert.rejects(service.proposeFromAudit({ ...scope, actorId: "other" }, fingerprint), /operator/);
+  await assert.rejects(service.proposeFromAudit(scope, "b".repeat(64)), /no longer present/);
+  const proposal = await service.proposeFromAudit(scope, fingerprint);
+  assert.equal(proposal.provenance.reproduced, false);
+  assert.deepEqual(proposal.provenance.evidence, ["event-1"]);
+  await assert.rejects(service.proposeFromAudit(scope, fingerprint), /already has an open proposal/);
+  open.push(...Array.from({ length: 4 }, (_, i) => ({ provenance: { type: "dreaming_audit", fingerprint: String(i).repeat(64) } })));
+  const next = { ...candidate, fingerprint: "b".repeat(64) };
+  const capped = new EvolutionService("unused", { operator: () => true }, store, async () => ({}), false, undefined,
+    async () => ({ candidates: [next] }));
+  await assert.rejects(capped.proposeFromAudit(scope, next.fingerprint), /Too many open audit proposals/);
+});
 
 const sysMsg = (id, text) => ({ id, role: "system", content: [{ type: "text", text }] });
 const userMsg = (id, text) => ({ id, role: "user", content: [{ type: "text", text }] });
@@ -141,7 +197,7 @@ test("smart working memory supersedes edited/re-read files, prunes old noisy out
   const lastPrunedGrep = boundary - 3; // steps 1..2 are read + edit, so grep i is step 3 + i
   assert.ok(lastPrunedGrep >= 0);
 
-  const { messages, analysis } = applySmartContext(msgs);
+  const { messages, analysis } = applySmartContext(msgs, MASKING);
   assert.equal(messages[0], staticSys); // system #0 stays untouched (cacheable)
   assert.equal(messages[1], dynamicSys, "the run-context system message is never rewritten (it sits before the whole history)");
   const toolT1 = messages.find(m => m.id === "t1");
@@ -166,7 +222,7 @@ test("prompt-cache stability: between batch boundaries every earlier message sta
     toolMsg("t0", "c0", "a".repeat(900)),
   ];
   const steps = 3 * PRUNE_BATCH;
-  let previous = applySmartContext(msgs).messages;
+  let previous = applySmartContext(msgs, MASKING).messages;
   let prefixChanges = 0;
   for (let i = 1; i <= steps; i++) {
     // every 5th step edits a code file (changes the dirty set), the rest are noisy reads/greps
@@ -174,7 +230,7 @@ test("prompt-cache stability: between batch boundaries every earlier message sta
       ? { id: `c${i}`, name: "os_file_edit", arguments: { path: `src/f${i}.ts`, target: "1", replacement: "2" } }
       : { id: `c${i}`, name: i % 2 ? "os_grep" : "os_file_read", arguments: i % 2 ? { pattern: `p${i}` } : { path: `src/r${i}.ts` } };
     msgs.push(callMsg(`a${i}`, [call]), toolMsg(`t${i}`, `c${i}`, i % 5 === 0 ? '{"ok":true}' : `out ${i}\n` + "z".repeat(700)));
-    const next = applySmartContext(msgs).messages;
+    const next = applySmartContext(msgs, MASKING).messages;
     if (JSON.stringify(next.slice(0, previous.length)) !== JSON.stringify(previous)) prefixChanges++;
     previous = next;
   }
@@ -183,7 +239,7 @@ test("prompt-cache stability: between batch boundaries every earlier message sta
   assert.ok(prefixChanges >= 1, "pruning still happens at the boundaries");
 });
 
-test("observation masking preserves file read sha256/lines, masks large unlisted/failed outputs, and keeps small outputs", () => {
+test("observation masking keeps file reads whole (never masked), masks large unlisted/failed outputs, and keeps small outputs", () => {
   const msgs = [
     sysMsg("s0", "STATIC"),
     userMsg("u1", "inspect"),
@@ -200,10 +256,9 @@ test("observation masking preserves file read sha256/lines, masks large unlisted
     msgs.push(callMsg(`ap${i}`, [{ id: `cp${i}`, name: "os_grep", arguments: { pattern: `k${i}` } }]));
     msgs.push(toolMsg(`tp${i}`, `cp${i}`, "ok"));
   }
-  const { messages } = applySmartContext(msgs);
+  const { messages } = applySmartContext(msgs, MASKING);
   const t1 = messages.find(m => m.id === "t1").content[0].text;
-  assert.match(t1, /lines=1\.\.50\/120/);
-  assert.match(t1, /sha256=abcdef123456/);
+  assert.equal(t1, msgs.find(m => m.id === "t1").content[0].text, "code the model read is never masked (masking it caused a 316-read loop)");
 
   const t2 = messages.find(m => m.id === "t2").content[0].text;
   assert.match(t2, /Ringkas langkah lama #2 \| ext_custom_tool/);
@@ -228,7 +283,7 @@ test("dirty-file guard reminds once after 3 unverified steps and clears on npm t
     callMsg("a4", [{ id: "c4", name: "os_grep", arguments: { pattern: "z" } }]),
     toolMsg("t4", "c4", "ok"),
   ];
-  const beforeCheck = applySmartContext(msgs);
+  const beforeCheck = applySmartContext(msgs, MASKING);
   assert.deepEqual(beforeCheck.analysis.dirtyFiles, ["src/app.ts"]);
   const guardNotes = beforeCheck.messages.filter(m => m.role === "tool" && m.content.some(b => /DIRTY-FILE GUARD/.test(b.text ?? "")));
   assert.equal(guardNotes.length, 1);
@@ -361,7 +416,7 @@ test("audit regressions: MCP json blocks prune properly, text exitCode snippets 
   for (let i = 0; i < KEEP_RECENT_TOOL_MESSAGES + PRUNE_BATCH; i++) {
     msgs.push(callMsg(`af${i}`, [{ id: `cf${i}`, name: "os_directory_list", arguments: { path: `d${i}` } }]), toolMsg(`tf${i}`, `cf${i}`, "ok"));
   }
-  const { messages, analysis } = applySmartContext(msgs);
+  const { messages, analysis } = applySmartContext(msgs, MASKING);
   assert.equal(analysis.steps[0].logicalOk, true);
   assert.equal(analysis.recoveredPitfalls.length, 0);
   const prunedT0 = messages.find(m => m.id === "t0");
@@ -458,7 +513,7 @@ test("audit-2: failed old shell errors stay intact past age-decay while successf
     msgs.push(callMsg(`ag${i}`, [{ id: `cg${i}`, name: "os_grep", arguments: { pattern: `p${i}` } }]));
     msgs.push(toolMsg(`tg${i}`, `cg${i}`, `hit ${i} ` + "k".repeat(600)));
   }
-  const { messages } = applySmartContext(msgs);
+  const { messages } = applySmartContext(msgs, MASKING);
   const failedOld = messages.find(m => m.id === "t0");
   assert.match(failedOld.content[0].text, /CRITICAL_TS_ERROR_/);
   const okOldGrep = messages.find(m => m.id === "tg1");
@@ -569,4 +624,34 @@ test("ProjectMemoryStore caches workspace search index across queries and invali
   await mem.forget(saved.id, saved.revision);
   assert.equal((await mem.search("Indexed", {})).total, 0);
   assert.equal(fullScanCalls, 2); // invalidated cleanly after forget!
+});
+
+test("distillPitfallRule compacts schema errors and recordRecoveredPitfall respects noise filter & autoPitfallMemory switch", async () => {
+  assert.match(distillPitfallRule("os__web_search", "must NOT have additional properties", "{}") ?? "", /Jangan kirim properti di luar skema/);
+  assert.match(distillPitfallRule("os__browser_fetch", "RESOURCE_LIMIT exceeded", "{}") ?? "", /Batasi ukuran output/);
+  assert.match(distillPitfallRule("os__os_file_read", "PATH_NOT_FOUND: missing", "{}") ?? "", /os_directory_list/);
+  assert.match(distillPitfallRule("os__os_file_edit", "expectedSha256 must match", "{}") ?? "", /SHA-256 hex 64 karakter/);
+
+  const saved = [];
+  const fakeMem = { save: async (_s, input) => { saved.push(input); return input; } };
+
+  // Noise errors must be filtered out
+  assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__os_project_check", "Command failed; inspect the structured result", "{}"), false);
+  assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__job_status", '{"state":"failed"}', "{}"), false);
+  assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__os_file_write", "EXECUTION_FAILED: No successful result is confirmed", "{}"), false);
+  assert.equal(saved.length, 0);
+
+  // Switch off disables recording
+  setOptimizationSettings({ autoPitfallMemory: false });
+  try {
+    assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__web_search", "must NOT have additional properties", '{"query":"ok"}'), false);
+    assert.equal(saved.length, 0);
+  } finally {
+    setOptimizationSettings({ autoPitfallMemory: true });
+  }
+
+  // Switch on records compacted rule
+  assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__web_search", "must NOT have additional properties", '{"query":"ok"}'), true);
+  assert.equal(saved.length, 1);
+  assert.match(saved[0].body, /Jangan kirim properti di luar skema/);
 });

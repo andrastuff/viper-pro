@@ -6,6 +6,7 @@ import { exchangeClaudeAuthCode, refreshClaudeToken } from "./oauth.js";
 
 export { exchangeClaudeAuthCode, generateClaudeAuthUrl, refreshClaudeToken } from "./oauth.js";
 import { SecretBox } from "../../auth/crypto.js";
+import { newerSystemTokens, SYNC_MS, systemCredentialsFile, writeBackTokens } from "./system-sync.js";
 
 export type ClaudeAuthMode = "claude_pro" | "api_key";
 
@@ -135,6 +136,8 @@ function deploymentSecret(env: NodeJS.ProcessEnv = process.env): string | Uint8A
 export interface ClaudeCredentialsOptions {
   /** Seals the tokens on disk. Default: VIPER_SECRET_KEY, else VIPER_CURSOR_SECRET; null stores clear text. */
   readonly secret?: string | Uint8Array | null;
+  /** The shared Claude login file (tests point it elsewhere). */
+  readonly systemFile?: string;
 }
 
 export class ClaudeCredentialsManager {
@@ -144,11 +147,23 @@ export class ClaudeCredentialsManager {
   private pendingStorage: Promise<void> = Promise.resolve();
   private readonly stateFile: string;
   private readonly box: SecretBox | null;
+  private readonly systemFile: string;
+  private lastSync = 0;
 
   constructor(workspaceRoot: string, options: ClaudeCredentialsOptions = {}) {
     this.stateFile = path.join(workspaceRoot, ".viper", "state", "claude-pro.json");
     const secret = options.secret === undefined ? deploymentSecret() : options.secret;
     this.box = secret ? new SecretBox(secret) : null;
+    this.systemFile = options.systemFile ?? systemCredentialsFile();
+  }
+
+  /** A login copied from the shared file follows it: a newer token written there by another Claude app is adopted. */
+  private async adoptSystem(force = false): Promise<void> {
+    const creds = this.current;
+    if (creds?.source !== "file" || (!force && Date.now() - this.lastSync < SYNC_MS)) return;
+    this.lastSync = Date.now();
+    const newer = await newerSystemTokens(creds, this.systemFile);
+    if (newer && this.current === creds) await this.saveCreds({ ...creds, ...newer });
   }
 
   public async init(): Promise<ClaudeCredentialsData | null> {
@@ -185,7 +200,8 @@ export class ClaudeCredentialsManager {
    */
   public async getToken(): Promise<string | null> {
     if (!this.current) return null;
-    if (this.needsRefresh(this.current)) {
+    await this.adoptSystem();
+    if (this.current && this.needsRefresh(this.current)) {
       this.refreshing ??= this.refresh().finally(() => { this.refreshing = null; });
       await this.refreshing;
     }
@@ -202,7 +218,9 @@ export class ClaudeCredentialsManager {
     const before = this.current;
     if (!before?.refreshToken) return;
     const refreshed = await refreshClaudeToken(before.refreshToken);
-    if (!refreshed || this.current !== before) return; // failed, or disconnected/replaced meanwhile
+    // Failed: usually another Claude app already rotated the token family; its newer token is in the shared file.
+    if (!refreshed) return this.adoptSystem(true);
+    if (this.current !== before) return; // disconnected/replaced meanwhile
     // Only what the token endpoint actually returned replaces our values: a response without refresh_token keeps the
     // current one (before, it was erased, so the next expiry could not be refreshed), and the source and plan of the
     // original login are kept instead of being reset to "manual"/"pro".
@@ -212,6 +230,7 @@ export class ClaudeCredentialsManager {
       expiresAt: refreshed.expiresAt,
       ...(refreshed.refreshToken ? { refreshToken: refreshed.refreshToken } : {}),
     });
+    if (before.source === "file") await writeBackTokens(before.refreshToken, refreshed, this.systemFile);
   }
 
   public async connectFromSystem(preferredMode: ClaudeAuthMode = "claude_pro"): Promise<ClaudeCredentialsData | null> {

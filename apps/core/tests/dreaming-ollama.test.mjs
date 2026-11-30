@@ -65,7 +65,9 @@ test("Ollama transport sends only the pinned local model, schema and bounded evi
   await assert.rejects(extract(input({ maxTokens: 1000 })), hasReason("budget_exhausted"));
   await assert.rejects(extract(input({ evidence: [{ ...evidence[0], text: "🧪".repeat(2000) }] })), hasReason("budget_exhausted"));
   assert.deepEqual(requests, []);
-  assert.deepEqual(await extract(input({ maxTokens: 4100 })), { ...fixture, tokens: 410 });
+  assert.deepEqual(await extract(input({ maxTokens: 4100 })), {
+    drafts: fixture.drafts.map(item => ({ ...item, action: "propose" })), tokens: 410,
+  });
   assert.deepEqual(requests, ["/api/version", "/api/generate"]);
 });
 

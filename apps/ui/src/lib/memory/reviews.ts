@@ -11,7 +11,16 @@ const STORAGE_KEY = "viper:memory-reviews:v1";
 /** Oldest entries are dropped first; a normal user has far fewer pending proposals than this. */
 const MAX_ENTRIES = 300;
 
-type ReviewMap = Record<string, { readonly decision: MemoryReviewDecision; readonly at: number }>;
+type ReviewEntry = { readonly decision: MemoryReviewDecision; readonly at: number };
+type ReviewMap = Record<string, ReviewEntry>;
+
+function parseReviewEntry(value: unknown): ReviewEntry | null {
+  if (value === null || typeof value !== "object") return null;
+  const decision = Reflect.get(value, "decision");
+  if (decision !== "saved" && decision !== "dismissed") return null;
+  const at = Reflect.get(value, "at");
+  return { decision, at: typeof at === "number" ? at : 0 };
+}
 
 function read(): ReviewMap {
   if (typeof window === "undefined") return {};
@@ -22,10 +31,8 @@ function read(): ReviewMap {
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const out: ReviewMap = {};
     for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (value === null || typeof value !== "object") continue;
-      const decision = Reflect.get(value, "decision");
-      const at = Reflect.get(value, "at");
-      if (decision === "saved" || decision === "dismissed") out[id] = { decision, at: typeof at === "number" ? at : 0 };
+      const entry = parseReviewEntry(value);
+      if (entry) out[id] = entry;
     }
     return out;
   } catch {

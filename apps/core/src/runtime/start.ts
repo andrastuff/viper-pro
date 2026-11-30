@@ -18,6 +18,7 @@ import { FollowupStore } from "../followups/store.js";
 import { registerFollowupRoutes } from "../followups/routes.js";
 import { loadOptimizationSettings, registerOptimizationRoutes } from "./optimization-settings.js";
 import { startupFingerprint } from "./fingerprint.js";
+import { userModelSelection } from "../models/user-selection.js";
 import { assertWorkspace } from "./workspace.js";
 import { WorkspaceStore } from "../workspace/store.js";
 import { WorkspaceResourcesPool } from "../workspace/resources.js";
@@ -60,6 +61,7 @@ import { exposureWarning } from "./exposure.js";
 import { registerPlanModeRoutes } from "./plan-mode-routes.js";
 import { startBackground } from "./start-background.js";
 import { telegramLiveStatus } from "./telegram-live-status.js";
+import { dreamingEvolutionTriage } from "../evolution/dreaming-triage.js";
 
 function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
   let closing: Promise<void> | undefined;
@@ -159,7 +161,7 @@ async function buildEvolutionService(config: AppConfig, pool: ConstructorParamet
   if (!config.evolution.enabled) return undefined;
   const dockerRunning = (await new AdaptiveSandboxRunner(config.workspaceRoot).getDockerState().catch(() => ({ daemonRunning: false }))).daemonRunning;
   const { evaluate, harnessDigest } = selectEvolutionEvaluator(config, dockerRunning);
-  return new EvolutionService(config.workspaceRoot, workspaces, new EvolutionStore(pool, workspaces.store), evaluate, !config.requireDocker, harnessDigest);
+  return new EvolutionService(config.workspaceRoot, workspaces, new EvolutionStore(pool, workspaces.store), evaluate, !config.requireDocker, harnessDigest, dreamingEvolutionTriage(pool));
 }
 
 function resolveSmartModels(
@@ -235,7 +237,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     await loadOptimizationSettings(accounts);
     const antigravity = createAntigravityService(pool, accounts, antigravitySecret(config));
     const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool), antigravity.gateway, chatgpt.gateway);
-    dreaming = createProDreaming(pool, config.appId, accounts, workspaces, modelManager, dependencies.dreamingRunner);
+    dreaming = createProDreaming(pool, config.appId, accounts, workspaces, modelManager, userModelSelection(accounts, modelManager, antigravity, chatgpt), dependencies.dreamingRunner);
     modelManagerRef = modelManager;
     const { models, getProactiveContext } = resolveSmartModels(dependencies, modelManager, config, pool, workspaces, procedures);
     const authenticate = createProAuthenticator(auth, pool, config.appId, osMcpUrl);

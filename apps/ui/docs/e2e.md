@@ -1,3 +1,7 @@
+# Catatan konteks Viper Pro
+
+Panduan dan hasil berikut adalah pengujian historis stack UI asal, bukan instruksi E2E Viper Pro atau bukti pengujian saat ini. Untuk perintah yang tersedia lihat [README UI](../README.md), konfigurasi Playwright, dan tes yang relevan.
+
 # E2E lokal (U4-03)
 
 Playwright menguji alur nyata dari browser:

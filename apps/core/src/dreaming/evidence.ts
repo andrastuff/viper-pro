@@ -141,6 +141,43 @@ export class DreamingEvidenceStore {
     return rows.length > 0;
   }
 
+  /** Hold the grant, conversation and workspace until the review transaction commits. */
+  async lockGranted(query: ProQuery, owner: EvidenceOwner, source: Pick<EvidenceSnapshot, "conversationId" | "grantId">) {
+    const lock = isSqlite(this.db) ? "" : "FOR UPDATE OF s, c, w";
+    const { rows } = await query.query(`SELECT s.grant_id FROM viper_pro.dreaming_sources s
+      JOIN viper_engine.conversations c ON c.id = s.conversation_id
+      JOIN viper_pro.workspaces w ON w.id = $5
+      WHERE ${this.accessible} AND s.owner_key = $4 AND c.id = $6 AND s.grant_id = $7 ${lock}`,
+    [...ownerParams(owner), source.conversationId, source.grantId]);
+    return rows.length > 0;
+  }
+
+  async lockMessage(query: ProQuery, owner: EvidenceOwner, id: string) {
+    const lock = isSqlite(this.db) ? "" : "FOR SHARE OF m";
+    const { rows } = await query.query(`SELECT m.id FROM viper_engine.messages m
+      JOIN viper_engine.conversations c ON c.id = m.conversation_id
+      JOIN viper_pro.dreaming_sources s ON s.conversation_id = c.id AND s.owner_key = $4
+      WHERE ${this.accessible} AND m.id = $6 AND m.actor_id = $1 AND m.app_id = $2
+        AND m.tenant_key = $3 AND m.role = 'user'
+        AND NOT EXISTS (SELECT 1 FROM viper_pro.followups f WHERE f.run_id = m.run_id) ${lock}`,
+    [...ownerParams(owner), id]);
+    return rows.length > 0;
+  }
+
+  async message(owner: EvidenceOwner, source: Pick<EvidenceSnapshot, "conversationId" | "grantId">, id: string) {
+    const at = isSqlite(this.db) ? "created_at_ms" : "created_at";
+    const { rows } = await this.db.query(`SELECT m.id, m.conversation_id, m.content, m.${at} AS at
+      FROM viper_engine.messages m JOIN viper_engine.conversations c ON c.id = m.conversation_id
+      JOIN viper_pro.dreaming_sources s ON s.conversation_id = c.id AND s.owner_key = $4
+      WHERE ${this.accessible} AND c.id = $6 AND s.grant_id = $7 AND m.id = $8
+        AND m.actor_id = $1 AND m.app_id = $2 AND m.tenant_key = $3 AND m.role = 'user'
+        AND NOT EXISTS (SELECT 1 FROM viper_pro.followups f WHERE f.run_id = m.run_id)`,
+    [...ownerParams(owner), source.conversationId, source.grantId, id]);
+    const row = rows[0] as { id: string; conversation_id: string; content: unknown; at: number | string | Date } | undefined;
+    return row ? { id: row.id, conversationId: row.conversation_id, text: redactDreamingText(extractText(row.content)).slice(0, 2_000),
+      observedAt: new Date(row.at).toISOString() } : null;
+  }
+
   /** Call only after the proposals for this page have been durably reconciled. */
   async advance(owner: EvidenceOwner, source: EvidenceSnapshot, position: number, query: ProQuery = this.db): Promise<boolean> {
     if (!Number.isSafeInteger(position) || position < source.afterPosition || position > source.throughPosition) return false;

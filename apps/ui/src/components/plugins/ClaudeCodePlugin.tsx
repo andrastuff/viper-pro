@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 import { ClaudeLogo } from "./BrandIcons";
 import { ModelListView, OAuthConnectView } from "./ClaudeProConnectView";
 import { AntigravityPlugin } from "./AntigravityPlugin";
+import { ChatGptPlugin } from "./ChatGptPlugin";
+import { ModelBridgeTabs } from "./ModelBridgeTabs";
 import { ChatGPTPlugin, DeepSeekPlugin } from "./DeepSeekPlugin";
 import { accountApi } from "@/lib/auth/account-api";
 import { useI18n } from "@/lib/i18n";
@@ -41,33 +43,6 @@ function ClaudeCard({
   return (
     <PluginRow logo={<ClaudeLogo />} name="Claude Pro" detail={cardSubtitle(status, id)} onClick={onOpen} label="Claude Pro Integration"
       state={badge.state} stateLabel={badge.text} />
-  );
-}
-
-function ModalTabs({
-  tab,
-  setTab,
-  modelCount,
-  id,
-}: {
-  readonly tab: "models" | "auth";
-  readonly setTab: (t: "models" | "auth") => void;
-  readonly modelCount: number;
-  readonly id: boolean;
-}) {
-  const cls = (active: boolean) => cn(
-    "flex-1 rounded-lg px-3 py-1.5 text-center transition-all",
-    active ? "bg-background font-semibold text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
-  );
-  return (
-    <div className="mb-4 flex rounded-xl bg-muted/60 p-1 text-xs font-medium">
-      <button type="button" onClick={() => setTab("models")} className={cls(tab === "models")}>
-        {id ? `Model Tersedia (${modelCount})` : `Available Models (${modelCount})`}
-      </button>
-      <button type="button" onClick={() => setTab("auth")} className={cls(tab === "auth")}>
-        {id ? "Otorisasi & Akun Baru" : "Authorization & Account"}
-      </button>
-    </div>
   );
 }
 
@@ -123,24 +98,13 @@ function useClaudeModalState(open: boolean) {
     } finally { setBusy(false); }
   };
 
-  const handleActivateModel = async (model: string) => {
-    setBusy(true); setError(null);
-    try {
-      const pick = await claudeApi.activateModel(model);
-      if (!pick.ok) { setError(pick.message || "Gagal mengaktifkan model Claude."); return; }
-      const res = await claudeApi.status();
-      if (res.ok) setStatus(res.data);
-      notifyModelChanged();
-    } finally { setBusy(false); }
-  };
-
-  return { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect, handleActivateModel };
+  return { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect };
 }
 
 export function ClaudeCodeModal({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }) {
   const { locale } = useI18n();
   const id = locale === "id";
-  const { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect, handleActivateModel } =
+  const { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect } =
     useClaudeModalState(open);
 
   if (!status && !busy) return null;
@@ -157,13 +121,12 @@ export function ClaudeCodeModal({ open, onClose }: { readonly open: boolean; rea
       className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto"
     >
       <div className="py-1">
-        <ModalTabs tab={tab} setTab={setTab} modelCount={status?.models?.length ?? 5} id={id} />
+        <ModelBridgeTabs tab={tab} setTab={setTab} modelsLabel={id ? `Model Tersedia (${status?.models?.length ?? 0})` : `Available Models (${status?.models?.length ?? 0})`} authLabel={id ? "Otorisasi & Akun Baru" : "Authorization & Account"} />
         {error ? <p role="alert" className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">{error}</p> : null}
         {tab === "models" && status ? (
           <ModelListView
             status={status}
             busy={busy}
-            onActivateModel={handleActivateModel}
             onSwitchAuth={handleSwitchAuth}
             onDisconnect={handleDisconnect}
           />
@@ -205,6 +168,7 @@ export function ClaudeCodePlugin({ defaultOpen = false }: { readonly defaultOpen
       <PluginList>
         <ClaudeCard status={status} id={id} onOpen={() => setOpen(true)} />
         <AntigravityPlugin />
+        <ChatGptPlugin />
         <ChatGPTPlugin configured={openaiReady} onSaved={() => setReload((n) => n + 1)} />
         <DeepSeekPlugin configured={deepseekReady} onSaved={() => setReload((n) => n + 1)} />
       </PluginList>

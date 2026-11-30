@@ -30,7 +30,7 @@ Berlaku untuk Claude, Gemini, GPT/Codex, dan developer manusia.
 - **Satu task per commit/PR** dengan pesan yang menyebut ID task (mis. `U2-03: ...`).
 - **Selesai = acceptance terpenuhi + bukti.** Centang checklist hanya setelah `npm run check` hijau dan bukti
   (perintah + hasil) dicatat di progress. Bila ada yang tidak bisa diuji, tulis alasannya.
-- **Keputusan terbuka** (`docs/decisions.md`, D-xx) tidak boleh diasumsikan; tanyakan ke user atau kerjakan task lain.
+- Keputusan yang masih terbuka dan relevan dengan tugas tidak boleh diasumsikan; keputusan D-xx di `docs/decisions.md` adalah riwayat UI asal, bukan otomatis keputusan terbuka Viper Pro.
 - **Jangan edit repo lain** (`viper-engine`, `workspace.duluin`, `gateway_v3`, `viper-ui` lama, …) kecuali task-nya
   memang untuk itu (U1-04, U4-01). Perubahan di repo lain harus kecil, terpisah, dan dicatat. `apps/core` ada di repo
   yang sama dan boleh diubah bila task-nya memerlukan; klaim dulu dengan `work_claim` / `scripts/claims.mjs`.
@@ -65,7 +65,7 @@ Berlaku untuk Claude, Gemini, GPT/Codex, dan developer manusia.
 
 ## Keamanan (wajib)
 
-- Tidak ada kunci API model atau secret di viper-ui. Browser hanya bicara ke viper-host.
+- Tidak ada kunci API model atau secret di browser. UI meneruskan `/viper-api` ke core Viper Pro.
 - Token tidak boleh ditaruh di URL, log, atau `localStorage`.
 - Semua `postMessage` memeriksa `origin` dan `source`. `data-app` dan konteks halaman bukan otorisasi.
 - Markdown dari model disanitasi; tidak ada HTML mentah.
@@ -75,9 +75,8 @@ Berlaku untuk Claude, Gemini, GPT/Codex, dan developer manusia.
 
 | Layanan | Alamat | Catatan |
 | --- | --- | --- |
-| workspace.duluin | `http://localhost:3003` | Login di sini untuk mendapat cookie `APP_TOKEN` |
-| SSO | `http://127.0.0.1:8010/api` | Request pertama setelah idle bisa lambat (10–25 dtk) |
-| gateway_v3 MCP | `http://127.0.0.1:9996/api/v2/mcp` | |
-| service_attendance / service_employees | 4446 / 5555 | Data dummy: `viper-engine/docs/integration/workin-mcp-testing.md` |
-| viper-host | ditentukan U1-01 | |
-| viper-ui dev | `http://localhost:3100` (`npm run dev`) | Satu site dengan `localhost:3003`, sehingga cookie terbaca |
+| Viper Pro core | `http://127.0.0.1:4400` | API dan autentikasi Viper Pro; port dapat dikonfigurasi |
+| Viper Pro UI | `http://localhost:3100` | Root `.env`: `STANDALONE_AUTH=true`, `VIPER_HOST_URL` menunjuk core |
+
+Dokumen checklist, rencana, dan keputusan UI awal menyimpan riwayat proyek asal; jangan menganggap rujukan
+SSO atau backend lama sebagai persyaratan Viper Pro. Lihat `docs/architecture.md` untuk keadaan saat ini.

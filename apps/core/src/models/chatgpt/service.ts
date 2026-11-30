@@ -19,7 +19,8 @@ export class ChatGptService {
   private readonly queues = new Map<string, Promise<unknown>>();
   private hostId: Promise<string> | undefined;
 
-  constructor(private readonly settings: AuthStore, secret: string | Uint8Array) {
+  constructor(private readonly settings: AuthStore, secret: string | Uint8Array,
+    private readonly login: typeof startChatGptLogin = startChatGptLogin) {
     const box = new SecretBox(secret);
     this.store = new ChatGptCredentialStore(settings, box);
     this.tokens = new ChatGptTokens(this.store);
@@ -39,20 +40,29 @@ export class ChatGptService {
     return id;
   }
 
-  async start(scope: TrustedScope) {
-    return this.serial(scope, () => this.startLocked(scope));
+  async start(scope: TrustedScope, add = false, label?: string) {
+    return this.serial(scope, () => this.startLocked(scope, add, label));
   }
 
-  private async startLocked(scope: TrustedScope) {
+  private async startLocked(scope: TrustedScope, add: boolean, label?: string) {
     const key = scopeKey(scope);
     if (this.attempts.get(key)?.status() === "waiting") throw new Error("ChatGPT sign-in already in progress");
     const host = await this.host();
-    const registration = await this.store.registration(scope);
+    const index = await this.store.index(scope);
+    if (add && index.entries.length >= 50) throw new Error("Too many ChatGPT connections");
+    const slot = add ? randomUUID() : index.active;
+    const registration = add ? null : await this.store.registration(scope, slot);
     let attempt: Login;
-    attempt = await startChatGptLogin(host, result => this.serial(scope, async () => {
+    attempt = await this.login(host, result => this.serial(scope, async () => {
       if (this.attempts.get(key) !== attempt) throw new Error("ChatGPT sign-in cancelled");
       if (registration && registration.subject !== result.subject) throw new Error("ChatGPT identity changed");
-      await this.store.save(scope, { ...result, expiresAt: Date.now() + result.expiresIn * 1000 });
+      await this.tokens.exclusive(scope, async () => {
+        await this.store.save(scope, { ...result, expiresAt: Date.now() + result.expiresIn * 1000 }, slot);
+        const current = await this.store.index(scope);
+        if (!current.entries.some(entry => entry.id === slot)) {
+          await this.store.setIndex(scope, { active: slot, entries: [...current.entries, { id: slot, label: label?.trim() || `Workspace ${current.entries.length + 1}` }] });
+        } else if (add) await this.store.setIndex(scope, { ...current, active: slot });
+      });
     }), registration?.clientId);
     this.attempts.set(key, attempt);
     return attempt.url;
@@ -60,9 +70,31 @@ export class ChatGptService {
 
   async status(scope: TrustedScope) {
     const credential = await this.store.load(scope);
+    const index = await this.store.index(scope);
+    const connections = await Promise.all(index.entries.map(async entry => ({ ...entry,
+      connected: Boolean(await this.store.load(scope, entry.id)) })));
     return { connected: Boolean(credential), ...(credential?.email ? { email: credential.email } : {}),
+      activeConnection: index.active, connections,
       welcomePending: credential ? await this.store.needsWelcome(scope) : false,
       attempt: this.attempts.get(scopeKey(scope))?.status() ?? "idle" };
+  }
+
+  async select(scope: TrustedScope, id: string) {
+    return this.serial(scope, () => this.tokens.exclusive(scope, async () => {
+      const index = await this.store.index(scope);
+      if (!index.entries.some(entry => entry.id === id)) throw new Error("Unknown ChatGPT connection");
+      await this.store.setIndex(scope, { ...index, active: id });
+    }));
+  }
+
+  async cancel(scope: TrustedScope) {
+    return this.serial(scope, async () => {
+      const key = scopeKey(scope), attempt = this.attempts.get(key);
+      if (attempt?.status() !== "waiting") return false;
+      this.attempts.delete(key);
+      attempt.close();
+      return true;
+    });
   }
 
   async acknowledgeWelcome(scope: TrustedScope) {

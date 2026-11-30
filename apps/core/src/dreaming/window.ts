@@ -59,3 +59,16 @@ export function activeDreamWindow(schedule: DreamingWindow, now: number): DreamW
   }
   return null;
 }
+
+export function nextDreamWindow(schedule: DreamingWindow, now: number): DreamWindow | null {
+  if (!Number.isFinite(now)) return null;
+  const active = activeDreamWindow(schedule, now);
+  if (active) return active;
+  const clock = zoneClock(schedule.timezone);
+  const today = Math.floor(clock(now) / DAY) * DAY;
+  for (let offset = 0; offset <= 7; offset++) {
+    const window = dayWindow(today + offset * DAY, schedule, clock);
+    if (window && window.startsAt >= now) return window;
+  }
+  return null;
+}

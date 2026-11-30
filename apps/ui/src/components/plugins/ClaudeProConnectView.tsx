@@ -13,22 +13,16 @@ interface ViewProps {
   readonly onConnectPro: (tokenOrCode?: string, mode?: ClaudeAuthMode) => Promise<void>;
   readonly onSwitchAuth: (mode: ClaudeAuthMode) => Promise<void>;
   readonly onDisconnect: () => Promise<void>;
-  readonly onActivateModel: (model: string) => Promise<void>;
 }
 
 function ModelRow({
   m,
   active,
-  busy,
-  id,
-  onActivate,
 }: {
   readonly m: ClaudeModelItem;
   readonly active: boolean;
-  readonly busy: boolean;
-  readonly id: boolean;
-  readonly onActivate: () => void;
 }) {
+  const id = useI18n().locale === "id";
   return (
     <div className="flex items-center justify-between rounded-xl border border-border/60 bg-background/80 p-3 transition-colors hover:border-input">
       <div className="min-w-0 flex-1 pr-3">
@@ -46,18 +40,7 @@ function ModelRow({
         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
           <Check className="size-3" /> {id ? "Aktif di Chat" : "Active in Chat"}
         </span>
-      ) : (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={onActivate}
-          className="h-7 text-xs shrink-0 hover:bg-[var(--brand-viper)] hover:text-white"
-        >
-          {id ? "Gunakan" : "Use"}
-        </Button>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -124,12 +107,10 @@ function StatusBanner({ status }: { readonly status: ClaudeStatus }) {
 export function ModelListView({
   status,
   busy,
-  onActivateModel,
   onSwitchAuth,
   onDisconnect,
-}: Pick<ViewProps, "status" | "busy" | "onActivateModel" | "onSwitchAuth" | "onDisconnect">) {
-  const { locale } = useI18n();
-  const id = locale === "id";
+}: Pick<ViewProps, "status" | "busy" | "onSwitchAuth" | "onDisconnect">) {
+  const id = useI18n().locale === "id";
   const models = status.models ?? [];
   return (
     <div className="space-y-4">
@@ -138,15 +119,13 @@ export function ModelListView({
         <AuthSourceSwitch activeSource={status.activeAuthSource} busy={busy} onSwitch={(m) => void onSwitchAuth(m)} />
       ) : null}
 
+      <p className="text-xs text-muted-foreground">Pilih model melalui pemilih model di chat.</p>
       <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
         {models.map((m) => (
           <ModelRow
             key={m.id}
             m={m}
             active={status.activeModel === m.id}
-            busy={busy}
-            id={id}
-            onActivate={() => void onActivateModel(m.id)}
           />
         ))}
       </div>

@@ -15,6 +15,7 @@ function ProviderIcon({ provider }: { readonly provider: string }) {
 
 export function ModelSettings() {
   const { catalog, selectModel, loading } = useModelConfig();
+  const [now] = React.useState(() => Date.now());
 
   if (loading) {
     return <p className="p-4 text-xs text-muted-foreground">Memuat konfigurasi model…</p>;
@@ -36,6 +37,7 @@ export function ModelSettings() {
             provider={provider}
             activeProvider={catalog.current.provider}
             activeModel={catalog.current.model}
+            now={now}
             onSelect={(mod) => void selectModel({ provider: provider.id, model: mod })}
           />
         ))}
@@ -56,11 +58,13 @@ function ModelsGrid({
   provider,
   isCurrentProvider,
   activeModel,
+  now,
   onSelect,
 }: {
   readonly provider: ProviderInfo;
   readonly isCurrentProvider: boolean;
   readonly activeModel: string;
+  readonly now: number;
   readonly onSelect: (modelId: string) => void;
 }) {
   return (
@@ -93,7 +97,7 @@ function ModelsGrid({
               </span>
             ) : null}
             {(() => {
-              const reset = formatResetIndicator(model.rateLimit, Date.now(), model.quota);
+              const reset = formatResetIndicator(model.rateLimit, now, model.quota);
               return reset ? (
                 <span title={reset.title} className={cn(
                   "inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[9px] font-semibold",
@@ -115,15 +119,17 @@ function ProviderCard({
   provider,
   activeProvider,
   activeModel,
+  now,
   onSelect,
 }: {
   readonly provider: ProviderInfo;
   readonly activeProvider: string;
   readonly activeModel: string;
+  readonly now: number;
   readonly onSelect: (modelId: string) => void;
 }) {
   const isCurrentProvider = provider.id === activeProvider;
-  const reset = formatResetIndicator(provider.rateLimit, Date.now(), provider.quota);
+  const reset = formatResetIndicator(provider.rateLimit, now, provider.quota);
 
   return (
     <div
@@ -146,6 +152,7 @@ function ProviderCard({
           provider={provider}
           isCurrentProvider={isCurrentProvider}
           activeModel={activeModel}
+          now={now}
           onSelect={onSelect}
         />
       ) : (

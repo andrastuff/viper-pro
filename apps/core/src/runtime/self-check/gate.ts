@@ -1,0 +1,94 @@
+import path from "node:path";
+import type { Message, TrustedScope } from "viper-engine";
+import { scopeKey as keyOf } from "../../workspace/access.js";
+import type { ToolStepRecord } from "../thrashing-guard.js";
+import { AnomalyLedger } from "./ledger.js";
+import { cacheRewrite, modelFailure, readLoop, runBurn, toolFailures, type CallUsage, type Finding } from "./detectors.js";
+
+/**
+ * Self-check gate: Viper notices when something about ITSELF is not normal (tool errors, token leaks, loops, model errors)
+ * and RECORDS it for Settings > Self-check, where the owner reviews it or asks Viper to audit it in its own chat.
+ * Nothing is ever added to a prompt (decided 2026-11-30: notes in the chat cost tokens on every affected run), so the token
+ * cost is zero. Everything stays in .viper/state/anomalies.json and core.log (viper_self_check). Off with VIPER_SELF_CHECK=off.
+ */
+/** toolsKey/toolsChanged: a call whose tool list differs from the previous one rewrites the cache by design (tool discovery). */
+interface RunState { calls: number; inputTotal: number; toolsKey?: string; toolsChanged: boolean }
+interface CallRequest { readonly runId: unknown; readonly scope: TrustedScope; readonly tools?: readonly { readonly name: string }[] }
+type CallResult = { readonly ok: true; readonly usage: CallUsage } | { readonly ok: false; readonly error: { readonly code: string } };
+
+const MAX_RUNS = 100;
+
+export function selfCheckEnabled(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  return env.VIPER_SELF_CHECK?.trim().toLowerCase() !== "off";
+}
+
+function trackTools(state: RunState, request: CallRequest) {
+  const toolsKey = (request.tools ?? []).map(tool => tool.name).join(",");
+  state.toolsChanged = state.toolsKey !== undefined && state.toolsKey !== toolsKey;
+  state.toolsKey = toolsKey;
+}
+
+/** Index of the message that started the current run: tool steps before it belong to earlier runs. */
+function runStart(messages: readonly Message[]): number {
+  for (let index = messages.length - 1; index >= 0; index--) if (messages[index]!.role === "user") return index;
+  return -1;
+}
+
+export class SelfCheckGate {
+  private readonly runs = new Map<string, RunState>();
+
+  constructor(readonly ledger: AnomalyLedger = new AnomalyLedger(), private readonly enabled = selfCheckEnabled()) {}
+
+  /** History-based detection (tool failures and read loops of the CURRENT run). Never changes the request. */
+  beforeCall(request: CallRequest, analyzed: readonly Message[], steps: readonly ToolStepRecord[]): void {
+    if (!this.enabled) return;
+    try {
+      const state = this.state(String(request.runId));
+      trackTools(state, request);
+      const start = runStart(analyzed);
+      const current = steps.filter(step => step.msgIndex > start);
+      for (const finding of [toolFailures(current), readLoop(current)]) if (finding) this.add(request, finding);
+    } catch { /* self-check must never break a model call */ }
+  }
+
+  /** Usage- and failure-based detection on what the provider returned. Never throws. */
+  afterCall(request: CallRequest, result: CallResult): void {
+    if (!this.enabled) return;
+    try {
+      const state = this.state(String(request.runId));
+      const callIndex = state.calls++;
+      const findings: (Finding | undefined)[] = [];
+      if (!result.ok) findings.push(modelFailure(result.error.code));
+      else {
+        const previous = state.inputTotal;
+        state.inputTotal += result.usage.inputTokens ?? 0;
+        // A rewrite right after the tool list changed is tool discovery, not a defect (frequent tools are pinned instead).
+        findings.push(state.toolsChanged ? undefined : cacheRewrite(callIndex, result.usage), runBurn(state.inputTotal, previous));
+      }
+      for (const finding of findings) if (finding) this.add(request, finding);
+    } catch { /* self-check must never break a model call */ }
+  }
+
+  private add(request: CallRequest, finding: Finding) {
+    const stored = this.ledger.record({ ...finding, scopeKey: keyOf(request.scope), runId: String(request.runId) });
+    if (stored) console.warn(JSON.stringify({ event: "viper_self_check", runId: stored.runId, kind: stored.kind, severity: stored.severity, summary: stored.summary }));
+  }
+
+  private state(runId: string): RunState {
+    let state = this.runs.get(runId);
+    if (!state) {
+      state = { calls: 0, inputTotal: 0, toolsChanged: false };
+      this.runs.set(runId, state);
+      while (this.runs.size > MAX_RUNS) this.runs.delete(this.runs.keys().next().value as string);
+    }
+    return state;
+  }
+}
+
+let shared = new SelfCheckGate();
+export function sharedSelfCheck(): SelfCheckGate { return shared; }
+/** Called once at startup: persists the ledger under <workspaceRoot>/.viper/state/anomalies.json. */
+export function configureSelfCheck(workspaceRoot: string): SelfCheckGate {
+  shared = new SelfCheckGate(new AnomalyLedger(path.join(workspaceRoot, ".viper", "state", "anomalies.json")));
+  return shared;
+}

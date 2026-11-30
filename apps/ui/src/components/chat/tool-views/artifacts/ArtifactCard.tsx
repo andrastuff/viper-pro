@@ -22,30 +22,27 @@ function errorText(t: Messages, reason: DownloadFailure): string {
 const MAX_THUMBNAIL_BYTES = 8 * 1024 * 1024;
 
 function useImageThumbnail(url: string, isImage: boolean, expired: boolean): { readonly blob: Blob; readonly url: string } | null {
-  const [thumb, setThumb] = React.useState<{ readonly blob: Blob; readonly url: string } | null>(null);
+  const [thumb, setThumb] = React.useState<{ readonly sourceUrl: string; readonly blob: Blob; readonly url: string } | null>(null);
 
   React.useEffect(() => {
+    if (!isImage || expired) return;
     let active = true;
     let createdUrl: string | null = null;
-    if (isImage && !expired) {
-      fetchArtifact(url)
-        .then((blob) => {
-          if (active) {
-            createdUrl = URL.createObjectURL(blob);
-            setThumb({ blob, url: createdUrl });
-          }
-        })
-        .catch(() => undefined);
-    } else {
-      setThumb(null);
-    }
+    fetchArtifact(url)
+      .then((blob) => {
+        if (active) {
+          createdUrl = URL.createObjectURL(blob);
+          setThumb({ sourceUrl: url, blob, url: createdUrl });
+        }
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
   }, [url, isImage, expired]);
 
-  return thumb;
+  return isImage && !expired && thumb?.sourceUrl === url ? thumb : null;
 }
 
 interface SheetMiniPreview {

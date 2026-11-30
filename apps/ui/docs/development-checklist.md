@@ -1,3 +1,7 @@
+# Catatan konteks Viper Pro
+
+Checklist berikut mencatat pekerjaan historis UI asal, bukan persyaratan setup atau daftar tugas Viper Pro saat ini. Lihat [architecture.md](architecture.md).
+
 # Development checklist viper-ui
 
 Centang **hanya** setelah acceptance di [plan](development-plan.md) terpenuhi dan bukti dicatat di [progress](progress.md).
@@ -5,6 +9,7 @@ Pemilik adalah usulan; ganti kolom "Pemilik" saat mengklaim task (tulis juga kla
 
 | Status | ID | Task | Pemilik (usulan) | Bergantung pada |
 | --- | --- | --- | --- | --- |
+| [ ] | U-SA-01 | Live sub-agent activity, bounded history and reconnect | Codex | PLAN-SUBAGENTS |
 | [x] | U0-01 | Scaffold Next.js 16 + Tailwind + check | Claude | — |
 | [x] | U0-02 | Tema + komponen dasar (gaya shadcn) | Gemini | U0-01 |
 | [x] | U0-03 | Kontrak `useChat` + `MockChatDriver` | Claude | U0-01 |

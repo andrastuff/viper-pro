@@ -14,6 +14,7 @@ import {
   defaultAntigravityModels,
 } from "./AntigravityConnectView";
 import { antigravityCopy, type AntigravityCopy } from "./antigravity-labels";
+import { ModelBridgeTabs } from "./ModelBridgeTabs";
 
 function connectError(code: string, id: boolean) {
   if (code === "LOCAL_ONLY") return id ? "Hubungkan dari browser pada mesin server Viper." : "Connect from a browser on the Viper server machine.";
@@ -158,15 +159,9 @@ export function AntigravityPlugin() {
   const id = locale === "id";
   const [open, setOpen] = React.useState(false);
   const state = useAntigravity(id, open);
-  const { catalog, selectModel } = useModelConfig();
+  const { catalog } = useModelConfig();
   const labels = antigravityCopy(id);
   const { connected, subtitle, models, activeModelId } = resolveViewData(catalog, state.status, labels, id);
-
-  const activateModel = async (model: string) => {
-    state.setError("");
-    try { await selectModel({ provider: "antigravity", model }); }
-    catch { state.setError(id ? "Gagal mengaktifkan model Antigravity." : "Failed to activate Antigravity model."); }
-  };
 
   const openModal = () => {
     if (state.status) state.setTab(state.status.credentialSaved ? "models" : "auth");
@@ -178,7 +173,7 @@ export function AntigravityPlugin() {
     <>
       <AntigravityCard onOpen={openModal} connected={connected} subtitle={subtitle} labels={labels} />
       <AntigravityDialog open={open} onClose={() => setOpen(false)} state={state} models={models}
-        activeModelId={activeModelId} labels={labels} id={id} onActivateModel={(m) => void activateModel(m)} />
+        activeModelId={activeModelId} labels={labels} />
     </>
   );
 }
@@ -199,44 +194,24 @@ function AntigravityCard({ onOpen, connected, subtitle, labels }: {
   );
 }
 
-function ModalTabs({ tab, setTab, modelCount, labels }: {
-  readonly tab: "models" | "auth";
-  readonly setTab: (t: "models" | "auth") => void;
-  readonly modelCount: number;
-  readonly labels: AntigravityCopy;
-}) {
-  const cls = (active: boolean) => cn(
-    "flex-1 rounded-lg px-3 py-1.5 text-center transition-all",
-    active ? "bg-background font-semibold text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
-  );
-  return (
-    <div className="mb-4 flex rounded-xl bg-muted/60 p-1 text-xs font-medium">
-      <button type="button" onClick={() => setTab("models")} className={cls(tab === "models")}>{labels.tabModels(modelCount)}</button>
-      <button type="button" onClick={() => setTab("auth")} className={cls(tab === "auth")}>{labels.tabAuth}</button>
-    </div>
-  );
-}
-
-function AntigravityDialog({ open, onClose, state, models, activeModelId, labels, id, onActivateModel }: {
+function AntigravityDialog({ open, onClose, state, models, activeModelId, labels }: {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly state: ReturnType<typeof useAntigravity>;
   readonly models: ReturnType<typeof defaultAntigravityModels>;
   readonly activeModelId?: string;
   readonly labels: AntigravityCopy;
-  readonly id: boolean;
-  readonly onActivateModel: (modelId: string) => void;
 }) {
   const { status, tab, setTab, busy, error, connectLocal, disconnect, loginGoogle } = state;
   return (
     <Modal open={open} onClose={onClose} title="Antigravity (OAuth Bridge)" description={labels.description}
       closeLabel={labels.close} className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
       <div className="py-1">
-        <ModalTabs tab={tab} setTab={setTab} modelCount={models.length} labels={labels} />
+        <ModelBridgeTabs tab={tab} setTab={setTab} modelsLabel={labels.tabModels(models.length)} authLabel={labels.tabAuth} />
         {error ? <p role="alert" className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">{error}</p> : null}
         {tab === "models" && status ? (
-          <AntigravityModelsView status={status} models={models} activeModelId={activeModelId} busy={busy} labels={labels} id={id}
-            onActivateModel={onActivateModel} onDisconnect={() => void disconnect()} onSwitchToAuth={() => setTab("auth")} />
+          <AntigravityModelsView status={status} models={models} activeModelId={activeModelId} busy={busy} labels={labels}
+            onDisconnect={() => void disconnect()} onSwitchToAuth={() => setTab("auth")} />
         ) : (
           <AntigravityConnectView status={status} busy={busy} labels={labels}
             onLoginGoogle={() => void loginGoogle()} onConnectLocal={() => void connectLocal()} />

@@ -1,4 +1,5 @@
 import http from "node:http";
+import { registerSelfCheckTools } from "../runtime/self-check/tools.js";
 import path from "node:path";
 import { z } from "zod";
 import { scopedAccess } from "./scoped-access.js";
@@ -61,6 +62,7 @@ export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoo
   readonly email?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   /** Google Sheets/Docs tools of the signed-in account (needs its Google connection). */
   readonly google?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
+  readonly elevenlabs?: { registerMcp(server: McpServer, scope?: TrustedScope, opts?: { workspaceRoot?: string }): void };
   readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
 function withImage(result: Awaited<ReturnType<typeof formatted>>, image: AttachedImage) {
   if (!image.blocks.length && !image.note) return result;
@@ -152,16 +154,20 @@ function registerCoreExtensions(server: McpServer, options: OsSuiteOptions, publ
   if (options.python?.runtime.config.enabled) registerPythonTools(server, options.python);
   if (options.jobs) registerJobTools(server, options.jobs);
 }
-function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions) {
+function registerWorkspaceScopedTools(server: McpServer, options: OsSuiteOptions, scope: OsSuiteOptions["scope"]) {
   if (options.procedures) registerProcedureTools(server, options.procedures, options.scope);
   if (options.workspaces && options.workspaceContext) registerWorkspaceTools(server, options.workspaces, options.workspaceContext.scope,
     options.workspaceContext.workspace.id, options.workspaceContext.workspaceRoot, options);
-  const scope = options.workspaceContext?.scope ?? options.scope;
   registerOperatorIntegrations(server, options, scope);
+}
+function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions) {
+  const scope = options.workspaceContext?.scope ?? options.scope;
+  registerWorkspaceScopedTools(server, options, scope);
   registerEvolution(server, options);
   registerStatus(server, options);
   registerHistory(server, options);
   if (options.usageDb) registerUsageTool(server, options.usageDb, scope);
+  registerSelfCheckTools(server, scope);
   if (options.followups) registerFollowupTools(server, options.followups, scope);
   registerToolSearchAndCodeMode(server, options, scope);
   registerMcpReloadTool(server, options);
@@ -173,6 +179,7 @@ function registerOperatorIntegrations(server: McpServer, options: OsSuiteOptions
   options.telegram?.registerMcp(server, scope);
   options.email?.registerMcp(server, scope);
   options.google?.registerMcp(server, scope);
+  options.elevenlabs?.registerMcp(server, scope, options.workspaceRoot ? { workspaceRoot: options.workspaceRoot } : undefined);
 }
 
 function registerToolSearchAndCodeMode(server: McpServer, options: OsSuiteOptions, scope: TrustedScope | undefined) {

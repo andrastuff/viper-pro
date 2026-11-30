@@ -131,7 +131,7 @@ test("Cache-Aware Session Pruning never mutates messages inside cachedPrefixMsgC
   const bigText = "X".repeat(1500);
   const messages = [];
   for (let i = 0; i < 10; i++) {
-    messages.push({ role: "assistant", content: [], toolCalls: [{ id: `t${i}`, name: "os_file_read", arguments: { path: `f${i}.ts` } }] });
+    messages.push({ role: "assistant", content: [], toolCalls: [{ id: `t${i}`, name: "os_grep", arguments: { pattern: `f${i}`, path: "src" } }] });
     messages.push({ role: "tool", toolCallId: `t${i}`, outcome: "success", content: [{ type: "text", text: bigText }] });
   }
   const { messages: pruned } = applySmartContext(messages, { observationMasking: true, cachedPrefixMsgCount: 4 });

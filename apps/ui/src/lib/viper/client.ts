@@ -116,8 +116,67 @@ function runOps(request: Requester) {
   };
 }
 
+type FetchImpl = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+async function openEventStream(
+  fetchImpl: FetchImpl,
+  base: string,
+  token: string | null | undefined,
+  runId: string,
+  cursor: string | undefined,
+  signal: AbortSignal,
+): Promise<ReadableStreamDefaultReader<string>> {
+  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  let response: Response;
+  try {
+    response = await fetchImpl(`${base}/api/v1/runs/${encodeURIComponent(runId)}/events${query}`, {
+      headers: { Accept: "text/event-stream", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      signal,
+    });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new ViperApiError(0, "NETWORK", error instanceof Error ? error.message : "Network error", true);
+  }
+  if (!response.ok || response.body === null) throw await apiError(response);
+  return response.body.pipeThrough(new TextDecoderStream()).getReader();
+}
+
+async function readEventChunk(
+  reader: ReadableStreamDefaultReader<string>,
+  signal: AbortSignal,
+): Promise<ReadableStreamReadResult<string>> {
+  try {
+    return await reader.read();
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new ViperApiError(0, "NETWORK", error instanceof Error ? error.message : "Stream interrupted", true);
+  }
+}
+
+async function* streamEvents(
+  fetchImpl: FetchImpl,
+  base: string,
+  token: string | null | undefined,
+  runId: string,
+  cursor: string | undefined,
+  signal: AbortSignal,
+): AsyncGenerator<EventStreamItem> {
+  const parser = new SseParser();
+  const reader = await openEventStream(fetchImpl, base, token, runId, cursor, signal);
+  yield { cursor: undefined, open: true };
+  try {
+    for (;;) {
+      const chunk = await readEventChunk(reader, signal);
+      if (chunk.done) return;
+      for (const frame of parser.feed(chunk.value)) yield streamItem(frame);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export function createViperClient(options: ViperClientOptions) {
-  const fetchImpl = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const fetchImpl: FetchImpl = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const base = options.baseUrl.replace(/\/$/, "");
 
   async function request<T>(method: "GET" | "POST" | "DELETE" | "PUT", path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
@@ -141,37 +200,8 @@ export function createViperClient(options: ViperClientOptions) {
    * Durable events after `cursor` (or from the start). Ends when the server closes the stream
    * (terminal run) or `signal` aborts. Heartbeat comments are skipped by the parser.
    */
-  async function* events(runId: string, cursor: string | undefined, signal: AbortSignal): AsyncGenerator<EventStreamItem> {
-    const token = options.getToken();
-    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
-    let response: Response;
-    try {
-      response = await fetchImpl(`${base}/api/v1/runs/${encodeURIComponent(runId)}/events${query}`, {
-        headers: { Accept: "text/event-stream", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, signal,
-      });
-    } catch (error) {
-      if (signal.aborted) throw error;
-      throw new ViperApiError(0, "NETWORK", error instanceof Error ? error.message : "Network error", true);
-    }
-    if (!response.ok || response.body === null) throw await apiError(response);
-    const parser = new SseParser();
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    yield { cursor: undefined, open: true };
-    try {
-      for (;;) {
-        let chunk: ReadableStreamReadResult<string>;
-        try {
-          chunk = await reader.read();
-        } catch (error) {
-          if (signal.aborted) throw error;
-          throw new ViperApiError(0, "NETWORK", error instanceof Error ? error.message : "Stream interrupted", true);
-        }
-        if (chunk.done) return;
-        for (const frame of parser.feed(chunk.value)) yield streamItem(frame);
-      }
-    } finally {
-      reader.releaseLock();
-    }
+  function events(runId: string, cursor: string | undefined, signal: AbortSignal): AsyncGenerator<EventStreamItem> {
+    return streamEvents(fetchImpl, base, options.getToken(), runId, cursor, signal);
   }
 
   async function ready(signal?: AbortSignal): Promise<boolean> {

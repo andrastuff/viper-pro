@@ -8,6 +8,7 @@ import { beginAuthorization, validateCallback, exchangeAuthorization } from '../
 import { ChatGptCredentialStore } from '../src/models/chatgpt/token-store.ts';
 import { SecretBox } from '../src/auth/crypto.ts';
 import { ChatGptTokens } from '../src/models/chatgpt/tokens.ts';
+import { ChatGptService } from '../src/models/chatgpt/service.ts';
 import { startChatGptLogin } from '../src/models/chatgpt/listener.ts';
 import { ChatGptReplayStore } from '../src/models/chatgpt/replay.ts';
 import Fastify from 'fastify';
@@ -15,6 +16,8 @@ import { registerChatGptRoutes } from '../src/models/chatgpt/routes.ts';
 import { userModelSelection } from '../src/models/user-selection.ts';
 import { getProviderCatalog } from '../src/models/catalog.ts';
 import { SignJWT, generateKeyPair, exportJWK, createLocalJWKSet } from 'jose';
+import { DatabaseSync } from 'node:sqlite';
+import { SQLITE_AUTH_SCHEMA } from '../src/auth/sqlite-schema.ts';
 
 test('ChatGPT plan requests include Viper history, tool namespace and only supported fields', () => {
   const body = createPlanRequest({ model: 'model', maxOutputTokens: 500, messages: [
@@ -121,6 +124,110 @@ test('ChatGPT credentials are encrypted, scoped and reject ciphertext swapping',
   const entries = [...values].filter(([key]) => !key.startsWith('cgpt.r.'));
   assert.equal(entries[0][1].includes('refresh'), false);
   values.set(entries[1][0], entries[0][1]); await assert.rejects(store.load(bob));
+});
+
+test('workspace registrations preserve the old connection and request a new OAuth client', async () => {
+  const values = new Map();
+  const settings = { setting: async key => values.get(key) ?? null, saveSetting: async (key, value) => values.set(key, value),
+    deleteSetting: async key => values.delete(key) };
+  const secret = 'a-test-secret-that-is-long-enough', scope = { actorId: 'alice', appId: 'app' };
+  const store = new ChatGptCredentialStore(settings, new SecretBox(secret));
+  const old = { clientId: 'old-client', subject: 'same-user', hostId: 'host', accessToken: 'old-access', refreshToken: 'old-refresh',
+    idToken: 'identity', expiresAt: Date.now() + 3600000, scope: 'openid chatgpt.tokens.use.direct' };
+  await store.save(scope, old);
+  let complete, client;
+  const login = async (_host, callback, clientId) => {
+    complete = callback; client = clientId;
+    return { url: 'https://auth.openai.com/api/accounts/authorize?client_id=dynamic_agent_client', status: () => 'waiting', close: () => {} };
+  };
+  const service = new ChatGptService(settings, secret, login);
+  try {
+    assert.equal(new URL(await service.start(scope, true, 'Business')).searchParams.get('client_id'), 'dynamic_agent_client');
+    assert.equal(client, undefined);
+    assert.equal((await store.load(scope)).clientId, 'old-client');
+    await complete({ ...old, clientId: 'business-client', accessToken: 'business-access', expiresIn: 3600 });
+    const status = await service.status(scope), id = status.activeConnection;
+    assert.equal(status.connections[1].label, 'Business');
+    assert.equal(await service.tokens.access(scope), 'business-access');
+    await service.select(scope, 'legacy');
+    assert.equal(await service.tokens.access(scope), 'old-access');
+    await assert.rejects(service.select(scope, 'missing'));
+    assert.equal((await service.status(scope)).connections.length, 2);
+    assert.equal((await store.registration(scope, id)).clientId, 'business-client');
+  } finally { service.close(); }
+});
+
+test('additional ChatGPT workspace saves and switches using the real SQLite settings constraints', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec("ATTACH DATABASE ':memory:' AS viper_pro");
+  db.exec(SQLITE_AUTH_SCHEMA);
+  const settings = {
+    setting: async key => db.prepare('SELECT value FROM viper_pro.settings WHERE key = ?').get(key)?.value ?? null,
+    saveSetting: async (key, value) => db.prepare('INSERT OR REPLACE INTO viper_pro.settings(key, value, updated_at) VALUES (?, ?, ?)').run(key, value, '2026-11-30'),
+    deleteSetting: async key => Boolean(db.prepare('DELETE FROM viper_pro.settings WHERE key = ?').run(key).changes),
+  };
+  const secret = 'a-test-secret-that-is-long-enough', scope = { actorId: 'alice', appId: 'app' };
+  const store = new ChatGptCredentialStore(settings, new SecretBox(secret));
+  const old = { clientId: 'old-client', subject: 'same-user', hostId: 'host', accessToken: 'old-access', refreshToken: 'old-refresh',
+    idToken: 'identity', expiresAt: Date.now() + 3600000, scope: 'openid chatgpt.tokens.use.direct' };
+  let complete;
+  const service = new ChatGptService(settings, secret, async (_host, callback) => {
+    complete = callback;
+    return { url: 'https://auth.openai.com/', status: () => 'waiting', close: () => {} };
+  });
+  try {
+    await store.save(scope, old);
+    await service.start(scope, true, 'Business');
+    await complete({ ...old, clientId: 'business-client', accessToken: 'business-access', expiresIn: 3600 });
+    const status = await service.status(scope);
+    assert.equal(status.connections.length, 2);
+    assert.equal(status.connections[1].label, 'Business');
+    assert.equal(await service.tokens.access(scope), 'business-access');
+    await service.select(scope, 'legacy');
+    assert.equal(await service.tokens.access(scope), 'old-access');
+    assert.ok(db.prepare('SELECT max(length(key)) AS longest FROM viper_pro.settings').get().longest <= 80);
+  } finally { service.close(); db.close(); }
+});
+
+test('cancel releases a waiting login, preserves the existing connection and rejects a late callback', async () => {
+  const values = new Map();
+  const settings = { setting: async key => values.get(key) ?? null, saveSetting: async (key, value) => values.set(key, value),
+    deleteSetting: async key => values.delete(key) };
+  const secret = 'a-test-secret-that-is-long-enough', scope = { actorId: 'alice', appId: 'app' };
+  const store = new ChatGptCredentialStore(settings, new SecretBox(secret));
+  const old = { clientId: 'old-client', subject: 'same-user', hostId: 'host', accessToken: 'old-access', refreshToken: 'old-refresh',
+    idToken: 'identity', expiresAt: Date.now() + 3600000, scope: 'openid chatgpt.tokens.use.direct' };
+  await store.save(scope, old);
+  let complete, closed = 0;
+  const service = new ChatGptService(settings, secret, async (_host, callback) => {
+    complete = callback;
+    return { url: 'https://auth.openai.com/', status: () => 'waiting', close: () => { closed++; } };
+  });
+  try {
+    await service.start(scope, true);
+    assert.equal((await service.status(scope)).attempt, 'waiting');
+    assert.equal(await service.cancel(scope), true);
+    assert.equal((await service.status(scope)).attempt, 'idle');
+    assert.equal((await store.load(scope)).clientId, 'old-client');
+    await assert.rejects(complete({ ...old, clientId: 'new-client', expiresIn: 3600 }));
+    assert.equal((await service.status(scope)).connections.length, 1);
+    assert.equal(await service.cancel(scope), false);
+    await service.start(scope, true);
+    assert.equal(closed, 1);
+  } finally { service.close(); }
+});
+
+test('switching workspaces waits for refresh to save the old workspace token', async () => {
+  let resolveRefresh;
+  const refreshWait = new Promise(resolve => { resolveRefresh = resolve; });
+  let current = { accessToken: 'expired', refreshToken: 'old', clientId: 'old', expiresAt: 0, scope: 'chatgpt.tokens.use.direct' };
+  const tokens = new ChatGptTokens({ load: async () => current, save: async (_scope, value) => { current = value; }, remove: async () => true },
+    async () => { await refreshWait; return Response.json({ access_token: 'refreshed', refresh_token: 'new', expires_in: 3600, scope: current.scope }); });
+  const scope = { actorId: 'alice', appId: 'app' };
+  const access = tokens.access(scope);
+  const change = tokens.exclusive(scope, async () => { assert.equal(current.accessToken, 'refreshed'); return 'changed'; });
+  resolveRefresh();
+  assert.equal(await access, 'refreshed'); assert.equal(await change, 'changed');
 });
 
 test('OAuth binds PKCE, state, issued client and the exact loopback URI', () => {

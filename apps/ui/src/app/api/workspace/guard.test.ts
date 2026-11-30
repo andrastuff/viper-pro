@@ -49,14 +49,14 @@ describe("workspace API routes require a session", () => {
 describe("attachments and document previews", () => {
   it("need a real session in standalone mode (no unauthenticated uploads or previews)", async () => {
     const same = { origin: "http://localhost:3100" };
-    expect((await call(uploadAttachment, "POST", "/api/attachment", same, { name: "a.txt", data: "aGk=" })).status).toBe(401);
+    expect((await nextCall(uploadAttachment, "POST", "/api/attachment", same, { name: "a.txt", data: "aGk=" })).status).toBe(401);
     expect((await nextCall(readAttachment, "GET", "/api/attachment?path=input/a.txt")).status).toBe(401);
     expect((await nextCall(viewDocument, "GET", "/api/document-view?path=output/a.pdf")).status).toBe(401);
     expect(fs.existsSync(path.join(root, "input"))).toBe(false); // nothing was written
   });
   it("hosted deployments without accounts are not affected", async () => {
     vi.stubEnv("STANDALONE_AUTH", "false");
-    const res = await nextCall(readAttachment, "GET", "/api/attachment?path=input/a.txt");
+    const res = await nextCall(readAttachment, "GET", "/api/attachment?path=input/a.txt", { cookie: "APP_TOKEN=t" });
     expect(res.status).not.toBe(401);
   });
 });

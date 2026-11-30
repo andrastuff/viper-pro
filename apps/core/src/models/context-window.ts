@@ -1,10 +1,15 @@
 import type { ContextBudget } from "viper-engine";
 import { loadModelsConfig } from "./config-store.js";
+import STANDARD_MODELS from "./standard-models.json" with { type: "json" };
 
 const DEFAULT_WINDOW = 1_000_000;
 
+/** The installation's models config first; the built-in catalog when that entry has no window (it used to be ignored). */
 function findCatalogWindow(provider: string, model: string): number | undefined {
-  return loadModelsConfig().providers?.[provider]?.find(item => item.id === model)?.contextWindow;
+  const configured = loadModelsConfig().providers?.[provider]?.find(item => item.id === model)?.contextWindow;
+  if (configured !== undefined) return configured;
+  const builtIn = (STANDARD_MODELS as Record<string, readonly { id: string; contextWindow?: number }[] | undefined>)[provider];
+  return builtIn?.find(item => item.id === model)?.contextWindow;
 }
 
 export function resolveModelContextWindow(provider: string, model: string): number {
@@ -20,9 +25,9 @@ export const DEFAULT_CONTEXT_TARGET_TOKENS = 1_000_000;
  * exceeds the window, so the target is what bounds per-step input. Default 1M (owner decision 4b04566); set a lower target
  * in .env to bound cost (this installation uses 250000).
  *
- * Why the catalog's contextWindow is only a floor-raised hint (Math.max above): the catalog values are stale. Measured over
- * 14 days (2026-11-30): 0 context-length failures, and accepted inputs far above the catalog, e.g. deepseek-v4-pro-0813
- * 718k (catalog 131k), claude-opus-5-5 361k, claude-sonnet-5-5 348k. Re-check that before trusting the catalog again.
+ * The catalog (standard-models.json) was corrected on 2026-11-30 from provider docs: the Claude 5.x family, Qwen 3.7/3.8
+ * Flash and DeepSeek V4 are 1M-token models (it said 131k-200k, and 14 days of runs had 0 context-length failures with
+ * inputs up to 718k). Math.max above keeps the 1M floor for models the catalog does not describe.
  */
 function contextTarget(env: NodeJS.ProcessEnv): number | undefined {
   const raw = env.VIPER_CONTEXT_TARGET_TOKENS?.trim().toLowerCase();

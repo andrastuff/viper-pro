@@ -35,7 +35,8 @@ export function inRunNote(anomalies: readonly Anomaly[]): string {
 export function nextRunNotice(anomalies: readonly Anomaly[]): string {
   return ["[SELF-CHECK] Run sebelumnya mencatat ketidakwajaran yang belum dilaporkan ke pengguna:",
     ...anomalies.map(item => `- ${item.at.slice(0, 16).replace("T", " ")} UTC, ${item.kind}${item.severity === "critical" ? " (kritis)" : ""}: ${item.summary}`),
-    "Sampaikan singkat ke pengguna bersama jawabanmu dan tawarkan audit. Perbaikan pada sistem Viper sendiri hanya dengan persetujuan pengguna."].join("\n");
+    "Sampaikan singkat ke pengguna bersama jawabanmu dan tawarkan audit (self_check_list, selidiki dengan viper_usage, tutup dengan self_check_resolve). "
+    + "Perbaikan pada sistem Viper sendiri hanya dengan persetujuan pengguna."].join("\n");
 }
 
 function withText(message: Message, text: string): Message {

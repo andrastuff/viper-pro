@@ -21,11 +21,18 @@ export interface Anomaly {
   readonly at: string;
   /** Set once a later run was told about it (shown once; it stays in the ledger for audit). */
   notifiedAt?: string;
-  /** Set when the owner marked it audited (UI); resolved anomalies are never announced to a run. */
+  /** Set when it was audited; resolved anomalies are never announced to a run. */
   resolvedAt?: string;
+  /** Who audited it: Viper itself (self_check_resolve, after investigating) or the owner (UI button). */
+  resolvedBy?: "viper" | "owner";
+  /** Viper's audit: what it found, the verdict and a proposed fix (proposals only; changes need the owner's approval). */
+  audit?: AnomalyAudit;
 }
 
-export type NewAnomaly = Omit<Anomaly, "id" | "at" | "notifiedAt" | "resolvedAt">;
+export type AuditVerdict = "expected" | "viper_bug" | "environment" | "provider" | "user_task";
+export interface AnomalyAudit { readonly verdict: AuditVerdict; readonly finding: string; readonly proposedFix?: string }
+
+export type NewAnomaly = Omit<Anomaly, "id" | "at" | "notifiedAt" | "resolvedAt" | "resolvedBy" | "audit">;
 
 export const MAX_RECORDS = 300;
 
@@ -64,9 +71,9 @@ export class AnomalyLedger {
   list(scopeKey: string): readonly Anomaly[] { return this.records.filter(item => item.scopeKey === scopeKey); }
 
   /** Marks one anomaly (by id) or all open ones of this account as audited. Returns how many changed. */
-  resolve(scopeKey: string, id?: string, now = new Date()): number {
+  resolve(scopeKey: string, id?: string, by: "viper" | "owner" = "owner", audit?: AnomalyAudit, now = new Date()): number {
     const targets = this.records.filter(item => item.scopeKey === scopeKey && item.resolvedAt === undefined && (id === undefined || item.id === id));
-    for (const item of targets) item.resolvedAt = now.toISOString();
+    for (const item of targets) Object.assign(item, { resolvedAt: now.toISOString(), resolvedBy: by, ...(audit ? { audit } : {}) });
     if (targets.length > 0) this.persist();
     return targets.length;
   }

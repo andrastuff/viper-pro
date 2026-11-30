@@ -32,6 +32,7 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
   readOnly.add("skill_list"); readOnly.add("skill_read"); readOnly.add("viper_status"); readOnly.add("os_mcp_reload");
   readOnly.add("python_environment_info"); readOnly.add("job_status"); readOnly.add("job_list");
   readOnly.add("os_git_worktree_verify");
+  readOnly.add("self_check_list");
   readOnly.add("telegram_channel_status"); readOnly.add("email_status");
   for (const name of ["procedure_search", "procedure_read", "procedure_proposals", "procedure_outcome", "procedure_runs", "procedure_proposal_read"]) readOnly.add(name);
   for (const name of ["workspace_list", "progress_read", "progress_list", "evolution_list", "evolution_read"]) readOnly.add(name);

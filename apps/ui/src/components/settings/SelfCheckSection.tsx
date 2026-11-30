@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Activity, CheckCheck, RefreshCw } from "lucide-react";
+import { Activity, CheckCheck, RefreshCw, Stethoscope } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { readBrowserToken } from "@/lib/auth/session";
 import { useI18n } from "@/lib/i18n";
@@ -9,8 +9,9 @@ import { cn } from "@/lib/utils";
 import { SettingsCard } from "./settings-ui";
 
 /**
- * Settings > Self-check: what Viper noticed about ITSELF (failing tools, token leaks, loops, model errors), so the owner can
- * audit it and mark it done. Backend: apps/core/src/runtime/self-check (GET /api/pro/self-check, POST .../:id/resolve,
+ * Settings > Self-check: what Viper noticed about ITSELF (failing tools, token leaks, loops, model errors). "Audit oleh Viper"
+ * opens a new chat with an audit prompt (not sent: the owner presses send), in which Viper investigates and closes the anomaly
+ * with self_check_resolve (verdict, finding, proposed fix). The owner can still mark one audited by hand. Backend: apps/core/src/runtime/self-check (GET /api/pro/self-check, POST .../:id/resolve,
  * POST .../resolve-all). A resolved anomaly is no longer announced to the next run.
  */
 export interface SelfCheckAnomaly {
@@ -22,6 +23,8 @@ export interface SelfCheckAnomaly {
   readonly at: string;
   readonly notifiedAt?: string;
   readonly resolvedAt?: string;
+  readonly resolvedBy?: "viper" | "owner";
+  readonly audit?: { readonly verdict: string; readonly finding: string; readonly proposedFix?: string };
 }
 type Load = { readonly kind: "loading" } | { readonly kind: "failed" } | { readonly kind: "ready"; readonly anomalies: readonly SelfCheckAnomaly[] };
 
@@ -31,6 +34,8 @@ const COPY = {
     open: "Belum diaudit", all: "Semua", resolveAll: "Tandai semua sudah diaudit", resolve: "Sudah diaudit", refresh: "Muat ulang",
     empty: "Tidak ada ketidakwajaran yang perlu diaudit.", emptyAll: "Belum ada catatan.", failed: "Gagal memuat catatan self-check.",
     critical: "kritis", notified: "sudah diberitahukan ke run berikutnya", resolved: "diaudit",
+    audit: "Audit oleh Viper", byViper: "diaudit oleh Viper", byOwner: "ditandai oleh Anda", fix: "Usulan perbaikan",
+    verdicts: { expected: "disengaja / wajar", viper_bug: "bug Viper", environment: "lingkungan", provider: "provider model", user_task: "tugas pengguna" },
     kinds: { tool_error: "Error tool", token_leak: "Kebocoran token", loop: "Loop", model_error: "Error model" },
   },
   en: {
@@ -38,6 +43,8 @@ const COPY = {
     open: "Needs audit", all: "All", resolveAll: "Mark all audited", resolve: "Audited", refresh: "Reload",
     empty: "Nothing needs an audit.", emptyAll: "No records yet.", failed: "Could not load self-check records.",
     critical: "critical", notified: "announced to the next run", resolved: "audited",
+    audit: "Audit by Viper", byViper: "audited by Viper", byOwner: "marked by you", fix: "Proposed fix",
+    verdicts: { expected: "expected", viper_bug: "Viper bug", environment: "environment", provider: "model provider", user_task: "user task" },
     kinds: { tool_error: "Tool error", token_leak: "Token leak", loop: "Loop", model_error: "Model error" },
   },
 } as const;
@@ -49,6 +56,34 @@ export function selfCheckApiBase() {
 async function call(path: string, method: "GET" | "POST" = "GET"): Promise<Response> {
   const token = readBrowserToken();
   return fetch(`${selfCheckApiBase()}${path}`, { method, cache: "no-store", headers: token ? { Authorization: `Bearer ${token}` } : {} });
+}
+
+/** The prompt Viper gets for an audit: investigate with evidence, close with self_check_resolve, propose but never apply a fix. */
+export function auditPrompt(item: SelfCheckAnomaly): string {
+  return [`Audit anomali self-check ${item.id} (${item.kind}, run ${item.runId}, ${item.at}):`, `"${item.summary}"`, "",
+    `Selidiki dengan bukti: viper_usage dengan runId ${item.runId} (includeEvents dan includeTools), lalu baris viper_self_check / `
+    + "viper_prompt_prefix_break / viper_anthropic_cache_write di .viper/logs/core.log bila relevan.",
+    "Tentukan putusan (expected, viper_bug, environment, provider, user_task), jelaskan temuan dan akar masalahnya, dan usulkan perbaikan konkret bila perlu.",
+    "Jangan mengubah kode, konfigurasi, atau data selama audit. Tutup dengan self_check_resolve (id, verdict, finding, proposedFix), lalu ringkas hasilnya untuk saya."].join("\n");
+}
+
+/** A fresh chat (not the last one) with the audit prompt in the composer; the owner reviews and sends it. */
+function startAudit(item: SelfCheckAnomaly) {
+  try { localStorage.removeItem("viper:last_conversation_id"); } catch { /* storage unavailable */ }
+  // A full navigation on purpose: router.push would keep the open conversation's state and the composer would not read ?prompt.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  window.location.assign(`/chat?prompt=${encodeURIComponent(auditPrompt(item))}`);
+}
+
+function AuditInfo({ item, copy }: { readonly item: SelfCheckAnomaly; readonly copy: (typeof COPY)["id" | "en"] }) {
+  if (!item.audit) return null;
+  const verdict = copy.verdicts[item.audit.verdict as keyof typeof copy.verdicts] ?? item.audit.verdict;
+  return (
+    <div className="mt-1 space-y-1 rounded-lg bg-muted/50 p-2 text-sm">
+      <p><span className="font-medium">{verdict}:</span> {item.audit.finding}</p>
+      {item.audit.proposedFix ? <p><span className="font-medium">{copy.fix}:</span> {item.audit.proposedFix}</p> : null}
+    </div>
+  );
 }
 
 function useAnomalies(): [Load, () => void] {
@@ -66,6 +101,11 @@ function useAnomalies(): [Load, () => void] {
   return [load, () => setVersion((value) => value + 1)];
 }
 
+function Status({ item, copy }: { readonly item: SelfCheckAnomaly; readonly copy: (typeof COPY)["id" | "en"] }) {
+  if (item.resolvedAt) return <span>· {item.resolvedBy === "viper" ? copy.byViper : item.resolvedBy === "owner" ? copy.byOwner : copy.resolved}</span>;
+  return item.notifiedAt ? <span>· {copy.notified}</span> : null;
+}
+
 function AnomalyRow({ item, copy, onResolve }: {
   readonly item: SelfCheckAnomaly; readonly copy: (typeof COPY)["id" | "en"]; readonly onResolve: (id: string) => void;
 }) {
@@ -79,12 +119,16 @@ function AnomalyRow({ item, copy, onResolve }: {
           {item.severity === "critical" ? <span className="text-destructive">{copy.critical}</span> : null}
           <span>{when}</span>
           <span className="font-mono">{item.runId.slice(-8)}</span>
-          {item.resolvedAt ? <span>· {copy.resolved}</span> : item.notifiedAt ? <span>· {copy.notified}</span> : null}
+          <Status item={item} copy={copy} />
         </div>
         <p className="break-words text-sm">{item.summary}</p>
+        <AuditInfo item={item} copy={copy} />
       </div>
       {item.resolvedAt ? null : (
-        <Button type="button" variant="outline" size="sm" onClick={() => onResolve(item.id)}>{copy.resolve}</Button>
+        <div className="flex shrink-0 flex-col gap-1.5 sm:flex-row">
+          <Button type="button" size="sm" onClick={() => startAudit(item)}><Stethoscope />{copy.audit}</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => onResolve(item.id)}>{copy.resolve}</Button>
+        </div>
       )}
     </li>
   );

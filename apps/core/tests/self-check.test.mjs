@@ -106,3 +106,25 @@ test("audit API: account-scoped list, resolve one / all, resolved anomalies are 
   assert.equal((await get("owner")).json().open, 0);
   await app.close();
 });
+
+test("Viper audits itself: self_check_list shows open anomalies, self_check_resolve records verdict/finding/fix as resolvedBy viper", async () => {
+  const { registerSelfCheckTools } = await import("../src/runtime/self-check/tools.ts");
+  const { sharedSelfCheck } = await import("../src/runtime/self-check/gate.ts");
+  const tools = new Map();
+  registerSelfCheckTools({ registerTool: (name, meta, handler) => tools.set(name, { meta, handler }) }, { actorId: "auditor", appId: "viper" });
+  assert.equal(tools.get("self_check_list").meta.annotations.readOnlyHint, true);
+  const key = JSON.stringify(["auditor", "viper", ""]);
+  const item = sharedSelfCheck().ledger.record({ scopeKey: key, runId: "audit-1", kind: "tool_error", key: "tool_error:x", severity: "warn", summary: "4 gagal" });
+  const listed = await tools.get("self_check_list").handler({ includeResolved: false, limit: 20 });
+  assert.deepEqual(listed.structuredContent.anomalies.map((a) => a.id), [item.id]);
+  const resolved = await tools.get("self_check_resolve").handler({ id: item.id, verdict: "expected", finding: "Kegagalan disengaja oleh pengguna untuk menguji self-check." });
+  assert.equal(resolved.structuredContent.resolvedBy, "viper");
+  const stored = sharedSelfCheck().ledger.list(key)[0];
+  assert.equal(stored.resolvedBy, "viper");
+  assert.equal(stored.audit.verdict, "expected");
+  assert.equal((await tools.get("self_check_resolve").handler({ id: item.id, verdict: "expected", finding: "lagi, sudah ditutup" })).isError, true);
+  assert.equal((await tools.get("self_check_list").handler({ includeResolved: false, limit: 20 })).structuredContent.anomalies.length, 0);
+  const none = new Map();
+  registerSelfCheckTools({ registerTool: (name, meta, handler) => none.set(name, handler) }, undefined);
+  assert.equal((await none.get("self_check_list")({ includeResolved: false, limit: 5 })).isError, true, "no scope, no data");
+});

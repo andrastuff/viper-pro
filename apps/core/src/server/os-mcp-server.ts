@@ -1,4 +1,5 @@
 import http from "node:http";
+import { registerSelfCheckTools } from "../runtime/self-check/tools.js";
 import path from "node:path";
 import { z } from "zod";
 import { scopedAccess } from "./scoped-access.js";
@@ -163,6 +164,7 @@ function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions)
   registerStatus(server, options);
   registerHistory(server, options);
   if (options.usageDb) registerUsageTool(server, options.usageDb, scope);
+  registerSelfCheckTools(server, scope);
   if (options.followups) registerFollowupTools(server, options.followups, scope);
   registerMcpReloadTool(server, options);
 }

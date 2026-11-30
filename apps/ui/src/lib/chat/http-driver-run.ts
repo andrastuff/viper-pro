@@ -136,6 +136,9 @@ export function runAutoResumeWatch(ctx: {
   readonly attachToActiveRun: () => Promise<boolean>;
   readonly retry: () => Promise<void>;
   readonly clearNetworkError: () => void;
+  /** The server accepted this turn's run: it may have finished during the outage, so reload instead of re-sending. */
+  readonly accepted: boolean;
+  readonly reload: () => Promise<void>;
 }): void {
   startRecoveryWatch(ctx.checkReady, ctx.controller, ctx.readyPollMs, async (isReady) => {
     ctx.clearController(ctx.controller);
@@ -146,7 +149,9 @@ export function runAutoResumeWatch(ctx: {
     ctx.set({ connection: "online" });
     if (BUSY_STATUSES.includes(ctx.getState().status)) return;
     if (await ctx.attachToActiveRun()) return;
-    if (ctx.getState().status === "failed") await ctx.retry();
+    // Review 2026-11-30: re-sending an accepted turn could run the same request twice (e.g. "deploy the release").
+    if (ctx.getState().status === "failed" && !ctx.accepted) await ctx.retry();
+    else if (ctx.accepted) { await ctx.reload(); ctx.clearNetworkError(); }
     else ctx.clearNetworkError();
   });
 }

@@ -26,6 +26,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private openGeneration = 0;
   private recoveryWatcher: AbortController | null = null;
   private autoResumedKey: string | null = null;
+  private acceptedTurn: string | null = null; // turn whose run the server accepted: reloaded after an outage, never re-sent
   private readonly readyPollMs: number;
   private readonly idlePollMs: number;
   private idleWatcher: AbortController | null = null;
@@ -219,7 +220,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   private follow(runId: string, revision: number): void {
     this.watcher?.abort();
-    if (this.run?.id !== runId) { this.run = { id: runId, revision, cursor: undefined, lastSequence: 0 }; this.answer.reset(); }
+    if (this.run?.id !== runId) { this.run = { id: runId, revision, cursor: undefined, lastSequence: 0 }; this.answer.reset(); this.acceptedTurn = this.turnKey(); }
     const controller = new AbortController();
     this.watcher = controller;
     void watchRun(runId, controller.signal, this.watchHooks).finally(() => { if (this.watcher === controller) this.watcher = null; });
@@ -260,8 +261,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private cancelRecovery(): void { this.recoveryWatcher?.abort(); this.recoveryWatcher = null; }
   private scheduleAutoResumeOnReady(): void {
     const checkReady = this.api.ready;
-    const lastUser = this.getState().messages.findLast((m) => m.role === "user");
-    const turnKey = lastUser ? `${this.getState().conversationId ?? "new"}:${lastUser.id}` : null;
+    const turnKey = this.turnKey();
     if (typeof checkReady !== "function" || !turnKey || this.autoResumedKey === turnKey) return;
     this.autoResumedKey = turnKey;
     this.cancelRecovery();
@@ -271,8 +271,10 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     runAutoResumeWatch({ checkReady: (sig) => checkReady(sig), controller, readyPollMs: this.readyPollMs,
       clearController: (c) => { if (this.recoveryWatcher === c) this.recoveryWatcher = null; },
       getState: () => this.getState(), set: (p) => this.set(p),
-      attachToActiveRun: () => this.attachToActiveRun(), retry: () => this.retry(), clearNetworkError: () => this.clearNetworkError() });
+      attachToActiveRun: () => this.attachToActiveRun(), retry: () => this.retry(), clearNetworkError: () => this.clearNetworkError(),
+      accepted: this.acceptedTurn === turnKey, reload: () => this.open(this.getState().conversationId ?? "") });
   }
+  private turnKey(): string | null { const u = this.getState().messages.findLast((m) => m.role === "user"); return u ? `${this.getState().conversationId ?? "new"}:${u.id}` : null; }
   private clearNetworkError(): void {
     const { error, status } = this.getState();
     if (error?.kind === "network") this.set({ error: null, ...(status === "failed" ? { status: "idle" } : {}) });

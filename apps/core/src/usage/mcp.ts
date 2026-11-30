@@ -93,32 +93,3 @@ export function registerUsageTool(server: McpServer, db: Queryable, scope?: Trus
     }
   });
 }
-
-interface UsageArgs { days: number; topRuns: number; order: "cost" | "recent"; topTools: number; includeEvents: boolean; includeTools: boolean }
-const attached = (structuredContent: Record<string, unknown>) => ({ structuredContent, content: [{ type: "text" as const, text: "Usage attached." }] });
-
-/** One run's model calls in order, optionally with its status/events and tool calls. */
-async function runUsage(db: Queryable, scope: TrustedScope, args: UsageArgs & { runId: string }) {
-  const [{ runId, calls }, diag, toolDiag] = await Promise.all([
-    usageByCall(db, scope, { runId: args.runId }),
-    args.includeEvents ? runDiagnostics(db, scope, { runId: args.runId }) : Promise.resolve(undefined),
-    args.includeTools ? runToolDiagnostics(db, scope, { runId: args.runId }) : Promise.resolve(undefined),
-  ]);
-  // Which message first differed from the previous request (this process only; absent for calls made before the last restart).
-  const probe = new Map(sharedPrefixProbe.forRun(args.runId).map(change => [change.modelCallId, change]));
-  const merged = calls.map(call => { const prefix = probe.get(call.modelCallId); return prefix ? { ...call, prefix } : call; });
-  return attached({ kind: "viper_usage_v1", runId, calls: merged,
-    ...(diag ? { run: diag.run, events: diag.events } : {}),
-    ...(toolDiag ? { tools: toolDiag.tools } : {}) });
-}
-
-/** Totals per model, the top runs, and (optionally) tool usage with each tool marked pinned or not. */
-async function summaryUsage(db: Queryable, scope: TrustedScope, args: UsageArgs) {
-  const [byModel, byRun, byTool] = await Promise.all([usageSummary(db, scope, { days: args.days }),
-    args.topRuns > 0 ? usageByRun(db, scope, { days: args.days, limit: args.topRuns, order: args.order }) : Promise.resolve({ runs: [] }),
-    args.topTools > 0 ? usageByTool(db, scope, { days: args.days, limit: args.topTools }) : Promise.resolve(undefined)]);
-  const pinned = byTool ? pinnedTools() : [];
-  const toolUsage = byTool ? { totalRuns: byTool.totalRuns, tools: byTool.tools.map(row => ({ ...row, pinned: isPinned(row.tool, pinned) })) } : undefined;
-  return attached({ kind: "viper_usage_v1", days: byModel.days, since: byModel.since, models: byModel.models, total: byModel.total, runs: byRun.runs,
-    ...(toolUsage ? { toolUsage } : {}) });
-}

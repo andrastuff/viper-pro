@@ -59,7 +59,8 @@ test("shell guard blocks unquoted && on powershell.exe while allowing quoted str
   assert.equal(splitTopLevelAndChain("if ($x) { a && b }"), undefined, "&& inside a block is never guessed");
   assert.equal(splitTopLevelAndChain("echo a"), undefined);
   const rewritten = rewritePowerShellAndChain("win32", "powershell.exe", "npm run build && npm test");
-  assert.match(rewritten, /^npm run build\nif \(-not \$\?\).*\nnpm test$/s);
+  assert.match(rewritten, /npm run build\nif \(\$LASTEXITCODE\)[\s\S]*npm test/);
+  assert.doesNotMatch(rewritten, /if \(-not \$\?\)/, "native stderr must not decide the chain");
   assert.equal(rewritePowerShellAndChain("win32", "pwsh.exe", "a && b"), undefined);
   assert.equal(rewritePowerShellAndChain("linux", "/bin/bash", "a && b"), undefined);
   if (process.platform === "win32") {
@@ -68,6 +69,12 @@ test("shell guard blocks unquoted && on powershell.exe while allowing quoted str
       assert.equal(chained.exitCode, 0); assert.match(chained.stdout, /one[\s\S]*two/); assert.match(chained.suggestion ?? "", /stop-on-failure/);
       const stopped = await executeShell("node -e \"process.exit(3)\" && node -e \"console.log('never')\"");
       assert.equal(stopped.exitCode, 3); assert.doesNotMatch(stopped.stdout, /never/);
+      // native stderr on exit 0 (git fetch progress) continues the chain
+      const noisy = await executeShell("node -e \"console.error('progress'); process.exit(0)\" && node -e \"console.log('after')\"");
+      assert.equal(noisy.exitCode, 0); assert.match(noisy.stdout, /after/);
+      // a failing cmdlet still stops it
+      const cmdlet = await executeShell("Get-Item .\\viper-no-such-file-xyz && node -e \"console.log('never')\"");
+      assert.notEqual(cmdlet.exitCode, 0); assert.doesNotMatch(cmdlet.stdout, /never/);
     }
   }
 

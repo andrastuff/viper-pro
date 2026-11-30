@@ -84,9 +84,19 @@ export function rewritePowerShellAndChain(platform: string, defaultShell: string
   if (platform !== "win32" || !defaultShell.toLowerCase().endsWith("powershell.exe")) return undefined;
   const parts = splitTopLevelAndChain(command);
   if (!parts) return undefined;
-  const guard = "if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }";
-  return parts.join(`\n${guard}\n`);
+  return parts.map(part => `${CHAIN_BEFORE}\n${part}\n${CHAIN_AFTER}`).join("\n");
 }
+
+/**
+ * Stop-on-failure between `&&` parts. `$?` is NOT used for native commands: under the wrapper's `2>&1`, PS 5.1 turns
+ * native stderr into NativeCommandError records and sets `$?` false even on exit 0 (review 2026-11-30: `git fetch &&
+ * git status` stopped after fetch's progress output). A part fails when a native command exits non-zero (the exit code
+ * is reset first, so a stale one cannot leak) or when it added a non-native error record (a failing cmdlet).
+ */
+const CHAIN_BEFORE = "$viperErrorBase = $Error.Count; $global:LASTEXITCODE = 0";
+const CHAIN_AFTER = "if ($LASTEXITCODE) { exit $LASTEXITCODE }\n"
+  + "if ($Error.Count -gt $viperErrorBase -and @($Error[0..($Error.Count - $viperErrorBase - 1)] | "
+  + "Where-Object { $_ -is [System.Management.Automation.ErrorRecord] -and $_.FullyQualifiedErrorId -notlike 'NativeCommandError*' }).Count -gt 0) { exit 1 }";
 
 const RECURSIVE_LIST_RE = /\b(?:Get-ChildItem|gci)\b[^\n;|&]*\s-Recurse\b/i;
 const PYTHON_INLINE_RE = /\bpython(?:3)?(?:\.exe)?\s+-c\b/i;

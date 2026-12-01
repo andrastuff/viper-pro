@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { MessageCircleQuestion, Send, Sparkles } from "lucide-react";
+import { MessageCircleQuestion, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -28,7 +28,7 @@ function OptionRow({ request, option, checked, disabled, copy, onToggle }: {
   readonly copy: Copy; readonly onToggle: (id: string) => void;
 }) {
   return (
-    <label className={cn("flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm transition",
+    <label className={cn("flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition-colors",
       checked ? "border-[var(--brand-viper)] bg-[var(--brand-viper)]/5" : "border-border hover:bg-muted/50", disabled && "cursor-default opacity-70")}>
       <input type={request.multiSelect ? "checkbox" : "radio"} name="viper-ask-option" value={option.id} checked={checked} disabled={disabled}
         onChange={() => onToggle(option.id)} className="mt-0.5 size-4 shrink-0 accent-[var(--brand-viper)]" />
@@ -65,8 +65,8 @@ function FreeText({ request, copy, value, disabled, onChange }: {
   return (
     <label className="mt-3 block text-xs font-medium text-muted-foreground">
       {request.options.length > 0 ? copy.other : null}
-      <textarea value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} rows={2} maxLength={4000}
-        placeholder={copy.placeholder} className="mt-1 w-full resize-y rounded-xl border border-border bg-background p-2.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+      <textarea value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} rows={1} maxLength={4000}
+        placeholder={copy.placeholder} className="mt-1.5 w-full resize-y rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" />
     </label>
   );
 }
@@ -118,8 +118,8 @@ export function AskUserCard({ request, onSubmit, answered }: {
       ) : null}
       <FreeText request={request} copy={copy} value={shown.freeText} disabled={locked} onChange={setFreeText} />
       {answered ? null : (
-        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-border/40 pt-3">
-          {decide ? <Button type="button" variant="ghost" size="sm" disabled={locked} onClick={() => void send(decide)}><Sparkles />{copy.decide}</Button> : null}
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+          {decide ? <Button type="button" variant="ghost" size="sm" disabled={locked} onClick={() => void send(decide)} className="text-muted-foreground hover:text-foreground">{copy.decide}</Button> : null}
           <Button type="button" size="sm" disabled={locked || !answerReady(request, answer)} onClick={() => void send(answer)}>
             <Send />{phase === "sending" ? copy.sending : copy.send}
           </Button>

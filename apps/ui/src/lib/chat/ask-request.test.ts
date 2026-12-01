@@ -44,6 +44,19 @@ describe("structured question in the chat driver", () => {
       { kind: "ask_user_answer", selected: ["staging"] });
   });
 
+  it("a question ends the asking turn: no spinner or clock keeps running on it after the answer", async () => {
+    const fake = fakeApi([asking]);
+    const driver = new HttpChatDriver(fake.api, { reconnectDelaysMs: [0, 0], newId: () => `id${++seq}`, streamDelayMs: 0 });
+    await driver.send("bersihkan disk");
+    await settle(driver, (s) => s.status === "waiting_for_input");
+    const live = (s: ReturnType<HttpChatDriver["getState"]>) =>
+      s.messages.filter((m) => m.role === "assistant" && (m.streaming || (m.activity !== undefined && m.activity.endedAt === undefined)));
+    expect(live(driver.getState())).toEqual([]);
+    await driver.answerInput("Staging");
+    const done = await settle(driver, (s) => s.status === "completed");
+    expect(live(done)).toEqual([]);
+  });
+
   it("a plain question (no json block) stays text-only, answered by typing", async () => {
     const plain = { id: "q2", role: "assistant", content: [{ type: "text", text: "Server mana?" }] } as unknown as PublicMessage;
     const fake = fakeApi([plain]);

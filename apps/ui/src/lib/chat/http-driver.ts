@@ -103,7 +103,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
       follow: (id, rev) => this.follow(id, rev), finishFailed: (e) => this.finish("failed", e) });
   }
 
-  protected override set(patch: Partial<ChatState>): void { super.set(patch); if (patch.input && !patch.input.request) void loadAskRequest(this.api, () => this.getState(), (p) => super.set(p)); }
+  protected override set(patch: Partial<ChatState>): void { if (patch.status === "waiting_for_input") this.endAssistant(); super.set(patch); if (patch.input && !patch.input.request) void loadAskRequest(this.api, () => this.getState(), (p) => super.set(p)); } // a question ends the asking turn (spinner/clock stop; the answer starts a new turn) and loads its choice card
   async stop(): Promise<void> {
     if (this.recoveryWatcher) {
       this.cancelRecovery();

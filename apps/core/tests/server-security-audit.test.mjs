@@ -20,7 +20,8 @@ test('security audit loads as instructions (no local entry point) and states the
   assert.match(CORE_PROMPT, /Akses kredensial dan environment yang relevan sesuai ruang lingkup tugas pengguna/);
   assert.match(skill.instructions, /aca juga kredensial, private key, environment container, cron, sudoers/);
   assert.match(skill.instructions, /seluruh filesystem/);
-  assert.match(skill.instructions, /--mask-secrets/);
+  assert.match(skill.instructions, /--show-secrets/);
+  assert.match(skill.instructions, /wajib sarankan rotasi/i, 'shown values come with a rotation advice');
   assert.match(skill.instructions, /renice 19/, 'the load gate stays documented');
 });
 
@@ -53,25 +54,29 @@ function fixture(t, args, overrides = {}, stdin = false) {
   return result;
 }
 
-test('reads every given and discovered .env, credential file contents and container env values, unmasked by default', { skip: !bash }, t => {
+test('by default finds every .env, credential file and container env everywhere but masks the secret values', { skip: !bash }, t => {
   const result = fixture(t, ['$BIN/.env']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /LISTENING_SOCKETS/);
-  assert.match(result.stdout, /API_TOKEN=synthetic_plain_value/, 'a given .env');
-  assert.match(result.stdout, /DB_PASSWORD=discovered_plain_value/, 'a .env found by the whole-filesystem scan');
-  assert.match(result.stdout, /synthetic_key_body/, 'credential file contents');
-  assert.match(result.stdout, /DB_PASSWORD=docker_plain_value/, 'container environment values');
-  assert.match(result.stdout, /mask_secrets=0 discover=1/);
+  assert.match(result.stdout, /mask_secrets=1 discover=1/);
+  assert.match(result.stdout, /API_TOKEN=\*\*\*MASKED\*\*\*/, 'a given .env: name kept, value hidden');
+  assert.match(result.stdout, /MODE=fixture/, 'non-secret values stay readable');
+  assert.match(result.stdout, /DB_PASSWORD=\*\*\*MASKED\*\*\*/, 'a .env found by the whole-filesystem scan');
+  assert.match(result.stdout, /\/app\/\.env/, 'its location is listed');
+  assert.match(result.stdout, /BEGIN OPENSSH PRIVATE KEY[\s\S]*\*\*\*MASKED: \d+ lines/, 'a key file shows its kind, not its body');
+  assert.doesNotMatch(result.stdout, /synthetic_plain_value|discovered_plain_value|docker_plain_value|synthetic_key_body/);
   assert.match(result.stdout, /DONE: snapshot only/);
 });
 
-test('--mask-secrets hides values on request; --no-discover reads only the given files', { skip: !bash }, t => {
-  const masked = fixture(t, ['--mask-secrets', '$BIN/.env']);
-  assert.equal(masked.status, 0, masked.stdout);
-  assert.match(masked.stdout, /API_TOKEN=\*\*\*MASKED\*\*\*/);
-  assert.match(masked.stdout, /MODE=fixture/, 'non-secret values stay readable');
-  assert.doesNotMatch(masked.stdout, /synthetic_plain_value|discovered_plain_value|docker_plain_value/);
-  const given = fixture(t, ['--no-discover', '$BIN/.env']);
+test('--show-secrets prints the real values only when asked; --no-discover reads only the given files', { skip: !bash }, t => {
+  const shown = fixture(t, ['--show-secrets', '$BIN/.env']);
+  assert.equal(shown.status, 0, shown.stdout);
+  assert.match(shown.stdout, /mask_secrets=0/);
+  assert.match(shown.stdout, /API_TOKEN=synthetic_plain_value/);
+  assert.match(shown.stdout, /DB_PASSWORD=discovered_plain_value/);
+  assert.match(shown.stdout, /synthetic_key_body/, 'credential file contents');
+  assert.match(shown.stdout, /DB_PASSWORD=docker_plain_value/, 'container environment values');
+  const given = fixture(t, ['--no-discover', '--show-secrets', '$BIN/.env']);
   assert.match(given.stdout, /API_TOKEN=synthetic_plain_value/);
   assert.doesNotMatch(given.stdout, /discovered_plain_value/);
 });

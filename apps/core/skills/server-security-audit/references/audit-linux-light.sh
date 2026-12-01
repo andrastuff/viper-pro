@@ -2,16 +2,17 @@
 # READ-ONLY Linux audit snapshot for a server the owner authorized. Send explicitly over SSH (never implicit).
 # Usage (stdin): ssh -o BatchMode=yes USER@HOST 'timeout 600 bash -s -- [OPTIONS] [/abs/path/.env ...]' < audit-linux-light.sh
 # Options:
-#   --mask-secrets   hide secret-looking values (default: every value is printed as-is, by the owner's choice)
+#   --show-secrets   print secret values as-is (default: masked; only when the owner asks, then advise rotation)
 #   --no-discover    only the .env files given (default: every .env on the whole filesystem)
-# Reads .env files, credential files and container environments in full. Load gate stays on: stops if available
-# RAM < 1000 MB or load1 >= CPUs; everything runs at lowest CPU/IO priority with a timeout per check.
+# Finds .env files, credential files and container environments everywhere; secret values are masked unless
+# --show-secrets. Load gate stays on: stops if available RAM < 1000 MB or load1 >= CPUs; everything runs at lowest
+# CPU/IO priority with a timeout per check.
 export LC_ALL=C
 set -o pipefail
-MASK=0; DISC=1; ENVS=(); LIMIT=1000
+MASK=1; DISC=1; ENVS=(); LIMIT=1000
 for a in "$@"; do
   case "$a" in
-    --mask-secrets) MASK=1 ;;
+    --show-secrets) MASK=0 ;;
     --no-discover) DISC=0 ;;
     /*) case "${a##*/}" in .env|.env.*) ENVS+=("$a") ;; *) echo "STOP: expected a .env file: $a"; exit 2 ;; esac ;;
     *) echo "STOP: unknown or relative argument: '$a'"; exit 2 ;;
@@ -45,6 +46,13 @@ chk() {
   if [ "$rc" -eq 124 ]; then echo "FAILED, TIMED OUT OR TRUNCATED: $title timed out"; partial=1
   elif [ "$lines" -gt "$LIMIT" ]; then echo "FAILED, TIMED OUT OR TRUNCATED: $title has $lines lines"; partial=1
   elif [ "$rc" -ne 0 ] && [ -n "$required" ]; then echo "FAILED, TIMED OUT OR TRUNCATED: $title exit $rc"; partial=1; fi
+}
+# maskfile: a credential file (key, .pgpass, ...) shows only its kind and size unless --show-secrets.
+maskfile(){
+  if [ "$MASK" -eq 0 ]; then cat; return 0; fi
+  local body; body=$(cat)
+  printf '%s\n' "$body" | grep -m1 -E '^-----BEGIN' || :
+  echo "***MASKED: $(printf '%s\n' "$body" | wc -l) lines; --show-secrets to print***"
 }
 mask(){ if [ "$MASK" -eq 1 ]; then sed -E 's/^([A-Za-z0-9_]*(PASS|SECRET|TOKEN|KEY|PWD|CREDENTIAL|PRIVATE|SALT)[A-Za-z0-9_]*)=.*/\1=***MASKED***/I'; else cat; fi; }
 PRUNE='\( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /snap -o -path /var/lib/docker/overlay2 -o -path /var/lib/containerd \) -prune -o'
@@ -109,13 +117,13 @@ f_creds(){
   eval "find / $PRUNE -type f \\( -name '*.pem' -o -name '*.key' -o -name 'id_rsa' -o -name 'id_ed25519' -o -name 'id_ecdsa' -o -name '*.p12' -o -name '*.pfx' \
     -o -name '.git-credentials' -o -name '.pgpass' -o -name '.my.cnf' -o -name '.npmrc' -o -name '.netrc' -o -path '*/.aws/credentials' -o -path '*/.docker/config.json' \\) -print" 2>/dev/null \
   | grep -vE '^/(usr|etc/ssl/certs|etc/ca-certificates)/|/(node_modules|vendor|\.git)/' | while read -r f; do
-    echo "--- $(stat -c '%a %U:%G %s' "$f" 2>/dev/null) $f"; head -c 4096 "$f" 2>/dev/null | mask; echo
+    echo "--- $(stat -c '%a %U:%G %s' "$f" 2>/dev/null) $f"; head -c 4096 "$f" 2>/dev/null | maskfile; echo
   done
   return 0
 }
 f_publeaks(){ eval "find /var/www /srv /opt /home $PRUNE \\( -name '.git' -o -name '*.sql' -o -name '*.bak' -o -name '*.zip' -o -name 'phpinfo.php' \\) -print" 2>/dev/null | grep -E '/(public|html|htdocs|www)/' | head -60; return 0; }
 export MASK PRUNE
-export -f mask f_os f_disk f_users f_sshd f_authkeys f_logins f_listen f_fw f_units f_pkgs f_sysctl f_cron f_perms f_docker f_web f_data f_hogs f_tools f_creds f_publeaks
+export -f mask maskfile f_os f_disk f_users f_sshd f_authkeys f_logins f_listen f_fw f_units f_pkgs f_sysctl f_cron f_perms f_docker f_web f_data f_hogs f_tools f_creds f_publeaks
 
 chk OS f_os required; chk DISK f_disk; chk USERS f_users; chk SSHD f_sshd; chk AUTHORIZED_KEYS f_authkeys
 chk SSH_LOGINS f_logins; chk LISTENING_SOCKETS f_listen required; chk FIREWALL f_fw; chk FAILED_UNITS f_units

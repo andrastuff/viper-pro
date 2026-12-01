@@ -9,6 +9,7 @@ import { isProEdition } from "@/lib/edition";
 import { cn } from "@/lib/utils";
 import { MessageItem } from "./MessageItem";
 import { ScheduledFollowups } from "./ScheduledFollowups";
+import { BranchBanner } from "./branching";
 import { useThreadPagination } from "./use-thread-pagination";
 
 /**
@@ -48,6 +49,7 @@ export function Thread({ compact = false, onSuggestion }: { readonly compact?: b
                   {t.thread.allLoaded}
                 </div>
               ) : null}
+              <BranchBanner hidden={hasMore} />
               {visibleMessages.map((message) => (
                 <MessageItem key={message.id} message={message} compact={compact} />
               ))}

@@ -1,4 +1,4 @@
-import { SseParser } from "./sse";
+import { SseParser } from "./sse"; import { branchClient } from "./branch-client";
 import { memoryClient } from "@/lib/memory/client";
 import { skillsClient } from "@/lib/skills/client";
 import type {
@@ -222,8 +222,8 @@ export function createViperClient(options: ViperClientOptions) {
     skills: skillsClient(request),
     ...conversationOps(request),
     ...runOps(request),
-    events,
-    ready,
+    ...branchClient(request),
+    events, ready,
   };
 }
 

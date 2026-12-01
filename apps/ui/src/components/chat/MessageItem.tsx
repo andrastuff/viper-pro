@@ -1,7 +1,7 @@
 "use client";
 
 import { SubAgentApprovals } from "./SubAgentApprovals";
-import { SubAgentActivity } from "./SubAgentActivity";
+import { SubAgentActivity } from "./SubAgentActivity"; import { AssistantMessageMeta, UserMessageShell } from "./branching";
 import * as React from "react";
 import { Bot, Check, ChevronDown, ChevronUp, Copy, FileImage, FileText, GitFork, Maximize2, Play } from "lucide-react";
 import { splitHandoffMessage } from "@/lib/chat/context-handoff";
@@ -157,7 +157,7 @@ function UserMessage({ message }: { readonly message: ChatMessage }) {
   }, [message.image, attachments]);
 
   return (
-    <div className="flex flex-col items-end gap-1.5">
+    <UserMessageShell message={message}><div className="flex w-full flex-col items-end gap-1.5">
       {mediaItems.map((item, idx) => (
         <UserAttachment key={`${item.name ?? "att"}-${idx}`} image={item} />
       ))}
@@ -167,7 +167,7 @@ function UserMessage({ message }: { readonly message: ChatMessage }) {
           {cleanText}
         </div>
       ) : null}
-    </div>
+    </div></UserMessageShell>
   );
 }
 
@@ -191,7 +191,7 @@ function MessageActions({ message, isLimit, compact }: { readonly message: ChatM
       <ContinueChip message={message} compact={compact} />
       {!message.streaming && message.text ? (
         <div className="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-          <CopyButton text={message.text} label={t.message.copy} copiedLabel={t.message.copied} />
+          <CopyButton text={message.text} label={t.message.copy} copiedLabel={t.message.copied} /><AssistantMessageMeta message={message} />
           {standaloneAuth() && !compact && <button
             type="button"
             onClick={() => setSendDialogOpen(true)}

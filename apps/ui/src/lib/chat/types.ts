@@ -173,6 +173,8 @@ export interface ChatDriver {
   /** Empty, new conversation (no request until the first send). */
   reset(): void;
   listConversations(): Promise<readonly ConversationSummary[]>;
+  /** Next page of the history (infinite scroll), null when everything is loaded. Absent: the list is complete. */
+  moreConversations?(): Promise<readonly ConversationSummary[] | null>;
   /** Deletes a single conversation and resets state if active. */
   renameConversation(conversationId: string, title: string): Promise<void>;
   deleteConversation(conversationId: string): Promise<void>;

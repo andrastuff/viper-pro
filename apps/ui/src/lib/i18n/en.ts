@@ -79,6 +79,7 @@ export const en: Dictionary = {
     week: "Previous 7 days",
     older: "Older",
     waiting: "Waiting for your answer",
+    loadMore: "Load more",
     options: "Chat options",
     search: "Search chats",
     noResults: "No matching chats",

@@ -84,7 +84,7 @@ function conversationOps(request: Requester) {
       request<ConversationSnapshot>("POST", "/api/v1/conversations", title ? { title: title.slice(0, 200) } : {}),
     titleConversation: (id: string, title?: string) =>
       request<{ conversationId: string; title: string }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/title`, title ? { title } : {}),
-    conversations: (limit = 50) => request<ConversationPage>("GET", `/api/v1/conversations?limit=${limit}`),
+    conversations: (limit = 50, cursor?: string) => request<ConversationPage>("GET", `/api/v1/conversations?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`),
     conversation: (id: string) => wholeConversation(request, id),
     deleteConversation: (id: string) =>
       request<{ conversationId: string; deletedAt: number }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/delete`, {}),

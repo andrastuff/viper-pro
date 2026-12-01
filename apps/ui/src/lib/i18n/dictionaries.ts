@@ -71,6 +71,7 @@ export interface Dictionary {
     readonly week: string;
     readonly older: string;
     readonly waiting: string;
+    readonly loadMore: string;
     readonly options: string;
     readonly search: string;
     readonly noResults: string;

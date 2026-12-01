@@ -9,7 +9,7 @@ import type { ConversationSummary } from "@/lib/chat/types";
 import { ConfirmModal } from "@/components/ui/modal";
 import { Menu, MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
-import { groupConversations, refreshHistory, useConversations } from "./use-conversations";
+import { groupConversations, refreshHistory, useConversationPages } from "./use-conversations";
 
 export interface HistoryListProps {
   readonly onSelect: (id: string) => void;
@@ -23,7 +23,7 @@ export function HistoryList({ onSelect, onActiveDeleted, enabled = true }: Histo
   const { state, driver } = useChat();
   const { t } = useI18n();
   const { pinned } = usePrefs();
-  const list = useConversations(driver, state.conversationId, state.status, enabled);
+  const { list, hasMore, loadMore } = useConversationPages(driver, state.conversationId, state.status, enabled);
   const [deleting, setDeleting] = React.useState<ConversationSummary | null>(null);
   const [query, setQuery] = React.useState("");
 
@@ -62,12 +62,31 @@ export function HistoryList({ onSelect, onActiveDeleted, enabled = true }: Histo
               </ul>
             </section>
           ))}
+          {hasMore ? <LoadMore key={list.length} label={t.history.loadMore} onVisible={() => void loadMore()} /> : null}
         </nav>
       </div>
       <ConfirmModal open={deleting !== null} onClose={() => setDeleting(null)} onConfirm={() => void confirmDelete()}
         title={t.history.deleteTitle} description={t.history.deleteDesc(deleting?.title ?? "")}
         confirmLabel={t.common.delete} cancelLabel={t.common.cancel} />
     </div>
+  );
+}
+
+/** End of the loaded history: loads the next page when scrolled near (re-armed per page by its key); also a button. */
+function LoadMore({ label, onVisible }: { readonly label: string; readonly onVisible: () => void }) {
+  const ref = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) onVisible(); }, { rootMargin: "200px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [onVisible]);
+  return (
+    <button ref={ref} type="button" onClick={onVisible}
+      className="mx-3 rounded-md py-1 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      {label}
+    </button>
   );
 }
 

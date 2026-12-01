@@ -1,6 +1,6 @@
 import { isViperApiError, type ViperClient } from "@/lib/viper/client";
 import { refreshHistory } from "./history-events";
-import { deleteAllOnHost, deleteOnHost, listOnHost } from "./history-actions";
+import { deleteAllOnHost, deleteOnHost, listOnHost, morePagesOnHost } from "./history-actions";
 import { chatError } from "./http-mapping";
 import type { ChatError, ConversationSummary } from "./types";
 
@@ -11,6 +11,7 @@ import type { ChatError, ConversationSummary } from "./types";
 export class SessionHistory {
   private readonly session = new Map<string, ConversationSummary>();
   private untitled: string | null = null;
+  private next: string | undefined;
 
   constructor(private readonly api: ViperClient) {}
   settled(id: string | null, status: string) {
@@ -19,8 +20,20 @@ export class SessionHistory {
     if (status === "completed" || status === "partial") this.titleAfterFirstAnswer(id);
   }
 
-  list(): Promise<readonly ConversationSummary[]> {
-    return listOnHost(this.api, () => [...this.session.values()]);
+  /** First page of the history; remembers where the next page starts. */
+  async list(): Promise<readonly ConversationSummary[]> {
+    const page = await listOnHost(this.api, () => [...this.session.values()]);
+    this.next = page.nextCursor;
+    return page.items;
+  }
+
+  /** The next page of the history, or null when everything is loaded. */
+  async more(): Promise<readonly ConversationSummary[] | null> {
+    const cursor = this.next;
+    if (!cursor) return null;
+    const page = await morePagesOnHost(this.api, cursor);
+    if (this.next === cursor) this.next = page.nextCursor;
+    return page.items;
   }
 
   /** Records a conversation; `created` marks one this session started (it gets a generated title). */

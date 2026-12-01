@@ -47,14 +47,27 @@ async function waitingIds(api: ViperClient): Promise<ReadonlySet<string>> {
   try { return new Set((await api.waitingConversations()).conversationIds); } catch { return new Set(); }
 }
 
-/** The user's history from the host (newest first). Older hosts without the list endpoint: this session's list. 401 propagates. */
-export async function listOnHost(api: ViperClient, fallback: () => ConversationSummary[]): Promise<readonly ConversationSummary[]> {
+export interface HistoryPage { readonly items: readonly ConversationSummary[]; readonly nextCursor?: string }
+
+/** One page of the user's history from the host (newest first); a cursor continues after the previous page. */
+async function pageOnHost(api: ViperClient, cursor?: string): Promise<HistoryPage> {
+  const [page, asking] = await Promise.all([api.conversations(50, cursor), cursor ? Promise.resolve(new Set<string>()) : waitingIds(api)]);
+  const items = page.items.map((item) => ({ id: item.conversationId, title: handoffConversationTitle(item.title ?? "Percakapan"), updatedAt: item.updatedAt,
+    ...(asking.has(item.conversationId) ? { waiting: true } : {}) }));
+  return { items, ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
+}
+
+/** The first page of the user's history. Older hosts without the list endpoint: this session's list. 401 propagates. */
+export async function listOnHost(api: ViperClient, fallback: () => ConversationSummary[]): Promise<HistoryPage> {
   try {
-    const [page, asking] = await Promise.all([api.conversations(), waitingIds(api)]);
-    return page.items.map((item) => ({ id: item.conversationId, title: handoffConversationTitle(item.title ?? "Percakapan"), updatedAt: item.updatedAt,
-      ...(asking.has(item.conversationId) ? { waiting: true } : {}) }));
+    return await pageOnHost(api);
   } catch (error) {
     if (isViperApiError(error) && error.status === 401) throw error;
-    return fallback().sort((a, b) => b.updatedAt - a.updatedAt);
+    return { items: fallback().sort((a, b) => b.updatedAt - a.updatedAt) };
   }
+}
+
+/** The page after a cursor (infinite scroll in the sidebar). A failure is reported, the list keeps what it has. */
+export function morePagesOnHost(api: ViperClient, cursor: string): Promise<HistoryPage> {
+  return pageOnHost(api, cursor);
 }

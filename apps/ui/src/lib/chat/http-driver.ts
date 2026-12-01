@@ -168,7 +168,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   reset(): void { this.detach(); this.replace({ ...EMPTY_CHAT, queued: this.queue.load(null) }); }
   /** The user's history from the engine (newest first); this session's list if the host cannot list (older engine). */
-  listConversations(): Promise<readonly ConversationSummary[]> { return this.history.list(); }
+  listConversations(): Promise<readonly ConversationSummary[]> { return this.history.list(); } moreConversations() { return this.history.more(); }
 
   async renameConversation(id: string, title: string): Promise<void> { const error = await this.history.rename(id, title); if (error) this.set({ error }); }
 

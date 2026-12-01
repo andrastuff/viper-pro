@@ -79,6 +79,7 @@ export const id: Dictionary = {
     week: "7 hari terakhir",
     older: "Lebih lama",
     waiting: "Menunggu jawaban",
+    loadMore: "Muat lebih banyak",
     options: "Opsi obrolan",
     search: "Cari obrolan",
     noResults: "Tidak ada obrolan yang cocok",

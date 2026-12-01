@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BUSY_STATUSES, type ChatDriver, type ConversationSummary, type RunStatus } from "@/lib/chat/types";
 import { historyVersion, subscribeHistory } from "@/lib/chat/history-events";
 
@@ -11,16 +11,42 @@ export { refreshHistory } from "@/lib/chat/history-events";
  * refreshHistory(). A failed load keeps the previous list.
  */
 export function useConversations(driver: ChatDriver, conversationId: string | null, status: RunStatus, enabled = true) {
+  return useConversationPages(driver, conversationId, status, enabled).list;
+}
+
+/** Appends a page, skipping conversations already listed (a page boundary can shift while new chats arrive). */
+function appendPage(current: readonly ConversationSummary[] | null, page: readonly ConversationSummary[]): readonly ConversationSummary[] {
+  const known = new Set((current ?? []).map((item) => item.id));
+  return [...(current ?? []), ...page.filter((item) => !known.has(item.id))];
+}
+
+/**
+ * The history plus infinite scroll: `loadMore` fetches the next page (one request at a time) until the host has no more.
+ * A reload (run settled, refreshHistory) starts again from the first page.
+ */
+export function useConversationPages(driver: ChatDriver, conversationId: string | null, status: RunStatus, enabled = true) {
   const [list, setList] = useState<readonly ConversationSummary[] | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const loading = useRef(false);
   const settled = !BUSY_STATUSES.includes(status);
   const revision = useSyncExternalStore(subscribeHistory, historyVersion, () => 0);
   useEffect(() => {
     if (!enabled || !settled) return;
     let active = true;
-    driver.listConversations().then((items) => { if (active) setList(items); }, () => undefined);
+    driver.listConversations().then((items) => { if (active) { setList(items); setHasMore(driver.moreConversations !== undefined); } }, () => undefined);
     return () => { active = false; };
   }, [driver, conversationId, settled, enabled, revision]);
-  return list;
+  const loadMore = useCallback(async () => {
+    if (!hasMore || loading.current || !driver.moreConversations) return;
+    loading.current = true;
+    try {
+      const page = await driver.moreConversations();
+      if (page === null || page.length === 0) setHasMore(false);
+      else setList((current) => appendPage(current, page));
+    } catch { setHasMore(false); } // keep what is listed; the next reload starts over
+    finally { loading.current = false; }
+  }, [driver, hasMore]);
+  return { list, hasMore, loadMore };
 }
 
 export interface HistoryGroup {

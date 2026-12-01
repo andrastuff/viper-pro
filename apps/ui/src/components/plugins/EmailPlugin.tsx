@@ -1,19 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Loader2, Mail, Send, Settings2 } from "lucide-react";
+import { CircleAlert, CircleCheck, Loader2, Mail, Send, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { emailApi, type EmailStatus } from "@/lib/plugins/email-api";
 import { cn } from "@/lib/utils";
-
-const PRESETS = [
-  { label: "Gmail (App Password)", host: "smtp.gmail.com", port: 465, secure: true },
-  { label: "Outlook / 365", host: "smtp.office365.com", port: 587, secure: false },
-  { label: "Custom SMTP", host: "", port: 587, secure: false },
-] as const;
-
-const fieldCls = "w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[var(--brand-viper)]/30";
+import { initSmtpForm, SmtpFields, type SmtpForm } from "./EmailSmtpFields";
 
 /** Settings → Plugins: Email SMTP configuration card + setup dialog. */
 export function EmailPlugin() {
@@ -39,7 +32,7 @@ export function EmailPlugin() {
       {status && status !== "failed" ? <EmailCard status={status} onOpen={() => setOpen(true)} /> : null}
       {status && status !== "failed" ? (
         <Modal open={open} onClose={() => setOpen(false)} title="Pengaturan Email SMTP"
-          description="Kredensial disimpan terenkripsi di server. Untuk Gmail, gunakan App Password."
+          description="Kredensial disimpan terenkripsi di server."
           closeLabel="Tutup" className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
           <EmailForm status={status} onUpdated={setStatus} onDone={() => setOpen(false)} />
         </Modal>
@@ -78,23 +71,9 @@ function EmailCard({ status, onOpen }: { readonly status: EmailStatus; readonly 
   );
 }
 
-interface FormState { host: string; port: number; secure: boolean; user: string; pass: string; from: string; defaultRecipient: string }
-
-function initForm(status: EmailStatus): FormState {
-  return {
-    host: status.host || "smtp.gmail.com",
-    port: status.port || 465,
-    secure: status.connected ? status.secure : true,
-    user: status.user,
-    pass: "",
-    from: status.from,
-    defaultRecipient: status.defaultRecipient,
-  };
-}
-
 function useEmailFormActions(
   status: EmailStatus,
-  form: FormState,
+  form: SmtpForm,
   onUpdated: (s: EmailStatus) => void,
   onDone: () => void,
 ) {
@@ -132,77 +111,36 @@ function useEmailFormActions(
 function EmailForm({ status, onUpdated, onDone }: {
   readonly status: EmailStatus; readonly onUpdated: (s: EmailStatus) => void; readonly onDone: () => void;
 }) {
-  const [form, setForm] = React.useState<FormState>(() => initForm(status));
+  const [form, setForm] = React.useState<SmtpForm>(() => initSmtpForm(status));
   const { busy, msg, handleSave, handleTest, handleDisconnect, showDisconnect } = useEmailFormActions(status, form, onUpdated, onDone);
-  const patch = (next: Partial<FormState>) => setForm((prev) => ({ ...prev, ...next }));
+  const patch = (next: Partial<SmtpForm>) => setForm((prev) => ({ ...prev, ...next }));
 
   return (
-    <form onSubmit={handleSave} className="space-y-3 pt-1 text-xs">
-      <div className="flex flex-wrap gap-1.5">
-        {PRESETS.map((p) => (
-          <button key={p.label} type="button" onClick={() => patch({ host: p.host, port: p.port, secure: p.secure })}
-            className="rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[11px] font-medium hover:bg-accent">
-            {p.label}
-          </button>
-        ))}
-      </div>
-      <EmailInputs form={form} hasPassword={status.hasPassword} patch={patch} />
-      {msg ? <p role="status" className={msg.ok ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>{msg.text}</p> : null}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+    <form onSubmit={handleSave} className="pt-2">
+      <SmtpFields form={form} hasPassword={status.hasPassword} patch={patch} />
+      {msg ? (
+        <p role="status" className={cn("mt-5 flex items-start gap-2 rounded-lg border px-3 py-2 text-[13px]",
+          msg.ok ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300" : "border-destructive/30 bg-destructive/5 text-destructive")}>
+          {msg.ok ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : <CircleAlert className="mt-0.5 size-4 shrink-0" />}
+          <span className="min-w-0 break-words">{msg.text}</span>
+        </p>
+      ) : null}
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-4">
         {showDisconnect ? (
-          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={handleDisconnect} className="text-destructive">Putuskan</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={handleDisconnect}
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive">Putuskan</Button>
         ) : <span />}
         <div className="flex items-center gap-2">
           {status.connected ? (
-            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={handleTest} className="gap-1">
-              <Send className="size-3" /> Kirim Tes
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={handleTest}>
+              <Send className="size-3.5" /> Kirim Tes
             </Button>
           ) : null}
-          <Button type="submit" size="sm" disabled={busy} className="gap-1">
-            {busy ? <Loader2 className="size-3 animate-spin" /> : null} Simpan
+          <Button type="submit" size="sm" disabled={busy} className="min-w-20">
+            {busy ? <Loader2 className="size-3.5 animate-spin" /> : null} Simpan
           </Button>
         </div>
       </div>
     </form>
-  );
-}
-
-function EmailInputs({ form, hasPassword, patch }: {
-  readonly form: FormState; readonly hasPassword: boolean; readonly patch: (p: Partial<FormState>) => void;
-}) {
-  return (
-    <div className="grid gap-2.5">
-      <div className="grid grid-cols-3 gap-2">
-        <div className="col-span-2">
-          <label htmlFor="smtp-host" className="mb-1 block font-semibold">Host SMTP</label>
-          <input id="smtp-host" value={form.host} onChange={(e) => patch({ host: e.target.value })} required className={fieldCls} />
-        </div>
-        <div>
-          <label htmlFor="smtp-port" className="mb-1 block font-semibold">Port</label>
-          <input id="smtp-port" type="number" value={form.port} onChange={(e) => patch({ port: Number(e.target.value) || 587 })} required className={fieldCls} />
-        </div>
-      </div>
-      <label className="flex items-center gap-2">
-        <input type="checkbox" checked={form.secure} onChange={(e) => patch({ secure: e.target.checked })} />
-        <span>Koneksi SSL/TLS Langsung (port 465; jika tidak dicentang memakai STARTTLS)</span>
-      </label>
-      <div>
-        <label htmlFor="smtp-user" className="mb-1 block font-semibold">Username / Akun Email</label>
-        <input id="smtp-user" value={form.user} onChange={(e) => patch({ user: e.target.value })} required className={fieldCls} />
-      </div>
-      <div>
-        <label htmlFor="smtp-pass" className="mb-1 block font-semibold">Password / App Password</label>
-        <input id="smtp-pass" type="password" value={form.pass} onChange={(e) => patch({ pass: e.target.value })}
-          placeholder={hasPassword ? "Kosongkan bila tidak diganti" : "App Password SMTP"} className={fieldCls} />
-      </div>
-      <div>
-        <label htmlFor="smtp-from" className="mb-1 block font-semibold">Alamat Pengirim (From)</label>
-        <input id="smtp-from" value={form.from} onChange={(e) => patch({ from: e.target.value })} placeholder="nama@domain.com" required className={fieldCls} />
-      </div>
-      <div>
-        <label htmlFor="smtp-to" className="mb-1 block font-semibold">Penerima Default Laporan (Opsional)</label>
-        <input id="smtp-to" value={form.defaultRecipient} onChange={(e) => patch({ defaultRecipient: e.target.value })} placeholder="tujuan@domain.com" className={fieldCls} />
-      </div>
-    </div>
   );
 }

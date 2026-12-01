@@ -1,13 +1,19 @@
 import type { EngineModel, TrustedScope } from "viper-engine";
 import { applySmartContext, type RecoveredPitfall } from "./smart-context.js";
 import { sharedPrefixProbe } from "./prefix-probe.js";
-import { placeRunContextAtRunStart, runContextPlacementEnabled } from "./run-context-placement.js";
+import { placeRunContextAtRunStart, runContextPlacementEnabled, RUN_CONTEXT_ID, sharedRunContextMemory } from "./run-context-placement.js";
 import { compactionStabilizerEnabled, sharedCompactionStabilizer } from "./compaction-stabilizer.js";
 import { sharedSelfCheck } from "./self-check/gate.js";
+import { addDynamicToolGuidance } from "./dynamic-guidance.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
 type ModelCallOptions = Parameters<Gateway["generate"]>[1];
+
+function placeContext(messages: ModelRequest["messages"]) {
+  const enabled = runContextPlacementEnabled() && messages.some(message => message.role === "system" && message.id === RUN_CONTEXT_ID);
+  return { messages: enabled ? placeRunContextAtRunStart(messages) : messages, memory: enabled ? sharedRunContextMemory : undefined };
+}
 
 export interface SmartGatewayHooks {
   /** No longer injected into the prompt: a list that changes between steps breaks prompt caching (file tools report dirtyFilesRemaining themselves). */
@@ -34,10 +40,10 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       const stable = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), request.messages) : request.messages;
       const smart = applySmartContext(stable);
       const analysis = smart.analysis;
-      const placed = runContextPlacementEnabled() ? placeRunContextAtRunStart(smart.messages) : smart.messages;
+      const placed = placeContext(smart.messages);
       const selfCheck = sharedSelfCheck();
       selfCheck.beforeCall(request, stable, analysis.steps);
-      const messages = placed;
+      const messages = addDynamicToolGuidance(placed.messages, placed.memory);
       try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools); } catch { /* diagnostics must never break a model call */ }
       if (hooks.onPitfallRecovered && analysis.recoveredPitfalls.length > 0) {
         for (const item of analysis.recoveredPitfalls) {

@@ -6,7 +6,7 @@ import type { Message } from "viper-engine";
  * the prompt cache (measured: the first call of each run read only ~10k cached tokens and wrote ~300k). Here it is moved, as text, into
  * the user message that started the run.
  *
- * The text attached to a prompt is REMEMBERED and attached again, byte-identical, in every later request. Without that, the next run
+ * Initial text and later updates are REMEMBERED and attached again, byte-identical, in every later request. Without that, the next run
  * would strip the block from the previous prompt, change an old message, and lose the cache from there (measured on the first version:
  * still a full rewrite at the start of the next run). Memory is per process and bounded; after a restart the first run rewrites once.
  */
@@ -22,6 +22,8 @@ function isRunPrompt(message: Message): boolean {
 
 export class RunContextMemory {
   private readonly attached = new Map<string, string>();
+  private readonly latest = new Map<string, string>();
+  private readonly updates = new Map<string, string>();
   get(messageId: string): string | undefined { return this.attached.get(messageId); }
   /** First text wins: a prompt keeps the context it was sent with, so the request prefix never changes afterwards. */
   remember(messageId: string, text: string): string {
@@ -31,7 +33,19 @@ export class RunContextMemory {
     while (this.attached.size > MAX_REMEMBERED) this.attached.delete(this.attached.keys().next().value as string);
     return text;
   }
-  clear(): void { this.attached.clear(); }
+  update(messageId: string, text: string, anchorId?: string): void {
+    const initial = this.remember(messageId, text);
+    if ((this.latest.get(messageId) ?? initial) === text) return;
+    if (anchorId) this.boundedSet(this.updates, anchorId, text);
+    else this.attached.set(messageId, text);
+    this.boundedSet(this.latest, messageId, text);
+  }
+  updateFor(messageId: string): string | undefined { return this.updates.get(messageId); }
+  private boundedSet(map: Map<string, string>, key: string, text: string): void {
+    map.delete(key); map.set(key, text);
+    while (map.size > MAX_REMEMBERED) map.delete(map.keys().next().value as string);
+  }
+  clear(): void { this.attached.clear(); this.latest.clear(); this.updates.clear(); }
   get size(): number { return this.attached.size; }
 }
 
@@ -39,6 +53,10 @@ export const sharedRunContextMemory = new RunContextMemory();
 
 function withBlock(message: Message, text: string): Message {
   return { ...message, content: [{ type: "text", text: `${OPEN}${text}${CLOSE}` }, ...message.content] } as Message;
+}
+
+function withUpdate(message: Message, text: string): Message {
+  return { ...message, content: [...message.content, { type: "text", text: `${OPEN}Pembaruan konteks terbaru:\n${text}${CLOSE}` }] } as Message;
 }
 
 export function placeRunContextAtRunStart(messages: readonly Message[], memory: RunContextMemory = sharedRunContextMemory): readonly Message[] {
@@ -52,9 +70,12 @@ export function placeRunContextAtRunStart(messages: readonly Message[], memory: 
   const context = messages[contextIndex]!;
   const text = context.content.flatMap(block => (block.type === "text" ? [block.text] : [])).join("\n").trim();
   const currentId = String(messages[promptIndex]!.id);
-  if (text) memory.remember(currentId, text);
+  const anchor = messages.slice(promptIndex + 1).findLast(message => message.role === "tool");
+  if (text) memory.update(currentId, text, anchor ? String(anchor.id) : undefined);
   return messages.flatMap((message, index) => {
     if (index === contextIndex) return [];
+    const update = message.role === "tool" ? memory.updateFor(String(message.id)) : undefined;
+    if (update) return [withUpdate(message, update)];
     if (!isRunPrompt(message)) return [message];
     const remembered = memory.get(String(message.id));
     return remembered === undefined ? [message] : [withBlock(message, remembered)];

@@ -37,11 +37,25 @@ test("across runs the whole previous request stays a byte-identical prefix: earl
   assert.equal(json(run3.slice(0, run2Last.length)), json(run2Last), "and run 3 starts with run 2's last request");
 });
 
-test("within a run the layout is stable from step to step, even if the run context text changes mid-run", () => {
+test("a changed run context reaches the model at the latest tool result without rewriting the earlier prefix", () => {
   const memory = new RunContextMemory();
   const step1 = place(memory, "ctx v1", [user("u1", "task")]);
   const step2 = place(memory, "ctx v2 (live status changed)", [user("u1", "task"), call("a1", "c1"), result("t1", "c1", "r")]);
-  assert.equal(json(step2.slice(0, step1.length)), json(step1), "first text wins for a prompt");
+  assert.equal(json(step2.slice(0, step1.length)), json(step1), "initial prefix stays unchanged");
+  assert.match(json(step2.at(-1)), /ctx v2 \(live status changed\)/);
+  const step3 = place(memory, "ctx v2 (live status changed)", [user("u1", "task"), call("a1", "c1"), result("t1", "c1", "r"), call("a2", "c2"), result("t2", "c2", "next")]);
+  assert.equal(json(step3.slice(0, step2.length)), json(step2), "update remains anchored on later calls");
+  const step4 = place(memory, "ctx v3", [user("u1", "task"), call("a1", "c1"), result("t1", "c1", "r"), call("a2", "c2"), result("t2", "c2", "next")]);
+  assert.equal(json(step4.slice(0, step2.length)), json(step2));
+  assert.match(json(step4.at(-1)), /ctx v3/);
+});
+
+test("context changes before the first tool result replace the initial context instead of being lost", () => {
+  const memory = new RunContextMemory();
+  place(memory, "first", [user("u1", "task")]);
+  const changed = place(memory, "new context", [user("u1", "task")]);
+  assert.match(json(changed), /new context/);
+  assert.doesNotMatch(json(changed), /Instruksi sistem Viper[^]*first/);
 });
 
 test("compaction summaries are not treated as the run's prompt; without a prompt or a run context nothing changes", () => {

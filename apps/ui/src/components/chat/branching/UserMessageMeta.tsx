@@ -30,9 +30,9 @@ export function UserMessageShell({ message, children }: { readonly message: Chat
   }
   const canEdit = branching.available && branching.idle && message.text.trim() !== "";
   return (
-    <div className="group/user flex flex-col items-end gap-1">
+    <div className="flex flex-col items-end gap-1">
       {children}
-      <div className="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/user:opacity-100">
+      <div className="-mr-1.5 flex items-center gap-0.5">
         <MessageMetaMenu label={copy.menu} align="end">
           <MenuLabel>{copy.heading}</MenuLabel>
           {canEdit ? <MenuItem icon={<Pencil />} description={copy.editHint} onSelect={() => setEditing(true)}>{copy.edit}</MenuItem> : null}

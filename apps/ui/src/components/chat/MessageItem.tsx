@@ -190,7 +190,7 @@ function MessageActions({ message, isLimit, compact }: { readonly message: ChatM
     <>
       <ContinueChip message={message} compact={compact} />
       {!message.streaming && message.text ? (
-        <div className="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        <div className="-ml-1.5 flex items-center gap-0.5">
           <CopyButton text={message.text} label={t.message.copy} copiedLabel={t.message.copied} /><AssistantMessageMeta message={message} />
           {standaloneAuth() && !compact && <button
             type="button"

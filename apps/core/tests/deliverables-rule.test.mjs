@@ -13,16 +13,14 @@ test("the core prompt always tells the agent to publish deliverables", () => {
   assert.ok(DELIVERABLES_RULE.length < 260, "stays short: it is paid on every run");
 });
 
-test("the reminder appears only when the run produced output with file-writing tools and did not publish", () => {
+test("tool names alone cannot prove a publish succeeded", () => {
   assert.equal(needsPublishReminder([]), false, "greeting / no tools");
   assert.equal(needsPublishReminder(["os_file_read", "os_grep"]), false, "read-only work");
   for (const tool of ["python_execute", "job_status", "os_shell_exec", "sandbox_exec"]) {
     assert.equal(needsPublishReminder([tool]), true, tool);
-    assert.equal(needsPublishReminder([tool, "artifact_publish"]), false, `${tool} then published`);
+    assert.equal(needsPublishReminder([tool, "artifact_publish"]), true, `${tool}: call name is not proof`);
   }
-  assert.ok(createProInstructionsV2({ usedTools: ["job_status"] }).dynamic.includes(PUBLISH_REMINDER));
-  assert.ok(!createProInstructionsV2({ usedTools: ["job_status", "artifact_publish"] }).dynamic.includes(PUBLISH_REMINDER));
-  assert.ok(!createProInstructionsV2({ userText: ["halo"] }).dynamic.includes(PUBLISH_REMINDER), "never in the static core");
+  assert.ok(!createProInstructionsV2({ usedTools: ["job_status"] }).dynamic.includes(PUBLISH_REMINDER), "reminder follows tool results, not frozen run context");
 });
 
 test("a bare follow-up message still carries the publish rule (no topic words needed)", () => {

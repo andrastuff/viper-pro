@@ -18,14 +18,13 @@ describe("EmailPlugin", () => {
   beforeEach(() => vi.restoreAllMocks());
   afterEach(() => cleanup());
 
-  it("saves SMTP configuration via Gmail preset and sends a test email", async () => {
+  it("saves SMTP configuration (Gmail defaults) and sends a test email", async () => {
     vi.spyOn(emailApi, "status").mockResolvedValue({ ok: true, data: disconnected });
     const saveSpy = vi.spyOn(emailApi, "save").mockResolvedValue({ ok: true, data: connected });
     const testSpy = vi.spyOn(emailApi, "test").mockResolvedValue({ ok: true, data: { sent: true, to: "me@gmail.com" } });
 
     render(<EmailPlugin />);
     fireEvent.click(await screen.findByRole("button", { name: "Hubungkan" }));
-    fireEvent.click(screen.getByRole("button", { name: "Gmail (App Password)" }));
 
     fireEvent.change(screen.getByLabelText("Username / Akun Email"), { target: { value: "bot@gmail.com" } });
     fireEvent.change(screen.getByLabelText("Password / App Password"), { target: { value: "abcd-efgh" } });

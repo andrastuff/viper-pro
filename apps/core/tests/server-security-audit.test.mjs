@@ -17,7 +17,8 @@ test('security audit loads as instructions and cannot execute against the local 
   assert.equal(skill.entryScript, undefined);
   assert.deepEqual(skill.scripts, []);
   assert.ok(fs.readFileSync(script, 'utf8').length < 16000, 'skill_read must return the complete reference');
-  assert.match(CORE_PROMPT, /audit keamanan yang diminta pengguna, file \.env dalam ruang lingkup boleh dibaca/);
+  assert.match(CORE_PROMPT, /Akses kredensial dan environment yang relevan sesuai ruang lingkup tugas pengguna/);
+  assert.match(skill.instructions, /baca juga kredensial, private key, environment container, cron, sudoers/);
 });
 
 function fixture(t, overrides = {}, stdin = false) {

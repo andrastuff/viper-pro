@@ -24,6 +24,8 @@ export class RunContextMemory {
   private readonly attached = new Map<string, string>();
   private readonly latest = new Map<string, string>();
   private readonly updates = new Map<string, string>();
+  /** Everything already given to the model for a prompt: its first context plus every delta sent since. */
+  private readonly sent = new Map<string, string>();
   get(messageId: string): string | undefined { return this.attached.get(messageId); }
   /** First text wins: a prompt keeps the context it was sent with, so the request prefix never changes afterwards. */
   remember(messageId: string, text: string): string {
@@ -33,11 +35,20 @@ export class RunContextMemory {
     while (this.attached.size > MAX_REMEMBERED) this.attached.delete(this.attached.keys().next().value as string);
     return text;
   }
+  /**
+   * A later context for the same prompt. Anchored to a tool result, only the lines the model has not seen yet in this
+   * run are sent (new topics, a changed status line): the full text is already in the prompt, and every anchored copy
+   * is replayed on each later request, so a full copy per change made the input grow with every new tool family.
+   */
   update(messageId: string, text: string, anchorId?: string): void {
     const initial = this.remember(messageId, text);
-    if ((this.latest.get(messageId) ?? initial) === text) return;
-    if (anchorId) this.boundedSet(this.updates, anchorId, text);
-    else this.attached.set(messageId, text);
+    const previous = this.latest.get(messageId) ?? initial;
+    if (previous === text) return;
+    if (anchorId) {
+      const delta = newLines(this.sent.get(messageId) ?? previous, text);
+      if (delta) this.boundedSet(this.updates, anchorId, delta);
+      this.boundedSet(this.sent, messageId, `${this.sent.get(messageId) ?? previous}\n${delta}`);
+    } else this.attached.set(messageId, text);
     this.boundedSet(this.latest, messageId, text);
   }
   updateFor(messageId: string): string | undefined { return this.updates.get(messageId); }
@@ -45,8 +56,14 @@ export class RunContextMemory {
     map.delete(key); map.set(key, text);
     while (map.size > MAX_REMEMBERED) map.delete(map.keys().next().value as string);
   }
-  clear(): void { this.attached.clear(); this.latest.clear(); this.updates.clear(); }
+  clear(): void { this.attached.clear(); this.latest.clear(); this.updates.clear(); this.sent.clear(); }
   get size(): number { return this.attached.size; }
+}
+
+/** Lines of `next` that do not appear in `seen`, in order (a changed status line shows up as its new version). */
+function newLines(seen: string, next: string): string {
+  const known = new Set(seen.split("\n").map(line => line.trim()).filter(Boolean));
+  return next.split("\n").filter(line => line.trim() !== "" && !known.has(line.trim())).join("\n");
 }
 
 export const sharedRunContextMemory = new RunContextMemory();

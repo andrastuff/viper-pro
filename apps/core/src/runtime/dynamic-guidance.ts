@@ -95,9 +95,23 @@ function withGuidance(message: ToolResultMessage, call: ToolCall | undefined, se
   const name = call && localName(call.name);
   if (!name || !call) return message;
   const notes = guidanceFor(name, seen);
-  if (needsPublishReminder([name]) || outputWrite(name, call)) notes.push(PUBLISH_REMINDER);
-  if (name === "artifact_publish") notes.push(published(message) ? PUBLISHED : NOT_PUBLISHED);
+  if (publishReminderDue(name, call, seen)) notes.push(PUBLISH_REMINDER);
+  if (name === "artifact_publish") { seen.delete(REMINDED); notes.push(published(message) ? PUBLISHED : NOT_PUBLISHED); }
   return notes.length ? { ...message, content: [...message.content, { type: "text", text: `${OPEN}\n${notes.join("\n")}` }] } : message;
+}
+
+const REMINDED = "publish-reminded";
+const READ_ONLY_JOBS = /^job_(status|list|cancel)$/;
+
+/**
+ * The publish reminder once per user turn: at the first file-producing call, and again only after an artifact_publish
+ * (a new file may follow). Polling a job never produces a file, so job_status and friends never carry it.
+ */
+function publishReminderDue(name: string, call: ToolCall, seen: Set<string>): boolean {
+  if (seen.has(REMINDED) || READ_ONLY_JOBS.test(name)) return false;
+  if (!needsPublishReminder([name]) && !outputWrite(name, call)) return false;
+  seen.add(REMINDED);
+  return true;
 }
 
 function outputWrite(name: string, call: ToolCall): boolean {

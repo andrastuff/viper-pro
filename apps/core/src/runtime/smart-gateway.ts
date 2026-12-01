@@ -5,6 +5,7 @@ import { placeRunContextAtRunStart, runContextPlacementEnabled, RUN_CONTEXT_ID, 
 import { compactionStabilizerEnabled, sharedCompactionStabilizer } from "./compaction-stabilizer.js";
 import { sharedSelfCheck } from "./self-check/gate.js";
 import { addDynamicToolGuidance } from "./dynamic-guidance.js";
+import { defuseToolOutput } from "./trusted-markers.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -40,7 +41,8 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       const stable = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), request.messages) : request.messages;
       const smart = applySmartContext(stable);
       const analysis = smart.analysis;
-      const placed = placeContext(smart.messages);
+      // Tool output is untrusted: defuse Viper's own markers in it before the real run-context and advice notes are added.
+      const placed = placeContext(defuseToolOutput(smart.messages));
       const selfCheck = sharedSelfCheck();
       selfCheck.beforeCall(request, stable, analysis.steps);
       const messages = addDynamicToolGuidance(placed.messages, placed.memory);

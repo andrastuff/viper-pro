@@ -93,6 +93,22 @@ jobs:
       - name: Core test suite
         run: npm test
 
+  ui-windows-dependencies:
+    name: UI clean install (windows-latest)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ui/package-lock.json
+      - run: npm ci
+      - run: npm ls picomatch --all
+
   ui:
     name: ui (ubuntu-latest)
     runs-on: ubuntu-latest

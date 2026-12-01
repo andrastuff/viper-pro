@@ -16,55 +16,23 @@ import { ElevenLabsPlugin } from "./ElevenLabsPlugin";
 import { ClaudeCodePlugin } from "./ClaudeCodePlugin";
 import { McpHubPlugin } from "./McpHubPlugin";
 import { ConnectorPlugins } from "./ConnectorPlugins";
+import { PluginGroup } from "./plugin-ui";
+import { dangerGhostClass } from "@/components/ui/form";
 
 function PluginContent({ status, l, onOpen }: {
   readonly status: GoogleStatus | null | "failed";
   readonly l: ReturnType<typeof pluginLabels>;
   readonly onOpen: () => void;
 }) {
-  if (status === null) return <div className="h-40 animate-pulse rounded-2xl bg-muted/50" aria-label={l.loading} />;
+  if (status === null) return <div className="h-16 animate-pulse rounded-xl bg-muted/50 sm:col-span-2" aria-label={l.loading} />;
   if (status === "failed") return <Failed text={l.failed} />;
-  return (
-    <ul className="grid gap-2 sm:grid-cols-2">
-      {GOOGLE_SERVICES.map((service) => (
-        <ServiceCard key={service} service={service} connected={status.connection.services.includes(service)} onOpen={onOpen} />
-      ))}
-    </ul>
-  );
+  return GOOGLE_SERVICES.map((service) => (
+    <ServiceCard key={service} service={service} connected={status.connection.services.includes(service)} onOpen={onOpen} />
+  ));
 }
 
-function GoogleHeader({
-  l,
-  connected,
-  onDisconnect,
-}: {
-  readonly l: ReturnType<typeof pluginLabels>;
-  readonly connected: boolean;
-  readonly onDisconnect: () => void;
-}) {
-  return (
-    <div className="mb-3 flex items-end justify-between gap-3">
-      <div>
-        <div className="text-sm font-semibold">{l.googleGroup}</div>
-        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{l.googleGroupDesc}</p>
-      </div>
-      {connected ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="shrink-0 text-muted-foreground hover:text-destructive"
-          onClick={onDisconnect}
-        >
-          {l.disconnect}
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
-/** Settings → Plugins: connected services. Google Workspace first; other MCP servers join this list later. */
-export function PluginsSection({ hideCardWrapper = false }: { readonly hideCardWrapper?: boolean } = {}) {
+/** Google Workspace: one card per service, the account it is connected to, disconnect. */
+function GoogleGroup() {
   const { locale } = useI18n();
   const l = pluginLabels(locale);
   const [status, setStatus] = React.useState<GoogleStatus | null | "failed">(null);
@@ -77,26 +45,42 @@ export function PluginsSection({ hideCardWrapper = false }: { readonly hideCardW
   }, []);
   const ready = status && status !== "failed" ? status : null;
   const disconnect = async () => { const result = await googleApi.disconnect(); if (result.ok) setStatus(result.data); };
-
-  const content = (
+  const action = ready?.connection.connected
+    ? <Button type="button" variant="ghost" size="sm" className={dangerGhostClass} onClick={() => setConfirming(true)}>{l.disconnect}</Button> : undefined;
+  return (
     <>
-      <GoogleHeader l={l} connected={Boolean(ready?.connection.connected)} onDisconnect={() => setConfirming(true)} />
-      <PluginContent status={status} l={l} onOpen={() => setDialog(true)} />
-      {ready?.connection.email ? <p className="mt-3 text-xs text-muted-foreground">{l.connectedAs(ready.connection.email)}</p> : null}
+      <PluginGroup title={l.googleGroup} description={ready?.connection.email ? l.connectedAs(ready.connection.email) : l.googleGroupDesc} action={action}>
+        <PluginContent status={status} l={l} onOpen={() => setDialog(true)} />
+      </PluginGroup>
       {ready ? <GoogleDialog open={dialog} status={ready} onClose={() => setDialog(false)} onChange={setStatus} /> : null}
       <ConfirmModal open={confirming} onClose={() => setConfirming(false)} onConfirm={() => void disconnect()} title={l.disconnect}
         description={l.googleGroupDesc} confirmLabel={l.disconnect} cancelLabel={l.cancel} />
-      <TelegramPlugin />
-      <EmailPlugin />
-      <ElevenLabsPlugin />
-      <ClaudeCodePlugin />
+    </>
+  );
+}
+
+/** Plugins window: Google Workspace, channels, AI and voice, MCP servers, upcoming connectors; every plugin as a card. */
+export function PluginsSection({ hideCardWrapper = false }: { readonly hideCardWrapper?: boolean } = {}) {
+  const { locale } = useI18n();
+  const l = pluginLabels(locale);
+  const content = (
+    <>
+      <GoogleGroup />
+      <PluginGroup title="Kanal & notifikasi" description="Tempat Viper mengirim kabar dan menerima perintah.">
+        <TelegramPlugin />
+        <EmailPlugin />
+      </PluginGroup>
+      <PluginGroup title="Model AI & suara" description="Akun model yang dipakai langsung oleh Viper, dan narasi suara.">
+        <ClaudeCodePlugin />
+        <ElevenLabsPlugin />
+      </PluginGroup>
       <McpHubPlugin />
       <ConnectorPlugins />
     </>
   );
 
   if (hideCardWrapper) {
-    return <div className="space-y-4">{content}</div>;
+    return <div className="space-y-7">{content}</div>;
   }
 
   return (
@@ -112,10 +96,10 @@ function ServiceCard({ service, connected, onOpen }: { readonly service: GoogleS
   const [name, description] = l.services[service];
   const { icon: Icon, tint } = SERVICE_ICONS[service];
   return (
-    <li>
+    <div>
       <button type="button" onClick={onOpen} aria-label={`${name}: ${connected ? l.manage : l.add}`}
-        className="group flex w-full items-center gap-3 rounded-2xl border border-border/70 p-3 text-left transition-colors hover:border-input hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15">
-        <span aria-hidden className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", tint)}><Icon className="size-6 shrink-0" /></span>
+        className="group flex min-h-16 w-full items-center gap-3 rounded-xl border border-border/70 bg-background p-3 text-left transition-colors hover:border-input hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15">
+        <span aria-hidden className={cn("flex size-10 shrink-0 items-center justify-center rounded-lg", tint)}><Icon className="size-5 shrink-0" /></span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold">{name}</span>
           <span className="block truncate text-xs text-muted-foreground">{connected ? l.connected : description}</span>
@@ -125,7 +109,7 @@ function ServiceCard({ service, connected, onOpen }: { readonly service: GoogleS
           {connected ? <Settings2 className="size-4" /> : <Plus className="size-5" />}
         </span>
       </button>
-    </li>
+    </div>
   );
 }
 

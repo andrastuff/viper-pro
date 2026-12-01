@@ -36,39 +36,24 @@ export function PluginsButton() {
         <Puzzle className="size-4 text-[var(--brand-viper)]" />
         <span>{l.title}</span>
       </button>
-      <Modal
-        open={open}
-        onClose={() => setOpen(false)}
-        title={l.title}
-        closeLabel={l.cancel}
-        bare
-        className="max-h-[calc(100dvh-2rem)] max-w-3xl overflow-y-auto p-5"
-      >
-        <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-between border-b border-border/60 pb-3">
-            <div className="flex items-center gap-2.5">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-[var(--brand-viper)]/10 text-[var(--brand-viper)]">
-                <Puzzle className="size-4" />
-              </span>
-              <div>
-                <h2 className="text-base font-bold tracking-tight text-foreground">{l.title}</h2>
-                <p className="text-xs text-muted-foreground">{l.subtitle}</p>
-              </div>
+      <Modal open={open} onClose={() => setOpen(false)} title={l.title} closeLabel={l.cancel} bare
+        className="max-h-[calc(100dvh-2rem)] max-w-3xl gap-0 overflow-hidden p-0">
+        <div className="flex items-start justify-between gap-3 border-b border-border/60 px-5 py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-viper)]/10 text-[var(--brand-viper)]">
+              <Puzzle className="size-[18px]" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold leading-6 text-foreground">{l.title}</h2>
+              <p className="text-sm leading-5 text-muted-foreground">{l.subtitle}</p>
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => setOpen(false)}
-              aria-label={l.cancel}
-              className="size-8 text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-4" />
-            </Button>
           </div>
-          <div>
-            <PluginsSection hideCardWrapper />
-          </div>
+          <Button type="button" variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label={l.cancel} className="-mr-1.5 size-8 shrink-0 text-muted-foreground">
+            <X className="size-4" />
+          </Button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+          <PluginsSection hideCardWrapper />
         </div>
       </Modal>
     </>

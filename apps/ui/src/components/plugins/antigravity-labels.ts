@@ -27,6 +27,8 @@ export interface AntigravityCopy {
   readonly subtitle: string;
   readonly cardActive: string;
   readonly active: string;
+  readonly notConnected: string;
+  readonly manage: string;
   readonly close: string;
   readonly quotaLabel: string;
 }
@@ -60,6 +62,8 @@ const COPY_ID: AntigravityCopy = {
   subtitle: "Gunakan Antigravity via OAuth Bridge",
   cardActive: "OAuth Bridge Aktif",
   active: "Aktif",
+  notConnected: "Belum Terhubung",
+  manage: "Kelola",
   close: "Tutup",
   quotaLabel: "Kuota",
 };
@@ -93,6 +97,8 @@ const COPY_EN: AntigravityCopy = {
   subtitle: "Use Antigravity via OAuth Bridge",
   cardActive: "OAuth Bridge Active",
   active: "Active",
+  notConnected: "Not Connected",
+  manage: "Manage",
   close: "Close",
   quotaLabel: "Quota",
 };

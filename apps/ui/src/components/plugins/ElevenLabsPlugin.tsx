@@ -5,9 +5,8 @@ import { AudioLines, Loader2, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { elevenLabsApi, type ElevenLabsStatus } from "@/lib/plugins/elevenlabs-api";
-import { cn } from "@/lib/utils";
-
-const fieldCls = "w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[var(--brand-viper)]/30";
+import { PluginBadge, PluginCard, PluginSkeleton } from "./plugin-ui";
+import { dangerGhostClass, Field, FormFooter, FormStatus, SecretInput } from "@/components/ui/form";
 
 /** Settings → Plugins: ElevenLabs API key configuration card + setup dialog. */
 export function ElevenLabsPlugin() {
@@ -20,55 +19,19 @@ export function ElevenLabsPlugin() {
     return () => { live = false; };
   }, []);
 
+  if (status === null) return <PluginSkeleton />;
+  if (status === "failed") return <PluginCard icon={<AudioLines />} name="ElevenLabs" detail="Gagal memuat status ElevenLabs." />;
   return (
-    <div className="mt-6">
-      <div className="mb-3">
-        <div className="text-sm font-semibold">Suara (ElevenLabs)</div>
-        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-          Simpan API key ElevenLabs agar Viper bisa membuat narasi audio (text-to-speech) untuk video atau media.
-        </p>
-      </div>
-      {status === null ? <div className="h-16 animate-pulse rounded-2xl bg-muted/50" /> : null}
-      {status === "failed" ? <p className="rounded-2xl border border-border p-4 text-xs text-muted-foreground">Gagal memuat status ElevenLabs.</p> : null}
-      {status && status !== "failed" ? <ElevenLabsCard status={status} onOpen={() => setOpen(true)} /> : null}
-      {status && status !== "failed" ? (
-        <Modal open={open} onClose={() => setOpen(false)} title="Pengaturan ElevenLabs"
-          description="Kredensial disimpan terenkripsi di server Viper ini."
-          closeLabel="Tutup" className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
-          <ElevenLabsForm status={status} onUpdated={setStatus} onDone={() => setOpen(false)} />
-        </Modal>
-      ) : null}
-    </div>
-  );
-}
-
-function ElevenLabsCard({ status, onOpen }: { readonly status: ElevenLabsStatus; readonly onOpen: () => void }) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 p-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted/60 text-foreground">
-          <AudioLines className="size-5" />
-        </span>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold">ElevenLabs</span>
-            <span className={cn("rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase",
-              status.connected
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                : "border-border bg-muted text-muted-foreground")}>
-              {status.connected ? "Aktif" : "Belum Terhubung"}
-            </span>
-          </div>
-          <p className="truncate text-xs text-muted-foreground">
-            {status.connected ? `API key ${status.keyHint} (${status.source === "env" ? "dari env" : "tersimpan"})` : "Atur API key ElevenLabs"}
-          </p>
-        </div>
-      </div>
-      <Button type="button" size="sm" variant="outline" onClick={onOpen} className="shrink-0 gap-1.5 text-xs">
-        <Settings2 className="size-3.5" />
-        <span>{status.connected ? "Kelola" : "Hubungkan"}</span>
-      </Button>
-    </div>
+    <>
+      <PluginCard icon={<AudioLines />} name="ElevenLabs"
+        badge={<PluginBadge tone={status.connected ? "on" : "off"}>{status.connected ? "Aktif" : "Belum terhubung"}</PluginBadge>}
+        detail={status.connected ? `API key ${status.keyHint} (${status.source === "env" ? "dari env" : "tersimpan"})` : "Narasi audio (text-to-speech) untuk video dan media"}
+        action={<Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}><Settings2 className="size-3.5" />{status.connected ? "Kelola" : "Hubungkan"}</Button>} />
+      <Modal open={open} onClose={() => setOpen(false)} title="Pengaturan ElevenLabs" description="Kredensial disimpan terenkripsi di server Viper ini."
+        closeLabel="Tutup" className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
+        <ElevenLabsForm status={status} onUpdated={setStatus} onDone={() => setOpen(false)} />
+      </Modal>
+    </>
   );
 }
 
@@ -99,24 +62,22 @@ function ElevenLabsForm({ status, onUpdated, onDone }: {
     else setMsg({ ok: false, text: res.message || "Gagal memutuskan." });
   });
 
+  // SecretInput has no `required`; an empty key on first connect is blocked here like the native check did.
+  const missingKey = !status.connected && apiKey === "";
   return (
-    <form onSubmit={handleSave} className="space-y-3 pt-1 text-xs">
-      <div>
-        <label htmlFor="elevenlabs-api-key" className="mb-1 block font-semibold">API Key ElevenLabs</label>
-        <input id="elevenlabs-api-key" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
-          placeholder={status.connected ? "Kosongkan bila tidak diganti" : "Masukkan API key (berawalan sk_…)"} className={fieldCls}
-          required={!status.connected} />
-        <p className="mt-1 text-[11px] text-muted-foreground">Dapatkan di elevenlabs.io → Profile → API Key.</p>
-      </div>
-      {msg ? <p role="status" className={msg.ok ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>{msg.text}</p> : null}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        {status.connected && status.source === "saved" ? (
-          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={handleDisconnect} className="text-destructive">Putuskan</Button>
-        ) : <span />}
-        <Button type="submit" size="sm" disabled={busy} className="gap-1">
-          {busy ? <Loader2 className="size-3 animate-spin" /> : null} Simpan
+    <form onSubmit={handleSave} className="space-y-5 pt-2">
+      <Field id="elevenlabs-api-key" label="API Key ElevenLabs" hint="Dapatkan di elevenlabs.io → Profile → API Key.">
+        <SecretInput id="elevenlabs-api-key" token value={apiKey} onChange={setApiKey}
+          placeholder={status.connected ? "Kosongkan bila tidak diganti" : "Masukkan API key (berawalan sk_…)"} />
+      </Field>
+      {msg ? <FormStatus tone={msg.ok ? "ok" : "error"}>{msg.text}</FormStatus> : null}
+      <FormFooter start={status.connected && status.source === "saved" ? (
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={handleDisconnect} className={dangerGhostClass}>Putuskan</Button>
+      ) : undefined}>
+        <Button type="submit" size="sm" disabled={busy || missingKey} className="min-w-20">
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : null} Simpan
         </Button>
-      </div>
+      </FormFooter>
     </form>
   );
 }

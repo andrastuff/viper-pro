@@ -96,7 +96,7 @@ describe("ConnectorPlugins", () => {
     render(<ConnectorPlugins />);
 
     expect(localStorage.getItem("viper:connector-plugins")).toBeNull();
-    expect(screen.getByText(/Konektor Bawaan \(Segera Hadir\)/i)).toBeTruthy();
-    expect(screen.getAllByText("Segera Hadir").length).toBeGreaterThanOrEqual(6);
+    expect(screen.getByRole("region", { name: "Segera hadir" })).toBeTruthy();
+    expect(screen.getAllByLabelText(/(Segera Hadir)/).length).toBeGreaterThanOrEqual(6);
   });
 });

@@ -4,35 +4,36 @@ import * as React from "react";
 import { ExternalLink, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmModal, Modal } from "@/components/ui/modal";
-import { BusyLabel, StatusText, failureText, useStatus } from "@/components/settings/settings-ui";
+import { dangerGhostClass, Field, FormFooter, FormGroup, FormGroups, TextArea } from "@/components/ui/form";
+import { BusyLabel, failureText, useStatus } from "@/components/settings/settings-ui";
 import { consentPopup, googleApi, GOOGLE_SERVICES, type GoogleService, type GoogleStatus } from "@/lib/plugins/google-api";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { GoogleClientSetup } from "./GoogleClientSetup";
-import { pluginLabels, SERVICE_ICONS } from "./plugin-labels";
+import { pluginLabels, SERVICE_ICONS, type PluginLabels } from "./plugin-labels";
+import { ResultStatus } from "./ResultStatus";
 
 type Phase = { readonly kind: "pick" } | { readonly kind: "waiting"; readonly cancel: () => void } | { readonly kind: "paste"; readonly authUrl: string };
+type OnChange = (status: GoogleStatus) => void;
 
 /** Google plugin window: own OAuth client first (once), then choose services and connect (popup consent). */
 export function GoogleDialog({ open, status, onClose, onChange }: {
-  readonly open: boolean; readonly status: GoogleStatus; readonly onClose: () => void; readonly onChange: (status: GoogleStatus) => void;
+  readonly open: boolean; readonly status: GoogleStatus; readonly onClose: () => void; readonly onChange: OnChange;
 }) {
   const { locale } = useI18n();
   const l = pluginLabels(locale);
   const configured = status.client.configured;
   return (
     <Modal open={open} onClose={onClose} title={configured ? l.pickTitle : l.setupTitle} description={configured ? l.pickDesc : l.setupDesc}
-      closeLabel={l.cancel} className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
+      closeLabel={l.cancel} className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
       {configured ? <ServicePicker status={status} onChange={onChange} /> : <GoogleClientSetup callbackPath={status.callbackPath} onSaved={onChange} />}
     </Modal>
   );
 }
 
-function ServicePicker({ status, onChange }: { readonly status: GoogleStatus; readonly onChange: (status: GoogleStatus) => void }) {
-  const { t, locale } = useI18n();
-  const l = pluginLabels(locale);
-  const granted = status.connection.services;
-  const [selected, setSelected] = React.useState<readonly GoogleService[]>(granted.length ? granted : GOOGLE_SERVICES);
+/** Connect flow: authorize, then popup consent (or the paste step on hosted Viper with a Desktop client). */
+function useGoogleConnect(selected: readonly GoogleService[], onChange: OnChange, l: PluginLabels) {
+  const { t } = useI18n();
   const [phase, setPhase] = React.useState<Phase>({ kind: "pick" });
   const [result, setResult] = useStatus();
   const refresh = async (ok: boolean, message: string) => {
@@ -53,28 +54,44 @@ function ServicePicker({ status, onChange }: { readonly status: GoogleStatus; re
     const outcome = await popup.result;
     await refresh(outcome.ok, outcome.message);
   };
-  if (phase.kind === "paste") return <PasteStep authUrl={phase.authUrl} onDone={(next) => { onChange(next); setPhase({ kind: "pick" }); setResult({ kind: "ok", text: l.done }); }} />;
+  const pasted = (next: GoogleStatus) => { onChange(next); setPhase({ kind: "pick" }); setResult({ kind: "ok", text: l.done }); };
+  return { phase, result, connect, pasted };
+}
+
+function ServicePicker({ status, onChange }: { readonly status: GoogleStatus; readonly onChange: OnChange }) {
+  const { locale } = useI18n();
+  const l = pluginLabels(locale);
+  const granted = status.connection.services;
+  const [selected, setSelected] = React.useState<readonly GoogleService[]>(granted.length ? granted : GOOGLE_SERVICES);
+  const { phase, result, connect, pasted } = useGoogleConnect(selected, onChange, l);
+  if (phase.kind === "paste") return <PasteStep authUrl={phase.authUrl} onDone={pasted} />;
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border/80">
-        {GOOGLE_SERVICES.map((service) => (
-          <ServiceToggle key={service} service={service} on={selected.includes(service)} granted={granted.includes(service)}
-            onToggle={(on) => setSelected(on ? [...selected, service] : selected.filter((item) => item !== service))} />
-        ))}
-      </ul>
-      {status.connection.connected && status.connection.email ? <p className="text-xs text-muted-foreground">{l.connectedAs(status.connection.email)}</p> : null}
+    <div className="space-y-5 pt-2">
+      <FormGroups>
+        <FormGroup>
+          <ul className="divide-y divide-border/70 overflow-hidden rounded-lg border border-border/70">
+            {GOOGLE_SERVICES.map((service) => (
+              <ServiceToggle key={service} service={service} on={selected.includes(service)} granted={granted.includes(service)}
+                onToggle={(on) => setSelected(on ? [...selected, service] : selected.filter((item) => item !== service))} />
+            ))}
+          </ul>
+          {status.connection.connected && status.connection.email ? <p className="text-xs text-muted-foreground">{l.connectedAs(status.connection.email)}</p> : null}
+        </FormGroup>
+        <FormGroup>
+          <p className="min-w-0 truncate text-xs text-muted-foreground">
+            {l.clientLabel}: <span className="font-mono">{status.client.clientId}</span> ({status.client.type === "web" ? l.web : l.desktop})
+          </p>
+        </FormGroup>
+      </FormGroups>
       {phase.kind === "waiting" ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/50 px-4 py-3 text-sm">
-          <span className="inline-flex items-center gap-2"><Loader2 className="size-4 animate-spin" />{l.waiting}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={phase.cancel}>{l.cancelWait}</Button>
-        </div>
-      ) : (
-        <Button type="button" className="h-11 rounded-full text-[15px]" onClick={() => void connect()}>
-          {status.connection.connected ? l.reconnect : l.connectGoogle}
-        </Button>
-      )}
-      <StatusText status={result} />
-      <ClientFooter status={status} onChange={onChange} />
+        <div className="flex items-center gap-2 rounded-lg border border-border/70 px-3 py-2.5 text-[13px]"><Loader2 className="size-4 animate-spin" />{l.waiting}</div>
+      ) : null}
+      <ResultStatus status={result} />
+      <FormFooter start={<RemoveClientButton onChange={onChange} />}>
+        {phase.kind === "waiting"
+          ? <Button type="button" variant="outline" size="sm" onClick={phase.cancel}>{l.cancelWait}</Button>
+          : <Button type="button" size="sm" onClick={() => void connect()}>{status.connection.connected ? l.reconnect : l.connectGoogle}</Button>}
+      </FormFooter>
     </div>
   );
 }
@@ -85,23 +102,26 @@ function ServiceToggle({ service, on, granted, onToggle }: { readonly service: G
   const [name, description] = l.services[service];
   const { icon: Icon, tint } = SERVICE_ICONS[service];
   return (
-    <li className="flex items-center gap-3 px-4 py-3">
-      <span aria-hidden className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", tint)}><Icon className="size-5" /></span>
+    <li className="flex items-center gap-3 px-3 py-2.5">
+      <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", tint)}><Icon className="size-5" /></span>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 text-sm font-medium">{name}{granted ? <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-700 dark:text-emerald-400">{l.connected}</span> : null}</div>
+        <div className="flex items-center gap-2 text-[13px] font-medium">
+          {name}
+          {granted ? <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-emerald-700 dark:text-emerald-300">{l.connected}</span> : null}
+        </div>
         <p className="truncate text-xs text-muted-foreground">{description}</p>
       </div>
       <button type="button" role="switch" aria-checked={on} aria-label={name} onClick={() => onToggle(!on)}
-        className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/20",
+        className={cn("relative h-6 w-10 shrink-0 rounded-full transition-colors outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/20",
           on ? "bg-[var(--brand-viper)]" : "bg-muted-foreground/30")}>
-        <span className={cn("absolute top-1 size-5 rounded-full bg-white shadow transition-all", on ? "left-6" : "left-1")} />
+        <span className={cn("absolute top-1 size-4 rounded-full bg-white shadow transition-all", on ? "left-5" : "left-1")} />
       </button>
     </li>
   );
 }
 
 /** Hosted Viper + Desktop client: approve on Google, then paste the address the browser landed on. */
-function PasteStep({ authUrl, onDone }: { readonly authUrl: string; readonly onDone: (status: GoogleStatus) => void }) {
+function PasteStep({ authUrl, onDone }: { readonly authUrl: string; readonly onDone: OnChange }) {
   const { t, locale } = useI18n();
   const l = pluginLabels(locale);
   const [value, setValue] = React.useState("");
@@ -112,34 +132,37 @@ function PasteStep({ authUrl, onDone }: { readonly authUrl: string; readonly onD
     if (result.ok) onDone(result.data); else setStatus({ kind: "error", text: failureText(result, t.account) });
   };
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <div><div className="text-sm font-semibold">{l.pasteTitle}</div><p className="mt-1 text-sm leading-6 text-muted-foreground">{l.pasteDesc}</p></div>
-      <a href={authUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--brand-viper)] hover:underline">
-        {l.openGoogle}<ExternalLink className="size-3.5" />
-      </a>
-      <textarea value={value} onChange={(event) => setValue(event.target.value)} rows={3} placeholder={l.pastePlaceholder} spellCheck={false}
-        className="w-full rounded-xl border border-input/80 bg-background/60 p-3 font-mono text-xs outline-none focus:border-[var(--brand-viper)] focus:ring-4 focus:ring-[var(--brand-viper)]/15" />
-      <div className="flex items-center justify-end gap-3">
-        <StatusText status={status} />
-        <Button type="button" disabled={!value.includes("code=") || status.kind === "busy"} onClick={() => void submit()}>
+    <div className="space-y-5 pt-2">
+      <FormGroup>
+        <p className="text-[13px] leading-5 text-muted-foreground">{l.pasteDesc}</p>
+        <a href={authUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-xs font-medium text-[var(--brand-viper)] hover:underline">
+          {l.openGoogle}<ExternalLink className="size-3" />
+        </a>
+        <Field id="google-paste-url" label={l.pasteTitle}>
+          <TextArea id="google-paste-url" value={value} onChange={(event) => setValue(event.target.value)} rows={3} placeholder={l.pastePlaceholder}
+            spellCheck={false} className="font-mono text-xs" />
+        </Field>
+      </FormGroup>
+      <ResultStatus status={status} />
+      <FormFooter>
+        <Button type="button" size="sm" disabled={!value.includes("code=") || status.kind === "busy"} onClick={() => void submit()}>
           <BusyLabel busy={status.kind === "busy"} idle={l.pasteSubmit} working={l.saving} />
         </Button>
-      </div>
+      </FormFooter>
     </div>
   );
 }
 
-function ClientFooter({ status, onChange }: { readonly status: GoogleStatus; readonly onChange: (status: GoogleStatus) => void }) {
+function RemoveClientButton({ onChange }: { readonly onChange: OnChange }) {
   const { locale } = useI18n();
   const l = pluginLabels(locale);
   const [confirming, setConfirming] = React.useState(false);
   const remove = async () => { const result = await googleApi.removeClient(); if (result.ok) onChange(result.data); };
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-muted-foreground">
-      <span className="min-w-0 truncate">{l.clientLabel}: <span className="font-mono">{status.client.clientId}</span> ({status.client.type === "web" ? l.web : l.desktop})</span>
-      <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setConfirming(true)}><Trash2 />{l.removeClient}</Button>
+    <>
+      <Button type="button" variant="ghost" size="sm" className={dangerGhostClass} onClick={() => setConfirming(true)}><Trash2 className="size-3.5" />{l.removeClient}</Button>
       <ConfirmModal open={confirming} onClose={() => setConfirming(false)} onConfirm={() => void remove()} title={l.removeClient}
         description={l.removeConfirm} confirmLabel={l.removeClient} cancelLabel={l.cancel} />
-    </div>
+    </>
   );
 }

@@ -34,15 +34,18 @@ export function TextArea({ className, ...props }: React.TextareaHTMLAttributes<H
 }
 
 /** Password / API key with a show-hide button. */
-export function SecretInput({ id, value, onChange, placeholder, autoComplete = "new-password", disabled }: {
+export function SecretInput({ id, value, onChange, placeholder, autoComplete = "new-password", disabled, required, name, token = false }: {
   readonly id: string; readonly value: string; readonly onChange: (value: string) => void; readonly placeholder?: string;
-  readonly autoComplete?: string; readonly disabled?: boolean;
+  readonly autoComplete?: string; readonly disabled?: boolean; readonly required?: boolean; readonly name?: string;
+  /** An API key or bot token, not a login password: password managers should not offer to save it. */
+  readonly token?: boolean;
 }) {
   const [shown, setShown] = React.useState(false);
+  const ignore = token ? { "data-1p-ignore": true, "data-lpignore": "true", "data-form-type": "other" } : {};
   return (
     <div className="relative">
-      <input id={id} type={shown ? "text" : "password"} value={value} onChange={(event) => onChange(event.target.value)} autoComplete={autoComplete}
-        placeholder={placeholder} disabled={disabled} className={cn(fieldClass, "pr-10")} />
+      <input id={id} name={name} type={shown ? "text" : "password"} value={value} onChange={(event) => onChange(event.target.value)} autoComplete={autoComplete}
+        placeholder={placeholder} disabled={disabled} required={required} spellCheck={false} {...ignore} className={cn(fieldClass, "pr-10")} />
       <button type="button" onClick={() => setShown(!shown)} aria-label={shown ? "Sembunyikan" : "Tampilkan"}
         className="absolute inset-y-0 right-1 my-auto flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
         {shown ? <EyeOff className="size-4" /> : <Eye className="size-4" />}

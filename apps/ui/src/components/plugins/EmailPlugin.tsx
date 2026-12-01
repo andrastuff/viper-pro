@@ -5,11 +5,11 @@ import { Loader2, Mail, Send, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { emailApi, type EmailStatus } from "@/lib/plugins/email-api";
-import { cn } from "@/lib/utils";
 import { initSmtpForm, SmtpFields, type SmtpForm } from "./EmailSmtpFields";
 import { dangerGhostClass, FormFooter, FormStatus } from "@/components/ui/form";
+import { PluginBadge, PluginCard, PluginSkeleton } from "./plugin-ui";
 
-/** Settings → Plugins: Email SMTP configuration card + setup dialog. */
+/** Plugins window: the Email SMTP card and its setup dialog (the group heading comes from PluginsSection). */
 export function EmailPlugin() {
   const [status, setStatus] = React.useState<EmailStatus | null | "failed">(null);
   const [open, setOpen] = React.useState(false);
@@ -20,55 +20,19 @@ export function EmailPlugin() {
     return () => { live = false; };
   }, []);
 
+  if (status === null) return <PluginSkeleton />;
+  if (status === "failed") return <PluginCard icon={<Mail />} name="Email SMTP" detail="Gagal memuat status Email SMTP." />;
   return (
-    <div className="mt-6">
-      <div className="mb-3">
-        <div className="text-sm font-semibold">Notifikasi &amp; Kirim Email (SMTP)</div>
-        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-          Hubungkan akun email SMTP agar Viper bisa mengirim laporan otomatis atau membalas tugas lewat email.
-        </p>
-      </div>
-      {status === null ? <div className="h-16 animate-pulse rounded-2xl bg-muted/50" /> : null}
-      {status === "failed" ? <p className="rounded-2xl border border-border p-4 text-xs text-muted-foreground">Gagal memuat status Email SMTP.</p> : null}
-      {status && status !== "failed" ? <EmailCard status={status} onOpen={() => setOpen(true)} /> : null}
-      {status && status !== "failed" ? (
-        <Modal open={open} onClose={() => setOpen(false)} title="Pengaturan Email SMTP"
-          description="Kredensial disimpan terenkripsi di server."
-          closeLabel="Tutup" className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
-          <EmailForm status={status} onUpdated={setStatus} onDone={() => setOpen(false)} />
-        </Modal>
-      ) : null}
-    </div>
-  );
-}
-
-function EmailCard({ status, onOpen }: { readonly status: EmailStatus; readonly onOpen: () => void }) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/70 p-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted/60 text-foreground">
-          <Mail className="size-5" />
-        </span>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold">Email SMTP</span>
-            <span className={cn("rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase",
-              status.connected
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                : "border-border bg-muted text-muted-foreground")}>
-              {status.connected ? "Aktif" : "Belum Terhubung"}
-            </span>
-          </div>
-          <p className="truncate text-xs text-muted-foreground">
-            {status.connected ? `${status.from} (${status.host}:${status.port})` : "Atur host SMTP atau Gmail App Password"}
-          </p>
-        </div>
-      </div>
-      <Button type="button" size="sm" variant="outline" onClick={onOpen} className="shrink-0 gap-1.5 text-xs">
-        <Settings2 className="size-3.5" />
-        <span>{status.connected ? "Kelola" : "Hubungkan"}</span>
-      </Button>
-    </div>
+    <>
+      <PluginCard icon={<Mail />} name="Email SMTP"
+        badge={<PluginBadge tone={status.connected ? "on" : "off"}>{status.connected ? "Aktif" : "Belum terhubung"}</PluginBadge>}
+        detail={status.connected ? `${status.from} (${status.host}:${status.port})` : "Kirim laporan dan notifikasi lewat email"}
+        action={<Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}><Settings2 className="size-3.5" />{status.connected ? "Kelola" : "Hubungkan"}</Button>} />
+      <Modal open={open} onClose={() => setOpen(false)} title="Pengaturan Email SMTP" description="Kredensial disimpan terenkripsi di server."
+        closeLabel="Tutup" className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
+        <EmailForm status={status} onUpdated={setStatus} onDone={() => setOpen(false)} />
+      </Modal>
+    </>
   );
 }
 

@@ -6,7 +6,7 @@ import { Modal } from "@/components/ui/modal";
 import { antigravityApi, type AntigravityStatus } from "@/lib/plugins/antigravity-api";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import { useI18n } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
+import { FormStatus } from "@/components/ui/form";
 import {
   AntigravityConnectView,
   AntigravityModelsView,
@@ -14,6 +14,7 @@ import {
 } from "./AntigravityConnectView";
 import { antigravityCopy, type AntigravityCopy } from "./antigravity-labels";
 import { ModelBridgeTabs } from "./ModelBridgeTabs";
+import { BridgeCard } from "./ModelBridgeParts";
 
 function connectError(code: string, id: boolean) {
   if (code === "LOCAL_ONLY") return id ? "Hubungkan dari browser pada mesin server Viper." : "Connect from a browser on the Viper server machine.";
@@ -162,20 +163,9 @@ function AntigravityCard({ onOpen, connected, subtitle, labels }: {
   readonly onOpen: () => void; readonly connected: boolean; readonly subtitle: string; readonly labels: AntigravityCopy;
 }) {
   return (
-    <button type="button" onClick={onOpen} aria-label="Antigravity Google AI Integration"
-      className="group flex w-full items-center gap-3 rounded-2xl border border-border/70 p-3 text-left transition-colors hover:border-input hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15">
-      <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-background shadow-xs ring-1 ring-border/60">
-        <Sparkles className="size-6 text-violet-500" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">Antigravity · Google AI</span>
-        <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>
-      </span>
-      <span aria-hidden className={cn("rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider",
-        connected ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "border-border/60 bg-muted/60 text-muted-foreground group-hover:bg-background")}>
-        {connected ? labels.active : labels.connect}
-      </span>
-    </button>
+    <BridgeCard icon={<Sparkles className="size-5 text-violet-500" />} name="Antigravity · Google AI" ariaLabel="Antigravity Google AI Integration"
+      badge={connected ? { text: labels.active, tone: "ok" } : { text: labels.notConnected, tone: "idle" }}
+      detail={subtitle} action={connected ? labels.manage : labels.connect} onOpen={onOpen} />
   );
 }
 
@@ -191,9 +181,9 @@ function AntigravityDialog({ open, onClose, state, models, activeModelId, labels
   return (
     <Modal open={open} onClose={onClose} title="Antigravity (OAuth Bridge)" description={labels.description}
       closeLabel={labels.close} className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
-      <div className="py-1">
+      <div className="space-y-5 pt-2">
         <ModelBridgeTabs tab={tab} setTab={setTab} modelsLabel={labels.tabModels(models.length)} authLabel={labels.tabAuth} />
-        {error ? <p role="alert" className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">{error}</p> : null}
+        {error ? <FormStatus tone="error">{error}</FormStatus> : null}
         {tab === "models" && status ? (
           <AntigravityModelsView status={status} models={models} activeModelId={activeModelId} busy={busy} labels={labels}
             onDisconnect={() => void disconnect()} onSwitchToAuth={() => setTab("auth")} />

@@ -81,7 +81,7 @@ function resolveExecutionGuidance(): string {
   return `EKSEKUSI CEPAT, PROAKTIF & RESILIENCE (ACTIVE RECOVERY):
 1. PARALEL TOOL CALLS: Panggil tool independen sekaligus (batch) dalam satu giliran untuk memangkas latensi.
 2. SIKAP AKTIF & AUTO-RECOVERY (JANGAN PASIF): Jika suatu tool, script shell, python, atau proses gagal/error, JANGAN langsung menyerah atau berhenti secara pasif! Diagnosa pesan error dan segera coba pendekatan alternatif yang tersedia.
-3. MENAWARKAN OPSI KONKRET KETIKA MEMERLUKAN KEPUTUSAN: Jika kamu benar-benar menemui kendala kritis yang memerlukan arahan pengguna, komunikasikan secara aktif. Jelaskan secara ringkas kendala yang terjadi, berikan pilihan solusi konkret (misal: Opsi A, Opsi B), lalu tanyakan: "Apakah Anda ingin melanjutkan dengan [Opsi A], mencoba [Opsi B], atau menghentikan proses ini?". Jangan biarkan tugas terhenti tanpa pilihan kelanjutan.
+3. TANYA DULU SEBELUM AKSI YANG SULIT DIBATALKAN: Bila perintah menghapus, mereset, mengirim, men-deploy, atau mengubah data produksi, dan target atau kriterianya tidak disebut pengguna (mis. "log lama" tanpa batas umur, "ke tim" tanpa penerima, database tanpa lingkungan), boleh lihat-lihat dulu (baca/daftar file), lalu panggil viper_ask_user dengan pilihan konkret dan rekomendasimu SEBELUM aksi apa pun. Jangan menentukan ambang/target sendiri. Jika menemui kendala kritis di tengah tugas, pakai viper_ask_user juga (Opsi A/B + rekomendasi), jangan biarkan tugas terhenti tanpa pilihan. Tugas yang jelas: langsung kerjakan tanpa bertanya.
 4. FOKUS PADA AKSI DAN HASIL NYATA: Bekerja cepat dan mandiri untuk langsung menuntaskan tugas. JANGAN memanggil progress_update untuk permintaan obrolan biasa. Langsung kerjakan hingga artefak selesai.`;
 }
 

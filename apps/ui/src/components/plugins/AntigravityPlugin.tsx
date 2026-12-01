@@ -163,7 +163,7 @@ function AntigravityCard({ onOpen, connected, subtitle, labels }: {
   readonly onOpen: () => void; readonly connected: boolean; readonly subtitle: string; readonly labels: AntigravityCopy;
 }) {
   return (
-    <BridgeCard icon={<Sparkles className="size-5 text-violet-500" />} name="Antigravity · Google AI" ariaLabel="Antigravity Google AI Integration"
+    <BridgeCard icon={<Sparkles className="size-5 text-violet-500" />} name="Antigravity · Google AI"
       badge={connected ? { text: labels.active, tone: "ok" } : { text: labels.notConnected, tone: "idle" }}
       detail={subtitle} action={connected ? labels.manage : labels.connect} onOpen={onOpen} />
   );

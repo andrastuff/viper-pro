@@ -12,7 +12,7 @@ it("opens the official authorization URL and keeps credentials out of UI respons
     : Response.json({ connected: false, attempt: "idle" }));
   vi.stubGlobal("fetch", fetcher);
   render(<ChatGptPlugin />);
-  fireEvent.click(screen.getByRole("button", { name: "ChatGPT plan integration" }));
+  fireEvent.click(screen.getByRole("button", { name: /^(Kelola|Hubungkan|Manage|Connect) ChatGPT plan$/ }));
   await waitFor(() => expect((screen.getByRole("button", { name: "Continue with ChatGPT" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Continue with ChatGPT" }));
   await waitFor(() => expect(popup.location.replace).toHaveBeenCalledWith(expect.stringContaining("https://auth.openai.com/")));
@@ -27,7 +27,7 @@ it("adds a separately named workspace using a new registration request", async (
     : Response.json({ connected: true, attempt: "idle", activeConnection: "legacy", connections: [{ id: "legacy", label: "Workspace 1", connected: true }] }));
   vi.stubGlobal("fetch", fetcher);
   render(<ChatGptPlugin />);
-  fireEvent.click(screen.getByRole("button", { name: "ChatGPT plan integration" }));
+  fireEvent.click(screen.getByRole("button", { name: /^(Kelola|Hubungkan|Manage|Connect) ChatGPT plan$/ }));
   fireEvent.change(await screen.findByLabelText("Nama untuk workspace baru (opsional)"), { target: { value: "Business" } });
   fireEvent.click(screen.getByRole("button", { name: "Tambah workspace" }));
   await waitFor(() => expect(popup.location.replace).toHaveBeenCalled());
@@ -44,7 +44,7 @@ it("cancels a login still waiting after reload and makes connection buttons avai
   });
   vi.stubGlobal("fetch", fetcher);
   render(<ChatGptPlugin />);
-  fireEvent.click(screen.getByRole("button", { name: "ChatGPT plan integration" }));
+  fireEvent.click(screen.getByRole("button", { name: /^(Kelola|Hubungkan|Manage|Connect) ChatGPT plan$/ }));
   expect((await screen.findByRole("button", { name: "Tambah workspace" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Batalkan login" }));
   await waitFor(() => expect((screen.getByRole("button", { name: "Tambah workspace" }) as HTMLButtonElement).disabled).toBe(false));
@@ -57,7 +57,7 @@ it("refuses an authorization URL on another host", async () => {
   vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (_url, options) => options?.method === "POST"
     ? Response.json({ url: "https://example.org/steal" }) : Response.json({ connected: false, attempt: "idle" })));
   render(<ChatGptPlugin />);
-  fireEvent.click(screen.getByRole("button", { name: "ChatGPT plan integration" }));
+  fireEvent.click(screen.getByRole("button", { name: /^(Kelola|Hubungkan|Manage|Connect) ChatGPT plan$/ }));
   await waitFor(() => expect((screen.getByRole("button", { name: "Continue with ChatGPT" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Continue with ChatGPT" }));
   await screen.findByRole("alert");

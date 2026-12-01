@@ -19,7 +19,7 @@ it("connects locally via auth tab, switches to models tab, and refreshes the mod
   const changed = vi.fn(); window.addEventListener("viper:model-changed", changed);
   try {
     render(<I18nProvider><AntigravityPlugin /></I18nProvider>);
-    fireEvent.click(screen.getByRole("button", { name: "Antigravity Google AI Integration" }));
+    fireEvent.click(screen.getByRole("button", { name: /^(Kelola|Hubungkan|Manage|Connect) Antigravity · Google AI$/ }));
     await waitFor(() => expect((screen.getByRole("button", { name: "Hubungkan" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Hubungkan" }));
     await screen.findByRole("button", { name: "Putuskan Sambungan" });
@@ -39,7 +39,7 @@ it("shows local-only failures without marking the account connected", async () =
       : Response.json({ credentialSaved: false });
   }));
   render(<I18nProvider><AntigravityPlugin /></I18nProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "Antigravity Google AI Integration" }));
+  fireEvent.click(screen.getByRole("button", { name: /^(Kelola|Hubungkan|Manage|Connect) Antigravity · Google AI$/ }));
   await waitFor(() => expect((screen.getByRole("button", { name: "Hubungkan" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole("button", { name: "Hubungkan" }));
   expect((await screen.findByRole("alert")).textContent).toContain("mesin server Viper");
@@ -60,7 +60,7 @@ it("displays connected email on models tab and starts Google OAuth switch on aut
     return Response.json({ credentialSaved: true, email: "ardiandra45@gmail.com", attempt: "idle" });
   }));
   render(<I18nProvider><AntigravityPlugin /></I18nProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "Antigravity Google AI Integration" }));
+  fireEvent.click(screen.getByRole("button", { name: /^(Kelola|Hubungkan|Manage|Connect) Antigravity · Google AI$/ }));
   expect(await screen.findByText(/Terhubung sebagai ardiandra45@gmail\.com/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Otorisasi & Akun Baru" }));
   fireEvent.click(await screen.findByRole("button", { name: "Ganti Akun Google (Tab Baru)" }));

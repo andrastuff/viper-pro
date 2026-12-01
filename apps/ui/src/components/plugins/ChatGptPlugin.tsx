@@ -94,7 +94,7 @@ export function ChatGptPlugin() {
   const connected = Boolean(status?.connected);
   return (
     <>
-      <BridgeCard icon={<Cpu className="size-5" />} name="ChatGPT plan" ariaLabel="ChatGPT plan integration"
+      <BridgeCard icon={<Cpu className="size-5" />} name="ChatGPT plan"
         badge={connected ? { text: "Aktif", tone: "ok" } : { text: "Belum Terhubung", tone: "idle" }}
         detail={connected ? "Paket ChatGPT terhubung" : "Gunakan paket ChatGPT Anda"} action={connected ? "Kelola" : "Hubungkan"}
         onOpen={() => { setTab(status?.connected ? "models" : "auth"); setOpen(true); }} />

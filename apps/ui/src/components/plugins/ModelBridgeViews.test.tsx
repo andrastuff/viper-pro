@@ -43,7 +43,7 @@ it("opens ChatGPT models when connected and keeps workspace controls on the auth
     connections: [{ id: "legacy", label: "Workspace 1", connected: true }] })));
   render(<ChatGptPlugin />);
   await screen.findByText("Paket ChatGPT terhubung");
-  fireEvent.click(screen.getByRole("button", { name: "ChatGPT plan integration" }));
+  fireEvent.click(screen.getByRole("button", { name: /^(Kelola|Hubungkan|Manage|Connect) ChatGPT plan$/ }));
   expect(screen.getByText("GPT Test")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Otorisasi & Akun Baru" }));
   expect(screen.getByLabelText("Workspace ChatGPT")).toBeTruthy();

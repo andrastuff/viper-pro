@@ -16,13 +16,13 @@ export function BridgeBadge({ tone, children }: { readonly tone: BridgeTone; rea
 }
 
 /** Plugins window card (shared PluginCard): icon, name, status badge, one-line detail, outline action. */
-export function BridgeCard({ icon, name, badge, detail, action, ariaLabel, onOpen }: {
+export function BridgeCard({ icon, name, badge, detail, action, onOpen }: {
   readonly icon: React.ReactNode; readonly name: string; readonly badge: { readonly text: string; readonly tone: BridgeTone };
-  readonly detail: string; readonly action: string; readonly ariaLabel: string; readonly onOpen: () => void;
+  readonly detail: string; readonly action: string; readonly onOpen: () => void;
 }) {
   return (
     <PluginCard icon={icon} name={name} badge={<BridgeBadge tone={badge.tone}>{badge.text}</BridgeBadge>} detail={detail}
-      action={<Button type="button" size="sm" variant="outline" onClick={onOpen} aria-label={ariaLabel}><Settings2 className="size-3.5" />{action}</Button>} />
+      action={<Button type="button" size="sm" variant="outline" onClick={onOpen} aria-label={action + " " + name}><Settings2 className="size-3.5" />{action}</Button>} />
   );
 }
 

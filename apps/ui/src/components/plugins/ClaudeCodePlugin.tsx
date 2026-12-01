@@ -29,7 +29,7 @@ function cardBadge(status: ClaudeStatus | null): { readonly text: string; readon
 
 function ClaudeCard({ status, onOpen }: { readonly status: ClaudeStatus | null; readonly onOpen: () => void }) {
   return (
-    <BridgeCard icon={<ClaudeLogo className="size-5 shrink-0" />} name="Claude Pro" ariaLabel="Claude Pro Integration"
+    <BridgeCard icon={<ClaudeLogo className="size-5 shrink-0" />} name="Claude Pro"
       badge={cardBadge(status)} detail={cardSubtitle(status)} action={status?.proConnected ? "Kelola" : "Hubungkan"} onOpen={onOpen} />
   );
 }

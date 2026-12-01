@@ -46,19 +46,12 @@ describe("McpHubPlugin & McpAddDialog", () => {
     expect(screen.getByText("docs")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Tambah Server MCP/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Catatan Lokal" }));
-    fireEvent.click(screen.getByRole("button", { name: /Simpan Layanan/i }));
+    fireEvent.change(screen.getByLabelText("Nama"), { target: { value: "Catatan" } });
+    fireEvent.change(screen.getByLabelText(/URL server MCP/i), { target: { value: "http://127.0.0.1:7001/mcp" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Tambah$/ }));
 
-    await waitFor(() => {
-      expect(saveSpy).toHaveBeenCalledWith({
-        id: "catatan",
-        url: "http://127.0.0.1:7001/mcp",
-        allow: ["note_list", "note_read"],
-        readOnly: ["note_list", "note_read"],
-        roles: ["owner"],
-        authKind: "none",
-      });
-    });
+    // Standard connector: only name + URL; tools are discovered, the login kind is detected by core.
+    await waitFor(() => expect(saveSpy).toHaveBeenCalledWith({ id: "catatan", url: "http://127.0.0.1:7001/mcp" }));
     expect(await screen.findByText("catatan")).toBeTruthy();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Matikan" })[0]!);
@@ -75,13 +68,31 @@ describe("McpHubPlugin & McpAddDialog", () => {
     render(<McpHubPlugin />);
     fireEvent.click(screen.getByRole("button", { name: /Tambah Server MCP/i }));
 
-    fireEvent.change(screen.getByLabelText(/Nama Singkat Layanan/i), { target: { value: "jira" } });
-    fireEvent.change(screen.getByLabelText(/Alamat Server/i), { target: { value: "http://example.com/mcp" } });
-    fireEvent.change(screen.getByLabelText(/Alat yang Diizinkan/i), { target: { value: "jira_get" } });
-    fireEvent.click(screen.getByRole("button", { name: /Simpan Layanan/i }));
+    fireEvent.change(screen.getByLabelText("Nama"), { target: { value: "jira" } });
+    fireEvent.change(screen.getByLabelText(/URL server MCP/i), { target: { value: "http://example.com/mcp" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Tambah$/ }));
 
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(saveSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("OAuth MCP server card", () => {
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+  it("a server that needs a login shows it and offers Hubungkan; signed in it offers Keluar", async () => {
+    const cf = { ...makeServer("cf", "https://mcp.cloudflare.com/mcp", 1), allowAll: true, authKind: "oauth" as const, authorizationReady: false };
+    vi.spyOn(mcpApi, "status").mockResolvedValue(makeStatus([cf]));
+    render(<McpHubPlugin />);
+    expect(await screen.findByText("Perlu login")).toBeTruthy();
+    expect(screen.getByText(/semua alat/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Hubungkan/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Alat cf" })).toBeTruthy();
+    cleanup();
+    vi.spyOn(mcpApi, "status").mockResolvedValue(makeStatus([{ ...cf, authorizationReady: true }]));
+    render(<McpHubPlugin />);
+    expect(await screen.findByRole("button", { name: "Keluar" })).toBeTruthy();
+    expect(screen.getByText("Aktif")).toBeTruthy();
   });
 });
 

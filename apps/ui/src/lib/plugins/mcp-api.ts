@@ -14,7 +14,8 @@ export interface ExternalMcpServerItem {
   /** Tools the owner switched off. */
   readonly deny?: readonly string[];
   readonly readOnlyCount: number;
-  readonly authKind: "none" | "google";
+  /** oauth: standard MCP login in the browser (authorizationReady = signed in). */
+  readonly authKind: "none" | "google" | "oauth";
   readonly authServices: readonly string[];
   readonly authorizationReady: boolean;
 }
@@ -52,7 +53,11 @@ export interface SaveMcpServerInput {
   readonly allow?: readonly string[];
   readonly readOnly?: readonly string[];
   readonly roles?: readonly ("owner" | "user")[];
-  readonly authKind?: "none" | "google";
+  /** Omitted: detected by core (the server answers 401 → OAuth login). */
+  readonly authKind?: "none" | "google" | "oauth";
+  /** Own OAuth client, for servers without dynamic registration. */
+  readonly clientId?: string;
+  readonly clientSecret?: string;
   readonly authServices?: readonly string[];
 }
 
@@ -75,5 +80,8 @@ export const mcpApi = {
   remove: (id: string) => call<McpHubStatus>("POST", "/remove", { id }),
   reload: () => call<McpHubStatus>("POST", "/reload"),
   tools: (id: string) => call<McpToolList>("GET", `/tools?id=${encodeURIComponent(id)}`),
+  /** Starts the MCP OAuth login: open authUrl in a popup; authorized = already signed in. */
+  startLogin: (id: string) => call<{ authUrl?: string; authorized?: boolean; status?: McpHubStatus }>("POST", "/oauth/start", { id, origin: window.location.origin }),
+  disconnectLogin: (id: string) => call<McpHubStatus>("POST", "/oauth/disconnect", { id }),
   setDisabledTools: (id: string, deny: readonly string[]) => call<McpHubStatus>("POST", "/tools", { id, deny }),
 };

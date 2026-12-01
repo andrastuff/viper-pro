@@ -20,6 +20,8 @@ const server = z.object({
   auth: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("none") }).strict(),
     z.object({ kind: z.literal("google"), services: z.array(z.enum(GOOGLE_SERVICES)).min(1).max(4) }).strict(),
+    /** Standard MCP OAuth (login in the browser). clientId: the owner's own client when the server has no dynamic registration; its secret is sealed in settings. */
+    z.object({ kind: z.literal("oauth"), clientId: z.string().min(1).max(512).optional() }).strict(),
   ]).default({ kind: "none" }),
 }).strict();
 export type ExternalMcpServer = z.output<typeof server>;
@@ -39,7 +41,8 @@ export function parseMcpHubConfig(value: unknown): ExternalMcpServer[] {
 function validateEndpoint(item: ExternalMcpServer) {
   const url = new URL(item.url);
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  const local = url.protocol === "http:" && loopback && item.auth.kind === "none";
+  // Google tokens never go over plain HTTP; a loopback server may be open or use its own OAuth (local development).
+  const local = url.protocol === "http:" && loopback && item.auth.kind !== "google";
   if (url.username || url.password || url.hash || url.search || (url.protocol !== "https:" && !local)) {
     throw new Error("MCP hub endpoints need HTTPS or unauthenticated HTTP on loopback, without credentials, query or fragment");
   }

@@ -8,6 +8,9 @@ import type { Account, AuthStore } from "../../auth/store.js";
 import { GOOGLE_SERVICES } from "../google/oauth.js";
 import { ALL, loadMcpHub, parseMcpHubConfig, type ExternalMcpServer } from "./config.js";
 import { registerMcpToolRoutes } from "./tool-routes.js";
+import { registerMcpOAuthRoutes } from "./oauth-routes.js";
+import { probeMcpTools } from "./probe.js";
+import type { McpOAuth } from "./oauth.js";
 import type { McpHub } from "./hub.js";
 
 export const MCP_BASE = "/api/pro/integrations/mcp";
@@ -22,7 +25,10 @@ const saveBody = z.object({
   allow: z.array(z.string().min(1).max(256)).min(1).max(1000).default([ALL]),
   readOnly: z.array(z.string().min(1).max(256)).max(1000).default([ALL]),
   roles: z.array(z.enum(["owner", "user"])).min(1).max(2).default(["owner"]),
-  authKind: z.enum(["none", "google"]).default("none"),
+  /** Omitted: detected like a standard MCP client (the server answers 401/403 → OAuth login, otherwise none). */
+  authKind: z.enum(["none", "google", "oauth"]).optional(),
+  clientId: z.string().min(1).max(512).optional(),
+  clientSecret: z.string().min(1).max(2048).optional(),
   authServices: z.array(z.enum(GOOGLE_SERVICES)).max(4).default([]),
 }).strict();
 
@@ -31,6 +37,8 @@ export interface McpRouteDeps {
   readonly workspaceRoot: string;
   readonly hub: Pick<McpHub, "reload" | "readinessForAccount" | "bearerForAccount">;
   readonly onChanged?: () => Promise<unknown>;
+  /** Standard MCP OAuth logins; absent: OAuth servers cannot be connected. */
+  readonly oauth?: McpOAuth;
 }
 
 type Handler = (account: Account, request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
@@ -124,7 +132,20 @@ async function handleReload(deps: McpRouteDeps, account: Account, reply: Fastify
   }
 }
 
-function buildServerEntry(data: z.infer<typeof saveBody>): ExternalMcpServer {
+async function detectedAuth(url: string): Promise<"oauth" | "none"> {
+  const probe = await probeMcpTools(url, undefined, 8000);
+  return !probe.ok && probe.code === "auth_required" ? "oauth" : "none";
+}
+
+/** The server's auth: as given, else detected (401/403 without credentials → standard MCP OAuth). */
+async function authOf(data: z.infer<typeof saveBody>): Promise<ExternalMcpServer["auth"]> {
+  const kind = data.authKind ?? await detectedAuth(data.url);
+  if (kind === "google") return { kind: "google", services: data.authServices };
+  if (kind === "oauth") return { kind: "oauth", ...(data.clientId ? { clientId: data.clientId } : {}) };
+  return { kind: "none" };
+}
+
+function buildServerEntry(data: z.infer<typeof saveBody>, auth: ExternalMcpServer["auth"]): ExternalMcpServer {
   return {
     id: data.id,
     url: data.url,
@@ -133,14 +154,15 @@ function buildServerEntry(data: z.infer<typeof saveBody>): ExternalMcpServer {
     allow: data.allow,
     deny: [],
     readOnly: data.readOnly,
-    auth: data.authKind === "google" ? { kind: "google", services: data.authServices } : { kind: "none" },
+    auth,
   };
 }
 
 async function handleSave(deps: McpRouteDeps, account: Account, request: FastifyRequest, reply: FastifyReply) {
   const parsed = saveBody.safeParse(request.body ?? {});
   if (!parsed.success) return fail(reply, 400, "INVALID_REQUEST", issues(parsed.error));
-  const entry = buildServerEntry(parsed.data);
+  const entry = buildServerEntry(parsed.data, await authOf(parsed.data));
+  if (entry.auth.kind === "oauth") await deps.oauth?.saveClientSecret(entry.id, parsed.data.clientSecret);
   try {
     const current = await loadMcpHub(deps.workspaceRoot);
     const exists = current.some((s) => s.id === entry.id);
@@ -186,4 +208,5 @@ export function registerMcpRoutes(app: FastifyInstance, deps: McpRouteDeps): voi
   app.post(`${MCP_BASE}/reload`, withOwner(deps, async (account, _req, reply) =>
     serializeChange(deps.workspaceRoot, () => handleReload(deps, account, reply))));
   registerMcpToolRoutes(app, deps);
+  registerMcpOAuthRoutes(app, deps);
 }

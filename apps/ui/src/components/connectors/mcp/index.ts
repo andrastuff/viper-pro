@@ -4,3 +4,4 @@
  */
 export { McpConnectDialog, connectorId, connectorProblem, type McpConnectDialogProps } from "./McpConnectDialog";
 export { McpToolsDialog } from "./McpToolsDialog";
+export { McpLoginButton } from "./McpLoginButton";

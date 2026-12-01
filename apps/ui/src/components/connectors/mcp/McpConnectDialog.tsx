@@ -3,14 +3,14 @@
 import * as React from "react";
 import { Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Field, FormFooter, FormGroup, FormStatus, TextInput } from "@/components/ui/form";
+import { Field, FormFooter, FormGroup, FormStatus, SecretInput, TextInput } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
 import type { SaveMcpServerInput } from "@/lib/plugins/mcp-api";
 
 /**
  * Add a custom MCP connector the standard way: a name and the server URL. The server's tools are discovered after
  * saving (every tool is offered; tools the server marks read-only run without approval, the rest ask first) and can be
- * switched off per tool. Login for OAuth-protected servers is the next step (PLAN: MCP OAuth).
+ * switched off per tool. A server that answers 401 is saved as OAuth; McpLoginButton then runs its login.
  */
 export interface McpConnectDialogProps {
   readonly open: boolean;
@@ -38,17 +38,20 @@ export function McpConnectDialog({ open, busy, onClose, onSave }: McpConnectDial
   const [name, setName] = React.useState("");
   const [url, setUrl] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
+  const [clientId, setClientId] = React.useState("");
+  const [clientSecret, setClientSecret] = React.useState("");
   const id = connectorId(name);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const problem = connectorProblem(id, url.trim());
     if (problem) { setError(problem); return; }
-    if (await onSave({ id, url: url.trim() })) { setName(""); setUrl(""); setError(null); onClose(); }
+    const own = clientId.trim() ? { authKind: "oauth" as const, clientId: clientId.trim(), ...(clientSecret ? { clientSecret } : {}) } : {};
+    if (await onSave({ id, url: url.trim(), ...own })) { setName(""); setUrl(""); setClientId(""); setClientSecret(""); setError(null); onClose(); }
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Tambah konektor MCP" description="Hubungkan server MCP remote. Daftar alatnya diambil otomatis dari server."
+    <Modal open={open} onClose={onClose} title="Tambah konektor MCP" description="Hubungkan server MCP remote. Bila server meminta login, Viper membuka halaman login-nya."
       closeLabel="Tutup" className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
       <form onSubmit={(event) => void submit(event)} className="space-y-5 pt-2" noValidate>
         <FormGroup>
@@ -60,6 +63,14 @@ export function McpConnectDialog({ open, busy, onClose, onSave }: McpConnectDial
               placeholder="https://mcp.domain.com/mcp" autoComplete="off" spellCheck={false} />
           </Field>
         </FormGroup>
+        <details className="group rounded-lg border border-border/70 px-3 py-2 text-[13px] [&[open]]:pb-3">
+          <summary className="cursor-pointer select-none font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground">Lanjutan: OAuth Client ID</summary>
+          <div className="mt-3 space-y-4">
+            <p className="text-xs leading-5 text-muted-foreground">Isi hanya bila server tidak mendukung pendaftaran klien otomatis. Biasanya cukup kosong.</p>
+            <Field id="mcp-client-id" label="Client ID"><TextInput id="mcp-client-id" value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" spellCheck={false} /></Field>
+            <Field id="mcp-client-secret" label="Client secret (opsional)"><SecretInput id="mcp-client-secret" token value={clientSecret} onChange={setClientSecret} /></Field>
+          </div>
+        </details>
         <p className="text-xs leading-5 text-muted-foreground">
           Hanya hubungkan server yang Anda percaya. Alat yang ditandai server sebagai baca-saja berjalan langsung; alat lain meminta persetujuan Anda.
         </p>

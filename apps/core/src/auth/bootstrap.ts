@@ -12,6 +12,7 @@ import { createEmailChannel } from "../channels/email/index.js";
 import { createElevenLabsChannel } from "../channels/elevenlabs/index.js";
 import { createTelegramChannel } from "../channels/telegram/index.js";
 import { GoogleCredentials } from "../integrations/google/credentials.js";
+import { McpOAuth } from "../integrations/mcp/oauth.js";
 import { registerClaudeRoutes } from "../integrations/claude/routes.js";
 
 /**
@@ -31,8 +32,9 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   const email = createEmailChannel({ store: accounts, box });
   const elevenlabs = createElevenLabsChannel({ store: accounts, box });
   const google = new GoogleCredentials(accounts, box);
+  const mcpOAuth = new McpOAuth(accounts, box);
   return {
-    telegram, email, elevenlabs, google,
+    telegram, email, elevenlabs, google, mcpOAuth,
     register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured" | "refreshCatalog" | "rebindCurrent">,
       onGoogleChanged: (actorId?: string) => Promise<unknown>) {
       registerAuthRoutes(app, { store: accounts, box, codes, limiter, models, setupCode,

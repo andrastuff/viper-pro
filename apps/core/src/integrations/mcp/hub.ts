@@ -5,6 +5,7 @@ import { ensureOsConnectionForActor, ensureOsMcpServer, type QueryableDb } from 
 import type { GoogleCredentials } from "../google/credentials.js";
 import { servicesIn } from "../google/oauth.js";
 import { allowsMcpTool, runsWithoutApproval, type ExternalMcpServer } from "./config.js";
+import type { McpOAuth } from "./oauth.js";
 
 type CredentialPort = ViperEngineOptions["credentials"];
 type CredentialArgs = Parameters<CredentialPort["resolve"]>;
@@ -26,7 +27,9 @@ export class McpHub {
   private servers: readonly ExternalMcpServer[];
   constructor(servers: readonly ExternalMcpServer[], private readonly db: QueryableDb,
     private readonly operator: (scope: TrustedScope) => boolean, private readonly accounts: Pick<AuthStore, "byActor">,
-    private readonly google: Pick<GoogleCredentials, "connection" | "accessToken">) {
+    private readonly google: Pick<GoogleCredentials, "connection" | "accessToken">,
+    /** Standard MCP OAuth logins (servers with auth.kind "oauth"). */
+    private readonly oauth?: Pick<McpOAuth, "connected" | "accessToken">) {
     this.servers = servers.filter(server => server.enabled);
   }
   public reload(servers: readonly ExternalMcpServer[]) {
@@ -34,13 +37,21 @@ export class McpHub {
   }
   public async readinessForAccount(accountId: string, server: ExternalMcpServer): Promise<boolean> {
     if (server.auth.kind === "none") return true;
+    if (server.auth.kind === "oauth") return (await this.oauth?.connected(accountId, server)) ?? false;
     const connection = await this.google.connection(accountId);
-    return connection !== null && server.auth.services.every(service => servicesIn(connection.scopes).includes(service));
+    const granted = connection ? servicesIn(connection.scopes) : [];
+    return connection !== null && server.auth.services.every(service => granted.includes(service));
   }
   /** Bearer token for an owner-side request to this server (tool listing), or undefined without auth. Throws when login is needed. */
   public async bearerForAccount(accountId: string, server: ExternalMcpServer): Promise<string | undefined> {
+    return this.tokenFor(accountId, server);
+  }
+  /** The bearer a request to this server carries: none, the Google token for its services, or its own MCP OAuth token. */
+  private async tokenFor(accountId: string, server: ExternalMcpServer, rejected?: string): Promise<string | undefined> {
     if (server.auth.kind === "none") return undefined;
-    return this.google.accessToken(accountId, server.auth.services);
+    if (server.auth.kind === "google") return this.google.accessToken(accountId, server.auth.services, rejected);
+    if (!this.oauth) throw new Error("MCP OAuth is not configured");
+    return this.oauth.accessToken(accountId, server, rejected);
   }
   private visible(scope: TrustedScope, server: ExternalMcpServer) {
     return server.roles.includes(this.operator(scope) ? "owner" : "user");
@@ -58,14 +69,14 @@ export class McpHub {
   }
   private async readyServers(scope: TrustedScope) {
     const visible = this.servers.filter(server => this.visible(scope, server));
-    const needsGoogle = visible.some(server => server.auth.kind === "google");
-    const account = needsGoogle ? await this.account(scope) : null;
-    const connection = account ? await this.google.connection(account) : null;
-    const services = connection ? servicesIn(connection.scopes) : [];
-    return visible.map(server => ({
-      server,
-      authorizationReady: server.auth.kind === "none"
-        || (connection !== null && server.auth.services.every(service => services.includes(service))),
+    const account = visible.some(server => server.auth.kind !== "none") ? await this.account(scope) : null;
+    // The Google connection is read once per call, however many Google servers there are.
+    const google = account && visible.some(server => server.auth.kind === "google") ? await this.google.connection(account) : null;
+    const granted = google ? servicesIn(google.scopes) : [];
+    return Promise.all(visible.map(async server => {
+      if (server.auth.kind === "none") return { server, authorizationReady: true };
+      if (server.auth.kind === "google") return { server, authorizationReady: google !== null && server.auth.services.every(service => granted.includes(service)) };
+      return { server, authorizationReady: account !== null && ((await this.oauth?.connected(account, server)) ?? false) };
     }));
   }
   async status(scope: TrustedScope) {
@@ -96,8 +107,8 @@ export class McpHub {
     const id = await this.account(scope);
     if (!id) return { ok: false, code: "authentication_required" };
     try {
-      const token = await this.google.accessToken(id, server.auth.services, rejected);
-      return { ok: true, credential: { kind: "bearer", token } };
+      const token = await this.tokenFor(id, server, rejected);
+      return token ? { ok: true, credential: { kind: "bearer", token } } : { ok: false, code: "authentication_required" };
     } catch { return { ok: false, code: "authentication_required" }; }
   }
   decide(tool: Parameters<Policy["decide"]>[0]): ReturnType<Policy["decide"]> {

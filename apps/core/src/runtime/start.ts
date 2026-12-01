@@ -38,7 +38,7 @@ import { userModelSelection } from "../models/user-selection.js";
 import type { TrustedScope } from "viper-engine";
 import { upgradeSchema } from "./schema-upgrade.js";
 import { loadMcpHub } from "../integrations/mcp/config.js";
-import { McpHub } from "../integrations/mcp/hub.js";
+import { McpHub } from "../integrations/mcp/hub.js"; import type { McpOAuth } from "../integrations/mcp/oauth.js";
 import { registerMcpRoutes } from "../integrations/mcp/routes.js";
 import { registerProjectMemoryRoutes } from "../memory/routes.js";
 import { peekActiveRepoMapSummary } from "../tools/os/code/memory-graph-store.js";
@@ -78,7 +78,7 @@ interface RouteDeps {
   readonly onSkillsChanged?: () => Promise<void>;
   readonly onGoogleChanged: (actorId?: string) => Promise<unknown>;
   readonly projectMemoryStore?: WorkspaceStore;
-  readonly mcpHub?: { readonly store: AuthStore; readonly hub: McpHub; readonly workspaceRoot: string; readonly onChanged: () => Promise<unknown> };
+  readonly mcpHub?: { readonly store: AuthStore; readonly hub: McpHub; readonly oauth?: McpOAuth; readonly workspaceRoot: string; readonly onChanged: () => Promise<unknown> };
   readonly antigravity: { readonly accounts: AuthStore; readonly service: ReturnType<typeof createAntigravityService>; readonly appId: string };
   readonly chatgpt: { readonly accounts: AuthStore; readonly service: ChatGptService; readonly appId: string };
   readonly followups?: FollowupStore;
@@ -229,7 +229,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
   try {
     await prepareDatabase(pool, config, followups);
     const accountRuntime = await prepareAccounts(accounts, config); // before the model binding: loads saved keys
-    const hub = new McpHub(await loadMcpHub(config.workspaceRoot), pool, scope => workspaces.operator(scope), accounts, accountRuntime.google);
+    const hub = new McpHub(await loadMcpHub(config.workspaceRoot), pool, scope => workspaces.operator(scope), accounts, accountRuntime.google, accountRuntime.mcpOAuth);
     const procedures = config.proceduresEnabled ? new ProcedureBank(createEngineRecall(pool), createEngineLearning(pool), new ProcedureEvidenceReader(pool)) : undefined;
     const evolution = await buildEvolutionService(config, pool, workspaces);
     let modelManagerRef: DynamicModelManager | undefined;
@@ -256,7 +256,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
       registerProRoutes({ app, artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs), authenticate, accountRuntime,
         ...workspaceRouteOptions(pool, config.appId, workspaces), modelManager, skillsDir: config.skillsDir,
         antigravity: { accounts, service: antigravity, appId: config.appId }, chatgpt: { accounts, service: chatgpt, appId: config.appId },
-        mcpHub: { store: accounts, hub, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
+        mcpHub: { store: accounts, hub, oauth: accountRuntime.mcpOAuth, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
         ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}), followups });
     host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes: app => { routes(app); dreaming?.register(app); }, antigravity, chatgpt,
       canManageModels: modelManagerAuthorizer(accounts, auth.verified, config.access.operators),

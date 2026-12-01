@@ -4,7 +4,7 @@ import type { AuthStore } from "../../auth/store.js";
 import { ensureOsConnectionForActor, ensureOsMcpServer, type QueryableDb } from "../../runtime/provisioning.js";
 import type { GoogleCredentials } from "../google/credentials.js";
 import { servicesIn } from "../google/oauth.js";
-import { allowsMcpTool, type ExternalMcpServer } from "./config.js";
+import { allowsMcpTool, runsWithoutApproval, type ExternalMcpServer } from "./config.js";
 
 type CredentialPort = ViperEngineOptions["credentials"];
 type CredentialArgs = Parameters<CredentialPort["resolve"]>;
@@ -36,6 +36,11 @@ export class McpHub {
     if (server.auth.kind === "none") return true;
     const connection = await this.google.connection(accountId);
     return connection !== null && server.auth.services.every(service => servicesIn(connection.scopes).includes(service));
+  }
+  /** Bearer token for an owner-side request to this server (tool listing), or undefined without auth. Throws when login is needed. */
+  public async bearerForAccount(accountId: string, server: ExternalMcpServer): Promise<string | undefined> {
+    if (server.auth.kind === "none") return undefined;
+    return this.google.accessToken(accountId, server.auth.services);
   }
   private visible(scope: TrustedScope, server: ExternalMcpServer) {
     return server.roles.includes(this.operator(scope) ? "owner" : "user");
@@ -99,8 +104,6 @@ export class McpHub {
     const server = this.forConnection(tool.context.scope, tool.context.connection);
     const name = tool.definition.ref.name;
     if (!server || !allowsMcpTool(server, name)) return "reject";
-    const hints = tool.definition.annotations;
-    return server.readOnly.includes(name) && hints?.readOnlyHint === true && hints.destructiveHint !== true
-      ? "execute" : "requires_approval";
+    return runsWithoutApproval(server, name, tool.definition.annotations) ? "execute" : "requires_approval";
   }
 }

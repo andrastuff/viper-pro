@@ -7,8 +7,12 @@ export interface ExternalMcpServerItem {
   readonly url: string;
   readonly enabled: boolean;
   readonly roles: readonly ("owner" | "user")[];
+  /** Every tool of the server is offered (standard connector); otherwise an explicit list of allowCount tools. */
+  readonly allowAll?: boolean;
   readonly allowCount: number;
   readonly denyCount: number;
+  /** Tools the owner switched off. */
+  readonly deny?: readonly string[];
   readonly readOnlyCount: number;
   readonly authKind: "none" | "google";
   readonly authServices: readonly string[];
@@ -44,11 +48,24 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<Re
 export interface SaveMcpServerInput {
   readonly id: string;
   readonly url: string;
-  readonly allow: readonly string[];
+  /** Omitted: every tool the server lists (standard). */
+  readonly allow?: readonly string[];
   readonly readOnly?: readonly string[];
   readonly roles?: readonly ("owner" | "user")[];
   readonly authKind?: "none" | "google";
   readonly authServices?: readonly string[];
+}
+
+/** A tool as the server lists it, with what Viper does with it. */
+export interface McpToolItem {
+  readonly name: string; readonly title?: string; readonly description?: string;
+  readonly readOnly: boolean; readonly destructive: boolean; readonly enabled: boolean;
+  /** auto: runs without approval (server marks it read-only); ask: asks first. */
+  readonly approval: "auto" | "ask";
+}
+export interface McpToolList {
+  readonly id: string; readonly ok: boolean; readonly code?: "auth_required" | "unreachable"; readonly message?: string;
+  readonly tools: readonly McpToolItem[];
 }
 
 export const mcpApi = {
@@ -57,4 +74,6 @@ export const mcpApi = {
   save: (input: SaveMcpServerInput) => call<McpHubStatus>("POST", "/save", input),
   remove: (id: string) => call<McpHubStatus>("POST", "/remove", { id }),
   reload: () => call<McpHubStatus>("POST", "/reload"),
+  tools: (id: string) => call<McpToolList>("GET", `/tools?id=${encodeURIComponent(id)}`),
+  setDisabledTools: (id: string, deny: readonly string[]) => call<McpHubStatus>("POST", "/tools", { id, deny }),
 };

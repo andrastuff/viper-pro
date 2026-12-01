@@ -6,7 +6,8 @@ import { z } from "zod";
 import { bearer, fail, issues } from "../../auth/http.js";
 import type { Account, AuthStore } from "../../auth/store.js";
 import { GOOGLE_SERVICES } from "../google/oauth.js";
-import { loadMcpHub, parseMcpHubConfig, type ExternalMcpServer } from "./config.js";
+import { ALL, loadMcpHub, parseMcpHubConfig, type ExternalMcpServer } from "./config.js";
+import { registerMcpToolRoutes } from "./tool-routes.js";
 import type { McpHub } from "./hub.js";
 
 export const MCP_BASE = "/api/pro/integrations/mcp";
@@ -17,8 +18,9 @@ const removeBody = z.object({ id: z.string().regex(idPattern) }).strict();
 const saveBody = z.object({
   id: z.string().regex(idPattern),
   url: z.string().url().max(2048),
-  allow: z.array(z.string().min(1).max(256)).min(1).max(1000),
-  readOnly: z.array(z.string().min(1).max(256)).max(1000).default([]),
+  // Standard connector: name + URL. Omitted lists mean every tool the server offers (read-only hints run without approval).
+  allow: z.array(z.string().min(1).max(256)).min(1).max(1000).default([ALL]),
+  readOnly: z.array(z.string().min(1).max(256)).max(1000).default([ALL]),
   roles: z.array(z.enum(["owner", "user"])).min(1).max(2).default(["owner"]),
   authKind: z.enum(["none", "google"]).default("none"),
   authServices: z.array(z.enum(GOOGLE_SERVICES)).max(4).default([]),
@@ -27,13 +29,13 @@ const saveBody = z.object({
 export interface McpRouteDeps {
   readonly store: Pick<AuthStore, "identify">;
   readonly workspaceRoot: string;
-  readonly hub: Pick<McpHub, "reload" | "readinessForAccount">;
+  readonly hub: Pick<McpHub, "reload" | "readinessForAccount" | "bearerForAccount">;
   readonly onChanged?: () => Promise<unknown>;
 }
 
 type Handler = (account: Account, request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
-function withOwner(deps: McpRouteDeps, handler: Handler, sessionOnly = true) {
+export function withOwner(deps: McpRouteDeps, handler: Handler, sessionOnly = true) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const token = bearer(request) ?? "";
     const account = await deps.store.identify(token);
@@ -52,14 +54,16 @@ function configPathOf(root: string): string {
   return path.join(root, "config", "mcp-servers.json");
 }
 
-async function readMcpStatus(deps: McpRouteDeps, account: Account) {
+export async function readMcpStatus(deps: McpRouteDeps, account: Account) {
   const servers = await loadMcpHub(deps.workspaceRoot);
   const items = await Promise.all(servers.map(async (server) => ({
     id: server.id,
     url: server.url,
     enabled: server.enabled,
     roles: server.roles,
+    allowAll: server.allow.includes(ALL),
     allowCount: server.allow.length,
+    deny: server.deny,
     denyCount: server.deny.length,
     readOnlyCount: server.readOnly.length,
     authKind: server.auth.kind,
@@ -72,7 +76,7 @@ async function readMcpStatus(deps: McpRouteDeps, account: Account) {
   };
 }
 
-async function saveMcpServers(root: string, servers: readonly ExternalMcpServer[]): Promise<readonly ExternalMcpServer[]> {
+export async function saveMcpServers(root: string, servers: readonly ExternalMcpServer[]): Promise<readonly ExternalMcpServer[]> {
   const validated = parseMcpHubConfig({ servers: [...servers] });
   const target = configPathOf(root);
   const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
@@ -100,7 +104,7 @@ async function handleToggle(deps: McpRouteDeps, account: Account, request: Fasti
 }
 
 const pendingChanges = new Map<string, Promise<unknown>>();
-async function serializeChange<T>(root: string, work: () => Promise<T>): Promise<T> {
+export async function serializeChange<T>(root: string, work: () => Promise<T>): Promise<T> {
   const previous = pendingChanges.get(root) ?? Promise.resolve();
   const next = previous.catch(() => undefined).then(work);
   pendingChanges.set(root, next);
@@ -181,4 +185,5 @@ export function registerMcpRoutes(app: FastifyInstance, deps: McpRouteDeps): voi
     serializeChange(deps.workspaceRoot, () => handleRemove(deps, account, req, reply))));
   app.post(`${MCP_BASE}/reload`, withOwner(deps, async (account, _req, reply) =>
     serializeChange(deps.workspaceRoot, () => handleReload(deps, account, reply))));
+  registerMcpToolRoutes(app, deps);
 }

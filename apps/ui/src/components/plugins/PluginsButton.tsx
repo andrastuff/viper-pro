@@ -37,22 +37,22 @@ export function PluginsButton() {
         <span>{l.title}</span>
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={l.title} closeLabel={l.cancel} bare
-        className="max-h-[calc(100dvh-2rem)] max-w-3xl gap-0 overflow-hidden p-0">
-        <div className="flex items-start justify-between gap-3 border-b border-border/60 px-5 py-4">
+        className="max-h-[calc(100dvh-2rem)] max-w-4xl gap-0 overflow-hidden rounded-3xl p-0">
+        <div className="flex items-start justify-between gap-4 border-b border-border/60 bg-muted/20 px-5 py-5 sm:px-7 sm:py-6">
           <div className="flex min-w-0 items-center gap-3">
-            <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-viper)]/10 text-[var(--brand-viper)]">
-              <Puzzle className="size-[18px]" />
+            <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--brand-viper)]/10 text-[var(--brand-viper)] ring-1 ring-[var(--brand-viper)]/10">
+              <Puzzle className="size-5" />
             </span>
             <div className="min-w-0">
-              <h2 className="text-base font-semibold leading-6 text-foreground">{l.title}</h2>
-              <p className="text-sm leading-5 text-muted-foreground">{l.subtitle}</p>
+              <h2 className="text-lg font-semibold leading-6 tracking-tight text-foreground">{l.title}</h2>
+              <p className="mt-1 text-sm leading-5 text-muted-foreground">{l.subtitle}</p>
             </div>
           </div>
           <Button type="button" variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label={l.cancel} className="-mr-1.5 size-8 shrink-0 text-muted-foreground">
             <X className="size-4" />
           </Button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-7">
           <PluginsSection hideCardWrapper />
         </div>
       </Modal>

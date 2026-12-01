@@ -80,12 +80,12 @@ export function PluginsSection({ hideCardWrapper = false }: { readonly hideCardW
   );
 
   if (hideCardWrapper) {
-    return <div className="space-y-7">{content}</div>;
+    return <div className="space-y-6">{content}</div>;
   }
 
   return (
     <SettingsCard id="plugins" icon={<Puzzle />} title={l.title} description={l.subtitle}>
-      {content}
+      <div className="space-y-6">{content}</div>
     </SettingsCard>
   );
 }
@@ -96,13 +96,13 @@ function ServiceCard({ service, connected, onOpen }: { readonly service: GoogleS
   const [name, description] = l.services[service];
   const { icon: Icon, tint } = SERVICE_ICONS[service];
   return (
-    <div>
+    <div className="min-w-0">
       <button type="button" onClick={onOpen} aria-label={`${name}: ${connected ? l.manage : l.add}`}
-        className="group flex min-h-16 w-full items-center gap-3 rounded-xl border border-border/70 bg-background p-3 text-left transition-colors hover:border-input hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15">
+        className="group flex min-h-16 w-full items-center gap-3 rounded-2xl border border-border/70 bg-card p-3 text-left shadow-sm shadow-black/[0.02] transition-colors hover:border-[var(--brand-viper)]/30 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--brand-viper)]/15">
         <span aria-hidden className={cn("flex size-10 shrink-0 items-center justify-center rounded-lg", tint)}><Icon className="size-5 shrink-0" /></span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold">{name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{connected ? l.connected : description}</span>
+          <span className="block text-sm font-semibold leading-5 [overflow-wrap:anywhere]">{name}</span>
+          <span className="mt-1 block text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">{connected ? l.connected : description}</span>
         </span>
         <span aria-hidden className={cn("flex size-8 shrink-0 items-center justify-center rounded-full transition-colors",
           connected ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground group-hover:bg-background group-hover:text-foreground")}>

@@ -9,6 +9,7 @@ Pemilik adalah usulan; ganti kolom "Pemilik" saat mengklaim task (tulis juga kla
 
 | Status | ID | Task | Pemilik (usulan) | Bergantung pada |
 | --- | --- | --- | --- | --- |
+| [ ] | UX-PLUGIN-MODAL | Redesign modal plugin dan kartu responsif | Codex | — |
 | [ ] | U-SA-01 | Live sub-agent activity, bounded history and reconnect | Codex | PLAN-SUBAGENTS |
 | [x] | U0-01 | Scaffold Next.js 16 + Tailwind + check | Claude | — |
 | [x] | U0-02 | Tema + komponen dasar (gaya shadcn) | Gemini | U0-01 |

@@ -95,9 +95,12 @@ it("keeps one compact action row: Simpan, Batal, then Abaikan on the trailing ed
 });
 
 it("stores at most 300 review decisions and prunes the oldest", () => {
-  for (let i = 0; i < 320; i += 1) rememberMemoryReview(`s${i}`, "dismissed");
-  const stored = Object.keys(JSON.parse(localStorage.getItem("viper:memory-reviews:v1")!));
-  expect(stored).toHaveLength(300);
-  expect(stored).toContain("s319");
-  expect(stored).not.toContain("s0");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    for (let i = 0; i < 320; i += 1) rememberMemoryReview(`s${i}`, "dismissed");
+    const stored = Object.keys(JSON.parse(localStorage.getItem("viper:memory-reviews:v1")!));
+    expect(stored).toHaveLength(300);
+    expect(stored).toContain("s319");
+    expect(stored).not.toContain("s0");
+  } finally { clock.mockRestore(); }
 });

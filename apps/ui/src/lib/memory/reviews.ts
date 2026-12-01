@@ -40,10 +40,10 @@ function read(): ReviewMap {
   }
 }
 
-function write(map: ReviewMap): void {
+function write(map: ReviewMap, latestId: string): void {
   if (typeof window === "undefined") return;
   try {
-    const entries = Object.entries(map).sort((a, b) => b[1].at - a[1].at).slice(0, MAX_ENTRIES);
+    const entries = Object.entries(map).sort((a, b) => b[1].at - a[1].at || Number(b[0] === latestId) - Number(a[0] === latestId)).slice(0, MAX_ENTRIES);
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
   } catch {
     // Storage blocked or over quota: the card still hides for this page view, it just will not persist.
@@ -57,7 +57,7 @@ export function memoryReviewDecision(suggestionId: string): MemoryReviewDecision
 export function rememberMemoryReview(suggestionId: string, decision: MemoryReviewDecision): void {
   const map = read();
   map[suggestionId] = { decision, at: Date.now() };
-  write(map);
+  write(map, suggestionId);
 }
 
 /** Test/teardown helper: forget every stored decision. */

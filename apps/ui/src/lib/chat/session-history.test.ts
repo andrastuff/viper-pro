@@ -30,3 +30,14 @@ describe("history pages (sidebar infinite scroll)", () => {
     expect((await history.more())?.map((c) => c.id)).toEqual(["c9"]);
   });
 });
+
+describe("waiting marker on later pages", () => {
+  it("reuses the waiting ids read with the first page", async () => {
+    const conversations = vi.fn(async (_limit?: number, cursor?: string) => cursor ? { items: [item(7)] } : { items: [item(1)], nextCursor: "p2" });
+    const waitingConversations = vi.fn(async () => ({ conversationIds: ["c7"] }));
+    const history = new SessionHistory({ conversations, waitingConversations } as unknown as ViperClient);
+    await history.list();
+    expect((await history.more())?.[0]?.waiting).toBe(true);
+    expect(waitingConversations).toHaveBeenCalledTimes(1);
+  });
+});

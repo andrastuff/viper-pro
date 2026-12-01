@@ -16,12 +16,16 @@ import { BUSY_STATUSES, type ChatDriver, type ChatMessage } from "./types";
  */
 export type BranchMode = "branch" | "retry" | "edit";
 export interface BranchRequest { readonly messageId: string; readonly mode: BranchMode; readonly text?: string }
-export interface BranchPlan { readonly untilMessageId: string | null; readonly resend?: string }
-export type BranchProblem = "unknown" | "unfinished";
+export interface BranchPlan { readonly untilMessageId: string | null; readonly resend?: string; readonly image?: ChatMessage["image"] }
+/** imageOnly: the question was only an image; text turns are what both sides count, so it cannot be placed. */
+export type BranchProblem = "unknown" | "unfinished" | "imageOnly";
 
+// Turns are counted the same way on both sides: user messages WITH text. Image-only messages (no text) are not shown
+// after a reload, so counting them would shift every later turn.
 const isUserTurn = (message: PublicMessage) => message.role === "user" && textOf(message.content) !== "";
+const isTurnBubble = (message: ChatMessage) => message.role === "user" && message.text.trim() !== "";
 
-/** The engine's final answer of turn `n` (1-based), null for n = 0, or "unfinished" when that turn ended mid tool step. */
+/** The engine's final answer of turn n (1-based), null for n = 0, or "unfinished" when that turn ended mid tool step. */
 export function finalAnswerOfTurn(history: readonly PublicMessage[], n: number): string | null | "unfinished" {
   if (n === 0) return null;
   const starts = history.flatMap((message, index) => (isUserTurn(message) ? [index] : []));
@@ -32,23 +36,35 @@ export function finalAnswerOfTurn(history: readonly PublicMessage[], n: number):
   return final && final.role === "assistant" && (final.toolCalls?.length ?? 0) === 0 ? final.id : "unfinished";
 }
 
+/** The user message a request re-sends: the turn's own question (retry) or the edited bubble (edit). */
+function sourceBubble(ui: readonly ChatMessage[], index: number, mode: BranchMode): ChatMessage | BranchProblem {
+  const own = mode === "edit" ? ui[index] : ui.slice(0, index).findLast((message) => message.role === "user");
+  if (own && isTurnBubble(own)) return own;
+  return own?.image ? "imageOnly" : "unknown";
+}
+
 /** Where to cut and what to send again for a request on a bubble. */
 export function branchPlan(ui: readonly ChatMessage[], history: readonly PublicMessage[], request: BranchRequest): BranchPlan | BranchProblem {
   const index = ui.findIndex((message) => message.id === request.messageId);
   if (index < 0) return "unknown";
-  const before = ui.slice(0, index).filter((message) => message.role === "user");
-  const turns = request.mode === "branch" || request.mode === "edit" ? before.length : before.length - 1;
-  if (turns < 0) return "unknown";
-  const until = finalAnswerOfTurn(history, turns);
-  if (until === "unfinished") return "unfinished";
-  if (request.mode === "branch") return { untilMessageId: until };
-  const resend = resendText(request, before);
-  return resend ? { untilMessageId: until, resend } : "unknown";
+  const turnsBefore = ui.slice(0, index).filter(isTurnBubble).length;
+  if (request.mode === "branch") {
+    const until = finalAnswerOfTurn(history, turnsBefore);
+    return until === "unfinished" ? until : { untilMessageId: until };
+  }
+  return resendPlan(ui, history, request, index, turnsBefore);
 }
 
-/** Retry sends the turn's own question again; edit sends the new text. */
-function resendText(request: BranchRequest, usersBefore: readonly ChatMessage[]): string | undefined {
-  return (request.mode === "edit" ? request.text : usersBefore.at(-1)?.text)?.trim();
+/** Retry / edit: cut before the question and send it (or its edit) again, with its inline image. */
+function resendPlan(ui: readonly ChatMessage[], history: readonly PublicMessage[], request: BranchRequest, index: number, turnsBefore: number): BranchPlan | BranchProblem {
+  const own = sourceBubble(ui, index, request.mode);
+  if (typeof own === "string") return own;
+  const edit = request.mode === "edit";
+  const until = finalAnswerOfTurn(history, edit ? turnsBefore : turnsBefore - 1);
+  if (until === "unfinished") return until;
+  const resend = ((edit ? request.text : own.text) ?? "").trim();
+  if (!resend) return "unknown";
+  return own.image ? { untilMessageId: until, resend, image: own.image } : { untilMessageId: until, resend };
 }
 
 export interface BranchContext {
@@ -71,6 +87,7 @@ export async function branchConversation(ctx: BranchContext, request: BranchRequ
     refreshHistory();
     await ctx.driver.open(forked.conversationId);
   }
-  if (plan.resend) await ctx.driver.send(plan.resend);
+  if (plan.resend && plan.image) await ctx.driver.send(plan.resend, { image: plan.image });
+  else if (plan.resend) await ctx.driver.send(plan.resend);
   return null;
 }

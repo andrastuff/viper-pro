@@ -6,6 +6,7 @@ import { MenuItem, MenuLabel } from "@/components/ui/menu";
 import { useI18n } from "@/lib/i18n";
 import type { ChatMessage } from "@/lib/chat/types";
 import { useBranching } from "@/lib/chat/use-branching";
+import { rebuildEditedText, visibleUserText } from "@/lib/chat/branch-text";
 import { BranchProblem, MessageMetaMenu } from "./MessageMetaMenu";
 import { EditMessageInline } from "./EditMessageInline";
 
@@ -23,12 +24,21 @@ export function UserMessageShell({ message, children }: { readonly message: Chat
   const copy = COPY[locale === "en" ? "en" : "id"];
   const branching = useBranching();
   const [editing, setEditing] = React.useState(false);
+  const typed = React.useMemo(() => visibleUserText(message.text), [message.text]);
+  // The editor shows what the user typed; the handoff brief and attachment notes are put back on send. It closes only
+  // when the branch was created: on a problem the edited text stays for another try.
+  const submit = async (text: string) => {
+    if (await branching.run({ messageId: message.id, mode: "edit", text: rebuildEditedText(message.text, text) })) setEditing(false);
+  };
   if (editing) {
-    return <EditMessageInline initial={message.text} busy={branching.pending}
-      onCancel={() => setEditing(false)}
-      onSubmit={async (text) => { await branching.run({ messageId: message.id, mode: "edit", text }); setEditing(false); }} />;
+    return (
+      <div className="flex flex-col items-end gap-1">
+        <EditMessageInline initial={typed} busy={branching.pending} onCancel={() => { branching.clearProblem(); setEditing(false); }} onSubmit={submit} />
+        <BranchProblem text={branching.problem} onDismiss={branching.clearProblem} />
+      </div>
+    );
   }
-  const canEdit = branching.available && branching.idle && message.text.trim() !== "";
+  const canEdit = branching.available && branching.idle && typed.trim() !== "";
   return (
     <div className="flex flex-col items-end gap-1">
       {children}
@@ -36,7 +46,7 @@ export function UserMessageShell({ message, children }: { readonly message: Chat
         <MessageMetaMenu label={copy.menu} align="end">
           <MenuLabel>{copy.heading}</MenuLabel>
           {canEdit ? <MenuItem icon={<Pencil />} description={copy.editHint} onSelect={() => setEditing(true)}>{copy.edit}</MenuItem> : null}
-          <MenuItem icon={<Copy />} onSelect={() => void navigator.clipboard?.writeText(message.text).catch(() => undefined)}>{copy.copy}</MenuItem>
+          <MenuItem icon={<Copy />} onSelect={() => void navigator.clipboard?.writeText(typed).catch(() => undefined)}>{copy.copy}</MenuItem>
         </MessageMetaMenu>
       </div>
       <BranchProblem text={branching.problem} onDismiss={branching.clearProblem} />

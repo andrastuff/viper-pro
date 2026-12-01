@@ -78,10 +78,10 @@ export function SmtpFields({ form, hasPassword, patch }: {
       </div>
       <div className="space-y-4 border-t border-border/60 pt-5">
         <Field id="smtp-from" label="Alamat Pengirim (From)">
-          <input id="smtp-from" type="email" value={form.from} onChange={(e) => patch({ from: e.target.value })} placeholder="nama@domain.com" required className={fieldCls} />
+          <input id="smtp-from" type="text" inputMode="email" value={form.from} onChange={(e) => patch({ from: e.target.value })} placeholder="nama@domain.com" required className={fieldCls} />
         </Field>
         <Field id="smtp-to" label="Penerima Default Laporan (Opsional)" hint="Dipakai untuk laporan otomatis dan email tes.">
-          <input id="smtp-to" type="email" value={form.defaultRecipient} onChange={(e) => patch({ defaultRecipient: e.target.value })} placeholder="tujuan@domain.com" className={fieldCls} />
+          <input id="smtp-to" type="text" inputMode="email" value={form.defaultRecipient} onChange={(e) => patch({ defaultRecipient: e.target.value })} placeholder="tujuan@domain.com" className={fieldCls} />
         </Field>
       </div>
     </div>

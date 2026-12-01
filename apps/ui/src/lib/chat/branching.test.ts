@@ -70,3 +70,22 @@ describe("branchConversation", () => {
     expect(open.api.forkConversation).not.toHaveBeenCalled();
   });
 });
+
+describe("image-only turns, inline images and edited text", () => {
+  const image = { data: "data:image/png;base64,AA", mimeType: "image/png" };
+  // Engine: an image-only question (no text) is not a turn on either side; its answer belongs to the turn before.
+  const withImage = [...history.slice(0, 6), { id: "u-img", role: "user", content: [] }, { id: "a-img", role: "assistant", content: text("Gambar") },
+    { id: "u4", role: "user", content: text("Q4") }, { id: "a4", role: "assistant", content: text("A4") }] as unknown as PublicMessage[];
+  const bubbles = [...ui.slice(0, 4), { ...bubble("img", "user", ""), image }, bubble("x-img", "assistant", "Gambar"),
+    { ...bubble("local-4", "user", "Q4"), image }, bubble("x4", "assistant", "A4")];
+
+  it("counts text turns on both sides, so later turns still line up; an image-only question cannot be retried", () => {
+    expect(branchPlan(bubbles, withImage, { messageId: "x4", mode: "branch" })).toEqual({ untilMessageId: "a4" });
+    expect(branchPlan(bubbles, withImage, { messageId: "x-img", mode: "retry" })).toBe("imageOnly");
+  });
+
+  it("retry and edit carry the question's inline image", () => {
+    expect(branchPlan(bubbles, withImage, { messageId: "x4", mode: "retry" })).toEqual({ untilMessageId: "a-img", resend: "Q4", image });
+    expect(branchPlan(bubbles, withImage, { messageId: "local-4", mode: "edit", text: "Q4 baru" })).toEqual({ untilMessageId: "a-img", resend: "Q4 baru", image });
+  });
+});

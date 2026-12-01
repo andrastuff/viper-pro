@@ -47,14 +47,18 @@ async function waitingIds(api: ViperClient): Promise<ReadonlySet<string>> {
   try { return new Set((await api.waitingConversations()).conversationIds); } catch { return new Set(); }
 }
 
-export interface HistoryPage { readonly items: readonly ConversationSummary[]; readonly nextCursor?: string }
+export interface HistoryPage {
+  readonly items: readonly ConversationSummary[]; readonly nextCursor?: string;
+  /** Conversations waiting for an answer, read with the first page and reused to mark later pages. */
+  readonly waiting?: ReadonlySet<string>;
+}
 
 /** One page of the user's history from the host (newest first); a cursor continues after the previous page. */
-async function pageOnHost(api: ViperClient, cursor?: string): Promise<HistoryPage> {
-  const [page, asking] = await Promise.all([api.conversations(50, cursor), cursor ? Promise.resolve(new Set<string>()) : waitingIds(api)]);
+async function pageOnHost(api: ViperClient, cursor?: string, known?: ReadonlySet<string>): Promise<HistoryPage> {
+  const [page, asking] = await Promise.all([api.conversations(50, cursor), known ? Promise.resolve(known) : waitingIds(api)]);
   const items = page.items.map((item) => ({ id: item.conversationId, title: handoffConversationTitle(item.title ?? "Percakapan"), updatedAt: item.updatedAt,
     ...(asking.has(item.conversationId) ? { waiting: true } : {}) }));
-  return { items, ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
+  return { items, waiting: asking, ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
 }
 
 /** The first page of the user's history. Older hosts without the list endpoint: this session's list. 401 propagates. */
@@ -68,6 +72,6 @@ export async function listOnHost(api: ViperClient, fallback: () => ConversationS
 }
 
 /** The page after a cursor (infinite scroll in the sidebar). A failure is reported, the list keeps what it has. */
-export function morePagesOnHost(api: ViperClient, cursor: string): Promise<HistoryPage> {
-  return pageOnHost(api, cursor);
+export function morePagesOnHost(api: ViperClient, cursor: string, waiting?: ReadonlySet<string>): Promise<HistoryPage> {
+  return pageOnHost(api, cursor, waiting ?? new Set());
 }

@@ -12,6 +12,7 @@ export class SessionHistory {
   private readonly session = new Map<string, ConversationSummary>();
   private untitled: string | null = null;
   private next: string | undefined;
+  private waiting: ReadonlySet<string> | undefined;
 
   constructor(private readonly api: ViperClient) {}
   settled(id: string | null, status: string) {
@@ -24,6 +25,7 @@ export class SessionHistory {
   async list(): Promise<readonly ConversationSummary[]> {
     const page = await listOnHost(this.api, () => [...this.session.values()]);
     this.next = page.nextCursor;
+    this.waiting = page.waiting;
     return page.items;
   }
 
@@ -31,7 +33,7 @@ export class SessionHistory {
   async more(): Promise<readonly ConversationSummary[] | null> {
     const cursor = this.next;
     if (!cursor) return null;
-    const page = await morePagesOnHost(this.api, cursor);
+    const page = await morePagesOnHost(this.api, cursor, this.waiting);
     if (this.next === cursor) this.next = page.nextCursor;
     return page.items;
   }

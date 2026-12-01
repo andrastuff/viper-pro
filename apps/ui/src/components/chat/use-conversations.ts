@@ -20,20 +20,38 @@ function appendPage(current: readonly ConversationSummary[] | null, page: readon
   return [...(current ?? []), ...page.filter((item) => !known.has(item.id))];
 }
 
+/** A fresh first page in front of the older pages already loaded (an item that moved up is taken from the fresh page). */
+function mergeFirstPage(current: readonly ConversationSummary[] | null, first: readonly ConversationSummary[]): readonly ConversationSummary[] {
+  const fresh = new Set(first.map((item) => item.id));
+  return [...first, ...(current ?? []).filter((item) => !fresh.has(item.id))];
+}
+
+const PAGE_SIZE = 50;
+
 /**
  * The history plus infinite scroll: `loadMore` fetches the next page (one request at a time) until the host has no more.
- * A reload (run settled, refreshHistory) starts again from the first page.
+ * Opening a chat or a settled run refreshes the first page and keeps the older pages already loaded (the open chat
+ * stays listed); refreshHistory() (delete, rename) starts over. A failed page stops auto-loading but keeps the button.
  */
 export function useConversationPages(driver: ChatDriver, conversationId: string | null, status: RunStatus, enabled = true) {
   const [list, setList] = useState<readonly ConversationSummary[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
+  const [stalled, setStalled] = useState(false);
   const loading = useRef(false);
+  const seenRevision = useRef<number | null>(null);
   const settled = !BUSY_STATUSES.includes(status);
   const revision = useSyncExternalStore(subscribeHistory, historyVersion, () => 0);
   useEffect(() => {
     if (!enabled || !settled) return;
     let active = true;
-    driver.listConversations().then((items) => { if (active) { setList(items); setHasMore(driver.moreConversations !== undefined); } }, () => undefined);
+    const restart = seenRevision.current !== revision;
+    driver.listConversations().then((items) => {
+      if (!active) return;
+      seenRevision.current = revision;
+      setList((current) => (restart ? items : mergeFirstPage(current, items)));
+      if (restart) setHasMore(driver.moreConversations !== undefined && items.length >= PAGE_SIZE);
+      setStalled(false);
+    }, () => undefined);
     return () => { active = false; };
   }, [driver, conversationId, settled, enabled, revision]);
   const loadMore = useCallback(async () => {
@@ -43,10 +61,11 @@ export function useConversationPages(driver: ChatDriver, conversationId: string 
       const page = await driver.moreConversations();
       if (page === null || page.length === 0) setHasMore(false);
       else setList((current) => appendPage(current, page));
-    } catch { setHasMore(false); } // keep what is listed; the next reload starts over
+      setStalled(false);
+    } catch { setStalled(true); } // keep the list and the button (expired session, network): no silent end
     finally { loading.current = false; }
   }, [driver, hasMore]);
-  return { list, hasMore, loadMore };
+  return { list, hasMore, stalled, loadMore };
 }
 
 export interface HistoryGroup {

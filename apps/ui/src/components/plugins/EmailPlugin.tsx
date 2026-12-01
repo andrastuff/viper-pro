@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { CircleAlert, CircleCheck, Loader2, Mail, Send, Settings2 } from "lucide-react";
+import { Loader2, Mail, Send, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { emailApi, type EmailStatus } from "@/lib/plugins/email-api";
 import { cn } from "@/lib/utils";
 import { initSmtpForm, SmtpFields, type SmtpForm } from "./EmailSmtpFields";
+import { dangerGhostClass, FormFooter, FormStatus } from "@/components/ui/form";
 
 /** Settings → Plugins: Email SMTP configuration card + setup dialog. */
 export function EmailPlugin() {
@@ -116,31 +117,17 @@ function EmailForm({ status, onUpdated, onDone }: {
   const patch = (next: Partial<SmtpForm>) => setForm((prev) => ({ ...prev, ...next }));
 
   return (
-    <form onSubmit={handleSave} className="pt-2">
+    <form onSubmit={handleSave} className="space-y-5 pt-2">
       <SmtpFields form={form} hasPassword={status.hasPassword} patch={patch} />
-      {msg ? (
-        <p role="status" className={cn("mt-5 flex items-start gap-2 rounded-lg border px-3 py-2 text-[13px]",
-          msg.ok ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300" : "border-destructive/30 bg-destructive/5 text-destructive")}>
-          {msg.ok ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : <CircleAlert className="mt-0.5 size-4 shrink-0" />}
-          <span className="min-w-0 break-words">{msg.text}</span>
-        </p>
-      ) : null}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-4">
-        {showDisconnect ? (
-          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={handleDisconnect}
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive">Putuskan</Button>
-        ) : <span />}
-        <div className="flex items-center gap-2">
-          {status.connected ? (
-            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={handleTest}>
-              <Send className="size-3.5" /> Kirim Tes
-            </Button>
-          ) : null}
-          <Button type="submit" size="sm" disabled={busy} className="min-w-20">
-            {busy ? <Loader2 className="size-3.5 animate-spin" /> : null} Simpan
-          </Button>
-        </div>
-      </div>
+      {msg ? <FormStatus tone={msg.ok ? "ok" : "error"}>{msg.text}</FormStatus> : null}
+      <FormFooter start={showDisconnect ? (
+        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={handleDisconnect} className={dangerGhostClass}>Putuskan</Button>
+      ) : undefined}>
+        {status.connected ? (
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={handleTest}><Send className="size-3.5" /> Kirim Tes</Button>
+        ) : null}
+        <Button type="submit" size="sm" disabled={busy} className="min-w-20">{busy ? <Loader2 className="size-3.5 animate-spin" /> : null} Simpan</Button>
+      </FormFooter>
     </form>
   );
 }

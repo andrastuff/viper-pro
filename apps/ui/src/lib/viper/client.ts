@@ -101,8 +101,10 @@ function runOps(request: Requester) {
       request<RunAccepted>("POST", `/api/v1/conversations/${encodeURIComponent(conversationId)}/runs`, { input: { content: userContent(text, pageContext, options.image) }, ...runOptions(options) }, { "Idempotency-Key": idempotencyKey }),
     submitClientResult: (runId: string, toolCallId: string, outcome: ClientToolOutcome) => request<{ accepted: boolean }>("POST", `/api/v1/runs/${encodeURIComponent(runId)}/client-results`, { toolCallId, ...wireOutcome(outcome) }),
     run: (runId: string) => request<RunSnapshot>("GET", `/api/v1/runs/${encodeURIComponent(runId)}`),
-    submitInput: (runId: string, inputId: string, expectedRevision: number, text: string) =>
-      request<RunAccepted>("POST", `/api/v1/runs/${encodeURIComponent(runId)}/inputs`, { inputId, expectedRevision, input: textInput(text) }),
+    /** `answer`: the structured reply to a viper_ask_user question (ask_user_answer json), sent next to the text. */
+    submitInput: (runId: string, inputId: string, expectedRevision: number, text: string, answer?: Readonly<Record<string, unknown>>) =>
+      request<RunAccepted>("POST", `/api/v1/runs/${encodeURIComponent(runId)}/inputs`, { inputId, expectedRevision,
+        input: answer ? { content: [...textInput(text).content, { type: "json", data: answer }] } : textInput(text) }),
     steer: (runId: string, inputId: string, text: string) => request<SteerAccepted>("POST", `/api/v1/runs/${encodeURIComponent(runId)}/steer`, { inputId, input: textInput(text) }),
     decideApproval: (approvalId: string, expectedRevision: number, proposal: ApprovalBinding, decision: "accept" | "reject") =>
       request<unknown>("POST", `/api/v1/approvals/${encodeURIComponent(approvalId)}/decision`, { expectedRevision, proposal, decision }),

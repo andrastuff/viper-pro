@@ -19,3 +19,12 @@ export async function loadAskRequest(api: ViperClient, getState: () => ChatState
     if (request && now.status === "waiting_for_input" && now.input?.question === input.question) set({ input: { ...now.input, request } });
   } catch { /* keep the plain-text question */ }
 }
+
+/**
+ * The asking assistant message whose structured question is on screen as the choice card: its numbered text would
+ * repeat the card, so the thread hides it while the card is open (it stays in history and on text-only channels).
+ */
+export function shownAsCard(state: Pick<ChatState, "status" | "input" | "messages">, messageId: string): boolean {
+  if (state.status !== "waiting_for_input" || !state.input?.request) return false;
+  return state.messages.findLast((message) => message.role === "assistant")?.id === messageId;
+}

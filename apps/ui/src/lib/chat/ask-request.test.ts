@@ -3,6 +3,7 @@ import type { ViperClient } from "@/lib/viper/client";
 import type { DurableEvent, PublicMessage } from "@/lib/viper/types";
 import { HttpChatDriver } from "./http-driver";
 import { answerPayload } from "@/lib/ask-user/request";
+import { shownAsCard } from "./ask-request";
 
 let seq = 100;
 const ev = (type: string, payload: Record<string, unknown> = {}): DurableEvent => ({ eventId: `e${++seq}`, sequence: seq, runId: "r1", type, payload });
@@ -67,5 +68,18 @@ describe("structured question in the chat driver", () => {
     expect(driver.getState().input?.request).toBeUndefined();
     await driver.answerInput("staging");
     expect(fake.raw.submitInput).toHaveBeenCalledWith("r1", expect.stringMatching(/^input-/), 4, "staging");
+  });
+});
+
+describe("question text vs choice card", () => {
+  const bubble = (id: string, role: "user" | "assistant") => ({ id, role, text: "t", streaming: false, tools: [], createdAt: 0 });
+  const messages = [bubble("a1", "assistant"), bubble("u1", "user"), bubble("a2", "assistant")];
+  const request = { question: "Q", options: [], multiSelect: false, allowFreeText: true };
+  it("hides only the last assistant message, only while the card is open", () => {
+    const waiting = { status: "waiting_for_input" as const, input: { question: "Q", request }, messages };
+    expect(shownAsCard(waiting, "a2")).toBe(true);
+    expect(shownAsCard(waiting, "a1")).toBe(false);
+    expect(shownAsCard({ ...waiting, input: { question: "Q" } }, "a2"), "a plain question has no card").toBe(false);
+    expect(shownAsCard({ ...waiting, status: "running" as const }, "a2"), "answered: the text is back").toBe(false);
   });
 });

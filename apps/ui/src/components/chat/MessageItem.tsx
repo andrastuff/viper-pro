@@ -10,7 +10,7 @@ import { saveBlob } from "@/lib/viper/download";
 import { ArtifactLightbox } from "./tool-views/artifacts/ArtifactLightbox";
 import { SendToAgentDialog } from "./SendToAgentDialog";
 import { ViperIcon } from "@/components/ui/viper-icon";
-import { useChat } from "@/lib/chat/use-chat";
+import { useChat } from "@/lib/chat/use-chat"; import { shownAsCard } from "@/lib/chat/ask-request";
 import { standaloneAuth } from "@/lib/auth/session";
 import { useSendOptions } from "@/lib/chat/use-send-options";
 import type { ChatMessage } from "@/lib/chat/types";
@@ -172,8 +172,9 @@ function UserMessage({ message }: { readonly message: ChatMessage }) {
 }
 
 function MessageContent({ message, compact, isLimit }: { readonly message: ChatMessage; readonly compact: boolean; readonly isLimit: boolean }) {
+  const { state } = useChat();
   if (isLimit) return <QuotaLimitAlert message={message} compact={compact} />;
-  if (!message.text) return null;
+  if (!message.text || shownAsCard(state, message.id)) return null; // the choice card below shows this question
   return (
     <div className={cn("break-words text-foreground", compact ? "text-sm leading-6" : "text-[15px] leading-7")}>
       <MarkdownRenderer content={message.text} />

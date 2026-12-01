@@ -231,6 +231,7 @@ export async function submitApprovalDecision(ctx: {
 export async function submitInputAnswer(ctx: {
   readonly api: ViperClient;
   readonly text: string;
+  readonly answer?: Readonly<Record<string, unknown>> | undefined;
   readonly inputId: string;
   readonly delays: Parameters<typeof withReconnect>[2];
   readonly connectionHook: (on: boolean) => void;
@@ -249,7 +250,7 @@ export async function submitInputAnswer(ctx: {
   ctx.set({ input: null, status: "running" });
   ctx.beginAssistant();
   try {
-    await withReconnect(() => ctx.api.submitInput(run.id, ctx.inputId, run.revision, ctx.text), ctx.connectionHook, ctx.delays);
+    await withReconnect(() => (ctx.answer ? ctx.api.submitInput(run.id, ctx.inputId, run.revision, ctx.text, ctx.answer) : ctx.api.submitInput(run.id, ctx.inputId, run.revision, ctx.text)), ctx.connectionHook, ctx.delays);
     if (!ctx.hasWatcher()) ctx.follow(run.id, run.revision);
   } catch (error) {
     ctx.finishFailed(chatError(error));

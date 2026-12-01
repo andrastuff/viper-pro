@@ -15,8 +15,8 @@ import { ApprovalQueue } from "./pending-approvals";
 import { AssistantStream } from "./assistant-stream";
 import { InputQueue, steerRun } from "./steering";
 import { watchRun, type RunWatchHooks } from "./run-watcher";
-import { watchIdle } from "./idle-watch";
-import { BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type ChatDriver, type ChatError, type ConversationSummary, type RunStatus, type SendOptions } from "./types";
+import { watchIdle } from "./idle-watch"; import { loadAskRequest } from "./ask-request";
+import { BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type ChatDriver, type ChatError, type ChatState, type ConversationSummary, type RunStatus, type SendOptions } from "./types";
 export type { HttpDriverOptions } from "./http-driver-options";
 
 /** ChatDriver over HTTP/SSE: durable replay, live deltas, client tools, queued approvals, steering and a message queue. */
@@ -96,13 +96,14 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
       resync: (id) => this.resync(id), finishFailed: (e) => this.finish("failed", e) });
   }
 
-  answerInput(text: string): Promise<void> {
-    return submitInputAnswer({ api: this.api, text, inputId: `input-${this.newId()}`, delays: this.delays, connectionHook: this.connectionHook,
+  answerInput(text: string, answer?: Readonly<Record<string, unknown>>): Promise<void> {
+    return submitInputAnswer({ api: this.api, text, answer, inputId: `input-${this.newId()}`, delays: this.delays, connectionHook: this.connectionHook,
       getStatus: () => this.getState().status, getRun: () => this.run, hasWatcher: () => this.watcher !== null,
       appendUser: (t) => this.appendUser(t), set: (p) => this.set(p), beginAssistant: () => this.beginAssistant(),
       follow: (id, rev) => this.follow(id, rev), finishFailed: (e) => this.finish("failed", e) });
   }
 
+  protected override set(patch: Partial<ChatState>): void { super.set(patch); if (patch.input && !patch.input.request) void loadAskRequest(this.api, () => this.getState(), (p) => super.set(p)); }
   async stop(): Promise<void> {
     if (this.recoveryWatcher) {
       this.cancelRecovery();

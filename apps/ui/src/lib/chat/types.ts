@@ -96,6 +96,8 @@ export interface PendingApproval {
 /** The assistant needs more information before it can continue. */
 export interface PendingInput {
   readonly question: string;
+  /** Structured form (options, recommendation) when Viper asked with viper_ask_user; absent = plain text question. */
+  readonly request?: import("@/lib/ask-user/request").AskRequest;
 }
 
 export type ChatErrorKind = "auth" | "network" | "provider" | "not_found" | "unknown";
@@ -154,7 +156,8 @@ export interface ChatDriver {
   /** Re-sends the last user message after a failed run, removing the failed attempt first (no duplicate). */
   retry(): Promise<void>;
   decideApproval(decision: ApprovalDecision): Promise<void>;
-  answerInput(text: string): Promise<void>;
+  /** `answer`: the structured reply (ask_user_answer json) when the user answered with the choice card. */
+  answerInput(text: string, answer?: Readonly<Record<string, unknown>>): Promise<void>;
   /**
    * A message typed while a run is busy: steered into the run when the host supports it, otherwise
    * queued and sent after the run completes. When idle it is a normal send.

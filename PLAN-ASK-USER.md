@@ -1,6 +1,16 @@
 # PLAN-ASK-USER: Viper bertanya saat ragu (pilihan + jawaban bebas)
 
-Status: **P0 selesai** (2026-12-01, viper-engine e8dd959); P1-P3 belum.
+Status: **P0 dan P1 selesai** (2026-12-01; viper-engine e8dd959, UI 9ef915b + sambungan driver); P2-P3 belum.
+
+## Status implementasi P1 (2026-12-01)
+
+- UI: `AskUserCard` (radio/checkbox, badge rekomendasi, isian bebas, "Biarkan Viper memutuskan", terkunci setelah terkirim,
+  terbuka lagi bila gagal) menggantikan `ClarificationBox` saat pertanyaan terstruktur. Driver memuat permintaan dari pesan
+  asisten terakhir saat `waiting_for_input` (`lib/chat/ask-request.ts`) dan mengirim jawaban kartu dengan json `ask_user_answer`.
+  Pertanyaan teks biasa dan jawaban ketikan tetap berfungsi.
+- Instruksi "kapan bertanya" sengaja tidak ditambahkan ke prompt: aturannya ada di deskripsi tool (sudah terkirim tiap panggilan);
+  ditambah hanya bila eval P2 menunjukkan perlu.
+- Belum: daftar "menunggu jawaban" di sidebar (P3), eval perilaku (P2).
 
 ## Status implementasi P0 (2026-12-01)
 

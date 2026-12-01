@@ -71,11 +71,12 @@ function FreeText({ request, copy, value, disabled, onChange }: {
   );
 }
 
-/** "Let Viper decide": a typed answer when allowed, else the recommended option; absent when neither is possible. */
+/** "Let Viper decide": a typed answer when allowed, else the recommended option(s); absent when neither is possible. */
 function decideAnswer(request: AskRequest, copy: Copy): AskAnswer | undefined {
   if (request.allowFreeText) return { selected: [], freeText: copy.decideText };
-  const recommended = request.options.find((option) => option.recommended);
-  return recommended ? { selected: [recommended.id], freeText: "" } : undefined;
+  const recommended = request.options.filter((option) => option.recommended).map((option) => option.id);
+  const selected = request.multiSelect ? recommended : recommended.slice(0, 1);
+  return selected.length > 0 ? { selected, freeText: "" } : undefined;
 }
 
 /** Answer being composed, plus a send that locks after success and unlocks after a failure. */

@@ -49,13 +49,10 @@ export function childTier(profile: AgentTier | "parent", requested?: AgentTier):
   return TIERS.indexOf(requested) > TIERS.indexOf(profile) ? requested : profile;
 }
 
-/** Engine option; off unless VIPER_SUB_AGENTS=on until the sub-agent UI ships (PLAN-SUBAGENTS P1). */
-export function subAgentsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.VIPER_SUB_AGENTS?.trim().toLowerCase() === "on";
-}
+/** Delegation is controlled per run by the UI, not by a host-wide environment switch. */
+export function subAgentsEnabled(): boolean { return true; }
 
-export function subAgentEngineOptions(env: NodeJS.ProcessEnv = process.env) {
-  if (!subAgentsEnabled(env)) return {};
+export function subAgentEngineOptions() {
   // A function: the engine reads it per delivery, so profiles edited in settings apply without a restart.
   return { subAgents: { profiles: () => allProfiles().map(({ name, description, instructions, tools, writes, isolated }) =>
     ({ name, description, instructions, ...(tools ? { tools } : {}), ...(writes ? { writes } : {}), ...(isolated ? { isolated } : {}) })) } };

@@ -14,7 +14,7 @@ const ICONS: Record<DelegationMode, React.ReactNode> = {
 
 /**
  * Sub-agent delegation control: "Delegasi · Mati / Otomatis" in the composer.
- * Rendered only when sub-agents are enabled on the server (VIPER_SUB_AGENTS=on).
+ * Rendered when the server supports sub-agents.
  * Controls whether Viper can spawn sub-agents for parallel work in this run.
  */
 export function DelegationPicker({ disabled }: { readonly disabled?: boolean }) {

@@ -57,7 +57,7 @@ test("parallel isolated worktree workers + Auto-Verifier + checkpointed merge", 
   const verifier = profiles.find(p => p.name === "verifier");
   assert.ok(worker?.isolated && worker.writes);
   assert.ok(verifier && !verifier.writes);
-  const engineOpts = subAgentEngineOptions({ VIPER_SUB_AGENTS: "on" });
+  const engineOpts = subAgentEngineOptions();
   assert.equal(engineOpts.subAgents?.profiles().find(p => p.name === "worktree_worker")?.isolated, true);
 
   // Verify viper-engine allows parallel worktree_worker spawns while still serializing implementer

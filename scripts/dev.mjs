@@ -6,9 +6,9 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import readline from "node:readline";
 import path from "node:path";
-import { LaunchError, ROOT, WINDOWS, markSetupDone, ok, openBrowser, paint, readEnv, run, setupDone, step, waitFor, warn, workspaceRoot } from "./lib/launch.mjs";
-import { databaseDriver, migrateDatabase, requireDatabaseDriver } from "./lib/database-config.mjs";
-import { startDatabaseWizard } from "./lib/database-wizard.mjs";
+import { LaunchError, ROOT, WINDOWS, ok, openBrowser, paint, readEnv, step, waitFor } from "./lib/launch.mjs";
+import { migrateDatabase } from "./lib/database-config.mjs";
+import { prepareLaunch, startPage } from "./lib/first-start.mjs";
 import { devCommand } from "./lib/dev-command.mjs";
 
 const children = [];
@@ -69,32 +69,9 @@ function stopAll(code = 0) {
 process.on("SIGINT", () => stopAll(0));
 process.on("SIGTERM", () => stopAll(0));
 
-async function prepareLaunch() {
-  const initialEnv = { ...readEnv(), ...process.env };
-  const driver = databaseDriver(initialEnv);
-  const open = !process.argv.includes("--no-open") && !initialEnv.VIPER_NO_BROWSER;
-  const setup = path.join(ROOT, "scripts", "setup.mjs");
-  if (!driver) {
-    step("Preparing first run");
-    await run(process.execPath, [setup, "--prepare-only"]);
-    const wizard = await startDatabaseWizard();
-    console.log(`\nOpen database setup: ${wizard.url}\n`);
-    if (open) openBrowser(wizard.url);
-    await wizard.selected;
-    markSetupDone();
-    return { wizard, open, migrated: true };
-  }
-  requireDatabaseDriver(driver);
-  if (!setupDone()) {
-    step("First start: running setup");
-    await run(process.execPath, [setup]);
-    return { open, migrated: true };
-  }
-  return { open, migrated: false };
-}
-
 async function main() {
-  const startup = await prepareLaunch();
+  const open = !process.argv.includes("--no-open") && !({ ...readEnv(), ...process.env }).VIPER_NO_BROWSER;
+  const startup = await prepareLaunch(open);
   const env = { ...readEnv(), ...process.env };
   const coreUrl = `http://127.0.0.1:${env.VIPER_PRO_PORT || 4400}`;
   const uiPort = env.VIPER_UI_PORT?.trim() || "3100";
@@ -139,33 +116,6 @@ async function main() {
   console.log("");
   if (startup.wizard) startup.wizard.finish(target.url);
   else if (startup.open) openBrowser(target.url);
-}
-
-/**
- * First start (no owner yet, PLAN-AUTH-ONBOARDING): open the setup wizard with the one-time code core wrote to
- * .viper/state/setup-code.json (URL fragment: never sent to a server). Otherwise the chat, which asks for sign-in.
- */
-async function startPage(coreUrl, uiUrl, env) {
-  try {
-    const response = await fetch(`${coreUrl}/api/pro/setup/status`, { signal: AbortSignal.timeout(3000) });
-    if (!response.ok) throw new Error(`setup status returned HTTP ${response.status}`);
-    const status = await response.json();
-    if (typeof status.needsSetup !== "boolean") throw new Error("invalid setup status");
-    if (!status.needsSetup) return { url: `${uiUrl}/chat` };
-    // Owner exists, onboarding unfinished: sign in, then the wizard continues at the saved step.
-    if (status.phase === "continue") return { url: `${uiUrl}/login?reason=continue&next=%2Fsetup` };
-    if (status.phase !== "account") throw new Error("unknown setup phase");
-    try {
-      const { code } = JSON.parse(fs.readFileSync(path.join(workspaceRoot(env), ".viper", "state", "setup-code.json"), "utf8"));
-      if (typeof code !== "string" || !code) throw new Error("missing code");
-      return { url: `${uiUrl}/setup#code=${encodeURIComponent(code)}`, code };
-    } catch {
-      warn("Could not read the setup code. Open the setup page and use the code in the core terminal if requested.");
-      return { url: `${uiUrl}/setup` };
-    }
-  } catch (error) {
-    throw new LaunchError(`Cannot determine onboarding status: ${error.message}. Check the core logs and run the launcher again.`);
-  }
 }
 
 main().catch((error) => {

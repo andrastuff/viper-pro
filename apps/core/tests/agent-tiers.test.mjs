@@ -49,9 +49,23 @@ test('a child run without a pinned model gets its profile tier from the parent m
   assert.equal((await pick(undefined, 'run-child')).model, 'claude-haiku-5-5', 'explorer = fast = Haiku under an Opus parent');
   assert.equal((await pick(undefined, 'run-root')).model, 'claude-opus-5-5');
   assert.equal((await pick({ provider: 'anthropic', model: 'claude-sonnet-5-5' }, 'run-child')).model, 'claude-sonnet-5-5', 'a pinned model is kept on resume');
-  assert.deepEqual(subAgentEngineOptions({}), {}, 'off by default');
-  assert.deepEqual(subAgentEngineOptions({ VIPER_SUB_AGENTS: 'on' }).subAgents.profiles().map(p => p.name),
+  assert.deepEqual(subAgentEngineOptions().subAgents.profiles().map(p => p.name),
     ['explorer', 'tester', 'verifier', 'reviewer', 'worktree_worker', 'implementer', 'general']);
+});
+
+test('sub-agent availability ignores the obsolete environment switch', async () => {
+  const { subAgentsEnabled, subAgentEngineOptions } = await import('../src/agents/run-model.ts');
+  const previous = process.env.VIPER_SUB_AGENTS;
+  try {
+    for (const value of ['off', 'on', '']) {
+      process.env.VIPER_SUB_AGENTS = value;
+      assert.equal(subAgentsEnabled(), true);
+      assert.ok(subAgentEngineOptions().subAgents.profiles().length > 0);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.VIPER_SUB_AGENTS;
+    else process.env.VIPER_SUB_AGENTS = previous;
+  }
 });
 
 test('agent_spawn tier escalates a child above its profile, never below', async () => {

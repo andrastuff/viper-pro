@@ -20,7 +20,7 @@ describe("AgentTeamSection", () => {
     const { container } = render(<I18nProvider><AgentTeamSection api={api().api} /></I18nProvider>);
     await waitFor(() => expect(container.textContent).toMatch(/explorer/));
     expect(container.textContent).toMatch(/75%/);
-    expect(container.textContent).toMatch(/VIPER_SUB_AGENTS=on/);
+    expect(container.textContent).toMatch(/tidak tersedia/);
     expect(container.textContent).toMatch(/invoice-reader/);
     expect(container.textContent).toMatch(/skill invoices/);
   });

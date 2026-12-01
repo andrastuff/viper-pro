@@ -1,6 +1,6 @@
 # Viper Pro launcher for Windows. Double-click launch-windows.cmd, or run:
 #   powershell -ExecutionPolicy Bypass -File .\launch-windows.ps1 [--no-open]
-# Checks Node, then runs setup on the first start and starts core + UI (scripts/dev.mjs). All logic lives in the
+# Checks Node, then runs setup on the first start and starts production core + UI. All logic lives in the
 # Node scripts so Windows, macOS and Linux behave the same.
 $ErrorActionPreference = "Stop"
 # Uppercase drive letter: Vitest/Next on Windows load modules twice from a lowercase "d:\" path.
@@ -15,7 +15,7 @@ if (-not $node) {
   exit 1
 }
 
-node scripts/dev.mjs @args
+node scripts/start.mjs --open @args
 $code = $LASTEXITCODE
 if ($code -ne 0) { Read-Host "Viper Pro stopped with an error. Press Enter to close" | Out-Null }
 exit $code

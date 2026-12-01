@@ -25,7 +25,7 @@ Download and extract the project ZIP from the repository you have access to, or 
 **Code**, under **HTTPS**, on that repository page. Open a terminal in the extracted or cloned folder. The correct folder
 contains `package.json`, `launch-windows.cmd`, and `launch.sh`.
 
-The launcher installs the dependencies and creates the project's `.env` with a unique secret. Allow a few minutes
+The launcher installs the dependencies, creates the project's `.env` with a unique secret, and starts production mode. Allow a few minutes
 and keep an internet connection available for the first dependency install.
 
 ### 3. Start Viper Pro
@@ -54,7 +54,7 @@ Using `sh` also works with ZIP downloads where the launcher lacks executable per
 **Alternative on any platform**
 
 ```sh
-npm run dev
+npm start -- --open
 ```
 
 Keep the terminal open while using Viper. Press **Ctrl+C** to stop it.
@@ -238,6 +238,10 @@ restrictions. It currently supports text and tool calling without streaming; med
 Tool history from a different provider may require a new conversation. Windows detection is automatic for known installs;
 on macOS/Linux set `VIPER_ANTIGRAVITY_BINARY` to the installed executable if it is not detected. Executable client
 versions outside the verified fingerprints are rejected. This integration has not been validated on macOS or Linux.
+
+`VIPER_MODEL_PROVIDER=antigravity` or `chatgpt` can be used as the startup default. The corresponding bridge must
+still be connected for the signed-in user before requests can run; selecting a provider does not grant account access.
+Global model catalog edits and synchronization require the onboarded owner or a verified, configured operator.
 
 ### Working on this repo
 

@@ -92,6 +92,9 @@ async function readAnswer(pool: ProPool, scope: TrustedScope, runId: string): Pr
 }
 
 export class ScheduleStore {
+  /** Questions already announced (run id + revision): a waiting run is announced once per question, not every tick. */
+  private readonly announced = new Set<string>();
+
   constructor(private readonly pool: ProPool, private readonly now: () => number = Date.now) {}
 
   async list(scope: TrustedScope, agentId: string): Promise<AgentScheduleView[]> {
@@ -220,6 +223,34 @@ export class ScheduleStore {
         "UPDATE viper_pro.agent_deliveries SET delivered_at=$2, error=$3 WHERE task_id=$1",
         [row.task_id, stamp(this.now()), errMsg],
       );
+    }
+    return sent + await this.announceWaiting(notify);
+  }
+
+  /**
+   * A scheduled run that stopped to ask the user (viper_ask_user) would otherwise wait unseen: tell the schedule's
+   * channel once per question. The delivery stays open, so the final result is still sent after the user answers in the UI.
+   */
+  private async announceWaiting(notify: (payload: DeliveryPayload) => Promise<void>): Promise<number> {
+    const waiting = await this.pool.query(
+      `SELECT d.task_id, d.schedule_name, d.notify_channel, d.notify_target,
+         i.actor_id, i.app_id, i.tenant_key, i.run_id, r.status AS engine_status, r.revision
+       FROM viper_pro.agent_deliveries d
+       JOIN viper_pro.agent_inbox i ON i.id=d.task_id
+       JOIN viper_engine.runs r ON r.id=i.run_id
+       WHERE d.delivered_at IS NULL AND r.status='waiting_for_input' AND d.notify_channel <> 'none'
+       LIMIT 5`,
+    );
+    let sent = 0;
+    for (const row of waiting.rows as (DeliveryRow & { revision: number })[]) {
+      const key = `${row.run_id}:${row.revision}`;
+      if (this.announced.has(key)) continue;
+      this.announced.add(key);
+      const scope = rowScope(row);
+      const question = await readAnswer(this.pool, scope, row.run_id);
+      await notify({ scope, taskId: row.task_id, scheduleName: row.schedule_name, channel: row.notify_channel, target: row.notify_target,
+        status: row.engine_status, text: question || `Tugas terjadwal "${row.schedule_name}" menunggu jawaban Anda.` })
+        .then(() => { sent += 1; }, () => undefined); // best effort: the question also waits in the UI (sidebar)
     }
     return sent;
   }

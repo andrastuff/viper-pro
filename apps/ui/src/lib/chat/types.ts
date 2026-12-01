@@ -120,6 +120,8 @@ export interface ConversationSummary {
   readonly id: string;
   readonly title: string;
   readonly updatedAt: number;
+  /** Viper is waiting for the user's answer here (sidebar "Menunggu jawaban"). */
+  readonly waiting?: boolean;
 }
 
 export interface ChatState {

@@ -78,6 +78,7 @@ export const en: Dictionary = {
     today: "Today",
     week: "Previous 7 days",
     older: "Older",
+    waiting: "Waiting for your answer",
     options: "Chat options",
     search: "Search chats",
     noResults: "No matching chats",

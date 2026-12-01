@@ -1,6 +1,6 @@
 # PLAN-ASK-USER: Viper bertanya saat ragu (pilihan + jawaban bebas)
 
-Status: **P0, P1, P2 selesai** (2026-12-01; viper-engine e8dd959, UI 9ef915b + sambungan driver, eval `apps/core/scripts/eval/ask-user.mjs`); P3 belum.
+Status: **P0-P3 selesai** (2026-12-01; viper-engine e8dd959, UI 9ef915b + sambungan driver, eval `apps/core/scripts/eval/ask-user.mjs`); P3: kode selesai, uji live Telegram/jadwal menunggu integrasi.
 
 ## Status implementasi P1 (2026-12-01)
 
@@ -11,7 +11,7 @@ Status: **P0, P1, P2 selesai** (2026-12-01; viper-engine e8dd959, UI 9ef915b + s
 - Instruksi "kapan bertanya" sengaja tidak ditambahkan ke prompt: aturannya ada di deskripsi tool (sudah terkirim tiap panggilan);
   ditambah hanya bila eval P2 menunjukkan perlu.
 - P2: eval 12 skenario (6 ambigu/berisiko, 6 jelas). Baseline: Sonnet 11/12, Haiku 10/12, DeepSeek 8/12; tugas jelas 100% tanpa pertanyaan berlebih. Kelemahan utama: "hapus log lama" dieksekusi dengan ambang buatan model. Perbaikan: aturan tanya-dulu-untuk-aksi-destruktif-ambigu di CORE_PROMPT v2; cek ulang Haiku: old-logs kini bertanya. Metrik Self-check untuk pertanyaan berlebih belum dibuat (tidak ada pertanyaan berlebih di eval).
-- Belum: daftar "menunggu jawaban" di sidebar (P3).
+- P3: Telegram menjawab pertanyaan lewat balasan ("2", "1 dan 3", "1 catatan" → ask_user_answer; lainnya teks biasa) di `channels/ask-reply.ts` + gateway (`waitingRunId`, /new melupakan pertanyaan). Email hanya kanal keluar: tidak bisa menjawab. Jadwal yang berhenti bertanya mengirim notifikasi sekali per pertanyaan (hasil akhir tetap dikirim). Sub-agent: tidak ditawari tool; prompt menyuruh melapor "BUTUH KEPUTUSAN" dan induk bertanya. Sidebar: grup "Menunggu jawaban" dari `GET /api/pro/conversations/waiting`. Fallback otomatis "lanjut dengan rekomendasi bila tidak berisiko" sengaja tidak dibuat: menunggu jawaban lebih aman.
 
 ## Status implementasi P0 (2026-12-01)
 

@@ -42,11 +42,17 @@ export async function deleteAllOnHost(api: ViperClient): Promise<{ deleted: stri
   return { deleted, error: firstError };
 }
 
+/** Conversations where Viper waits for an answer; empty on older hosts or any failure (the list must still load). */
+async function waitingIds(api: ViperClient): Promise<ReadonlySet<string>> {
+  try { return new Set((await api.waitingConversations()).conversationIds); } catch { return new Set(); }
+}
+
 /** The user's history from the host (newest first). Older hosts without the list endpoint: this session's list. 401 propagates. */
 export async function listOnHost(api: ViperClient, fallback: () => ConversationSummary[]): Promise<readonly ConversationSummary[]> {
   try {
-    const page = await api.conversations();
-    return page.items.map((item) => ({ id: item.conversationId, title: handoffConversationTitle(item.title ?? "Percakapan"), updatedAt: item.updatedAt }));
+    const [page, asking] = await Promise.all([api.conversations(), waitingIds(api)]);
+    return page.items.map((item) => ({ id: item.conversationId, title: handoffConversationTitle(item.title ?? "Percakapan"), updatedAt: item.updatedAt,
+      ...(asking.has(item.conversationId) ? { waiting: true } : {}) }));
   } catch (error) {
     if (isViperApiError(error) && error.status === 401) throw error;
     return fallback().sort((a, b) => b.updatedAt - a.updatedAt);

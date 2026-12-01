@@ -88,8 +88,8 @@ function conversationOps(request: Requester) {
     conversation: (id: string) => wholeConversation(request, id),
     deleteConversation: (id: string) =>
       request<{ conversationId: string; deletedAt: number }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/delete`, {}),
-    /** Scheduled follow-ups of a conversation that are waiting or running (Pro host; older hosts answer 404). */
-    followups: (conversationId: string) =>
+    waitingConversations: () => request<{ conversationIds: readonly string[] }>("GET", "/api/pro/conversations/waiting"), // Pro host, sidebar
+    /** Scheduled follow-ups of a conversation that are waiting or running (Pro host; older hosts answer 404). */ followups: (conversationId: string) =>
       request<{ followups: readonly ScheduledFollowup[] }>("GET", `/api/pro/followups?conversationId=${encodeURIComponent(conversationId)}`),
     cancelFollowup: (id: string) => request<unknown>("POST", `/api/pro/followups/${encodeURIComponent(id)}/cancel`, {}),
   };

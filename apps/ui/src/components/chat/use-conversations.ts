@@ -24,16 +24,21 @@ export function useConversations(driver: ChatDriver, conversationId: string | nu
 }
 
 export interface HistoryGroup {
-  readonly key: "pinned" | "today" | "week" | "older";
+  readonly key: "waiting" | "pinned" | "today" | "week" | "older";
   readonly items: readonly ConversationSummary[];
 }
 
-/** Pinned first (in pin order), then by last activity: today, previous 7 days, older. Empty groups dropped. */
-export function groupConversations(list: readonly ConversationSummary[], pinned: readonly string[], now = Date.now()): HistoryGroup[] {
+/**
+ * Waiting for the user's answer first, then pinned (in pin order), then by last activity: today, previous 7 days, older.
+ * Empty groups dropped.
+ */
+export function groupConversations(all: readonly ConversationSummary[], pinned: readonly string[], now = Date.now()): HistoryGroup[] {
   const day = 86_400_000;
+  const list = all.filter((item) => !item.waiting);
   const pinnedItems = pinned.map((id) => list.find((item) => item.id === id)).filter((item): item is ConversationSummary => item !== undefined);
   const rest = list.filter((item) => !pinned.includes(item.id));
   const groups: HistoryGroup[] = [
+    { key: "waiting", items: all.filter((item) => item.waiting) },
     { key: "pinned", items: pinnedItems },
     { key: "today", items: rest.filter((item) => now - item.updatedAt < day) },
     { key: "week", items: rest.filter((item) => now - item.updatedAt >= day && now - item.updatedAt < 7 * day) },

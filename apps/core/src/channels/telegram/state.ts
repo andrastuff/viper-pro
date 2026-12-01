@@ -2,8 +2,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
-/** Per chat: the Viper conversation it continues, and automatic continues used since the last real request. */
-export interface ChatState { conversationId?: string; activeRunId?: string; autoContinues?: number }
+/**
+ * Per chat: the Viper conversation it continues, automatic continues used since the last real request, and the run
+ * waiting for this chat's answer to Viper's question (the next plain message answers it instead of starting a run).
+ */
+export interface ChatState { conversationId?: string; activeRunId?: string; autoContinues?: number; waitingRunId?: string }
 /** Persisted gateway state. `paused` is the kill switch: no new runs until /resume. */
 export interface GatewayState { offset: number; paused: boolean; chats: Record<string, ChatState> }
 

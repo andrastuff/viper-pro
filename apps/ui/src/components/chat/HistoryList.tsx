@@ -41,7 +41,7 @@ export function HistoryList({ onSelect, onActiveDeleted, enabled = true }: Histo
 
   const needle = query.trim().toLocaleLowerCase();
   const shown = needle === "" ? list : list.filter((item) => item.title.toLocaleLowerCase().includes(needle));
-  const labels = { pinned: t.history.pinned, today: t.history.today, week: t.history.week, older: t.history.older };
+  const labels = { waiting: t.history.waiting, pinned: t.history.pinned, today: t.history.today, week: t.history.week, older: t.history.older };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="px-1 pb-2 shrink-0">
@@ -139,8 +139,10 @@ function HistoryRow({ item, active, pinned, onSelect, onDelete, onRename }: {
       active ? "bg-accent/90 text-accent-foreground font-medium shadow-2xs before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-1 before:rounded-full before:bg-[var(--brand-viper)]" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground")}>
       <button type="button" onClick={onSelect} aria-current={active ? "page" : undefined}
         className={cn("min-w-0 flex-1 overflow-hidden rounded-xl py-1.5 pr-2 text-left text-[13.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? "pl-4" : "pl-3")}>
-        <span className={cn("block whitespace-nowrap", active ? FADE_ACTIVE : FADE_IDLE)}>
-          {item.title}
+        <span className={cn("flex items-center gap-1.5 whitespace-nowrap", active ? FADE_ACTIVE : FADE_IDLE)}>
+          {item.waiting ? <span role="img" aria-label={t.history.waiting} title={t.history.waiting}
+            className="size-1.5 shrink-0 rounded-full bg-[var(--brand-viper)]" /> : null}
+          <span className="min-w-0 overflow-hidden">{item.title}</span>
         </span>
       </button>
       <Menu align="end" wrapperClassName="absolute right-1"

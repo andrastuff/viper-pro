@@ -70,6 +70,7 @@ export interface Dictionary {
     readonly today: string;
     readonly week: string;
     readonly older: string;
+    readonly waiting: string;
     readonly options: string;
     readonly search: string;
     readonly noResults: string;

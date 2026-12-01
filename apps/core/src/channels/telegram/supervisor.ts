@@ -4,7 +4,7 @@ import type { TelegramConnection, TelegramConnections } from "./connections.js";
 import { TelegramGateway } from "./gateway.js";
 import type { FollowOptions } from "./runs.js";
 
-type Client = Pick<EngineClientPort, "createConversation" | "startRun" | "run" | "cancel" | "decideApproval">;
+type Client = Pick<EngineClientPort, "createConversation" | "startRun" | "run" | "cancel" | "decideApproval" | "submitInput" | "conversation">;
 export type BotState = "running" | "stopped" | "token_revoked" | "conflict" | "error";
 export interface BotStatus { readonly state: BotState; readonly lastError: string | null; readonly lastActivityAt: string | null }
 

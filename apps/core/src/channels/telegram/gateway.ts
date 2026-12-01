@@ -4,8 +4,9 @@ import type { ChatState, GatewayState, StateStore } from "./state.js";
 import { approvalButtons, approvalText, BOT_COMMANDS, chunks, HELP, parseCallback } from "./format.js";
 import { followRun, type FollowOptions } from "./runs.js";
 import { CONTINUE_TEXT, continueDecision } from "../continue.js";
+import { ASK_REPLY_HINT, pendingAskRequest, replyContent } from "../ask-reply.js";
 
-type Client = Pick<EngineClientPort, "createConversation" | "startRun" | "run" | "cancel" | "decideApproval">;
+type Client = Pick<EngineClientPort, "createConversation" | "startRun" | "run" | "cancel" | "decideApproval" | "submitInput" | "conversation">;
 export interface GatewayDeps {
   readonly api: TelegramPort;
   readonly client: Client;
@@ -72,7 +73,35 @@ export class TelegramGateway {
     if (!this.deps.allowedChats.has(msg.chat.id)) return this.unpaired(msg.chat.id, text, msg.from?.username, fromId);
     if (text.startsWith("/")) return this.command(msg.chat.id, text.split(/\s+/)[0]!.split("@")[0]!.toLowerCase());
     if (this.state.paused) return this.say(msg.chat.id, "⏸ Viper sedang dijeda (kill switch). Ketik /resume untuk mengaktifkan lagi.");
-    await this.start(msg.chat.id, text, `tg-${msg.chat.id}-${updateId}`, true);
+    const key = `tg-${msg.chat.id}-${updateId}`;
+    if (await this.answer(msg.chat.id, text, key)) return;
+    await this.start(msg.chat.id, text, key, true);
+  }
+
+  /**
+   * A message while Viper waits for this chat's answer goes to that run (numbers map to the question's options).
+   * Returns false when no run is waiting any more, so the message starts a new request as usual.
+   */
+  private async answer(chatId: number, text: string, key: string): Promise<boolean> {
+    const chat = this.chat(chatId), runId = chat.waitingRunId;
+    if (!runId) return false;
+    delete chat.waitingRunId;
+    await this.persist();
+    const snapshot = await this.deps.client.run(runId);
+    if (snapshot.status !== "waiting_for_input") return false;
+    const request = await pendingAskRequest(this.deps.client, snapshot.conversationId).catch(() => undefined);
+    try {
+      await this.deps.client.submitInput(runId, { inputId: key, expectedRevision: snapshot.revision, input: { content: replyContent(request, text) } });
+    } catch (error) {
+      chat.waitingRunId = runId; // still open: the next message may answer it
+      await this.persist();
+      this.log({ event: "telegram_input_failed", chatId, runId, error: message(error) });
+      await this.say(chatId, "⚠️ Jawaban gagal dikirim. Coba kirim lagi, atau jawab di UI.");
+      return true;
+    }
+    this.log({ event: "telegram_input_answered", chatId, runId, structured: request !== undefined });
+    this.follow(chatId, runId);
+    return true;
   }
 
   private isUserForbidden(fromId?: number): boolean {
@@ -88,7 +117,7 @@ export class TelegramGateway {
 
   private async command(chatId: number, name: string) {
     const chat = this.chat(chatId);
-    if (name === "/new") { delete chat.conversationId; chat.autoContinues = 0; await this.persist(); return this.say(chatId, "🆕 Percakapan baru dimulai."); }
+    if (name === "/new") { delete chat.conversationId; delete chat.waitingRunId; chat.autoContinues = 0; await this.persist(); return this.say(chatId, "🆕 Percakapan baru dimulai."); }
     if (name === "/stop") return this.stop(chatId);
     if (name === "/resume") { this.state.paused = false; await this.persist(); return this.say(chatId, "▶️ Viper aktif lagi."); }
     if (name === "/status") return this.say(chatId, this.status(chat));
@@ -133,7 +162,7 @@ export class TelegramGateway {
   private async deliver(chatId: number, runId: string) {
     const outcome = await followRun(this.deps.client, runId, this.deps.follow);
     if (outcome.kind === "approval") return this.askApprovals(chatId, runId, outcome.approvals);
-    if (outcome.kind === "input") return this.say(chatId, `❓ ${outcome.question}`);
+    if (outcome.kind === "input") return this.askInput(chatId, runId, outcome.question);
     if (outcome.kind === "timeout") return this.say(chatId, "⏳ Masih dikerjakan. Hasil bisa dilihat di UI; ketik /status untuk cek.");
     const chat = this.chat(chatId);
     if (chat.activeRunId === runId) delete chat.activeRunId;
@@ -152,6 +181,13 @@ export class TelegramGateway {
     if (decision === "exhausted") return this.say(chatId, `⏸ Batas langkah tercapai ${max}x berturut-turut. Ketik "lanjut" untuk meneruskan.`);
     if (status === "cancelled") return this.say(chatId, "⏹ Pekerjaan dibatalkan.");
     for (const part of chunks(text || (status === "failed" ? "⚠️ Pekerjaan gagal. Detail ada di UI." : "Selesai."))) await this.say(chatId, part);
+  }
+
+  /** Viper's question: remembered for the chat so the next message answers it (numbered options already in the text). */
+  private async askInput(chatId: number, runId: string, question: string) {
+    this.chat(chatId).waitingRunId = runId;
+    await this.persist();
+    return this.say(chatId, `❓ ${question}\n\n${ASK_REPLY_HINT}`);
   }
 
   private async askApprovals(chatId: number, runId: string, approvals: readonly ApprovalView[]) {

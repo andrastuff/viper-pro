@@ -55,7 +55,7 @@ import { readLedger } from "../learning/ledger.js";
 import { ProjectMemoryStore } from "../memory/store.js";
 import { createProDreaming, type PersonalDreamRunner } from "../dreaming/runtime.js";
 import { dreamingEvolutionTriage } from "../evolution/dreaming-triage.js";
-
+import { modelManagerAuthorizer } from "../models/management-access.js";
 function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
   let closing: Promise<void> | undefined;
   return () => closing ??= (async () => {
@@ -221,8 +221,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
   let host: Awaited<ReturnType<typeof startProEngineHost>> | undefined;
   let channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"] | undefined;
   let dreaming: ReturnType<typeof createProDreaming> | undefined;
-  const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor());
-  const followups = new FollowupStore(pool);
+  const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor()), followups = new FollowupStore(pool);
   const close = createShutdown(() => [
     () => dreaming?.stop(), () => chatgpt.close(), () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => os?.close(), () => workspaces.close(),
     () => closeSharedBrowserPool(), () => pool.end(), () => lock.release(),
@@ -260,6 +259,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
         mcpHub: { store: accounts, hub, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
         ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}), followups });
     host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes: app => { routes(app); dreaming?.register(app); }, antigravity, chatgpt,
+      canManageModels: modelManagerAuthorizer(accounts, auth.verified, config.access.operators),
       notifySchedule: createScheduleNotifier({ accounts, telegram: accountRuntime.telegram, email: accountRuntime.email }),
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),
       engine: { ...createProEngineAdapters({ config, osMcpUrl, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope,

@@ -29,7 +29,7 @@ export function uiServer(stamp = readStamp()) {
 const BAKED = /^(VIPER_HOST_URL|VIPER_PRO_PORT|STANDALONE_AUTH|LAUNCHPAD_URL|LAUNCHPAD_ACCOUNT_TYPE|NEXT_PUBLIC_\w+)$/;
 const SOURCES = [
   ["apps/core", ["src", "package.json", "package-lock.json", "tsconfig.json", "tsconfig.build.json", "scripts/build.mjs", "vendor/engine.json"]],
-  ["apps/ui", ["src", "loader", "public", "package-lock.json", "next.config.ts", "tsconfig.json", "postcss.config.mjs"]],
+  ["apps/ui", ["src", "loader", "public", "package.json", "package-lock.json", "next.config.ts", "tsconfig.json", "postcss.config.mjs"]],
 ];
 /** Written by the build itself (build:embed bundles loader/ into it): counting it would make every build stale. */
 const GENERATED = new Set([path.join(ROOT, "apps", "ui", "public", "embed")]);
@@ -50,6 +50,7 @@ function newest(target) {
 
 function hashSource(hash, root, relative) {
   const target = path.join(root, relative);
+  if (GENERATED.has(target) || ["node_modules", ".next", "dist"].includes(path.basename(target))) return;
   if (!fs.existsSync(target)) { hash.update(JSON.stringify([relative, null])); return; }
   if (fs.statSync(target).isDirectory()) {
     for (const entry of fs.readdirSync(target).sort()) hashSource(hash, root, path.join(relative, entry));
@@ -64,7 +65,9 @@ export function buildFingerprint(env) {
   const baked = Object.fromEntries(Object.entries(env).filter(([key]) => BAKED.test(key)).sort(([a], [b]) => a.localeCompare(b)));
   const core = createHash("sha256");
   for (const entry of SOURCES[0][1]) hashSource(core, CORE_DIR, entry);
-  return { sources, core: core.digest("hex"), env: createHash("sha256").update(JSON.stringify(baked)).digest("hex").slice(0, 16) };
+  const ui = createHash("sha256");
+  for (const entry of SOURCES[1][1]) hashSource(ui, UI_DIR, entry);
+  return { sources, core: core.digest("hex"), ui: ui.digest("hex"), env: createHash("sha256").update(JSON.stringify(baked)).digest("hex").slice(0, 16) };
 }
 
 const APP_DIR = { core: "apps/core", ui: "apps/ui" };
@@ -80,7 +83,7 @@ export function staleApps(env, apps = ALL_APPS, stamp = readStamp()) {
     if (!built) reasons.push(`${app} is not built`);
     else if (!stamp?.sources) reasons.push("no build record");
     else if (app === "core" && now.core !== stamp.core) reasons.push("Core build inputs changed since the last build");
-    else if (app === "ui" && now.sources[APP_DIR[app]] > (stamp.sources[APP_DIR[app]] ?? 0)) reasons.push(`${APP_DIR[app]} changed since the last build`);
+    else if (app === "ui" && now.ui !== stamp.ui) reasons.push("UI build inputs changed since the last build");
     // Only the UI bakes .env values in (rewrite target, NEXT_PUBLIC_*); core reads its settings at start.
     else if (app === "ui" && now.env !== stamp.env) reasons.push("build-time settings in .env changed (core address, auth mode or NEXT_PUBLIC_*)");
     if (reasons.length) stale[app] = reasons;
@@ -111,7 +114,8 @@ export async function build(env, apps = ALL_APPS) {
   if (apps.includes("ui")) {
     step("Building UI (this takes a minute)");
     await run("npm", ["--prefix", "apps/ui", "run", "build", "--silent"]);
-    Object.assign(stamp, { uiRelease: release(), env: fingerprint.env });
+    if (buildFingerprint(env).ui !== fingerprint.ui) throw new Error("UI inputs changed during compilation. Build again before restarting.");
+    Object.assign(stamp, { uiRelease: release(), env: fingerprint.env, ui: fingerprint.ui });
     stamp.sources[APP_DIR.ui] = fingerprint.sources[APP_DIR.ui];
   }
   fs.mkdirSync(path.dirname(STAMP), { recursive: true });

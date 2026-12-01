@@ -12,6 +12,7 @@ const syncInput = z.object({ provider: z.string().max(40).optional() }).strict()
 
 type Prefs = ReturnType<typeof userModelSelection>;
 type AuthFn = (request: FastifyRequest) => Promise<AuthenticatedIdentity | null | undefined>;
+type AdminFn = (actor: AuthenticatedIdentity) => Promise<boolean> | boolean;
 
 async function handleGetConfig(request: FastifyRequest, reply: import("fastify").FastifyReply, auth: AuthFn) {
   const actor = await auth(request);
@@ -25,9 +26,11 @@ async function handlePutConfig(
   auth: AuthFn,
   manager: DynamicModelManager,
   prefs: Prefs,
+  admin: AdminFn,
 ) {
   const actor = await auth(request);
   if (!actor) return reply.code(401).send();
+  if (!await admin(actor)) return reply.code(403).send({ error: { code: "FORBIDDEN", message: "Operator access required" } });
   const parsed = configInput.safeParse(request.body);
   if (!parsed.success) {
     return reply.code(400).send({ error: { code: "INVALID_REQUEST", message: "Payload JSON konfigurasi tidak valid" } });
@@ -69,9 +72,11 @@ async function handleSync(
   auth: AuthFn,
   manager: DynamicModelManager,
   prefs: Prefs,
+  admin: AdminFn,
 ) {
   const actor = await auth(request);
   if (!actor) return reply.code(401).send();
+  if (!await admin(actor)) return reply.code(403).send({ error: { code: "FORBIDDEN", message: "Operator access required" } });
   const parsed = syncInput.safeParse(request.body ?? {});
   if (!parsed.success) {
     return reply.code(400).send({ error: { code: "INVALID_REQUEST", message: "Parameter provider tidak valid" } });
@@ -101,8 +106,9 @@ export function registerModelManagementRoutes(
   manager: DynamicModelManager,
   prefs: Prefs,
   auth: AuthFn,
+  admin: AdminFn = () => false,
 ) {
   app.get("/api/v1/models/config", async (request, reply) => handleGetConfig(request, reply, auth));
-  app.put("/api/v1/models/config", async (request, reply) => handlePutConfig(request, reply, auth, manager, prefs));
-  app.post("/api/v1/models/sync", async (request, reply) => handleSync(request, reply, auth, manager, prefs));
+  app.put("/api/v1/models/config", async (request, reply) => handlePutConfig(request, reply, auth, manager, prefs, admin));
+  app.post("/api/v1/models/sync", async (request, reply) => handleSync(request, reply, auth, manager, prefs, admin));
 }

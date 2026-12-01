@@ -38,6 +38,7 @@ export interface RunSnapshot {
   readonly pendingApprovals?: readonly ApprovalView[];
   /** Present when the model delivered an answer, even if the run ended failed/partial. */
   readonly finalMessage?: { readonly id: string };
+  readonly reason?: Failure;
 }
 
 /** POST /runs/:id/steer: queued for the run's next step; `messageId` arrives later as a user message.completed. */

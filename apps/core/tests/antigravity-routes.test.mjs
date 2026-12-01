@@ -65,3 +65,42 @@ test("browser Google OAuth switch verifies, stores email + token, and returns st
     assert.equal(closed, 1);
   } finally { await app.close(); }
 });
+
+test('disconnect invalidates a browser login while verification is in flight', async () => {
+  const app = Fastify(); let callback, release, saved = false;
+  const gate = new Promise(resolve => { release = resolve; });
+  registerAntigravityRoutes(app, {
+    accounts: { identify: async () => ({ role: 'owner', onboarded: true, actorId: 'owner' }) }, appId: 'app',
+    tokens: { load: async () => null, save: async () => { saved = true; }, remove: async () => { saved = false; } },
+    verify: async () => { await gate; return ['model']; }, resolveClient: async () => ({ clientId: 'id', clientSecret: 'fixture' }),
+    startLogin: async deps => { callback = deps.onConnected; return { url: 'https://example.test', status: () => 'waiting', close: () => {} }; },
+  });
+  const headers = { authorization: 'Bearer vps_owner' };
+  try {
+    assert.equal((await app.inject({ method: 'POST', url: '/api/pro/integrations/antigravity/connect', headers })).statusCode, 200);
+    const pending = callback({ refreshToken: 'fixture' });
+    assert.equal((await app.inject({ method: 'POST', url: '/api/pro/integrations/antigravity/disconnect', headers })).statusCode, 200);
+    release(); await assert.rejects(pending, /superseded/);
+    assert.equal(saved, false);
+  } finally { release(); await app.close(); }
+});
+
+test('disconnect waits for an already started credential save and removes it afterward', async () => {
+  const app = Fastify(); let callback, release, started, saved = false;
+  const gate = new Promise(resolve => { release = resolve; });
+  const saveStarted = new Promise(resolve => { started = resolve; });
+  registerAntigravityRoutes(app, {
+    accounts: { identify: async () => ({ role: 'owner', onboarded: true, actorId: 'owner' }) }, appId: 'app',
+    tokens: { load: async () => null, save: async () => { started(); await gate; saved = true; }, remove: async () => { saved = false; } },
+    verify: async () => ['model'], resolveClient: async () => ({ clientId: 'id', clientSecret: 'fixture' }),
+    startLogin: async deps => { callback = deps.onConnected; return { url: 'https://example.test', status: () => 'waiting', close: () => {} }; },
+  });
+  const headers = { authorization: 'Bearer vps_owner' };
+  try {
+    await app.inject({ method: 'POST', url: '/api/pro/integrations/antigravity/connect', headers });
+    const pending = callback({ refreshToken: 'fixture' }); await saveStarted;
+    const disconnect = app.inject({ method: 'POST', url: '/api/pro/integrations/antigravity/disconnect', headers });
+    release(); await pending; assert.equal((await disconnect).statusCode, 200);
+    assert.equal(saved, false);
+  } finally { release(); await app.close(); }
+});

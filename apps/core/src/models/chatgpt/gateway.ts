@@ -12,14 +12,15 @@ const unavailable: Result["usage"] = { source: "unavailable", inputTokens: null,
 
 function failure(error: unknown, signal?: AbortSignal): Result {
   const message = error instanceof Error ? error.message : "";
-  const code = signal?.aborted ? "cancelled" : failureCode(message);
+  const code = signal?.aborted ? "cancelled" : failureCode(error, message);
   return { ok: false, error: { code, message: "ChatGPT plan request failed", retryable: ["rate_limited", "timeout", "transport"].includes(code) }, usage: unavailable };
 }
 
-function failureCode(message: string) {
+function failureCode(error: unknown, message: string) {
   if (/HTTP 401|not connected/.test(message)) return "authentication_required";
   if (/HTTP 403/.test(message)) return "permission";
   if (/HTTP 429|usage limit reached/.test(message)) return "rate_limited";
+  if (/timed out|timeout/i.test(message) || (error instanceof Error && error.name === "TimeoutError")) return "timeout";
   if (/not supported/.test(message)) return "unsupported";
   if (/invalid|empty|incomplete|completed|refused/i.test(message)) return "invalid_response";
   return "transport";

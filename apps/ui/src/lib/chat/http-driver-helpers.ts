@@ -99,7 +99,7 @@ export async function resyncRunSnapshot(
   const history = await api.conversation(snapshot.conversationId);
   set({ messages: messagesFromHistory(history.messages) });
   const status = snapshot.status as RunStatus;
-  const fallbackReason = status === "failed" ? "MODEL_FAILURE" : undefined;
+  const fallbackReason = snapshot.reason ?? (status === "failed" ? "MODEL_FAILURE" : undefined);
   finish(status, status === "failed" || status === "partial" ? endError(snapshot.finalMessage?.id, fallbackReason) : null);
   return true;
 }

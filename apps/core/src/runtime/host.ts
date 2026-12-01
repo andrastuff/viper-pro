@@ -24,6 +24,7 @@ import type { ChatGptService } from "../models/chatgpt/service.js";
 type Pool = Parameters<typeof assertSchemaReady>[0];
 
 export interface ProEngineHostOptions extends EngineHostOptions {
+  readonly canManageModels?: (identity: import("viper-engine").AuthenticatedIdentity) => Promise<boolean> | boolean;
   readonly modelManager: DynamicModelManager;
   readonly antigravity?: ReturnType<typeof createAntigravityService>;
   readonly chatgpt?: ChatGptService;
@@ -81,7 +82,7 @@ function registerRoutes(app: FastifyInstance, options: ProEngineHostOptions, pre
     return reply.code(200).send({ ok: true, current: result.current });
   });
 
-  registerModelManagementRoutes(app, modelManager, preferences, identity);
+  registerModelManagementRoutes(app, modelManager, preferences, identity, options.canManageModels);
 }
 
 function queuedResolver(pool: Pool, resolve: NonNullable<ProEngineHostOptions["engine"]["resolveRunModel"]>) {

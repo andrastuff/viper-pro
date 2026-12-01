@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ViperApiError, type ViperClient } from "@/lib/viper/client";
 import type { ApprovalView, ConversationSnapshot, DurableEvent, PublicMessage, RunSnapshot } from "@/lib/viper/types";
 import { HttpChatDriver } from "./http-driver";
+import { resyncRunSnapshot } from "./http-driver-helpers";
 
 let seq = 0;
 const ev = (type: string, payload: Record<string, unknown> = {}, toolCallId?: string): DurableEvent =>
@@ -47,6 +48,28 @@ const settle = async (driver: HttpChatDriver, done: (s: ReturnType<HttpChatDrive
 const make = (fake: ReturnType<typeof fakeApi>, streamDelayMs = 0) => new HttpChatDriver(fake.api, { reconnectDelaysMs: [0, 0], newId: () => `id${++seq}`, streamDelayMs });
 
 describe("HttpChatDriver", () => {
+  it("retains the provider error when reconnecting to a finished run", async () => {
+    const fake = fakeApi([]);
+    fake.raw.run.mockResolvedValueOnce({ runId: "r1", conversationId: "c1", status: "failed", revision: 5,
+      reason: { code: "AUTHENTICATION_REQUIRED", message: "provider request failed" } });
+    const finish = vi.fn();
+    await resyncRunSnapshot(fake.api, "r1", { revision: 1 }, () => {}, () => {}, finish);
+    expect(finish).toHaveBeenCalledWith("failed", expect.objectContaining({ message: expect.stringContaining("Hubungkan kembali") }));
+  });
+
+  it.each([
+    ["AUTHENTICATION_REQUIRED", "Hubungkan kembali"], ["PERMISSION", "workspace"],
+    ["RATE_LIMITED", "Kuota"], ["TIMEOUT", "terlalu lama"], ["TRANSPORT", "tidak dapat dihubungi"],
+    ["INVALID_RESPONSE", "tidak dapat diproses"], ["UNSUPPORTED", "tidak didukung"],
+  ])("shows an actionable provider error for %s", async (code, expected) => {
+    const fake = fakeApi([[ev("run.failed", { revision: 3, reason: { code, message: "secret provider detail" } })]]);
+    const driver = make(fake);
+    await driver.send("Halo");
+    const error = (await settle(driver, (s) => s.status === "failed")).error;
+    expect(error).toMatchObject({ kind: "provider", message: expect.stringContaining(expected) });
+    expect(error?.message).not.toContain("secret provider detail");
+  });
+
   it("ignores a late 401 from a conversation the user has left", async () => {
     const old = Promise.withResolvers<ConversationSnapshot>();
     const fake = fakeApi([]);

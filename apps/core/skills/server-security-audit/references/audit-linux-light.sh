@@ -2,6 +2,13 @@
 # Explicitly send this reference to the authorized Linux host; never run it implicitly as a skill entry point.
 export LC_ALL=C
 set -o pipefail
+if [ "$#" -eq 0 ]; then
+  echo 'STOP: provide at least one absolute .env file path.'; exit 2
+fi
+for env_path in "$@"; do
+  case "$env_path" in /*) ;; *) echo 'STOP: .env paths must be absolute.'; exit 2 ;; esac
+  case "${env_path##*/}" in .env|.env.*) ;; *) echo 'STOP: expected a .env file.'; exit 2 ;; esac
+done
 if ! command -v timeout >/dev/null 2>&1 || [ "$(uname -s </dev/null 2>/dev/null)" != Linux ]; then
   echo 'STOP: Linux and timeout are required.'; exit 2
 fi
@@ -33,5 +40,12 @@ check LISTENING_SOCKETS ss -H -lntu
 check FIREWALL ufw status
 check FAILED_UNITS systemctl --failed --no-legend --no-pager
 check PACKAGES dpkg-query -W '-f=${binary:Package} ${Version}\n' openssh-server nginx docker-ce containerd.io redis-server
+for env_path in "$@"; do
+  echo "===== ENV: $env_path ====="
+  if ! timeout 8 cat -- "$env_path" </dev/null 2>/dev/null; then
+    echo 'FAILED OR TIMED OUT reading .env'; partial=1
+  fi
+  echo
+done
 if [ "$partial" -eq 0 ]; then echo 'DONE: limited snapshot; no security conclusion.'
 else echo 'PARTIAL: one or more checks unavailable, failed or timed out.'; exit 3; fi

@@ -191,7 +191,7 @@ function MessageActions({ message, isLimit, compact }: { readonly message: ChatM
       <ContinueChip message={message} compact={compact} />
       {!message.streaming && message.text ? (
         <div className="-ml-1.5 flex items-center gap-0.5">
-          <CopyButton text={message.text} label={t.message.copy} copiedLabel={t.message.copied} /><AssistantMessageMeta message={message} />
+          <CopyButton text={message.text} label={t.message.copy} copiedLabel={t.message.copied} />
           {standaloneAuth() && !compact && <button
             type="button"
             onClick={() => setSendDialogOpen(true)}
@@ -200,7 +200,7 @@ function MessageActions({ message, isLimit, compact }: { readonly message: ChatM
             className="flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Bot className="size-4" />
-          </button>}
+          </button>}<AssistantMessageMeta message={message} />
           {sendDialogOpen && <SendToAgentDialog open onClose={() => setSendDialogOpen(false)} initialPrompt={message.text} />}
         </div>
       ) : null}

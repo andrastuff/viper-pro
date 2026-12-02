@@ -23,11 +23,12 @@ export const previewPath = (pngPath: string) => pngPath.replace(/\.png$/i, ".pre
 
 /** The preview file a tool result points at, relative to the workspace; undefined when the result carries no image. */
 function previewOf(tool: string, result: unknown): string | undefined {
-  if (!SCREENSHOT_TOOLS.has(tool) || !result || typeof result !== "object" || !("path" in result)) return undefined;
-  const file = String(result.path);
-  // os_image_read names its own JPEG preview (the source may be any image type); screenshots derive it from the PNG.
+  if (!SCREENSHOT_TOOLS.has(tool) || !result || typeof result !== "object") return undefined;
+  // os_image_read (single or montage) names its own JPEG preview; screenshots derive it from the PNG.
   const named = "preview" in result ? result.preview : undefined;
   if (typeof named === "string" && named.toLowerCase().endsWith(".preview.jpg")) return named;
+  if (!("path" in result)) return undefined;
+  const file = String(result.path);
   return file.toLowerCase().endsWith(".png") ? previewPath(file) : undefined;
 }
 

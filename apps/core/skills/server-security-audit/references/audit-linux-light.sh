@@ -73,29 +73,61 @@ f_users(){
   cat /etc/sudoers /etc/sudoers.d/* 2>/dev/null | grep -vE '^\s*(#|$)' | sed 's/^/sudoers: /'
   return 0
 }
-f_sshd(){ sshd -T 2>/dev/null | grep -Ei '^(port|permitrootlogin|passwordauthentication|kbdinteractiveauthentication|pubkeyauthentication|permitemptypasswords|x11forwarding|allowtcpforwarding|maxauthtries|allowusers|allowgroups) '; return 0; }
-f_authkeys(){ for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do [ -f "$f" ] && { echo "--- $f"; grep -vE '^\s*(#|$)' "$f" | cut -c1-200; }; done; return 0; }
+f_sshd(){
+  sshd -T 2>/dev/null | grep -Ei '^(port|permitrootlogin|passwordauthentication|kbdinteractiveauthentication|pubkeyauthentication|permitemptypasswords|x11forwarding|allowtcpforwarding|maxauthtries|allowusers|allowgroups) '
+  for f in /etc/ssh/sshd_config.d/*.conf; do
+    [ -f "$f" ] && { echo "--- $f"; grep -vE '^\s*(#|$)' "$f" | head -30; }
+  done
+  return 0
+}
+f_authkeys(){ for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do [ -f "$f" ] && { echo "--- $f ($(stat -c '%a %U:%G mtime=%y' "$f" 2>/dev/null))"; grep -vE '^\s*(#|$)' "$f" | cut -c1-200; }; done; return 0; }
 f_logins(){
-  journalctl -u ssh -u sshd --since '7 days ago' --no-pager 2>/dev/null | grep 'Accepted' | awk '{print $9,$11}' | sort | uniq -c | sort -rn | head -15
-  echo "failed/invalid (24h): $(journalctl -u ssh -u sshd --since '24 hours ago' --no-pager 2>/dev/null | grep -ciE 'failed|invalid user')"
+  timeout 12 journalctl -u ssh -u sshd -o cat --since '7 days ago' --no-pager 2>/dev/null | awk '
+    /Accepted /{
+      u=""; ip="";
+      for (i=1;i<=NF;i++) { if ($i=="for" && i<NF) u=$(i+1); else if ($i=="from" && i<NF) ip=$(i+1); }
+      if (u!="" && ip!="") print u, ip;
+    }' | sort | uniq -c | sort -rn | head -15
+  timeout 12 journalctl -u ssh -u sshd -o cat --since '24 hours ago' --no-pager 2>/dev/null | awk '
+    tolower($0) ~ /(failed|invalid user)/ {
+      lines++;
+      if (match($0, /([0-9]{1,3}\.){3}[0-9]{1,3}/)) { ip=substr($0, RSTART, RLENGTH); ips[ip]++ }
+    }
+    END {
+      n=0; for (k in ips) n++;
+      printf "failed_log_lines_24h=%d unique_source_ips_24h=%d\n", lines+0, n;
+      for (k in ips) printf "%d %s\n", ips[k], k | "sort -rn | head -5 | sed \"s/^/top_failed_ip: /\"";
+    }'
   w -h 2>/dev/null | head -20; return 0
 }
 f_listen(){ ss -H -lntup | awk '{print $1,$5,$7}' | cut -c1-120 | sort -u; }
-f_fw(){ ufw status verbose 2>/dev/null | head -20; iptables -S 2>/dev/null | head -30; fail2ban-client status 2>/dev/null | head -5; return 0; }
+f_fw(){
+  ufw status verbose 2>/dev/null | head -20
+  iptables -S 2>/dev/null | head -30
+  iptables -S DOCKER-USER 2>/dev/null | head -20
+  fail2ban-client status 2>/dev/null | head -5
+  return 0
+}
 f_units(){ systemctl --failed --no-legend --no-pager 2>/dev/null; return 0; }
 f_pkgs(){
   for p in openssh-server nginx apache2 docker-ce containerd.io redis-server sudo libc6 openssl; do dpkg-query -W '-f=${binary:Package} ${Version}\n' "$p" 2>/dev/null; done
-  echo "upgradable: $(apt list --upgradable 2>/dev/null | grep -c upgradable)"
-  apt list --upgradable 2>/dev/null | grep -i security | cut -d/ -f1 | tr '\n' ' '; echo; return 0
+  if command -v apt-get >/dev/null; then
+    apt_sim=$(timeout 20 apt-get -s upgrade 2>/dev/null)
+    echo "upgradable_pkgs: $(printf '%s\n' "$apt_sim" | grep -c '^Inst ')"
+    sec_pkgs=$(printf '%s\n' "$apt_sim" | awk '/^Inst / && tolower($0) ~ /security/ {print $2}' | tr '\n' ' ')
+    echo "security_pkgs: ${sec_pkgs:-none}"
+  fi
+  command -v pro >/dev/null && timeout 10 pro security-status --format json 2>/dev/null | head -c 400 && echo
+  return 0
 }
 f_sysctl(){ sysctl net.ipv4.conf.all.accept_redirects net.ipv4.conf.all.rp_filter net.ipv4.tcp_syncookies kernel.randomize_va_space kernel.dmesg_restrict 2>/dev/null; return 0; }
 f_cron(){ for u in $(cut -d: -f1 /etc/passwd); do crontab -l -u "$u" 2>/dev/null | grep -vE '^\s*(#|$)' | sed "s/^/$u: /"; done; cat /etc/crontab /etc/cron.d/* 2>/dev/null | grep -vE '^\s*(#|$)'; return 0; }
-f_perms(){ stat -c '%a %U:%G %n' /etc/shadow /etc/passwd /etc/ssh/sshd_config /root/.ssh /root/.ssh/authorized_keys 2>/dev/null; return 0; }
+f_perms(){ stat -c '%a %U:%G %n' /etc/shadow /etc/passwd /etc/ssh/sshd_config /etc/ssh/sshd_config.d /root/.ssh /root/.ssh/authorized_keys /root/.ssh/id_* 2>/dev/null; return 0; }
 f_docker(){
   command -v docker >/dev/null || { echo 'docker not installed'; return 0; }
   docker ps -a --format '{{.Names}}|{{.Image}}|{{.Status}}|{{.Ports}}' | cut -c1-200
   for c in $(docker ps -q); do
-    docker inspect "$c" --format '{{.Name}} priv={{.HostConfig.Privileged}} user={{if .Config.User}}{{.Config.User}}{{else}}ROOT{{end}} net={{.HostConfig.NetworkMode}} mounts={{range .Mounts}}{{if eq .Destination "/var/run/docker.sock"}}DOCKER_SOCK {{end}}{{.Source}}({{.Mode}}) {{end}}' | cut -c1-260
+    docker inspect "$c" --format '{{.Name}} priv={{.HostConfig.Privileged}} user={{if .Config.User}}{{.Config.User}}{{else}}ROOT{{end}} mem={{.HostConfig.Memory}} ro={{.HostConfig.ReadonlyRootfs}} net={{.HostConfig.NetworkMode}} mounts={{range .Mounts}}{{if eq .Destination "/var/run/docker.sock"}}DOCKER_SOCK {{end}}{{.Source}}({{.Mode}}) {{end}}' | cut -c1-280
     echo "--- env $(docker inspect "$c" --format '{{.Name}}')"; docker inspect "$c" --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -v '^$' | mask
   done
   return 0
@@ -107,11 +139,16 @@ f_web(){
 }
 f_data(){
   if command -v docker >/dev/null; then
-    for c in $(docker ps --format '{{.Names}}' | grep -iE 'redis|vault'); do
-      case "$c" in *edis*) echo "$c ping-no-auth: $(docker exec "$c" redis-cli PING 2>&1 | head -1)";; *) docker exec "$c" vault status 2>&1 | grep -E 'Initialized|Sealed|Version';; esac
+    for c in $(docker ps --format '{{.Names}}' | grep -iE 'redis|vault|rabbit'); do
+      case "$c" in
+        *edis*) echo "$c ping-no-auth: $(docker exec "$c" redis-cli PING 2>&1 | head -1)";;
+        *abbit*) echo "$c rabbit-users: $(docker exec "$c" rabbitmqctl list_users 2>&1 | grep -i guest | head -3)";;
+        *) docker exec "$c" vault status 2>&1 | grep -E 'Initialized|Sealed|Version';;
+      esac
     done
   fi
   command -v redis-cli >/dev/null && echo "host redis ping: $(redis-cli -h 127.0.0.1 PING 2>&1 | head -1)"
+  command -v rabbitmqctl >/dev/null && echo "host rabbit guest: $(timeout 5 rabbitmqctl list_users 2>/dev/null | grep -i guest)"
   return 0
 }
 f_hogs(){ ps -eo pmem,rss,comm --sort=-pmem | head -6; return 0; }

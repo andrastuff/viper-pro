@@ -15,9 +15,15 @@ Pakai untuk menjalankan satu perintah atau satu skrip bash di server Linux milik
 3. Host key: default **RejectPolicy** (harus sudah ada di known_hosts). `--accept-new` hanya untuk koneksi pertama ke server yang diketahui pemilik; key-nya disimpan ke known_hosts sehingga koneksi berikutnya diverifikasi tanpa `--accept-new`.
 4. **Pakai alias dari `~/.ssh/config` milik pengguna** bila ada (`--host prod-web`): HostName, User, Port, IdentityFile diambil dari sana, termasuk dari file `Include` (mis. `~/.ssh/config.d/*`, config OrbStack/Colima); opsi CLI tetap menang. Viper tidak perlu menyimpan atau menyebut IP. `ProxyJump` belum didukung (skrip berhenti dengan pesan jelas).
 
-## Cara pakai (dari python_execute, via subprocess, atau shell)
+## Cara pakai (selalu lewat Python environment project — jangan `python` sistem)
+Ambil path interpreter dari `sys.executable` di `python_execute` (atau binary venv hasil `python_environment_prepare`) agar modul `paramiko` selalu terbaca:
+```python
+import subprocess, sys
+subprocess.run([sys.executable, "scripts/ssh_exec.py", "--host", "prod-web", "--script", "audit.sh", "--out", "hasil.txt"], check=False)
 ```
-python scripts/ssh_exec.py --host H|ALIAS [--user U] [--key FILE] [--port P] [--config FILE] [--no-agent]
+Opsi CLI yang tersedia:
+```
+<venv-python> scripts/ssh_exec.py --host H|ALIAS [--user U] [--key FILE] [--port P] [--config FILE] [--no-agent]
    (--script file.sh [--args "--limit=4000"] | --cmd "uptime")
    [--timeout 300] [--out hasil.txt] [--max-chars 20000] [--accept-new] [--no-nice] [--max-load N]
 ```

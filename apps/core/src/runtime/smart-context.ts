@@ -7,7 +7,7 @@ import {
   type ToolStepRecord,
 } from "./thrashing-guard.js";
 import { baseToolName } from "./thrashing-guard.js";
-import { CODE_FILE_EXT, FILE_WRITE_TOOLS, findSupersededReadsAndDirty, isVerificationCommand } from "./supersede.js";
+import { FILE_WRITE_TOOLS, findSupersededReadsAndDirty, isTrackableCodeFile, isVerificationCommand } from "./supersede.js";
 import { readLoopNotes } from "./read-loop.js";
 import { dedupeRepeatedObservations, hasProjectedObservations, observationDedupeEnabled, originalObservation } from "./observation-dedupe.js";
 
@@ -86,9 +86,13 @@ function dirtyTimeline(steps: readonly ToolStepRecord[]): string[][] {
   return steps.map(step => {
     if (isVerificationCommand(step)) dirty.clear();
     const file = normalizedPath(step.call.arguments.path);
-    if (file && step.logicalOk && FILE_WRITE_TOOLS.has(baseToolName(step.call.name)) && CODE_FILE_EXT.test(file)) dirty.add(file);
+    if (file && step.logicalOk && FILE_WRITE_TOOLS.has(baseToolName(step.call.name)) && isTrackableCodeFile(file)) dirty.add(file);
     return [...dirty];
   });
+}
+
+function formatDirtySummary(dirty: readonly string[]): string {
+  return dirty.length <= 3 ? dirty.join(", ") : `${dirty.slice(0, 3).join(", ")} (+${dirty.length - 3} lainnya)`;
 }
 
 /**
@@ -107,12 +111,12 @@ function steeringNotes(steps: readonly ToolStepRecord[]): Map<number, string> {
     const dirty = timeline[index]!;
     const key = dirty.join("|");
     if (dirty.length > 0 && key !== lastDirty) {
-      parts.push(`[VERIFIKASI TERTUNDA] File kode diubah sejak cek terakhir: ${dirty.slice(0, 6).join(", ")}. Jalankan os_project_check untuk memastikan lintas-file tetap valid.`);
+      parts.push(`[VERIFIKASI TERTUNDA] ${dirty.length} file kode diubah sejak cek terakhir (${formatDirtySummary(dirty)}). Jalankan os_project_check untuk memastikan lintas-file tetap valid.`);
       stepsSinceDirtyChange = 0;
     } else if (dirty.length > 0) {
       stepsSinceDirtyChange++;
       if (stepsSinceDirtyChange === 3) {
-        parts.push(`[DIRTY-FILE GUARD] Masih ada ${dirty.length} file kode belum diverifikasi (${dirty.slice(0, 4).join(", ")}). Jalankan os_project_check sebelum mengakhiri tugas.`);
+        parts.push(`[DIRTY-FILE GUARD] Masih ada ${dirty.length} file kode belum diverifikasi (${formatDirtySummary(dirty)}). Jalankan os_project_check sebelum mengakhiri tugas.`);
       }
     } else {
       stepsSinceDirtyChange = 0;

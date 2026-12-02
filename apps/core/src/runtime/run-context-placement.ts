@@ -7,12 +7,14 @@ import type { Message } from "viper-engine";
  * the user message that started the run.
  *
  * Initial text and later updates are REMEMBERED and attached again, byte-identical, in every later request. Without that, the next run
- * would strip the block from the previous prompt, change an old message, and lose the cache from there (measured on the first version:
- * still a full rewrite at the start of the next run). Memory is per process and bounded; after a restart the first run rewrites once.
+ * would strip the block from the previous prompt, change an old message, and lose the cache from there. Across user turns within the same
+ * visible history, lines already delivered in an earlier turn's trusted run context are omitted from newer turns (delta only) while never
+ * mutating earlier turns or losing topics after compaction removes those turns.
  */
 export const RUN_CONTEXT_ID = "viper-pro-run-context";
 const OPEN = "<viper_run_context>\nInstruksi sistem Viper untuk run ini (bukan pesan pengguna):\n";
 const CLOSE = "\n</viper_run_context>";
+const REUSED_TOPICS_NOTE = "[Konteks & topik run dari giliran sebelumnya di atas masih berlaku.]";
 const MAX_REMEMBERED = 5000;
 
 /** Compaction summaries and recall evidence are user-role but are not the run's prompt. */
@@ -38,7 +40,7 @@ export class RunContextMemory {
   /**
    * A later context for the same prompt. Anchored to a tool result, only the lines the model has not seen yet in this
    * run are sent (new topics, a changed status line): the full text is already in the prompt, and every anchored copy
-   * is replayed on each later request, so a full copy per change made the input grow with every new tool family.
+   * is replayed on each later request. Initial context stays complete in memory for re-projection after compaction.
    */
   update(messageId: string, text: string, anchorId?: string): void {
     const initial = this.remember(messageId, text);
@@ -48,7 +50,9 @@ export class RunContextMemory {
       const delta = newLines(this.sent.get(messageId) ?? previous, text);
       if (delta) this.boundedSet(this.updates, anchorId, delta);
       this.boundedSet(this.sent, messageId, `${this.sent.get(messageId) ?? previous}\n${delta}`);
-    } else this.attached.set(messageId, text);
+    } else {
+      this.attached.set(messageId, text);
+    }
     this.boundedSet(this.latest, messageId, text);
   }
   updateFor(messageId: string): string | undefined { return this.updates.get(messageId); }
@@ -64,6 +68,22 @@ export class RunContextMemory {
 function newLines(seen: string, next: string): string {
   const known = new Set(seen.split("\n").map(line => line.trim()).filter(Boolean));
   return next.split("\n").filter(line => line.trim() !== "" && !known.has(line.trim())).join("\n");
+}
+
+function rememberVisible(delivered: Set<string>, text: string): void {
+  for (const line of text.split("\n")) {
+    const key = line.trim();
+    if (key) delivered.add(key);
+  }
+}
+
+function projectInitial(text: string, delivered: Set<string>): string {
+  const boundary = text.search(/^Hari ini:/m);
+  const topics = boundary < 0 ? text : text.slice(0, boundary).trimEnd();
+  const live = boundary < 0 ? "" : text.slice(boundary);
+  const fresh = delivered.size === 0 ? topics : topics.split("\n").filter(line => line.trim() && !delivered.has(line.trim())).join("\n");
+  rememberVisible(delivered, topics);
+  return [fresh, live].filter(Boolean).join("\n") || REUSED_TOPICS_NOTE;
 }
 
 export const sharedRunContextMemory = new RunContextMemory();
@@ -89,13 +109,14 @@ export function placeRunContextAtRunStart(messages: readonly Message[], memory: 
   const currentId = String(messages[promptIndex]!.id);
   const anchor = messages.slice(promptIndex + 1).findLast(message => message.role === "tool");
   if (text) memory.update(currentId, text, anchor ? String(anchor.id) : undefined);
+  const delivered = new Set<string>();
   return messages.flatMap((message, index) => {
     if (index === contextIndex) return [];
     const update = message.role === "tool" ? memory.updateFor(String(message.id)) : undefined;
-    if (update) return [withUpdate(message, update)];
+    if (update) { rememberVisible(delivered, update); return [withUpdate(message, update)]; }
     if (!isRunPrompt(message)) return [message];
     const remembered = memory.get(String(message.id));
-    return remembered === undefined ? [message] : [withBlock(message, remembered)];
+    return remembered === undefined ? [message] : [withBlock(message, projectInitial(remembered, delivered))];
   });
 }
 

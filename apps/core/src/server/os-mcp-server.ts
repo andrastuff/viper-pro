@@ -16,7 +16,7 @@ import { OS_REGISTRY, dispatchOsTool } from "../tools/os/index.js";
 import { sharedDirtyTracker } from "../tools/os/dirty-files.js";
 import { checkEditedFileDiagnostics } from "../tools/os/code/post-edit-check.js";
 import { invalidateWorkspaceGraph, touchActiveCodeFile } from "../tools/os/code/memory-graph-store.js";
-import { boundMcpResult } from "./mcp-output.js";
+import { boundMcpResult, resolveMcpResultLimit } from "./mcp-output.js";
 import { withPublishedScreenshot } from "../browser/publish-screenshot.js";
 import type { SkillEngine } from "../skills/index.js";
 import { registerSkillTools } from "../skills/mcp.js";
@@ -77,9 +77,9 @@ function withCode(result: Record<string, unknown>) {
 function hasToolFailure(result: Record<string, unknown>) {
   return result.ok === false || (typeof result.exitCode === "number" && result.exitCode !== 0);
 }
-async function formatted(value: unknown, workspaceRoot?: string) {
+async function formatted(value: unknown, workspaceRoot?: string, limitBytes?: number) {
   const result = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : { value };
-  const bounded = await boundMcpResult(result, workspaceRoot);
+  const bounded = await boundMcpResult(result, workspaceRoot, limitBytes);
   const error = hasToolFailure(result);
   const coded = error ? withCode(bounded) : bounded;
   return { isError: error, structuredContent: coded, content: [{ type: "text" as const, text: error ? "Command failed; inspect the structured result." : "OS result attached." }] };
@@ -120,7 +120,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
         const tracked = sharedDirtyTracker.syncToolResult(tool.name, args, synced, options.workspaceRoot);
         const withClaim = await withClaims(tool.name, tracked, options.claims);
         const enriched = await withPublishedScreenshot(tool.name, withClaim, publish, options.workspaceRoot);
-        const result = await formatted(enriched, options.workspaceRoot);
+        const result = await formatted(enriched, options.workspaceRoot, resolveMcpResultLimit(tool.name, args));
         return withImage(result, await screenshotImage(tool.name, enriched, options.workspaceRoot));
       }
       catch (error) { return toolFailure(error, options.workspaceRoot); }

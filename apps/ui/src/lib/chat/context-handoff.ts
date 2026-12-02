@@ -77,80 +77,109 @@ function redactSecrets(text: string): string {
     .replace(/\bBearer\s+[A-Za-z0-9._-]{16,}/gi, "Bearer [REDACTED]");
 }
 
-function compactMessageText(raw: string, maxChars: number): string {
-  const withoutNestedHandoff = raw.replace(/^\[KONTEKS LANJUTAN\]\n[\s\S]*?\n\[\/KONTEKS LANJUTAN\]\s*/i, "");
-  const cleaned = redactSecrets(withoutNestedHandoff.replace(/```[\s\S]*?```/g, "[kode/output diringkas]").replace(/\s+\n/g, "\n")).trim();
-  if (cleaned.length <= maxChars) return cleaned;
-  const slice = cleaned.slice(0, maxChars - 1);
+function clipAtSentenceOrLine(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const slice = text.slice(0, maxChars).trimEnd();
+  let lastSentenceEnd = -1;
+  for (const match of slice.matchAll(/[.!?](?:\s|$)/g)) lastSentenceEnd = match.index + 1;
+  if (lastSentenceEnd >= Math.floor(maxChars * 0.45)) return slice.slice(0, lastSentenceEnd).trimEnd();
+  const lastNewline = slice.lastIndexOf("\n");
+  if (lastNewline >= Math.floor(maxChars * 0.35)) return slice.slice(0, lastNewline).trimEnd();
   const lastSpace = slice.lastIndexOf(" ");
-  const bounded = lastSpace > maxChars - 60 ? slice.slice(0, lastSpace) : slice;
-  return `${bounded.trimEnd()}…`;
+  const bounded = lastSpace > Math.floor(maxChars * 0.5) ? slice.slice(0, lastSpace) : slice;
+  return bounded.replace(/[*_`]+$/, "").trimEnd();
 }
 
-function formatToolLabel(tool: ChatMessage["tools"][number]): string {
-  const args = tool.arguments;
-  const rawPath = args ? (args.path ?? args.Path ?? args.file) : undefined;
-  return typeof rawPath === "string" && rawPath.trim() ? `${tool.name}(${rawPath.trim()})` : tool.name;
+function compactMessageText(raw: string, maxChars: number): string {
+  const withoutNested = raw.replace(/^\[KONTEKS LANJUTAN\]\n[\s\S]*?\n\[\/KONTEKS LANJUTAN\]\s*/i, "");
+  const cleaned = redactSecrets(withoutNested.replace(/```[\s\S]*?```/g, "[kode/output diringkas]").replace(/\s+\n/g, "\n")).trim();
+  return clipAtSentenceOrLine(cleaned, maxChars);
 }
+
+const toolPathArg = (args?: Readonly<Record<string, unknown>>): string | undefined => {
+  const raw = args ? (args.path ?? args.Path ?? args.file ?? args.out) : undefined;
+  return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
+};
 
 function collectRecentFilesAndTools(messages: readonly ChatMessage[]): string[] {
   const seen = new Set<string>();
   for (const m of messages.slice(-10)) {
     for (const tool of m.tools) {
-      seen.add(formatToolLabel(tool));
+      const p = toolPathArg(tool.arguments);
+      seen.add(p ? `${tool.name}(${p})` : tool.name);
       if (seen.size >= 10) return [...seen];
     }
   }
   return [...seen];
 }
 
-function selectUserAndAssistant(messages: readonly ChatMessage[]) {
-  const users = messages.filter((m) => m.role === "user" && m.text.trim().length > 0);
-  const assistants = messages.filter((m) => m.role === "assistant" && m.text.trim().length > 0);
-  return {
-    recentUsers: users.slice(-3),
-    recentAssistants: assistants.slice(-2),
-  };
+function collectRecentArtifacts(messages: readonly ChatMessage[]): string[] {
+  const artifacts = new Set<string>();
+  for (const m of messages.slice(-12)) {
+    for (const tool of m.tools) {
+      const p = toolPathArg(tool.arguments);
+      if (p && /(?:^|[\\/])(?:output|projects)[\\/]|\.(?:pdf|json|md|csv|txt)$/i.test(p)) artifacts.add(p);
+      if (artifacts.size >= 6) return [...artifacts];
+    }
+  }
+  return [...artifacts];
+}
+
+function collectTargets(messages: readonly ChatMessage[]): string[] {
+  const targets = new Set<string>();
+  const ipRe = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
+  for (const m of messages.slice(-8)) {
+    for (const match of m.text.matchAll(ipRe)) {
+      if (!match[0].startsWith("127.") && match[0] !== "0.0.0.0") targets.add(match[0]);
+      if (targets.size >= 6) return [...targets];
+    }
+  }
+  return [...targets];
+}
+
+function bulletSection(heading: string, items: readonly ChatMessage[], limit: number): string[] {
+  const lines = items.map((m) => compactMessageText(m.text, limit)).filter(Boolean).map((text) => `- ${text}`);
+  return lines.length > 0 ? [heading, ...lines] : [];
+}
+
+function joinWithinBudget(lines: readonly string[], maxChars: number): string {
+  const out: string[] = [];
+  let len = 0;
+  for (const line of lines) {
+    const extra = (out.length ? 1 : 0) + line.length;
+    if (len + extra <= maxChars) { out.push(line); len += extra; continue; }
+    if (out.length === 0 && maxChars > 40) out.push(clipAtSentenceOrLine(line, maxChars));
+    break;
+  }
+  return out.join("\n");
 }
 
 /**
  * Builds a concise, zero-LLM-cost structured handoff brief (~<=800 tokens)
- * so a fresh conversation immediately understands recent context and decisions.
+ * aligned to whole lines/sentences so a fresh conversation gets complete targets, artifacts, and open tasks.
  */
 export function buildHandoffSummary(input: {
   readonly conversationId: string | null;
   readonly messages: readonly ChatMessage[];
 }): string {
   const { conversationId, messages } = input;
-  const { recentUsers, recentAssistants } = selectUserAndAssistant(messages);
+  const users = messages.filter((m) => m.role === "user" && m.text.trim().length > 0).slice(-3);
+  const assistants = messages.filter((m) => m.role === "assistant" && m.text.trim().length > 0).slice(-2);
   const tools = collectRecentFilesAndTools(messages);
-
-  const lines: string[] = [
-    conversationId
-      ? `Sesi sebelumnya: ${conversationId} (${messages.length} pesan; conversation_read tersedia jika perlu detail penuh).`
-      : `Ringkasan sesi sebelumnya (${messages.length} pesan).`,
+  const artifacts = collectRecentArtifacts(messages);
+  const targets = collectTargets(messages);
+  const header = conversationId
+    ? `Sesi sebelumnya: ${conversationId} (${messages.length} pesan; conversation_read tersedia jika perlu detail penuh).`
+    : `Ringkasan sesi sebelumnya (${messages.length} pesan).`;
+  const lines = [
+    header,
+    ...(targets.length ? [`Target / host aktif: ${targets.join(", ")}`] : []),
+    ...(artifacts.length ? [`Artefak terbaru: ${artifacts.join(", ")}`] : []),
+    ...bulletSection("Permintaan terakhir / tugas terbuka:", users, 300),
+    ...bulletSection("Ringkasan status terakhir:", assistants, 520),
+    ...(tools.length ? [`File / tool aktif: ${tools.join(", ")}`] : []),
   ];
-
-  if (recentUsers.length > 0) {
-    lines.push("Permintaan terakhir pengguna:");
-    for (const u of recentUsers) {
-      const text = compactMessageText(u.text, 300);
-      if (text) lines.push(`- ${text}`);
-    }
-  }
-  if (recentAssistants.length > 0) {
-    lines.push("Ringkasan status terakhir:");
-    for (const a of recentAssistants) {
-      const text = compactMessageText(a.text, 520);
-      if (text) lines.push(`- ${text}`);
-    }
-  }
-  if (tools.length > 0) {
-    lines.push(`File / tool aktif: ${tools.join(", ")}`);
-  }
-
-  const joined = lines.join("\n");
-  return joined.length <= MAX_SUMMARY_CHARS ? joined : `${joined.slice(0, MAX_SUMMARY_CHARS - 1).trimEnd()}…`;
+  return joinWithinBudget(lines, MAX_SUMMARY_CHARS);
 }
 
 let currentHandoff: PendingHandoff | null = null;
@@ -237,7 +266,7 @@ function extractHandoffTopic(handoff: string): string {
   const lines = handoff.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const finalTopic = lines.find((line) => /^Topik final:/i.test(line));
   if (finalTopic) return finalTopic.replace(/^Topik final:\s*/i, "").trim();
-  const reqIdx = lines.findIndex((line) => /^Permintaan terakhir pengguna:/i.test(line));
+  const reqIdx = lines.findIndex((line) => /^Permintaan terakhir(?:\s+pengguna|\s*\/\s*tugas terbuka)?:/i.test(line));
   if (reqIdx >= 0) {
     const bullet = lines.slice(reqIdx + 1).find((line) => line.startsWith("- "));
     if (bullet) return bullet.slice(2).trim();

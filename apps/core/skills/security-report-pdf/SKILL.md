@@ -11,10 +11,11 @@ Pakai setiap kali membuat laporan PDF audit/insiden keamanan. Format selalu sama
 
 ## Alur
 1. Siapkan environment: `python_environment_prepare(project, ["reportlab", "pymupdf"])` dan pakai `revision` yang dikembalikan.
-2. Salin `references/example.json`, isi dengan temuan nyata (lihat Struktur data). Simpan di workspace.
+2. Jika mengacu pada audit `server-security-audit`, baca `projects/<proyek>/findings-<host>.json` sebagai sumber angka & bukti (`sumber_baris`). Salin `references/example.json`, isi hanya dari bukti terverifikasi.
 3. Jalankan: `python scripts/build_report.py --data data.json --out output/Laporan_....pdf`
-4. **Render dan periksa halaman** (pymupdf `page.get_pixmap(dpi=60)` lalu os_image_read): cover, daftar isi, minimal satu halaman tabel, halaman terakhir. Perbaiki bila ada teks terpotong. Jangan klaim halaman yang belum dilihat sudah diperiksa.
-5. `artifact_publish` file PDF; sebut nama file saja.
+4. **Verifikasi teks semua halaman (wajib):** jalankan `python scripts/check_report.py --pdf output/Laporan_....pdf --data data.json` sampai `"ok": true` (tidak ada halaman kosong, teks meluap/terpotong margin, atau Daftar Isi tidak cocok).
+5. **Inspeksi visual sampel (montase):** render 2–9 halaman sampel (cover, daftar isi, tabel terlebar, halaman akhir) pada `dpi=60` dengan PyMuPDF lalu panggil `os_image_read({ paths: [...] })` dalam satu panggilan montase sebelum `artifact_publish`. Laporkan metode verifikasi (*"teks diperiksa N halaman lewat check_report.py, gambar dilihat halaman X"*); jangan klaim halaman yang belum diperiksa.
+6. `artifact_publish` file PDF; sebut nama file saja.
 
 ## Struktur data (JSON)
 - Level atas: `title`, `subtitle`, `subtitle2`, `accent` (`green`|`red`|`amber`; merah untuk insiden), `header` (teks bar atas), `classification`, `author`, `meta` (daftar pasangan [label, nilai] di cover), `sections`.

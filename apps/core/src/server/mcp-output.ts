@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 import { utf8Prefix } from "../tools/os/files/read.js";
 
 export const MAX_MCP_RESULT_BYTES = 12_288;
+export const MAX_MCP_DISPLAY_CEILING_BYTES = 32_768;
+const DEFAULT_FILE_READ_LIMIT_BYTES = 20_480;
+const FILE_READ_JSON_HEADROOM = 4_096;
 const PREVIEW_HEAD_BYTES = 3_072;
 const PREVIEW_TAIL_BYTES = 7_168;
 const MAX_OVERFLOW_FILES = 30;
@@ -48,8 +51,58 @@ async function saveOverflowFile(workspaceRoot: string, value: Record<string, unk
   }
 }
 
+/** Computes the effective MCP display limit from explicit maxBytes requests up to 32 KB. */
+export function resolveMcpResultLimit(toolName?: string, args?: Readonly<Record<string, unknown>>): number {
+  const requested = typeof args?.maxBytes === "number" && Number.isFinite(args.maxBytes) ? Math.trunc(args.maxBytes) : undefined;
+  if (requested !== undefined) {
+    return Math.min(MAX_MCP_DISPLAY_CEILING_BYTES, Math.max(MAX_MCP_RESULT_BYTES, requested + FILE_READ_JSON_HEADROOM));
+  }
+  if (toolName === "os_file_read") return DEFAULT_FILE_READ_LIMIT_BYTES;
+  return MAX_MCP_RESULT_BYTES;
+}
+
+function isFileChunkResult(value: Record<string, unknown>): value is Record<string, unknown> & {
+  content: string; startLine: number; endLine: number;
+} {
+  return typeof value.content === "string" && typeof value.startLine === "number" && typeof value.endLine === "number";
+}
+
+function trimFileChunkResult(
+  result: Record<string, unknown> & { content: string; startLine: number; endLine: number },
+  totalBytes: number,
+  limitBytes: number,
+  fullOutputPath: string | undefined,
+): Record<string, unknown> | undefined {
+  const lines = result.content.split("\n");
+  if (lines.length === 0) return undefined;
+  const build = (count: number) => {
+    const actualCount = Math.max(0, Math.min(lines.length, count));
+    const endLine = actualCount > 0 ? result.startLine + actualCount - 1 : result.startLine - 1;
+    const nextStartLine = endLine + 1;
+    const where = fullOutputPath ? ` or inspect full overflow at ${fullOutputPath}` : "";
+    return {
+      ...result,
+      content: lines.slice(0, actualCount).join("\n"),
+      endLine,
+      nextStartLine,
+      truncated: true,
+      totalBytes,
+      ...(fullOutputPath ? { fullOutputPath } : {}),
+      warning: `Result exceeds ${limitBytes} byte display limit (last visible line: ${endLine}; call os_file_read with startLine=${nextStartLine}${where}).`,
+    };
+  };
+  let low = 1, high = lines.length, best = 0;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    if (Buffer.byteLength(JSON.stringify(build(mid)), "utf8") <= limitBytes) { best = mid; low = mid + 1; }
+    else high = mid - 1;
+  }
+  return best > 0 ? build(best) : undefined;
+}
+
 /**
- * Caps MCP tool JSON payloads to MAX_MCP_RESULT_BYTES, keeping head+tail and saving full output to workspace temp when available.
+ * Caps MCP tool JSON payloads to limitBytes (default 12 KB, up to 32 KB when maxBytes is requested),
+ * trimming file-chunk results on clean line boundaries with nextStartLine when possible.
  */
 export async function boundMcpResult(
   result: Record<string, unknown>,
@@ -59,8 +112,12 @@ export async function boundMcpResult(
   const text = JSON.stringify(result);
   const totalBytes = Buffer.byteLength(text, "utf8");
   if (totalBytes <= limitBytes) return result;
-  const partialText = buildHeadTail(text, totalBytes);
   const fullOutputPath = workspaceRoot ? await saveOverflowFile(workspaceRoot, result, text) : undefined;
+  if (isFileChunkResult(result)) {
+    const clean = trimFileChunkResult(result, totalBytes, limitBytes, fullOutputPath);
+    if (clean) return clean;
+  }
+  const partialText = buildHeadTail(text, totalBytes);
   const hint = fullOutputPath
     ? `Full output saved at ${fullOutputPath} (inspect with os_file_read startLine/endLine) or narrow your query.`
     : "Narrow the query; this is not a complete result.";

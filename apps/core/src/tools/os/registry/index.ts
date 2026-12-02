@@ -94,6 +94,12 @@ async function scopePaths(name: string, input: Record<string, unknown>, root: st
     if (name === "os_repo_map" || typeof input.path === "string") {
       input.path = await resolve(root, typeof input.path === "string" ? input.path : ".");
     }
+    if (name === "os_image_read" && Array.isArray(input.paths)) {
+      input.paths = await Promise.all(input.paths.map(item => {
+        if (typeof item !== "string") throw new Error("Image path must be a string");
+        return resolve(root, item);
+      }));
+    }
     await scopeCwd(name, input, root, unrestricted, resolve);
     if (name === "os_docker_compose" && typeof input.composeFile === "string") {
       input.composeFile = await resolve(root, input.composeFile);

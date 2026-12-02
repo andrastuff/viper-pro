@@ -104,9 +104,11 @@ export const browserTools = [
 
   define(
     "os_image_read",
-    "View a workspace image (png/jpg/webp/gif/svg/bmp/avif) yourself: returns it as an image block plus size metadata. Use it to check generated graphics or user uploads before reporting. Large images are downscaled (maxEdge, default 1024, max 1600); pass crop {x,y,width,height} in source pixels to inspect details at full resolution.",
+    "View one workspace image (path) or a labeled 2..9 image montage grid (paths) in one image block (png/jpg/webp/gif/svg/bmp/avif). Use paths for multi-page checks (e.g. rendered PDF pages) without dropping earlier pages. Large images are downscaled (maxEdge, default 1024 single / 1400 montage, max 1600); pass path + crop {x,y,width,height} for full-resolution detail.",
     {
-      path: z.string().min(1).max(4096),
+      path: z.string().min(1).max(4096).optional(),
+      paths: z.array(z.string().min(1).max(4096)).min(2).max(9).optional(),
+      columns: z.number().int().min(1).max(3).optional(),
       maxEdge: z.number().int().min(256).max(1600).optional(),
       crop: z.object({
         x: z.number().int().min(0), y: z.number().int().min(0),

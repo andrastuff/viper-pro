@@ -41,6 +41,7 @@ test('safety rules are present in every v2 prompt', () => {
   for (const scenario of SCENARIOS) {
     const { system } = createProInstructionsV2({ userText: [scenario.text] });
     for (const rule of SAFETY) assert.match(system, rule, `${scenario.name}: ${rule}`);
+    assert.match(system, /IP\/host alert bertentangan/);
   }
 });
 

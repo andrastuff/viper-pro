@@ -1,4 +1,5 @@
-import { baseToolName, normalizedPath, type ToolStepRecord } from "../thrashing-guard.js";
+import { baseToolName, type ToolStepRecord } from "../thrashing-guard.js";
+import { overlappingReadStats } from "../read-loop.js";
 import type { AnomalyKind, AnomalySeverity } from "./ledger.js";
 
 /**
@@ -57,23 +58,11 @@ export function toolFailures(steps: readonly ToolStepRecord[]): Finding | undefi
     summary: `${failed.length} dari 10 langkah terakhir gagal (${names}). Error terakhir: ${first}` };
 }
 
-/** Reads per file since that file was last written (writes reset the count). */
-function readsSinceWrite(steps: readonly ToolStepRecord[]): Map<string, number> {
-  const reads = new Map<string, number>();
-  for (const step of steps) {
-    const file = normalizedPath((step.call.arguments as Record<string, unknown>).path);
-    if (!file || !step.logicalOk) continue;
-    const name = baseToolName(step.call.name);
-    if (name === "os_file_write" || name === "os_file_edit") reads.delete(file);
-    else if (name === "os_file_read") reads.set(file, (reads.get(file) ?? 0) + 1);
-  }
-  return reads;
-}
-
-/** A file read READ_LOOP_ALERT times without being written: context is being lost or the plan is stuck. */
+/** A file range read READ_LOOP_ALERT times without being written: context is being lost or the plan is stuck. */
 export function readLoop(steps: readonly ToolStepRecord[]): Finding | undefined {
-  const top = [...readsSinceWrite(steps)].sort((a, b) => b[1] - a[1])[0];
+  const { counts } = overlappingReadStats(steps, { includeOutline: false });
+  const top = [...counts].sort((a, b) => b[1] - a[1])[0];
   if (!top || top[1] < READ_LOOP_ALERT) return undefined;
   return { kind: "loop", key: `loop:${top[0]}`, severity: "warn",
-    summary: `${top[0]} dibaca ${top[1]}x tanpa diubah: kemungkinan kehilangan konteks atau rencana macet.` };
+    summary: `${top[0]} dibaca ulang ${top[1]}x pada rentang yang sama tanpa diubah: kemungkinan kehilangan konteks atau rencana macet.` };
 }

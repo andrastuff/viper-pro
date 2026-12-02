@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { MAX_MCP_RESULT_BYTES, boundMcpResult } from "../src/server/mcp-output.js";
+import { MAX_MCP_DISPLAY_CEILING_BYTES, MAX_MCP_RESULT_BYTES, boundMcpResult, resolveMcpResultLimit } from "../src/server/mcp-output.js";
 import { parseAppConfig } from "../src/config/env.js";
 import { CORE_PINNED_TOOLS } from "../src/config/core-tools.js";
 import { findShellPitfall, rewritePowerShellAndChain, splitTopLevelAndChain } from "../src/tools/os/shell-guard.js";
@@ -28,6 +28,16 @@ test("boundMcpResult caps large payloads to 12 KB with head+tail and saves overf
     const saved = await fs.readFile(path.resolve(root, String(capped.fullOutputPath)), "utf8");
     assert.match(saved, /START_MARK_/);
     assert.match(saved, /_END_MARK/);
+
+    assert.equal(resolveMcpResultLimit("os_file_read", { maxBytes: 14_000 }), 18_096);
+    assert.equal(resolveMcpResultLimit("os_file_read", { maxBytes: 64_000 }), MAX_MCP_DISPLAY_CEILING_BYTES);
+    const lines = Array.from({ length: 400 }, (_, i) => `${i + 1}| line ${i + 1} `.padEnd(90, "a")).join("\n");
+    const largeChunk = { path: "audit.txt", startLine: 1, endLine: 400, totalLines: 400, truncated: false, sizeBytes: lines.length, content: lines };
+    const cleanCut = await boundMcpResult(largeChunk, root, 18_096);
+    assert.equal(cleanCut.truncated, true);
+    assert.equal(cleanCut.nextStartLine, Number(cleanCut.endLine) + 1);
+    assert.ok(Number(cleanCut.endLine) > 100 && Number(cleanCut.endLine) < 400);
+    assert.match(String(cleanCut.warning), new RegExp(`startLine=${cleanCut.nextStartLine}`));
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

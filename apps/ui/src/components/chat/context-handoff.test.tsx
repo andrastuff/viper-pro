@@ -89,6 +89,25 @@ describe("buildHandoffSummary", () => {
     expect(summary).not.toContain("Topik awal video");
     expect(summary).toContain("Tambah unit test");
   });
+
+  it("cuts at whole sentences/lines without mid-word ellipsis and preserves targets and artifacts", () => {
+    const msgs: ChatMessage[] = [
+      makeMsg("1", "user", "Audit server 147.139.204.254. Pastikan temuan valid. Jangan tebak angka log."),
+      {
+        id: "2",
+        role: "assistant",
+        text: "Laporan revisi 1 selesai. " + "Kalimat pemeriksaan lengkap kedua. ".repeat(25) + "**Laporan revisi 2: sedang dicek**",
+        streaming: false,
+        tools: [{ id: "t1", name: "os_file_write", title: "Tulis laporan", status: "succeeded", arguments: { path: "output/Laporan_204.pdf" } }],
+        createdAt: Date.now(),
+      },
+    ];
+    const summary = buildHandoffSummary({ conversationId: "conv-long", messages: msgs });
+    expect(summary).toContain("147.139.204.254");
+    expect(summary).toContain("output/Laporan_204.pdf");
+    expect(summary.endsWith("…")).toBe(false);
+    expect(summary).not.toContain("**Laporan revisi 2:…");
+  });
 });
 
 describe("ContextWindowBadge & ContextReminderBanner", () => {

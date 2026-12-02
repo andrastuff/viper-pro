@@ -131,11 +131,48 @@ def render_block(b):
     raise ValueError("unknown block type: %s" % k)
 
 
+def _cover_p(text, style, width):
+    p = Paragraph(esc(text), style)
+    _, height = p.wrap(width, 8 * cm)
+    return p, height
+
+
+def _draw_cover(c, D, title, accent):
+    c.saveState()
+    w, h = A4
+    c.setFillColor(NAVY); c.rect(0, 0, w, h, fill=1, stroke=0)
+    c.setFillColor(accent); c.rect(2 * cm, h - 9.2 * cm, 1.2 * cm, 0.25 * cm, fill=1, stroke=0)
+    c_title = ParagraphStyle("CT", parent=H1, fontName=FB, fontSize=24, leading=28, textColor=colors.white, spaceBefore=0, spaceAfter=0)
+    c_sub = ParagraphStyle("CS", parent=B, fontName=F, fontSize=14, leading=18, textColor=colors.white, spaceBefore=0, spaceAfter=0)
+    c_meta = ParagraphStyle("CM", parent=B, fontName=F, fontSize=11, leading=14, textColor=colors.white, spaceBefore=0, spaceAfter=0)
+    c_note = ParagraphStyle("CN", parent=SM, fontName=F, fontSize=8, leading=10.5, textColor=colors.HexColor("#9FB3C8"), spaceBefore=0, spaceAfter=0)
+    tp, _ = _cover_p(title, c_title, w - 4 * cm)
+    tp.drawOn(c, 2 * cm, h - 8.2 * cm)
+    y = h - 9.9 * cm
+    for text in (D.get("subtitle", ""), D.get("subtitle2", "")):
+        if not text: continue
+        sp, sh = _cover_p(text, c_sub, w - 4 * cm)
+        sp.drawOn(c, 2 * cm, y - sh)
+        y -= sh + 0.2 * cm
+    y = min(h - 13.6 * cm, y - 0.8 * cm)
+    for k, v in D.get("meta", []):
+        pk, kh = _cover_p(k, c_meta, 3.1 * cm)
+        pv, vh = _cover_p(": " + str(v), c_meta, w - 7.3 * cm)
+        pk.drawOn(c, 2 * cm, y - kh)
+        pv.drawOn(c, 5.2 * cm, y - vh)
+        y -= max(kh, vh) + 0.22 * cm
+    note_txt = D.get("cover_note", "Dokumen ini berisi informasi sensitif tentang infrastruktur. Tidak memuat password, token, atau secret.")
+    np, _ = _cover_p(note_txt, c_note, w - 4 * cm)
+    np.drawOn(c, 2 * cm, 2 * cm)
+    c.restoreState()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True); ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    D = json.load(open(a.data, encoding="utf-8"))
+    with open(a.data, encoding="utf-8-sig") as f:
+        D = json.load(f)
     raw = json.dumps(D, ensure_ascii=False)
     m = SECRET_RE.search(raw)
     if m:
@@ -149,18 +186,7 @@ def main():
     title = D["title"]; header = D.get("header", title); cls = D.get("classification", "INTERNAL")
 
     def cover(c, d):
-        c.saveState(); w, h = A4
-        c.setFillColor(NAVY); c.rect(0, 0, w, h, fill=1, stroke=0)
-        c.setFillColor(accent); c.rect(2 * cm, h - 9.2 * cm, 1.2 * cm, 0.25 * cm, fill=1, stroke=0)
-        c.setFillColor(colors.white); c.setFont(FB, 25); c.drawString(2 * cm, h - 8 * cm, title)
-        c.setFont(F, 14)
-        c.drawString(2 * cm, h - 10.2 * cm, D.get("subtitle", "")); c.drawString(2 * cm, h - 11 * cm, D.get("subtitle2", ""))
-        c.setFont(F, 11); y = h - 14 * cm
-        for k, v in D.get("meta", []):
-            c.drawString(2 * cm, y, k); c.drawString(5.2 * cm, y, ": " + v); y -= 0.7 * cm
-        c.setFont(F, 8); c.setFillColor(colors.HexColor("#9FB3C8"))
-        c.drawString(2 * cm, 2 * cm, D.get("cover_note", "Dokumen ini berisi informasi sensitif tentang infrastruktur. Tidak memuat password, token, atau secret."))
-        c.restoreState()
+        _draw_cover(c, D, title, accent)
 
     def page(c, d):
         c.saveState(); w, h = A4

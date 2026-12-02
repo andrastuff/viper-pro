@@ -40,22 +40,15 @@ function guidanceFor(name: string, seen: Set<string>): string[] {
   return result;
 }
 
-/** Parse only the ordered topic prefix that Viper generated, stopping before identity and live data. */
+/** Parse only trusted topic lines present in Viper-generated context or earlier visible turns. */
 function includeKnownTopics(seen: Set<string>, context: string | undefined): void {
   if (!context) return;
-  let rest = context;
+  const header = context.split(/\nHari ini:/)[0] ?? context;
   for (const topic of PROMPT_TOPICS) {
     const content = topic.id === "subagents" ? SUB_AGENT_GUIDANCE : topic.text;
-    if (!content || !rest.startsWith(content)) continue;
-    const suffix = rest.slice(content.length);
-    if (topic.id === "subagents") {
-      if (!suffix.startsWith(" ") || !suffix.includes("\n")) continue;
-      rest = suffix.slice(suffix.indexOf("\n") + 1);
-    } else {
-      if (!suffix.startsWith("\n")) continue;
-      rest = suffix.slice(1);
-    }
-    seen.add(topic.id);
+    if (!content) continue;
+    const marker = topic.id === "subagents" ? `${content} ` : content;
+    if (header.startsWith(marker) || header.includes(`\n${marker}`)) seen.add(topic.id);
   }
 }
 
@@ -68,26 +61,34 @@ function isUserPrompt(message: Message): boolean {
   return message.role === "user" && !String(message.id).startsWith("context-");
 }
 
-function resetForUser(seen: Set<string>, message: Message, lastUser: Message | undefined,
-  memory: RunContextMemory | undefined, currentSystem: string | undefined): void {
-  seen.clear();
-  includeKnownTopics(seen, memory?.get(String(message.id)) ?? (message === lastUser ? currentSystem : undefined));
+function rememberTrustedUpdate(seen: Set<string>, trusted: Set<string>, update: string | undefined): void {
+  if (!update) return;
+  includeKnownTopics(trusted, update);
+  trusted.forEach(topic => seen.add(topic));
 }
 
 /** Deterministic notes travel with the tool result that triggered them; older cache prefixes stay unchanged. */
 export function addDynamicToolGuidance(messages: readonly Message[], memory?: RunContextMemory): readonly Message[] {
   const calls = new Map<string, ToolCall>();
-  const seen = new Set<string>();
+  let seen = new Set<string>();
+  const priorTrusted = new Set<string>();
   const lastUser = messages.findLast(isUserPrompt);
   const currentSystem = systemContext(messages);
   return messages.map(message => {
-    if (isUserPrompt(message)) resetForUser(seen, message, lastUser, memory, currentSystem);
+    if (isUserPrompt(message)) {
+      const context = memory?.get(String(message.id)) ?? (message === lastUser ? currentSystem : undefined);
+      includeKnownTopics(priorTrusted, context);
+      seen = new Set(priorTrusted);
+    }
     if (message.role === "assistant") {
       for (const call of message.toolCalls ?? []) calls.set(call.id, call);
       return message;
     }
-    if (message.role === "tool") includeKnownTopics(seen, memory?.updateFor(String(message.id)));
-    return message.role === "tool" ? withGuidance(message, calls.get(message.toolCallId), seen) : message;
+    if (message.role === "tool") {
+      rememberTrustedUpdate(seen, priorTrusted, memory?.updateFor(String(message.id)));
+      return withGuidance(message, calls.get(message.toolCallId), seen);
+    }
+    return message;
   });
 }
 

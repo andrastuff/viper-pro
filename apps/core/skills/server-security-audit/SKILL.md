@@ -34,7 +34,8 @@ Gunakan untuk server yang diminta atau diizinkan pemiliknya. Audit ini tidak mem
 4. Skrip memeriksa: OS/reboot, disk, user/grup berbahaya dan isi sudoers, sshd efektif, isi authorized_keys, login 7 hari dan sesi, listening sockets, firewall/fail2ban, unit gagal, versi paket dan update, sysctl, cron semua user, izin file penting, Docker (privileged/root/mount/docker.sock dan nilai env container), Nginx/PHP, Redis/Vault, memori, tools keamanan, isi file kredensial di seluruh filesystem, kebocoran di folder public, serta isi semua `.env`.
 5. Tambahkan pemeriksaan terarah sesuai temuan (read-only, sempit). Uji port dari luar hanya pada sedikit port spesifik dari mesin operator dan sebutkan lokasi pengujian; jangan menilai eksposur internet hanya dari `ss`.
 6. Catat: teramati, belum diperiksa, error/timeout, keterbatasan hak akses, output terpotong. Nilai risiko dari kontrol yang benar-benar diuji; jangan menganggap versi upstream lama rentan tanpa cek backport distribusi.
-7. Laporan sesuai permintaan; untuk PDF gunakan skill `office-docs` atau ReportLab, render dan periksa halaman, lalu artifact_publish. Jangan menjanjikan kepatuhan otomatis.
+7. Simpan temuan terstruktur di disk setelah tiap tahap pada `projects/<proyek>/findings-<host>.json` berformat array objek `{fakta, angka, sumber_baris, status: "terbukti"|"dugaan"}` agar bukti dan angka akurat tidak hilang saat konteks panjang dipadatkan. Bedakan tegas jumlah **baris log** gagal (`failed_log_lines_24h`) dari **IP sumber unik** (`unique_source_ips_24h`), dan gunakan hitungan `apt-get -s upgrade` / `pro` daripada grep kasar.
+8. Laporan sesuai permintaan; untuk PDF gunakan skill `security-report-pdf` (masukkan `findings-<host>.json` sebagai sumber angka), verifikasi teks lewat `check_report.py`, cek sampel gambar dengan `os_image_read` (mode `paths` montase), lalu `artifact_publish`. Jangan menjanjikan kepatuhan otomatis.
 
 ## Panduan analisis
 

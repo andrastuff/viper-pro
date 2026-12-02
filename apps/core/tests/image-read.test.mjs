@@ -6,7 +6,7 @@ import path from "node:path";
 import { readImage } from "../src/browser/image-view.ts";
 import { screenshotImage } from "../src/server/image-result.ts";
 import { permittedOsTool } from "../src/workspace/access.ts";
-import { OS_REGISTRY } from "../src/tools/os/registry/index.ts";
+import { OS_REGISTRY, dispatchOsTool } from "../src/tools/os/registry/index.ts";
 
 // 1x1 red PNG and a 40x20 SVG keep the fixture dependency-free.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
@@ -27,6 +27,7 @@ test("os_image_read is registered, read-only and permitted for normal users", ()
   assert.equal(tool.readOnly, true);
   assert.equal(permittedOsTool("os_image_read", false), true);
   assert.throws(() => tool.schema.parse({ path: "a.png", extra: 1 }));
+  assert.doesNotThrow(() => tool.schema.parse({ paths: ["a.png", "b.png"], columns: 2 }));
 });
 
 test("readImage returns metadata and an attachable JPEG preview", async () => {
@@ -53,11 +54,31 @@ test("readImage renders SVG, clamps crop and downscales to maxEdge", async () =>
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-test("readImage rejects non-images and paths outside the workspace", async () => {
+test("readImage builds a single labeled JPEG montage from multiple images", async () => {
+  const root = await workspace();
+  try {
+    const result = await readImage({ paths: ["output/dot.png", "output/card.svg", "output/dot.png", "output/card.svg"], workspaceRoot: root });
+    assert.equal(result.mode, "montage");
+    assert.deepEqual([result.columns, result.rows, result.tiles.length], [2, 2, 4]);
+    assert.deepEqual(result.paths, ["output/dot.png", "output/card.svg", "output/dot.png", "output/card.svg"]);
+    assert.match(result.preview, /^output\/\.viper-preview\/.+\.preview\.jpg$/);
+    const attached = await screenshotImage("os_image_read", result, root);
+    assert.equal(attached.blocks.length, 1);
+    assert.equal(attached.blocks[0].mimeType, "image/jpeg");
+    const dispatched = await dispatchOsTool("os_image_read", { paths: ["output/dot.png", "output/card.svg"] }, { workspaceRoot: root });
+    assert.equal(dispatched.mode, "montage");
+    assert.equal(dispatched.tiles.length, 2);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("readImage rejects non-images, invalid montage combinations and paths outside the workspace", async () => {
   const root = await workspace();
   try {
     await assert.rejects(readImage({ path: "output/notes.txt", workspaceRoot: root }), /Unsupported image type/);
     await assert.rejects(readImage({ path: "../outside.png", workspaceRoot: root }));
     await assert.rejects(readImage({ path: "output/missing.png", workspaceRoot: root }));
+    await assert.rejects(readImage({ path: "output/dot.png", paths: ["output/dot.png", "output/card.svg"], workspaceRoot: root }), /not both/);
+    await assert.rejects(readImage({ paths: ["output/dot.png"], workspaceRoot: root }), /between 2 and 9/);
+    await assert.rejects(readImage({ paths: ["output/dot.png", "../outside.png"], workspaceRoot: root }));
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });

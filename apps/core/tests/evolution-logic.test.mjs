@@ -336,6 +336,12 @@ test("dirty file tracker & targeted check detect cross-file TypeScript breakage 
     await fs.writeFile(path.join(pkg, "tests", "math.test.mjs"), "import test from 'node:test'; import assert from 'node:assert/strict'; test('math ok', () => assert.equal(1, 1));\n");
 
     tracker.recordModified(root, "README.md"); // non-code ignored
+    tracker.recordModified(root, "output/report.json"); // output artifacts ignored
+    tracker.recordModified(root, "projects/audit/findings-147.json"); // audit data ignored
+    tracker.recordModified(root, "projects/audit/report_2.json"); // report JSON ignored
+    assert.deepEqual(tracker.listDirty(root), []);
+    const noNoise = tracker.syncToolResult("os_file_write", { path: "projects/audit/report_2.json" }, { ok: true }, root);
+    assert.equal(noNoise.dirtyFilesRemaining, undefined);
     tracker.recordModified(root, "packages/core/src/math.ts");
     tracker.recordModified(root, "packages/ui/src/app.ts");
     assert.deepEqual(tracker.listDirty(pkg), ["src/math.ts"]);

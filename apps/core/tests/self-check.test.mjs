@@ -51,6 +51,18 @@ test("model errors, run token burn and read loops are detected; healthy calls an
   assert.deepEqual(gate.ledger.list(ownerKey).map((a) => `${a.kind}/${a.severity}`).sort(), ["loop/warn", "model_error/critical", "token_leak/warn"]);
 });
 
+test("sequential non-overlapping file reads do not record a loop anomaly", () => {
+  const gate = new SelfCheckGate(new AnomalyLedger(), true);
+  let paged = [prompt("p")];
+  for (let i = 0; i < 8; i++) {
+    const startLine = i * 100 + 1;
+    const endLine = startLine + 99;
+    paged = [...paged, ...step(i, "os_file_read", { path: "big.log", startLine, endLine }, JSON.stringify({ path: "big.log", startLine, endLine, content: "ok" }))];
+  }
+  call(gate, "paged-ok", paged);
+  assert.equal(gate.ledger.list(ownerKey).length, 0);
+});
+
 test("failing tests and checks are results of the work, not anomalies", () => {
   const gate = new SelfCheckGate(new AnomalyLedger(), true);
   let work = [prompt("p")];

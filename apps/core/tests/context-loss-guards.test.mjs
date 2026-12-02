@@ -57,6 +57,34 @@ test("read loop: a file re-read 3x without edits gets a permanent steering note;
   assert.deepEqual(short, applySmartContext(messages).messages.slice(0, 40));
 });
 
+test("read loop: sequential non-overlapping ranges on large files never trigger false warnings, while repeated identical slices do", () => {
+  const chunk = (from, to) => JSON.stringify({ path: "audit.txt", startLine: from, endLine: to, content: `L${from}..${to}` });
+  const paged = [
+    ...step(0, "os_file_read", { path: "audit.txt", startLine: 1, endLine: 100 }, chunk(1, 100)),
+    ...step(1, "os_file_read", { path: "audit.txt", startLine: 101, endLine: 200 }, chunk(101, 200)),
+    ...step(2, "os_file_read", { path: "audit.txt", startLine: 201, endLine: 300 }, chunk(201, 300)),
+    ...step(3, "os_file_read", { path: "audit.txt", startLine: 301, endLine: 400 }, chunk(301, 400)),
+  ];
+  assert.ok(!tools(applySmartContext(paged).messages).some(t => t.includes("[READ LOOP]")));
+
+  const repeated = [
+    ...step(0, "os_file_read", { path: "audit.txt", startLine: 1, endLine: 100 }, chunk(1, 100)),
+    ...step(1, "os_file_read", { path: "audit.txt", startLine: 1, endLine: 100 }, chunk(1, 100)),
+    ...step(2, "os_file_read", { path: "audit.txt", startLine: 1, endLine: 100 }, chunk(1, 100)),
+  ];
+  assert.ok(tools(applySmartContext(repeated).messages).some(t => t.includes("[READ LOOP]")));
+
+  // Reading the exact same lines of a log file updated externally (different content) must reset the loop counter.
+  const updatedLog = [
+    ...step(0, "os_file_read", { path: "live.log", startLine: 1, endLine: 50 }, "run-1 ok"),
+    ...step(1, "os_shell_exec", { command: "python job.py" }, "ok"),
+    ...step(2, "os_file_read", { path: "live.log", startLine: 1, endLine: 50 }, "run-2 updated"),
+    ...step(3, "os_shell_exec", { command: "python job.py" }, "ok"),
+    ...step(4, "os_file_read", { path: "live.log", startLine: 1, endLine: 50 }, "run-3 fresh"),
+  ];
+  assert.ok(!tools(applySmartContext(updatedLog).messages).some(t => t.includes("[READ LOOP]")));
+});
+
 test("default path (masking off + dedupe) on the loop shape: far smaller than raw, nothing lost", () => {
   const messages = readLoopRun(120);
   const raw = tools(messages).join("").length;

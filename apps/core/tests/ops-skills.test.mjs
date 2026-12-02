@@ -8,20 +8,34 @@ import { loadSkill } from '../src/skills/catalog.ts';
 
 const python = ['python', 'python3'].find(cmd => spawnSync(cmd, ['--version'], { encoding: 'utf8' }).status === 0);
 const hasReportlab = Boolean(python) && spawnSync(python, ['-c', 'import reportlab'], { encoding: 'utf8' }).status === 0;
+const hasFitZ = Boolean(python) && spawnSync(python, ['-c', 'import pymupdf'], { encoding: 'utf8' }).status === 0 || Boolean(python) && spawnSync(python, ['-c', 'import fitz'], { encoding: 'utf8' }).status === 0;
 const sshDir = path.resolve('skills/ssh-remote-exec');
+const auditDir = path.resolve('skills/server-security-audit');
 const pdfDir = path.resolve('skills/security-report-pdf');
 
-test('ssh-remote-exec: one script, host keys verified, the load gate only for heavy scripts', async () => {
+test('ssh-remote-exec: one script, host keys verified, uses sys.executable guidance, load gate only for heavy scripts', async () => {
   const skill = await loadSkill(sshDir, 'ssh-remote-exec');
   assert.equal(skill.metadata.name, 'ssh-remote-exec');
   assert.ok(!fs.existsSync(path.join(sshDir, 'ssh_exec.py')), 'no duplicate copy next to scripts/');
   assert.match(skill.instructions, /RejectPolicy/);
+  assert.match(skill.instructions, /sys\.executable/);
   assert.match(skill.instructions, /`--cmd` \*\*tidak\*\* dicegat/, 'diagnosing a busy host is not blocked');
   const source = fs.readFileSync(path.join(sshDir, 'scripts/ssh_exec.py'), 'utf8');
   assert.match(source, /a\.max_load = 0\.8 if a\.script else 0\.0/);
   assert.match(source, /save_host_keys/, '--accept-new keeps the key (trust on first use only)');
   assert.match(source, /allow_agent=target\["agent"\], look_for_keys=False/, 'agent for login, only listed key files');
   assert.doesNotMatch(source, /AgentRequestHandler|forward_agent/, 'the agent is never forwarded to the server');
+});
+
+test('server-security-audit: distinguishes unique IPs from failed log lines, uses apt-get upgrade, and records findings json', async () => {
+  const skill = await loadSkill(auditDir, 'server-security-audit');
+  assert.match(skill.instructions, /findings-<host>\.json/);
+  assert.match(skill.instructions, /unique_source_ips_24h/);
+  const script = fs.readFileSync(path.join(auditDir, 'references/audit-linux-light.sh'), 'utf8');
+  assert.match(script, /unique_source_ips_24h/);
+  assert.match(script, /apt-get -s upgrade/);
+  assert.match(script, /DOCKER-USER/);
+  assert.match(script, /sshd_config\.d/);
 });
 
 test('ssh-remote-exec: the script parses its options without a connection', { skip: !python }, () => {
@@ -40,13 +54,30 @@ function buildReport(t, data) {
   return { ...run, output };
 }
 
-test('security-report-pdf: builds the fixed-format PDF from the example data', { skip: !hasReportlab }, async t => {
+test('security-report-pdf: builds the fixed-format PDF from the example data and verifies layout with check_report.py', { skip: !hasReportlab }, async t => {
   const skill = await loadSkill(pdfDir, 'security-report-pdf');
   assert.match(skill.instructions, /Cakupan dan Keterbatasan/);
+  assert.match(skill.instructions, /check_report\.py/);
   const example = JSON.parse(fs.readFileSync(path.join(pdfDir, 'references/example.json'), 'utf8'));
   const run = buildReport(t, example);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.equal(fs.readFileSync(run.output).subarray(0, 5).toString(), '%PDF-');
+  if (hasFitZ) {
+    const check = spawnSync(python, [path.join(pdfDir, 'scripts/check_report.py'), '--pdf', run.output, '--data', path.join(pdfDir, 'references/example.json')], { encoding: 'utf8' });
+    assert.equal(check.status, 0, check.stdout + check.stderr);
+    assert.equal(JSON.parse(check.stdout).ok, true);
+    const wrapped = {
+      ...example,
+      title: 'Laporan Audit Keamanan Infrastruktur Produksi & Pemulihan Bencana Terpadu',
+      subtitle2: 'Audit ulang lengkap dan pemeriksaan indikator insiden keamanan pada seluruh layanan kontainer',
+      meta: [['Sistem', 'fixture-compute-instance-001, Ubuntu 26.04 LTS, kernel 7.0.0-22, 4 CPU, RAM 15 GB, Docker 29.6.2'], ...example.meta.slice(1)],
+    };
+    const wrappedRun = buildReport(t, wrapped);
+    assert.equal(wrappedRun.status, 0, wrappedRun.stdout + wrappedRun.stderr);
+    const wrappedCheck = spawnSync(python, [path.join(pdfDir, 'scripts/check_report.py'), '--pdf', wrappedRun.output], { encoding: 'utf8' });
+    assert.equal(wrappedCheck.status, 0, wrappedCheck.stdout + wrappedCheck.stderr);
+    assert.deepEqual(JSON.parse(wrappedCheck.stdout).errors, []);
+  }
 });
 
 test('security-report-pdf: refuses secrets without echoing them, and a report without its limits chapter', { skip: !hasReportlab }, t => {

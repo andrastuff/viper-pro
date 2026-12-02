@@ -43,3 +43,16 @@ Gunakan untuk server yang diminta atau diizinkan pemiliknya. Audit ini tidak mem
 - Docker: [packet filtering](https://docs.docker.com/engine/network/packet-filtering-firewalls/), [nftables](https://docs.docker.com/engine/network/firewall-nftables/). Perubahan firewall/SSH wajib akses cadangan dan rollback.
 - OWASP Top 10:2025 ([sumber resmi](https://top10.owasp.org/2025/0x00_2025-Introduction/)) hanya dipetakan bila bukti mendukung.
 - Tiap temuan: bukti (tanpa nilai secret), dampak dan prasyarat, tingkat/keyakinan, **risiko jika tidak ditanggulangi**, saran tindakan, keterbatasan, target waktu.
+
+## Aturan
+
+- Laporan PDF audit/insiden memakai skill `security-report-pdf` (format baku: cover, daftar isi, header/footer, bab bernomor, bab Cakupan dan Keterbatasan). Render dan lihat halaman (cover, daftar isi, tabel, halaman akhir) sebelum publish.
+- Mulai dari skrip skill ini (`skill_read` dulu), lalu tambahkan pemeriksaan read-only yang **terarah** sesuai temuan atau permintaan pengguna (mis. memburu IOC tertentu). Jangan mengganti skrip baku dengan skrip audit buatan sendiri.
+- Host dengan banyak container: jalankan dengan `--limit=4000` (maks. 20000). Hasil `PARTIAL` berarti hitungan (container, `.env`, kredensial) **bukan** total pasti: tulis begitu di laporan atau jalankan ulang dengan limit lebih besar. Layer image/container (/var/lib/docker/overlay2, /var/lib/docker/image, /var/lib/containerd) dipangkas agar angka tidak membengkak oleh salinan lama; **volume Docker tetap dipindai** karena di sanalah data dan `.env` aplikasi sering berada.
+- Advisory yang pernah relevan untuk server pengguna ada di `references/known-advisories.md`; cocokkan versi yang benar-benar terpasang, jangan menganggap rentan hanya dari nama produk.
+
+## Pitfall yang sudah terjadi
+
+- `ssh.exe` dari tool shell di Windows bisa keluar 255 tanpa pesan: pakai skill `ssh-remote-exec` (paramiko), jangan habiskan waktu men-debug.
+- Audit tanpa `skill_read` skrip referensi lebih dulu menjadi ad-hoc dan tidak sebanding dengan audit sebelumnya.
+- Pencarian IOC dari satu insiden tidak membuktikan server bersih: tulis sebagai keterbatasan.

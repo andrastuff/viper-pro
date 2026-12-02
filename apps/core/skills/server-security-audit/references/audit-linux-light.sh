@@ -4,6 +4,8 @@
 # Options:
 #   --show-secrets   print secret values as-is (default: masked; only when the owner asks, then advise rotation)
 #   --no-discover    only the .env files given (default: every .env on the whole filesystem)
+#   --limit=N        max lines printed per check (default 1000, max 20000). Use e.g. --limit=4000 on hosts with
+#                    many containers, otherwise DOCKER/ENV output is cut and the run is PARTIAL.
 # Finds .env files, credential files and container environments everywhere; secret values are masked unless
 # --show-secrets. Load gate stays on: stops if available RAM < 1000 MB or load1 >= CPUs; everything runs at lowest
 # CPU/IO priority with a timeout per check.
@@ -14,6 +16,7 @@ for a in "$@"; do
   case "$a" in
     --show-secrets) MASK=0 ;;
     --no-discover) DISC=0 ;;
+    --limit=*) LIMIT="${a#--limit=}"; case "$LIMIT" in ''|*[!0-9]*) echo "STOP: --limit needs a number"; exit 2 ;; esac; [ "$LIMIT" -gt 20000 ] && LIMIT=20000 ;;
     /*) case "${a##*/}" in .env|.env.*) ENVS+=("$a") ;; *) echo "STOP: expected a .env file: $a"; exit 2 ;; esac ;;
     *) echo "STOP: unknown or relative argument: '$a'"; exit 2 ;;
   esac
@@ -55,7 +58,7 @@ maskfile(){
   echo "***MASKED: $(printf '%s\n' "$body" | wc -l) lines; --show-secrets to print***"
 }
 mask(){ if [ "$MASK" -eq 1 ]; then sed -E 's/^([A-Za-z0-9_]*(PASS|SECRET|TOKEN|KEY|PWD|CREDENTIAL|PRIVATE|SALT)[A-Za-z0-9_]*)=.*/\1=***MASKED***/I'; else cat; fi; }
-PRUNE='\( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /snap -o -path /var/lib/docker/overlay2 -o -path /var/lib/containerd \) -prune -o'
+PRUNE='\( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /snap -o -path /var/lib/docker/overlay2 -o -path /var/lib/docker/image -o -path /var/lib/containerd \) -prune -o'
 
 f_os(){ . /etc/os-release 2>/dev/null; echo "$PRETTY_NAME"; uname -sr; ls /var/run/reboot-required 2>/dev/null; return 0; }
 f_disk(){ df -h / 2>/dev/null; df -i / 2>/dev/null | tail -1; return 0; }

@@ -27,13 +27,13 @@ test('ssh-remote-exec: one script, host keys verified, uses sys.executable guida
   assert.doesNotMatch(source, /AgentRequestHandler|forward_agent/, 'the agent is never forwarded to the server');
 });
 
-test('server-security-audit: distinguishes unique IPs from failed log lines, uses apt-get upgrade, and records findings json', async () => {
+test('server-security-audit: distinguishes unique IPs from failed log lines, uses a simulated apt-get dist-upgrade, and records findings json', async () => {
   const skill = await loadSkill(auditDir, 'server-security-audit');
   assert.match(skill.instructions, /findings-<host>\.json/);
   assert.match(skill.instructions, /unique_source_ips_24h/);
   const script = fs.readFileSync(path.join(auditDir, 'references/audit-linux-light.sh'), 'utf8');
   assert.match(script, /unique_source_ips_24h/);
-  assert.match(script, /apt-get -s upgrade/);
+  assert.match(script, /apt-get -s dist-upgrade/);
   assert.match(script, /DOCKER-USER/);
   assert.match(script, /sshd_config\.d/);
 });
@@ -86,9 +86,61 @@ test('security-report-pdf: refuses secrets without echoing them, and a report wi
   assert.equal(leaked.status, 2);
   assert.match(leaked.stdout, /REFUSED: .*secret \(password\)/);
   assert.doesNotMatch(leaked.stdout, /Super/, 'the refusal names the kind, never the value');
+  assert.match(leaked.stdout, / at data\.sections\[6\]\.blocks\[0\]\.text\./, 'and where it is');
+  const leaks = [
+    ['URL credentials', 'DATABASE_URL=postgres://app:Pw0rdValue@db/app'], ['JWT', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.Pw0rdValue'],
+    ['GitHub token', `ghp_${'Pw0rdValue'.repeat(4)}`], ['API key sk-', 'sk-ant-api03-Pw0rdValuePw0rdValue'], ['Slack token', 'xoxb-1234-Pw0rdValue'],
+    ['AWS key', 'AKIAPW0RDVALUEXXXXXX'], ['password', '{"password": "Pw0rdValue"}'], ['PEM block', '-----BEGIN OPENSSH PRIVATE KEY-----'],
+    ['bearer token', 'Authorization: Bearer Pw0rdValuePw0rd'],
+  ];
+  for (const [kind, text] of leaks) {
+    const run = buildReport(t, { ...example, sections: [...example.sections, { title: 'X', blocks: [{ type: 'code', text }] }] });
+    assert.equal(run.status, 2, `${kind}: ${run.stdout}`);
+    assert.ok(run.stdout.includes(`secret (${kind}) at data.sections[6].blocks[0].text`), run.stdout);
+    assert.doesNotMatch(run.stdout, /Pw0rd|PW0RD/, 'never echoes the value');
+  }
+  const masked = buildReport(t, { ...example, sections: [{ title: '0. Bukti', blocks: [{ type: 'p', text: 'DB_PASSWORD=***MASKED***, postgres://app:***MASKED***@db/app, token=${API_TOKEN}' }] }, ...example.sections] });
+  assert.equal(masked.status, 0, `masked values are allowed: ${masked.stdout}${masked.stderr}`);
   const noLimits = buildReport(t, { ...example, sections: example.sections.filter(section => !/keterbatasan|limitations/i.test(section.title)) });
   assert.equal(noLimits.status, 2);
   assert.match(noLimits.stdout, /Keterbatasan/);
+});
+
+test('security-report-pdf: check_report.py uses the same page margin as build_report.py', () => {
+  const build = fs.readFileSync(path.join(pdfDir, 'scripts/build_report.py'), 'utf8');
+  const check = fs.readFileSync(path.join(pdfDir, 'scripts/check_report.py'), 'utf8');
+  const cm = Number(build.match(/^MARGIN = ([\d.]+) \* cm/m)[1]);
+  assert.match(build, /leftMargin=MARGIN, rightMargin=MARGIN, topMargin=MARGIN, bottomMargin=MARGIN/);
+  assert.ok(Math.abs(Number(check.match(/^PAGE_MARGIN_PT = ([\d.]+)/m)[1]) - cm * 72 / 2.54) < 0.01);
+});
+
+test('security-report-pdf: check_report.py flags overlapping, margin, off-page text and TOC mismatches', { skip: !hasReportlab || !hasFitZ }, t => {
+  const example = path.join(pdfDir, 'references/example.json');
+  const run = buildReport(t, JSON.parse(fs.readFileSync(example, 'utf8')));
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const damage = {
+    overlap: "b = [s['bbox'] for bl in p.get_text('dict')['blocks'] if bl['type'] == 0 for l in bl['lines'] for s in l['spans'] if s['text'].strip() and 100 < s['bbox'][1] < 700][0]; p.insert_text((b[0] + 4, b[3] - 2), 'OVERLAPPING TEXT', fontsize=10)",
+    margin: "p.insert_text((20, 300), 'IN LEFT MARGIN', fontsize=10)",
+    bottom: "p.insert_text((100, p.rect.height - 48), 'IN BOTTOM MARGIN', fontsize=10)",
+    offPage: "p.insert_text((p.rect.width + 30, 300), 'OFF PAGE TEXT', fontsize=10)",
+    toc: "d.set_toc([[1, '', 3]] + [e for e in d.get_toc() if not e[1].startswith('2.')] + [[1, '2. Ruang Lingkup dan Metode Lain', 3]])",
+    tocPage: "d.new_page(); d.set_toc([[e[0], e[1], 4 if e[1].startswith('6.') else e[2]] for e in d.get_toc()])",
+  };
+  const expected = {
+    overlap: /text_overlap: p\.3 'OVERLAPPING TEXT' overlaps/, margin: /horizontal_overflow: p\.3 .*IN LEFT MARGIN/,
+    bottom: /vertical_overflow: p\.3 .*IN BOTTOM MARGIN/, offPage: /off_page: p\.3 .*OFF PAGE TEXT/,
+    toc: /toc_mismatch: section '2\. ruang lingkup dan metode' missing from PDF bookmarks/,
+    tocPage: /toc_page_mismatch: section '6\. cakupan dan keterbatasan' printed on p\.3, bookmark p\.4/,
+  };
+  for (const [name, code] of Object.entries(damage)) {
+    const out = `${run.output}.${name}.pdf`;
+    const edit = spawnSync(python, ['-c', `import sys\ntry:\n import pymupdf as f\nexcept ImportError:\n import fitz as f\nd = f.open(sys.argv[1]); p = d[2]\n${code}\nd.save(sys.argv[2])`, run.output, out], { encoding: 'utf8' });
+    assert.equal(edit.status, 0, edit.stderr);
+    const check = spawnSync(python, [path.join(pdfDir, 'scripts/check_report.py'), '--pdf', out, '--data', example], { encoding: 'utf8' });
+    assert.equal(check.status, 1, `${name}: ${check.stdout}${check.stderr}`);
+    const errors = JSON.parse(check.stdout).errors.join('\n');
+    assert.match(errors, expected[name], `${name}: ${errors}`);
+  }
 });
 
 /** Runs a Python snippet with scripts/ on sys.path; prints JSON results. */

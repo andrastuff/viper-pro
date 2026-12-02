@@ -8,7 +8,7 @@ Design rules enforced here (so every report looks the same):
   * cover page, "Daftar Isi" with page numbers + PDF bookmarks, header/footer on every body page
   * chapters are numbered by the author ("1. ...") and use H1; sub headings use H2
   * a chapter whose title contains "Keterbatasan" or "Limitations" is REQUIRED (honest scope)
-  * secrets must never be in the data; the script refuses obvious secret patterns
+  * secrets must never be in the data; the script refuses obvious secret patterns (names the kind and JSON path)
 """
 import argparse, json, os, re, sys
 from reportlab.lib.pagesizes import A4
@@ -61,7 +61,39 @@ H2 = ParagraphStyle("H2", parent=B, fontName=FB, fontSize=11.5, leading=15, text
 BUL = ParagraphStyle("BUL", parent=B, leftIndent=12, bulletIndent=2)
 CODE = ParagraphStyle("CODE", parent=SM, fontName=FM, fontSize=8, leading=10.5, backColor=GREY, borderPadding=5, spaceAfter=8, spaceBefore=2)
 
-SECRET_RE = re.compile(r"(-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|(?i:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*[^\s*<]{6,})")
+MARGIN = 2 * cm  # page margin on every side; check_report.py reads the same value (PAGE_MARGIN_PT)
+# (kind, pattern). Masked or placeholder values ("***", "<...>", "${VAR}") are allowed.
+SECRET_PATTERNS = [
+    ("PEM block", re.compile(r"-----BEGIN [A-Z0-9 ]+-----")),
+    ("AWS key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")),
+    ("API key sk-", re.compile(r"\bsk-(?:ant-)?[A-Za-z0-9_-]{16,}")),
+    ("Slack token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
+    ("JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*")),
+    ("URL credentials", re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]*:(?![*<$\[])[^/\s@]{3,}@", re.I)),
+    ("bearer token", re.compile(r"\bbearer\s+(?![*<$])[A-Za-z0-9._~+/=-]{12,}", re.I)),
+    # name = value, name: value, "name": "value" (JSON), also DB_PASSWORD=..., --password=...
+    (None, re.compile(r"(password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)\w*[\"']?\s*[:=]\s*[\"']?(?![*<$])[^\s\"'<*,;]{6,}", re.I)),
+]
+
+
+def find_secret(node, where="data"):
+    """Return (kind, json path) of the first secret-looking string, never the value itself."""
+    if isinstance(node, dict):
+        items = [(k, where) for k in node] + [(v, "%s.%s" % (where, k)) for k, v in node.items()]
+        # A data key named like a secret ({"password": "x"}) is checked as "password=x".
+        items += [("%s=%s" % (k, v), "%s.%s" % (where, k)) for k, v in node.items() if isinstance(v, str)]
+    elif isinstance(node, list):
+        items = [(v, "%s[%d]" % (where, i)) for i, v in enumerate(node)]
+    else:
+        items = []
+        for kind, rx in SECRET_PATTERNS if isinstance(node, str) else []:
+            m = rx.search(node)
+            if m: return (kind or m.group(1).lower()), where
+    for child, path in items:
+        hit = find_secret(child, path)
+        if hit: return hit
+    return None
 
 
 def esc(t):
@@ -173,12 +205,10 @@ def main():
     a = ap.parse_args()
     with open(a.data, encoding="utf-8-sig") as f:
         D = json.load(f)
-    raw = json.dumps(D, ensure_ascii=False)
-    m = SECRET_RE.search(raw)
-    if m:
-        # Name only the kind of secret: echoing the match would leak the start of the value itself.
-        kind = "private key" if "PRIVATE KEY" in m.group(0) else "AWS key" if m.group(0).startswith("AKIA") else re.split(r"\s*[:=]", m.group(0))[0]
-        print("REFUSED: data looks like it contains a secret (%s). Remove it; reports list names/locations only." % kind); return 2
+    hit = find_secret(D)
+    if hit:
+        # Name only the kind and the JSON path: echoing the match would leak (the start of) the value itself.
+        print("REFUSED: data looks like it contains a secret (%s) at %s. Remove it; reports list names/locations only." % hit); return 2
     secs = D["sections"]
     if not any(re.search(r"keterbatasan|limitations", s["title"], re.I) for s in secs):
         print("REFUSED: a 'Cakupan dan Keterbatasan' chapter is required (state what was NOT checked)."); return 2
@@ -196,7 +226,7 @@ def main():
         c.setFillColor(colors.grey); c.drawString(2 * cm, 1.1 * cm, D.get("author", "Viper Pro"))
         c.drawRightString(w - 2 * cm, 1.1 * cm, "Halaman %d" % d.page); c.restoreState()
 
-    doc = Doc(a.out, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=2 * cm, bottomMargin=2 * cm,
+    doc = Doc(a.out, pagesize=A4, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=MARGIN, bottomMargin=MARGIN,
               title=title, author=D.get("author", "Viper Pro"))
     fr = Frame(doc.leftMargin, doc.bottomMargin, doc.width, doc.height, id="f")
     doc.addPageTemplates([PageTemplate("cover", [fr], onPage=cover), PageTemplate("body", [fr], onPage=page)])

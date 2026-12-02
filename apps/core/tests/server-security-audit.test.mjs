@@ -37,19 +37,24 @@ function fixture(t, args, overrides = {}, stdin = false) {
     getconf: 'echo "${TEST_CPUS:-2}"', renice: ':', ionice: ':',
     ss: 'if [ "${TEST_CONSUME:-0}" = 1 ]; then while read -r line; do :; done; fi; if [ "${TEST_FAIL:-0}" = 1 ]; then exit 1; fi; if [ "${TEST_OVERFLOW:-0}" = 1 ]; then i=0; while [ "$i" -lt 1001 ]; do echo "tcp LISTEN 0 1 0.0.0.0:$i x"; i=$((i+1)); done; else echo "tcp LISTEN 0 128 127.0.0.1:1234 0.0.0.0:*"; fi',
     ufw: 'echo "Status: inactive"', systemctl: ':', 'dpkg-query': 'echo "nginx 1.0"', crontab: 'echo "0 3 * * * /backup.sh"',
+    'apt-get': 'echo "Inst openssl [3.0.1] (3.0.2 Ubuntu:24.04/noble-security [amd64])"; echo "Inst kept-pkg [1] (2 Ubuntu:24.04/noble-updates [amd64])"',
+    'apt-mark': ':', pro: `echo '{"summary": {"ua": {"attached": false}, "num_installed_packages": 512, "num_standard_security_updates": 3}, "packages": []}'`,
+    journalctl: 'echo "Accepted publickey for root from 203.0.113.5 port 22 ssh2"; echo "Failed password for invalid user x from 198.51.100.7 port 22"',
     find: 'case "$*" in *".env"*) printf "%s\\n" "$TEST_FOUND";; *id_rsa*) printf "%s\\n" "$TEST_KEYS";; esac',
     docker: 'case "$1" in ps) if [ "$2" = -q ]; then echo c1; else echo "web|nginx|Up|80"; fi;; inspect) case "$*" in *Config.Env*) echo "DB_PASSWORD=docker_plain_value";; *.Name*) echo "/web";; esac;; esac',
   };
   const stubs = Object.entries(commands).map(([name, body]) => `${name}() ( ${body}; )`).join('\n');
   fs.writeFileSync(path.join(bin, 'fixture.sh'), `${stubs}\n` + `timeout() {
-  shift
+  while [[ $1 = -* ]]; do [[ $1 = -k ]] && shift; shift; done; shift
   if [[ $TEST_TIMEOUT = 1 && $5 = f_listen ]]; then return 124; fi
   if [[ $TEST_SCAN_TIMEOUT = 1 && $1 = find ]]; then return 124; fi
+  if [[ $TEST_APT_TIMEOUT = 1 && $1 = apt-get ]]; then return 124; fi
+  if [[ $TEST_JOURNAL_TIMEOUT = 1 && $1 = journalctl ]]; then return 124; fi
   if [[ $1 = cat && $3 != "$TEST_DIR/"* ]]; then return 1; fi
   if [[ $1 != bash ]]; then "$@"; return $?; fi
   # Keep the pipeline and stdin isolation of the section in a subshell without starting another Git Bash.
   case "$5" in
-    f_listen|f_docker|f_creds) (set -o pipefail; "$5");;
+    f_listen|f_docker|f_creds|f_pkgs|f_logins) (set -o pipefail; "$5");;
     *) return 0;;
   esac
 }\n`);
@@ -78,7 +83,73 @@ test('by default finds every .env, credential file and container env everywhere 
   assert.match(result.stdout, /\/app\/\.env/, 'its location is listed');
   assert.match(result.stdout, /BEGIN OPENSSH PRIVATE KEY[\s\S]*\*\*\*MASKED: \d+ lines/, 'a key file shows its kind, not its body');
   assert.doesNotMatch(result.stdout, /synthetic_plain_value|discovered_plain_value|docker_plain_value|synthetic_key_body/);
+  assert.match(result.stdout, /upgradable_pkgs: 2 \(simulated dist-upgrade, incl\. kept back\)/, 'kept-back packages count too');
+  assert.match(result.stdout, /security_pkgs: openssl/);
+  assert.match(result.stdout, /pro: .*num_standard_security_updates: 3/, 'pro JSON is parsed, not cut at 400 bytes');
+  assert.match(result.stdout, /failed_log_lines_24h=1 unique_source_ips_24h=1/);
+  assert.match(result.stdout, /NOT_SCANNED: .*\/mnt \/media/, 'skipped locations are stated');
   assert.match(result.stdout, /DONE: snapshot only/);
+});
+
+for (const [overrides, marker] of [
+  [{ TEST_APT_TIMEOUT: '1' }, /upgradable_pkgs: UNKNOWN \(timeout\)\nsecurity_pkgs: UNKNOWN \(timeout\)/],
+  [{ TEST_JOURNAL_TIMEOUT: '1' }, /PARTIAL: accepted logins 7d not verified \(timeout\)[\s\S]*PARTIAL: failed logins 24h not verified \(timeout\)/],
+]) {
+  test(`a probe that times out inside a check is UNKNOWN/PARTIAL, never zero: ${JSON.stringify(overrides)}`, { skip: !bash }, t => {
+    const result = fixture(t, ['--no-discover'], overrides);
+    assert.equal(result.status, 3, result.stdout);
+    assert.match(result.stdout, marker);
+    assert.doesNotMatch(result.stdout, /upgradable_pkgs: 0|security_pkgs: none/);
+    assert.match(result.stdout, /FAILED, TIMED OUT OR TRUNCATED: \w+ has UNKNOWN\/PARTIAL values/);
+    assert.match(result.stdout, /PARTIAL: one or more checks/);
+  });
+}
+
+/** Runs only the mask() filter of the reference script over the given text. */
+function mask(input, show = false) {
+  const code = `eval "$(sed -n '/^mask()/,/^}/p' "$1")"; MASK=${show ? 0 : 1}; mask`;
+  const run = spawnSync('bash', ['-c', code, 'mask', script], { encoding: 'utf8', input });
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout;
+}
+
+test('mask hides secrets in export/indented/quoted/multi-line values, URLs, cron command lines and token shapes', { skip: !bash }, () => {
+  const input = [
+    'export DB_PASSWORD=leak01', '   API_KEY = "leak02"', 'MODE=fixture', 'DATABASE_URL=postgres://app:leak03@db:5432/app',
+    'REDIS_URL=redis://:leak04@cache:6379/0', 'SENTRY_DSN=https://leak05@o1.ingest.sentry.io/1',
+    'PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----', 'leak06', '-----END RSA PRIVATE KEY-----"', 'AFTER=visible_after',
+    'TLS=-----BEGIN OPENSSH PRIVATE KEY-----', 'leak07', '-----END OPENSSH PRIVATE KEY-----',
+    "AUTH_SALT='first", "leak08'", 'CLONE=https://ghp_leak09leak09leak09leak09leak09@github.com/o/r',
+    'JWT_X=eyJhbGciOiJIUzI1NiJ9.eyJsZWFrMTAiOjF9.leak10', 'SLACK=xoxb-123456789012-leak11', 'NOTE=sk-ant-api03-leak12leak12leak12',
+    '0 3 * * * mysqldump -uroot -pleak13 app > /backup/db.sql', '0 4 * * * pg_dump --password=leak14 app; PGPASSWORD=leak15 psql -c x',
+    `*/5 * * * * curl -s -H 'Authorization: Bearer leak16' -H "X-Api-Key: leak17" 'https://x/api?token=leak18&a=1'`,
+    '0 1 * * * curl -u admin:leak19 https://h/ --token leak20', '{"password": "leak21", "user": "bob"}', '  db_password: leak22',
+    '0 0 * * * mkdir -p /var/log/x && /opt/disk-usage --mode fast',
+  ].join('\n');
+  const out = mask(input);
+  assert.doesNotMatch(out, /leak\d\d/, out);
+  for (const kept of ['export DB_PASSWORD=***MASKED***', 'MODE=fixture', 'postgres://app:***MASKED***@db:5432/app', 'redis://:***MASKED***@cache',
+    'AFTER=visible_after', 'mysqldump -uroot -p***MASKED***', '"user": "bob"', 'mkdir -p /var/log/x && /opt/disk-usage --mode fast']) {
+    assert.ok(out.includes(kept), `${kept}\n${out}`);
+  }
+  assert.match(out, /PRIVATE_KEY=\*\*\*MASKED\*\*\*\n\*\*\*MASKED\*\*\* \(2 more lines\)\nAFTER=/, 'multi-line values are summarised, not printed');
+  assert.match(out, /AUTH_SALT=\*\*\*MASKED\*\*\*\n\*\*\*MASKED\*\*\* \(1 more lines\)/);
+  assert.equal(mask(input, true), input, '--show-secrets passes the text through unchanged');
+});
+
+test('read-only scans skip network/FUSE mounts and removable media, kill hung probes and mask cron', () => {
+  const source = fs.readFileSync(script, 'utf8');
+  assert.match(source, /-path \/mnt -o -path \/media/);
+  assert.match(source, /NETFS='nfs\|nfs4\|cifs[^']*sshfs\|fuse/);
+  assert.match(source, /-fstype \$t/);
+  assert.match(source, /timeout -k 5 240 find \//);
+  assert.match(source, /timeout -k 5 "\$secs"/);
+  for (const probe of ['redis-cli PING', 'rabbitmqctl list_users', 'vault status']) {
+    assert.ok(new RegExp(`timeout -k \\d+ \\d+ docker exec "\\$c" ${probe}`).test(source), probe);
+  }
+  assert.match(source, /crontab -l -u "\$u"[^\n]*\| mask \|/);
+  assert.match(source, /cron\.d\/\*[^\n]*\| mask;/);
+  assert.doesNotMatch(source, /head -c 400/, 'JSON is never cut mid-document');
 });
 
 test('--show-secrets prints the real values only when asked; --no-discover reads only the given files', { skip: !bash }, t => {

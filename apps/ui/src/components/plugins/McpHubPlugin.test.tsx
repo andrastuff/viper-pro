@@ -84,9 +84,9 @@ describe("OAuth MCP server card", () => {
     const cf = { ...makeServer("cf", "https://mcp.cloudflare.com/mcp", 1), allowAll: true, authKind: "oauth" as const, authorizationReady: false };
     vi.spyOn(mcpApi, "status").mockResolvedValue(makeStatus([cf]));
     render(<McpHubPlugin />);
-    expect(await screen.findByText("Perlu login")).toBeTruthy();
+    expect((await screen.findAllByText("Perlu login")).length).toBe(2); // catalog card + server list
     expect(screen.getByText(/semua alat/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Hubungkan/ })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Hubungkan" }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("button", { name: "Alat cf" })).toBeTruthy();
     cleanup();
     vi.spyOn(mcpApi, "status").mockResolvedValue(makeStatus([{ ...cf, authorizationReady: true }]));
@@ -108,6 +108,7 @@ describe("ConnectorPlugins", () => {
 
     expect(localStorage.getItem("viper:connector-plugins")).toBeNull();
     expect(screen.getByRole("region", { name: "Segera hadir" })).toBeTruthy();
-    expect(screen.getAllByLabelText(/(Segera Hadir)/).length).toBeGreaterThanOrEqual(6);
+    expect(screen.getAllByLabelText(/(Segera Hadir)/).length).toBe(4);
+    expect(screen.queryByLabelText(/GitHub \(Segera Hadir\)/)).toBeNull();
   });
 });

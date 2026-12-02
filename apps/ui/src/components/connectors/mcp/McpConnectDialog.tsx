@@ -17,6 +17,8 @@ export interface McpConnectDialogProps {
   readonly busy: boolean;
   readonly onClose: () => void;
   readonly onSave: (input: SaveMcpServerInput) => Promise<boolean>;
+  /** Prefill from the connector catalog (GitHub: own OAuth app; the advanced part opens with its instructions). */
+  readonly preset?: { readonly name: string; readonly url: string; readonly ownClient?: { readonly createUrl: string; readonly note: string } };
 }
 
 /** A short id from the name: lower-case letters and digits, starting with a letter, at most 12. */
@@ -34,9 +36,9 @@ export function connectorProblem(id: string, url: string): string | null {
   return null;
 }
 
-export function McpConnectDialog({ open, busy, onClose, onSave }: McpConnectDialogProps) {
-  const [name, setName] = React.useState("");
-  const [url, setUrl] = React.useState("");
+export function McpConnectDialog({ open, busy, onClose, onSave, preset }: McpConnectDialogProps) {
+  const [name, setName] = React.useState(preset?.name ?? "");
+  const [url, setUrl] = React.useState(preset?.url ?? "");
   const [error, setError] = React.useState<string | null>(null);
   const [clientId, setClientId] = React.useState("");
   const [clientSecret, setClientSecret] = React.useState("");
@@ -46,8 +48,7 @@ export function McpConnectDialog({ open, busy, onClose, onSave }: McpConnectDial
     event.preventDefault();
     const problem = connectorProblem(id, url.trim());
     if (problem) { setError(problem); return; }
-    const own = clientId.trim() ? { authKind: "oauth" as const, clientId: clientId.trim(), ...(clientSecret ? { clientSecret } : {}) } : {};
-    if (await onSave({ id, url: url.trim(), ...own })) { setName(""); setUrl(""); setClientId(""); setClientSecret(""); setError(null); onClose(); }
+    if (await onSave({ id, url: url.trim(), ...ownClientInput(clientId, clientSecret) })) { setName(""); setUrl(""); setClientId(""); setClientSecret(""); setError(null); onClose(); }
   };
 
   return (
@@ -55,7 +56,7 @@ export function McpConnectDialog({ open, busy, onClose, onSave }: McpConnectDial
       closeLabel="Tutup" className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto">
       <form onSubmit={(event) => void submit(event)} className="space-y-5 pt-2" noValidate>
         <FormGroup>
-          <Field id="mcp-name" label="Nama" hint={name && id !== name ? `Disimpan sebagai "${id || "…"}".` : "Contoh: cloudflare, notion, jira."}>
+          <Field id="mcp-name" label="Nama" hint={nameHint(name, id)}>
             <TextInput id="mcp-name" value={name} onChange={(e) => { setName(e.target.value); setError(null); }} placeholder="cloudflare" autoComplete="off" />
           </Field>
           <Field id="mcp-url" label="URL server MCP remote">
@@ -63,14 +64,7 @@ export function McpConnectDialog({ open, busy, onClose, onSave }: McpConnectDial
               placeholder="https://mcp.domain.com/mcp" autoComplete="off" spellCheck={false} />
           </Field>
         </FormGroup>
-        <details className="group rounded-lg border border-border/70 px-3 py-2 text-[13px] [&[open]]:pb-3">
-          <summary className="cursor-pointer select-none font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground">Lanjutan: OAuth Client ID</summary>
-          <div className="mt-3 space-y-4">
-            <p className="text-xs leading-5 text-muted-foreground">Isi hanya bila server tidak mendukung pendaftaran klien otomatis. Biasanya cukup kosong.</p>
-            <Field id="mcp-client-id" label="Client ID"><TextInput id="mcp-client-id" value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" spellCheck={false} /></Field>
-            <Field id="mcp-client-secret" label="Client secret (opsional)"><SecretInput id="mcp-client-secret" token value={clientSecret} onChange={setClientSecret} /></Field>
-          </div>
-        </details>
+        <AdvancedClient ownClient={preset?.ownClient} clientId={clientId} setClientId={setClientId} clientSecret={clientSecret} setClientSecret={setClientSecret} />
         <p className="text-xs leading-5 text-muted-foreground">
           Hanya hubungkan server yang Anda percaya. Alat yang ditandai server sebagai baca-saja berjalan langsung; alat lain meminta persetujuan Anda.
         </p>
@@ -83,5 +77,47 @@ export function McpConnectDialog({ open, busy, onClose, onSave }: McpConnectDial
         </FormFooter>
       </form>
     </Modal>
+  );
+}
+
+/** GitHub-like providers: create an OAuth app once with Viper's callback URL, then paste its id and secret. */
+function OwnClientSteps({ note, createUrl }: { readonly note: string; readonly createUrl: string }) {
+  const callback = typeof window === "undefined" ? "/api/integrations/mcp/callback" : `${window.location.origin}/api/integrations/mcp/callback`;
+  return (
+    <div className="space-y-2 text-xs leading-5 text-muted-foreground">
+      <p>{note}</p>
+      <ol className="list-decimal space-y-1 pl-4">
+        <li><a href={createUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline underline-offset-2">Buat OAuth App</a> (nama dan homepage bebas).</li>
+        <li>Authorization callback URL: <code className="break-all rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">{callback}</code></li>
+        <li>Salin Client ID, buat client secret, lalu isi di bawah.</li>
+      </ol>
+    </div>
+  );
+}
+
+function nameHint(name: string, id: string): string {
+  return name && id !== name ? `Disimpan sebagai "${id || "…"}".` : "Contoh: cloudflare, notion, jira.";
+}
+
+/** The owner's own OAuth client, sent only when a Client ID is given (the server is then OAuth by definition). */
+function ownClientInput(clientId: string, clientSecret: string): Partial<SaveMcpServerInput> {
+  if (!clientId.trim()) return {};
+  return { authKind: "oauth", clientId: clientId.trim(), ...(clientSecret ? { clientSecret } : {}) };
+}
+
+function AdvancedClient({ ownClient, clientId, setClientId, clientSecret, setClientSecret }: {
+  readonly ownClient: { readonly createUrl: string; readonly note: string } | undefined; readonly clientId: string; readonly setClientId: (v: string) => void;
+  readonly clientSecret: string; readonly setClientSecret: (v: string) => void;
+}) {
+  return (
+    <details open={ownClient ? true : undefined} className="group rounded-lg border border-border/70 px-3 py-2 text-[13px] [&[open]]:pb-3">
+      <summary className="cursor-pointer select-none font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground">Lanjutan: OAuth Client ID</summary>
+      <div className="mt-3 space-y-4">
+        {ownClient ? <OwnClientSteps note={ownClient.note} createUrl={ownClient.createUrl} />
+          : <p className="text-xs leading-5 text-muted-foreground">Isi hanya bila server tidak mendukung pendaftaran klien otomatis. Biasanya cukup kosong.</p>}
+        <Field id="mcp-client-id" label="Client ID"><TextInput id="mcp-client-id" value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" spellCheck={false} /></Field>
+        <Field id="mcp-client-secret" label="Client secret (opsional)"><SecretInput id="mcp-client-secret" token value={clientSecret} onChange={setClientSecret} /></Field>
+      </div>
+    </details>
   );
 }

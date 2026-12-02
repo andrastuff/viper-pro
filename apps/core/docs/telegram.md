@@ -14,7 +14,7 @@ to add or remove it.
    VIPER_TELEGRAM_VIPER_TOKEN=vpt_...
    VIPER_TELEGRAM_ALLOWED_CHAT_IDS=111111111      # comma separated; required, empty refuses everyone
    # optional
-   VIPER_TELEGRAM_AUTO_CONTINUE=3                 # automatic "lanjut" per request at a step limit (0-10)
+   VIPER_TELEGRAM_AUTO_CONTINUE=3                 # automatic "lanjut" per request at a confirmed run limit (0-10)
    VIPER_PRO_URL=http://127.0.0.1:4400
    ```
 
@@ -27,7 +27,8 @@ to add or remove it.
 - Approvals arrive as a card with ✅ Setujui / ❌ Tolak; secret-looking arguments (password, token, api key) are masked.
 - `/stop` kill switch: cancels running work, drops pending approval cards and pauses the gateway (persisted) until `/resume`.
 - `/new` new conversation, `/status`, `/id`, `/help`.
-- At a step limit the gateway continues by itself up to `VIPER_TELEGRAM_AUTO_CONTINUE` times per request, then asks.
+- When the engine confirms a continuable limit, such as steps or tokens, the gateway continues up to
+  `VIPER_TELEGRAM_AUTO_CONTINUE` times per request, then asks the user to continue manually.
 
 ## Safety
 

@@ -11,6 +11,7 @@ import { parseTelegramConfig } from '../src/channels/telegram/main.ts';
 import { TelegramApi } from '../src/channels/telegram/api.ts';
 
 const LIMIT = 'Pekerjaan dihentikan karena mencapai batas jumlah langkah untuk mode ini. Ketik **lanjut** untuk melanjutkan.';
+const BUDGET_STOP = { code: 'BUDGET_EXCEEDED', limit: 'token_limit' };
 const OWNER = 111, STRANGER = 999;
 
 function fakeApi() {
@@ -25,9 +26,9 @@ function fakeApi() {
 
 /** Engine client stub: each startRun pops the next scripted sequence of snapshots. */
 function fakeClient(scripts) {
-  const runs = new Map(), started = [], cancelled = [], decisions = [];
+  const runs = new Map(), started = [], cancelled = [], decisions = [], eventReads = [];
   let n = 0;
-  return { started, cancelled, decisions,
+  return { started, cancelled, decisions, eventReads,
     createConversation: async () => ({ conversationId: 'conv-1' }),
     startRun: async (conversationId, body, key) => {
       const runId = `run-${++n}`; started.push({ conversationId, text: body.input.content[0].text, key });
@@ -35,7 +36,16 @@ function fakeClient(scripts) {
     },
     run: async (runId) => {
       const steps = runs.get(runId); const step = steps.length > 1 ? steps.shift() : steps[0];
-      return { runId, status: step.status, pendingApprovals: step.approvals, finalMessage: step.text === undefined ? undefined : { role: 'assistant', content: [{ type: 'text', text: step.text }] } };
+      return { runId, status: step.status, pendingApprovals: step.approvals, eventCursor: step.cursor, lastEventSequence: 2,
+        finalMessage: step.text === undefined ? undefined : { role: 'assistant', content: [{ type: 'text', text: step.text }] } };
+    },
+    async *events(runId, { cursor }) {
+      eventReads.push({ runId, cursor });
+      const step = runs.get(runId)[0];
+      if (step.eventError) throw new Error('event stream unavailable');
+      if (step.reason) yield { event: { type: `run.${step.status}`, sequence: 2, payload: {
+        reason: step.reason, finalMessageId: step.noFinalMessage ? undefined : 'message-1',
+      } } };
     },
     cancel: async (runId) => { cancelled.push(runId); runs.set(runId, [{ status: 'cancelled' }]); return {}; },
     decideApproval: async (id, body) => { decisions.push({ id, ...body }); return {}; } };
@@ -65,14 +75,33 @@ test('a prompt runs in one conversation and the answer comes back', async () => 
   assert.equal(api.sent.at(-1).text, 'Laporan selesai.');
 });
 
-test('limit notices continue automatically up to the bound, then ask the user', async () => {
-  const { gw, api, client } = await gateway([[{ status: 'partial', text: LIMIT }], [{ status: 'partial', text: LIMIT }], [{ status: 'partial', text: LIMIT }]], { max: 2 });
+test('confirmed limits continue up to the bound even without text in the snapshot', async () => {
+  const partial = { status: 'partial', reason: BUDGET_STOP };
+  const { gw, api, client } = await gateway([[{ status: 'running', cursor: 'before-terminal' }, partial], [partial], [partial]], { max: 2 });
   await gw.handle(text(OWNER, 'tugas panjang')); await gw.idle();
   assert.deepEqual(client.started.map(s => s.text), ['tugas panjang', 'lanjut', 'lanjut']);
-  assert.match(api.sent.at(-1).text, /2x berturut-turut/);
+  assert.deepEqual(client.eventReads[0], { runId: 'run-1', cursor: 'before-terminal' });
+  assert.match(api.sent.at(-1).text, /Ketik "lanjut"/);
   // A new real request resets the counter.
   await gw.handle(text(OWNER, 'tugas baru', 2)); await gw.idle();
   assert.equal(client.started.at(-1).text, 'tugas baru');
+});
+
+test('quoted limit notices, unknown outcomes, and an unavailable event stream do not start another run', async () => {
+  const cases = [
+    { status: 'completed', text: LIMIT },
+    { status: 'partial', text: LIMIT, reason: { code: 'OUTCOME_UNKNOWN' } },
+    { status: 'partial', text: LIMIT, reason: BUDGET_STOP, noFinalMessage: true },
+    { status: 'failed', text: LIMIT, eventError: true },
+  ];
+  const { gw, api, client } = await gateway(cases.map(item => [item]));
+  for (const [index, item] of cases.entries()) {
+    await gw.handle(text(OWNER, `periksa kasus ${index + 1}`, index + 1));
+    await gw.idle();
+    assert.equal(client.started.length, index + 1);
+    assert.equal(api.sent.at(-1).text, item.text);
+  }
+  assert.deepEqual(client.eventReads.map(read => read.runId), ['run-2', 'run-3', 'run-4']);
 });
 
 test('approvals arrive as buttons; accepting decides with the engine revision and resumes following', async () => {
@@ -115,6 +144,29 @@ test('/stop cancels running work and pauses; prompts are refused until /resume',
   assert.equal(client.started.length, 2);
 });
 
+test('overlapping pause and resume writes persist in order', async () => {
+  let releaseFirst, notifyStarted;
+  const holdFirst = new Promise(resolve => { releaseFirst = resolve; });
+  const started = new Promise(resolve => { notifyStarted = resolve; });
+  const writes = [];
+  const store = {
+    load: async () => ({ offset: 0, paused: false, chats: {} }),
+    async save(state) {
+      const paused = state.paused;
+      if (paused) { notifyStarted(); await holdFirst; }
+      writes.push(paused);
+    },
+  };
+  const gw = await new TelegramGateway({ api: fakeApi(), client: fakeClient([]), store, allowedChats: new Set([OWNER]), maxAutoContinue: 2 }).init();
+  const pausing = gw.setPaused(true);
+  await started;
+  const resuming = gw.setPaused(false);
+  await new Promise(resolve => setImmediate(resolve));
+  releaseFirst();
+  await Promise.all([pausing, resuming]);
+  assert.deepEqual(writes, [true, false]);
+});
+
 test('poll acknowledges updates before handling and persists the offset', async () => {
   const { gw, api, dir } = await gateway([]);
   api.push(text(STRANGER, 'hi', 41), text(STRANGER, 'hi', 42));
@@ -123,8 +175,8 @@ test('poll acknowledges updates before handling and persists the offset', async 
 });
 
 test('helpers: decisions, chunks, callbacks, config validation, token format', () => {
-  assert.equal(continueDecision(LIMIT, 0, 3), 'continue'); assert.equal(continueDecision(LIMIT, 3, 3), 'exhausted');
-  assert.equal(continueDecision('Selesai', 0, 3), 'none'); assert.equal(parseAutoContinue(undefined), 3);
+  assert.equal(continueDecision(true, 0, 3), 'continue'); assert.equal(continueDecision(true, 3, 3), 'exhausted');
+  assert.equal(continueDecision(false, 0, 3), 'none'); assert.equal(parseAutoContinue(undefined), 3);
   assert.throws(() => parseAutoContinue('99'));
   const parts = chunks('a'.repeat(9000)); assert.equal(parts.length, 3); assert.ok(parts.every(p => p.length <= 4000));
   assert.deepEqual(parseCallback('no:abc'), { decision: 'reject', approvalId: 'abc' }); assert.equal(parseCallback('rm -rf'), undefined);

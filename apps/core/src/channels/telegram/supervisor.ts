@@ -1,10 +1,8 @@
-import type { EngineClientPort } from "viper-engine";
 import { TelegramApiError, type TelegramPort } from "./api.js";
 import type { TelegramConnection, TelegramConnections } from "./connections.js";
-import { TelegramGateway } from "./gateway.js";
+import { TelegramGateway, type TelegramEngineClient } from "./gateway.js";
 import type { FollowOptions } from "./runs.js";
 
-type Client = Pick<EngineClientPort, "createConversation" | "startRun" | "run" | "cancel" | "decideApproval" | "submitInput" | "conversation">;
 export type BotState = "running" | "stopped" | "token_revoked" | "conflict" | "error";
 export interface BotStatus { readonly state: BotState; readonly lastError: string | null; readonly lastActivityAt: string | null }
 
@@ -12,7 +10,7 @@ export interface SupervisorDeps {
   readonly connections: TelegramConnections;
   readonly apiFor: (botToken: string) => TelegramPort;
   /** Engine client acting as the account (its internal API token). */
-  readonly clientFor: (viperToken: string) => Client;
+  readonly clientFor: (viperToken: string) => TelegramEngineClient;
   readonly maxAutoContinue: number;
   readonly follow?: FollowOptions;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;

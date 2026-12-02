@@ -1,12 +1,13 @@
 """Where and as whom to connect, without paramiko (so it can be tested anywhere).
 
 - ~/.ssh/config: a small subset of OpenSSH rules. Host patterns with * and ?, negation with !, first value wins,
-  keywords HostName, User, Port, IdentityFile (several allowed). Viper never stores server addresses: an alias
+  Include (relative to ~/.ssh, globs, nested up to 8 levels), keywords HostName, User, Port, IdentityFile
+  (several allowed), ProxyJump (detected only). Match blocks are skipped. Viper never stores server addresses: an alias
   in the owner's own config is enough (`--host prod-web`).
 - Key choice: --key, else the config's IdentityFile entries, else the usual defaults that exist.
 - Errors: a short, specific reason instead of a raw exception, so the next step is clear.
 """
-import fnmatch, os, shlex
+import fnmatch, glob, os, shlex
 
 DEFAULT_KEYS = ("id_ed25519", "id_ecdsa", "id_rsa")
 
@@ -22,9 +23,39 @@ def _matches(patterns, host):
     return ok
 
 
-def parse_config(text, host):
-    """Settings for `host` from ssh_config text: {'hostname', 'user', 'port', 'identityfile': [...]}."""
-    found, block = {}, ["*"]
+MAX_INCLUDE_DEPTH = 8
+SSH_DIR = os.path.join("~", ".ssh")
+
+
+def _include_paths(value, base_dir):
+    """Files named by an Include line: relative to ~/.ssh, ~ expanded, globs sorted like OpenSSH."""
+    paths = []
+    for pattern in shlex.split(value):
+        pattern = os.path.expanduser(pattern)
+        if not os.path.isabs(pattern):
+            pattern = os.path.join(os.path.expanduser(base_dir), pattern)
+        paths.extend(sorted(glob.glob(pattern)))
+    return paths
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def _apply(found, key, value):
+    if key == "identityfile":
+        found.setdefault("identityfile", []).append(value)
+    elif key in ("hostname", "user", "port", "proxyjump") and key not in found:
+        found[key] = value
+
+
+def _walk(text, host, found, base_dir, depth):
+    """One config file; Include is read in place, so the first value still wins across files."""
+    block = ["*"]
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -33,16 +64,22 @@ def parse_config(text, host):
         key, value = key.lower(), value.strip()
         if key == "host":
             block = shlex.split(value) or ["*"]
+        elif key == "match":
+            block = ["!*"]  # Match blocks are not supported: skip them rather than misapply
+        elif not _matches(block, host):
             continue
-        if key == "match" or not _matches(block, host):
-            if key == "match":
-                block = ["!*"]  # Match blocks are not supported: skip them rather than misapply
-            continue
-        value = value.strip('"')
-        if key == "identityfile":
-            found.setdefault("identityfile", []).append(value)
-        elif key in ("hostname", "user", "port", "proxyjump") and key not in found:
-            found[key] = value
+        elif key == "include":
+            if depth < MAX_INCLUDE_DEPTH:
+                for path in _include_paths(value, base_dir):
+                    _walk(_read(path), host, found, base_dir, depth + 1)
+        else:
+            _apply(found, key, value.strip('"'))
+
+
+def parse_config(text, host, base_dir=SSH_DIR):
+    """Settings for `host` from ssh_config text: {'hostname', 'user', 'port', 'proxyjump', 'identityfile': [...]}."""
+    found = {}
+    _walk(text, host, found, base_dir, 0)
     return found
 
 
@@ -59,9 +96,9 @@ def _expand(path, host, user):
     return os.path.expanduser(path.replace("%d", os.path.expanduser("~")).replace("%h", host).replace("%r", user))
 
 
-def resolve(alias, user=None, port=None, key=None, config_text="", home_keys=None):
+def resolve(alias, user=None, port=None, key=None, config_text="", home_keys=None, base_dir=SSH_DIR):
     """Connection target: explicit options win over ~/.ssh/config, which wins over defaults."""
-    cfg = parse_config(config_text, alias) if config_text else {}
+    cfg = parse_config(config_text, alias, base_dir) if config_text else {}
     hostname = cfg.get("hostname", alias).replace("%h", alias)
     user = user or cfg.get("user") or "root"
     port = int(port or cfg.get("port") or 22)
@@ -91,7 +128,9 @@ def explain(error, target):
     if name == "PasswordRequiredException" or "encrypted" in text.lower() and "key" in text.lower():
         return "KEY NEEDS A PASSPHRASE: set SSH_KEY_PASSPHRASE in the environment of this command (never in chat)."
     if name == "AuthenticationException":
-        tried = ", ".join(os.path.basename(k) for k in target["keys"]) or "no key file found"
+        tried = ", ".join(os.path.basename(k) for k in target["keys"]) or "no key file"
+        if target.get("agent"):
+            tried += " + ssh-agent"
         return "AUTH FAILED for %s: the server rejected the key(s) (%s). Check the user and authorized_keys." % (where, tried)
     if name in ("NoValidConnectionsError", "timeout", "TimeoutError", "socket.timeout", "gaierror", "ConnectionRefusedError"):
         return "UNREACHABLE %s: %s (network, firewall, wrong port or host down)." % (where, text or name)

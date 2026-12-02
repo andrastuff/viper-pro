@@ -7,17 +7,17 @@ tags: ["ssh", "linux", "ops", "audit", "windows"]
 
 # ssh-remote-exec
 
-Pakai untuk menjalankan satu perintah atau satu skrip bash di server Linux milik pengguna lewat SSH berbasis kunci. Pilih skill ini bila `ssh.exe` gagal tanpa output (exit 255, stderr kosong) di host Windows.
+Pakai untuk menjalankan satu perintah atau satu skrip bash di server Linux milik pengguna lewat SSH berbasis kunci. Berjalan di Windows, macOS, dan Linux. Di Windows ini jalur utama karena `ssh.exe` dari tool bisa gagal tanpa output (exit 255, stderr kosong); di macOS/Linux `ssh` bawaan biasanya cukup, skill ini jadi cara yang seragam dengan gerbang beban dan pesan error yang jelas.
 
 ## Prasyarat
 1. `python_environment_prepare(project, ["paramiko"])` lalu pakai `revision` yang dikembalikan. Jangan instal global.
-2. Kunci privat pengguna ada di `~/.ssh`. Urutan pilihan: `--key`, lalu `IdentityFile` dari `~/.ssh/config`, lalu `id_ed25519`/`id_ecdsa`/`id_rsa` yang ada. Kunci ber-passphrase: set `SSH_KEY_PASSPHRASE` di environment perintah (jangan di chat). Skrip tidak pernah mencetak isi kunci.
+2. Kunci privat pengguna ada di `~/.ssh`. Urutan pilihan: `--key`, lalu `IdentityFile` dari `~/.ssh/config`, lalu `id_ed25519`/`id_ecdsa`/`id_rsa` yang ada. Bila ssh-agent berjalan (macOS Keychain, `ssh-agent` di Linux, agent OpenSSH/Pageant di Windows), agent dipakai untuk login (tidak pernah di-forward ke server); `--no-agent` mematikannya. Tanpa agent, kunci ber-passphrase dibuka dengan `SSH_KEY_PASSPHRASE` di environment perintah (jangan di chat). Skrip tidak pernah mencetak isi kunci.
 3. Host key: default **RejectPolicy** (harus sudah ada di known_hosts). `--accept-new` hanya untuk koneksi pertama ke server yang diketahui pemilik; key-nya disimpan ke known_hosts sehingga koneksi berikutnya diverifikasi tanpa `--accept-new`.
-4. **Pakai alias dari `~/.ssh/config` milik pengguna** bila ada (`--host prod-web`): HostName, User, Port, IdentityFile diambil dari sana; opsi CLI tetap menang. Viper tidak perlu menyimpan atau menyebut IP. `ProxyJump` belum didukung (skrip berhenti dengan pesan jelas).
+4. **Pakai alias dari `~/.ssh/config` milik pengguna** bila ada (`--host prod-web`): HostName, User, Port, IdentityFile diambil dari sana, termasuk dari file `Include` (mis. `~/.ssh/config.d/*`, config OrbStack/Colima); opsi CLI tetap menang. Viper tidak perlu menyimpan atau menyebut IP. `ProxyJump` belum didukung (skrip berhenti dengan pesan jelas).
 
 ## Cara pakai (dari python_execute, via subprocess, atau shell)
 ```
-python scripts/ssh_exec.py --host H|ALIAS [--user U] [--key FILE] [--port P] [--config FILE]
+python scripts/ssh_exec.py --host H|ALIAS [--user U] [--key FILE] [--port P] [--config FILE] [--no-agent]
    (--script file.sh [--args "--limit=4000"] | --cmd "uptime")
    [--timeout 300] [--out hasil.txt] [--max-chars 20000] [--accept-new] [--no-nice] [--max-load N]
 ```

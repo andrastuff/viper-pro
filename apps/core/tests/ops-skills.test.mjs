@@ -20,7 +20,8 @@ test('ssh-remote-exec: one script, host keys verified, the load gate only for he
   const source = fs.readFileSync(path.join(sshDir, 'scripts/ssh_exec.py'), 'utf8');
   assert.match(source, /a\.max_load = 0\.8 if a\.script else 0\.0/);
   assert.match(source, /save_host_keys/, '--accept-new keeps the key (trust on first use only)');
-  assert.match(source, /allow_agent=False, look_for_keys=False/);
+  assert.match(source, /allow_agent=target\["agent"\], look_for_keys=False/, 'agent for login, only listed key files');
+  assert.doesNotMatch(source, /AgentRequestHandler|forward_agent/, 'the agent is never forwarded to the server');
 });
 
 test('ssh-remote-exec: the script parses its options without a connection', { skip: !python }, () => {
@@ -105,4 +106,19 @@ print(json.dumps([explain(e, t) for e in [
   assert.match(out[3], /^KEY NEEDS A PASSPHRASE: set SSH_KEY_PASSPHRASE/);
   assert.match(out[4], /^UNREACHABLE/);
   assert.match(out[5], /^CONNECT ERROR .*OSError: odd/);
+});
+
+test('ssh-remote-exec: Include files (relative, globs, nested) resolve aliases, first value still wins', { skip: !python }, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'viper-sshcfg-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'config.d'));
+  fs.writeFileSync(path.join(dir, 'config.d', '10-prod'), 'Host prod-db\n  HostName 10.0.0.9\n  User dba\n  Include nested\n');
+  fs.writeFileSync(path.join(dir, 'nested'), 'Port 2200\n');
+  fs.writeFileSync(path.join(dir, 'orb'), 'Host orb\n  HostName 127.0.0.1\n  Port 32222\n  Include orb\n'); // includes itself: depth limit
+  const main = 'Include config.d/*\nInclude orb\nHost prod-db\n  User ignored-later\nHost *\n  User fallback\n';
+  const out = pyJson(`from ssh_target import resolve
+print(json.dumps({'db': resolve('prod-db', config_text=${JSON.stringify(main)}, home_keys=[], base_dir=${JSON.stringify(dir)}),
+  'orb': resolve('orb', config_text=${JSON.stringify(main)}, home_keys=[], base_dir=${JSON.stringify(dir)})}))`);
+  assert.deepEqual([out.db.hostname, out.db.user, out.db.port], ['10.0.0.9', 'dba', 2200], 'included values come first; nested include read');
+  assert.deepEqual([out.orb.hostname, out.orb.port, out.orb.user], ['127.0.0.1', 32222, 'fallback'], 'a self-including file stops at the depth limit');
 });

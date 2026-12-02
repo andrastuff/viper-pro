@@ -26,6 +26,7 @@ def main():
     ap.add_argument("--port", type=int, help="default: ~/.ssh/config Port, else 22")
     ap.add_argument("--key", help="default: ~/.ssh/config IdentityFile, else id_ed25519/id_ecdsa/id_rsa that exist")
     ap.add_argument("--config", help="ssh config file (default ~/.ssh/config)")
+    ap.add_argument("--no-agent", action="store_true", help="do not use a running ssh-agent / Keychain / Pageant for login")
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--script")
     g.add_argument("--cmd")
@@ -56,8 +57,11 @@ def main():
     target = resolve(a.host, a.user, a.port, a.key, read_config(a.config))
     if target["proxyjump"]:
         print("ERROR: ProxyJump in ~/.ssh/config is not supported by this script; connect to the jump host directly."); return 2
-    if not target["keys"]:
-        print("ERROR: no SSH key found (~/.ssh/id_ed25519, id_ecdsa, id_rsa); pass --key or set IdentityFile in ~/.ssh/config."); return 2
+    # A running agent (ssh-agent, macOS Keychain, Windows OpenSSH agent or Pageant) is used for login only; it is never
+    # forwarded to the server.
+    target["agent"] = not a.no_agent and (bool(os.environ.get("SSH_AUTH_SOCK")) or os.name == "nt")
+    if not target["keys"] and not target["agent"]:
+        print("ERROR: no SSH key found (~/.ssh/id_ed25519, id_ecdsa, id_rsa) and no ssh-agent; pass --key or set IdentityFile in ~/.ssh/config."); return 2
     print("target: %s@%s:%s%s" % (target["user"], target["hostname"], target["port"], " (from ~/.ssh/config)" if target["from_config"] else ""))
     c = paramiko.SSHClient()
     c.load_system_host_keys()
@@ -67,7 +71,7 @@ def main():
     c.set_missing_host_key_policy(paramiko.AutoAddPolicy() if a.accept_new else paramiko.RejectPolicy())
     try:
         c.connect(target["hostname"], port=target["port"], username=target["user"], timeout=10, banner_timeout=15,
-                  auth_timeout=15, allow_agent=False, look_for_keys=False, key_filename=target["keys"],
+                  auth_timeout=15, allow_agent=target["agent"], look_for_keys=False, key_filename=target["keys"] or None,
                   passphrase=os.environ.get("SSH_KEY_PASSPHRASE") or None)
     except Exception as e:  # noqa
         print(explain(e, target)); return 2

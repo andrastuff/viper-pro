@@ -7,7 +7,7 @@ for a first connection the owner knows), remote command wrapped with nice/ionice
 output size capped and optionally saved to a file. Secrets are never printed by this script.
 
 Usage:
-  python ssh_exec.py --host H [--user root] [--key ~/.ssh/id_ed25519] [--port 22]
+  python ssh_exec.py --host H|ALIAS [--user U] [--key FILE] [--port P] [--config FILE]
                      (--script file.sh [--args "--no-discover"] | --cmd "uptime")
                      [--timeout 300] [--out result.txt] [--max-chars 20000] [--accept-new]
                      [--no-nice] [--max-load N]
@@ -15,13 +15,17 @@ Exit codes: 0 ok, 2 usage/connect error, 3 remote non-zero, 4 refused because ho
 """
 import argparse, os, shlex, sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ssh_target import explain, read_config, resolve  # noqa: E402
+
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", required=True)
-    ap.add_argument("--user", default="root")
-    ap.add_argument("--port", type=int, default=22)
-    ap.add_argument("--key", default=os.path.join("~", ".ssh", "id_ed25519"))
+    ap.add_argument("--host", required=True, help="host name, IP or an alias from ~/.ssh/config")
+    ap.add_argument("--user", help="default: ~/.ssh/config User, else root")
+    ap.add_argument("--port", type=int, help="default: ~/.ssh/config Port, else 22")
+    ap.add_argument("--key", help="default: ~/.ssh/config IdentityFile, else id_ed25519/id_ecdsa/id_rsa that exist")
+    ap.add_argument("--config", help="ssh config file (default ~/.ssh/config)")
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--script")
     g.add_argument("--cmd")
@@ -49,6 +53,12 @@ def main():
     except ImportError:
         print("ERROR: paramiko missing; python_environment_prepare(project, ['paramiko'])"); return 2
 
+    target = resolve(a.host, a.user, a.port, a.key, read_config(a.config))
+    if target["proxyjump"]:
+        print("ERROR: ProxyJump in ~/.ssh/config is not supported by this script; connect to the jump host directly."); return 2
+    if not target["keys"]:
+        print("ERROR: no SSH key found (~/.ssh/id_ed25519, id_ecdsa, id_rsa); pass --key or set IdentityFile in ~/.ssh/config."); return 2
+    print("target: %s@%s:%s%s" % (target["user"], target["hostname"], target["port"], " (from ~/.ssh/config)" if target["from_config"] else ""))
     c = paramiko.SSHClient()
     c.load_system_host_keys()
     kh = os.path.expanduser(os.path.join("~", ".ssh", "known_hosts"))
@@ -56,10 +66,11 @@ def main():
         c.load_host_keys(kh)
     c.set_missing_host_key_policy(paramiko.AutoAddPolicy() if a.accept_new else paramiko.RejectPolicy())
     try:
-        c.connect(a.host, port=a.port, username=a.user, timeout=10, banner_timeout=15, auth_timeout=15,
-                  allow_agent=False, look_for_keys=False, key_filename=[os.path.expanduser(a.key)])
+        c.connect(target["hostname"], port=target["port"], username=target["user"], timeout=10, banner_timeout=15,
+                  auth_timeout=15, allow_agent=False, look_for_keys=False, key_filename=target["keys"],
+                  passphrase=os.environ.get("SSH_KEY_PASSPHRASE") or None)
     except Exception as e:  # noqa
-        print("CONNECT ERROR: %s: %s" % (type(e).__name__, e)); return 2
+        print(explain(e, target)); return 2
     if a.accept_new:
         # Trust on first use only: keep the key, so later runs verify it instead of trusting again.
         os.makedirs(os.path.dirname(kh), exist_ok=True)

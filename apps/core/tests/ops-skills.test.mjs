@@ -58,3 +58,51 @@ test('security-report-pdf: refuses secrets without echoing them, and a report wi
   assert.equal(noLimits.status, 2);
   assert.match(noLimits.stdout, /Keterbatasan/);
 });
+
+/** Runs a Python snippet with scripts/ on sys.path; prints JSON results. */
+function pyJson(code) {
+  const run = spawnSync(python, ['-c', `import sys, json; sys.path.insert(0, ${JSON.stringify(path.join(sshDir, 'scripts'))})\n${code}`], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+test('ssh-remote-exec: aliases from ~/.ssh/config, explicit options win, Match and ProxyJump handled', { skip: !python }, () => {
+  // OpenSSH: the first value obtained wins, so the catch-all Host * block goes last.
+  const config = 'Host prod-web web-*\n  HostName 10.0.0.5\n  User deploy\n  Port 2222\n  IdentityFile ~/.ssh/prod_key\nHost !nope other\n  HostName other.example\nMatch host x\n  User matched\nHost jump\n  ProxyJump bastion\nHost *\n  User fallback';
+  const out = pyJson(`from ssh_target import resolve
+c = ${JSON.stringify(config)}
+print(json.dumps({
+  'alias': resolve('prod-web', config_text=c, home_keys=['d']),
+  'wild': resolve('web-2', config_text=c, home_keys=['d'])['hostname'],
+  'explicit': resolve('prod-web', user='root', port=22, key='/k', config_text=c, home_keys=['d']),
+  'plain': resolve('1.2.3.4', config_text='', home_keys=['~/.ssh/id_ed25519']),
+  'other': resolve('other', config_text=c, home_keys=['d']),
+  'jump': resolve('jump', config_text=c, home_keys=['d'])['proxyjump'],
+}))`);
+  assert.equal(out.alias.hostname, '10.0.0.5');
+  assert.equal(out.alias.user, 'deploy', 'the specific block wins over the later Host * block');
+  assert.equal(out.alias.port, 2222);
+  assert.match(out.alias.keys[0], /prod_key$/);
+  assert.equal(out.alias.from_config, true);
+  assert.equal(out.wild, '10.0.0.5', 'wildcard host patterns');
+  assert.deepEqual([out.explicit.user, out.explicit.port, out.explicit.keys], ['root', 22, ['/k']], 'CLI options win');
+  assert.deepEqual([out.plain.hostname, out.plain.user, out.plain.port, out.plain.from_config], ['1.2.3.4', 'root', 22, false]);
+  assert.equal(out.other.hostname, 'other.example');
+  assert.equal(out.other.user, 'fallback', 'Match blocks are skipped, not misapplied');
+  assert.equal(out.jump, 'bastion', 'ProxyJump is detected (the script then stops with a clear message)');
+});
+
+test('ssh-remote-exec: connection failures get a specific reason and next step', { skip: !python }, () => {
+  const out = pyJson(`from ssh_target import explain
+t = {'user': 'deploy', 'hostname': 'h', 'port': 22, 'keys': ['/home/u/.ssh/id_ed25519']}
+def err(name, text=''): return type(name, (Exception,), {})(text)
+print(json.dumps([explain(e, t) for e in [
+  err('SSHException', "Server 'h' not found in known_hosts"), err('BadHostKeyException', 'x'), err('AuthenticationException', 'Authentication failed.'),
+  err('PasswordRequiredException', 'Private key file is encrypted'), err('NoValidConnectionsError', 'Unable to connect to port 22'), err('OSError', 'odd')]]))`);
+  assert.match(out[0], /^HOST KEY UNKNOWN .*--accept-new/);
+  assert.match(out[1], /^HOST KEY CHANGED .*Stop/);
+  assert.match(out[2], /^AUTH FAILED for deploy@h:22: .*id_ed25519/);
+  assert.match(out[3], /^KEY NEEDS A PASSPHRASE: set SSH_KEY_PASSPHRASE/);
+  assert.match(out[4], /^UNREACHABLE/);
+  assert.match(out[5], /^CONNECT ERROR .*OSError: odd/);
+});

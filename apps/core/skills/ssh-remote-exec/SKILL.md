@@ -11,12 +11,13 @@ Pakai untuk menjalankan satu perintah atau satu skrip bash di server Linux milik
 
 ## Prasyarat
 1. `python_environment_prepare(project, ["paramiko"])` lalu pakai `revision` yang dikembalikan. Jangan instal global.
-2. Kunci privat pengguna ada di `~/.ssh` (default `id_ed25519`). Skrip tidak pernah mencetak isi kunci.
+2. Kunci privat pengguna ada di `~/.ssh`. Urutan pilihan: `--key`, lalu `IdentityFile` dari `~/.ssh/config`, lalu `id_ed25519`/`id_ecdsa`/`id_rsa` yang ada. Kunci ber-passphrase: set `SSH_KEY_PASSPHRASE` di environment perintah (jangan di chat). Skrip tidak pernah mencetak isi kunci.
 3. Host key: default **RejectPolicy** (harus sudah ada di known_hosts). `--accept-new` hanya untuk koneksi pertama ke server yang diketahui pemilik; key-nya disimpan ke known_hosts sehingga koneksi berikutnya diverifikasi tanpa `--accept-new`.
+4. **Pakai alias dari `~/.ssh/config` milik pengguna** bila ada (`--host prod-web`): HostName, User, Port, IdentityFile diambil dari sana; opsi CLI tetap menang. Viper tidak perlu menyimpan atau menyebut IP. `ProxyJump` belum didukung (skrip berhenti dengan pesan jelas).
 
 ## Cara pakai (dari python_execute, via subprocess, atau shell)
 ```
-python scripts/ssh_exec.py --host H [--user root] [--key ~/.ssh/id_ed25519] [--port 22]
+python scripts/ssh_exec.py --host H|ALIAS [--user U] [--key FILE] [--port P] [--config FILE]
    (--script file.sh [--args "--limit=4000"] | --cmd "uptime")
    [--timeout 300] [--out hasil.txt] [--max-chars 20000] [--accept-new] [--no-nice] [--max-load N]
 ```
@@ -26,6 +27,13 @@ python scripts/ssh_exec.py --host H [--user root] [--key ~/.ssh/id_ed25519] [--p
 - **Gerbang beban** untuk pekerjaan berat: dengan `--script`, skrip membaca `/proc/loadavg` dan `nproc` lebih dulu; bila load1/CPU >= `--max-load` (default 0.8) ia berhenti dengan kode 4 (REFUSED). Jangan retry beruntun.
 - Perintah singkat `--cmd` **tidak** dicegat secara default: justru itu cara mendiagnosis host yang sedang sibuk (`uptime`, `top -bn1 | head`, `ps`, `journalctl`). Tambahkan `--max-load 0.8` bila perintahnya berat.
 - Output besar: pakai `--out file` lalu baca sebagian (os_file_read dengan rentang). Layar dibatasi `--max-chars`.
+
+## Arti pesan gagal koneksi
+- `HOST KEY UNKNOWN`: koneksi pertama. Pastikan ke pengguna, lalu sekali saja dengan `--accept-new`.
+- `HOST KEY CHANGED`: **berhenti**; bisa MITM atau server diinstal ulang. Minta pengguna memverifikasi sebelum memperbarui known_hosts.
+- `AUTH FAILED`: kunci ditolak; cek user dan `authorized_keys` (pesan menyebut kunci yang dicoba).
+- `KEY NEEDS A PASSPHRASE`: set `SSH_KEY_PASSPHRASE`.
+- `UNREACHABLE`: jaringan, firewall, port salah, atau host mati.
 
 ## Kode keluar
 0 sukses; 2 salah pakai/gagal konek; 3 perintah remote non-nol; 4 ditolak karena host sibuk.

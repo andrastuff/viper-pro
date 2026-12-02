@@ -7,7 +7,7 @@ import {
   type ToolStepRecord,
 } from "./thrashing-guard.js";
 import { baseToolName } from "./thrashing-guard.js";
-import { FILE_WRITE_TOOLS, findSupersededReadsAndDirty, isTrackableCodeFile, isVerificationCommand } from "./supersede.js";
+import { FILE_WRITE_TOOLS, clearVerified, findSupersededReadsAndDirty, isTrackableCodeFile, isVerificationCommand } from "./supersede.js";
 import { readLoopNotes } from "./read-loop.js";
 import { dedupeRepeatedObservations, hasProjectedObservations, observationDedupeEnabled, originalObservation } from "./observation-dedupe.js";
 
@@ -84,7 +84,7 @@ export function analyzeMessageHistory(messages: readonly Message[]): ContextAnal
 function dirtyTimeline(steps: readonly ToolStepRecord[]): string[][] {
   const dirty = new Set<string>();
   return steps.map(step => {
-    if (isVerificationCommand(step)) dirty.clear();
+    if (isVerificationCommand(step)) clearVerified(dirty, step);
     const file = normalizedPath(step.call.arguments.path);
     if (file && step.logicalOk && FILE_WRITE_TOOLS.has(baseToolName(step.call.name)) && isTrackableCodeFile(file)) dirty.add(file);
     return [...dirty];

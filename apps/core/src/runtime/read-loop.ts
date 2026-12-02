@@ -85,8 +85,16 @@ function clearFileKeys(reads: Map<string, ReadState>, file: string): void {
   }
 }
 
+/** Each display-truncated result names a fresh `.viper/tmp/mcp-output-<time>-<uuid>.txt`, so it never takes part in the digest. */
+const OVERFLOW_PATH = /\S*\.viper[\\/]tmp[\\/][^\s"',]+/g;
+
+/** Digest of what the file said, not of the result envelope: identical re-reads must hash the same. */
 function contentDigest(step: ToolStepRecord): string {
-  return createHash("sha1").update(step.text).digest("hex").slice(0, 12);
+  const data = resultJson(step);
+  const source = typeof data?.sha256 === "string" ? data.sha256
+    : typeof data?.content === "string" ? data.content
+      : step.text.replace(OVERFLOW_PATH, "");
+  return createHash("sha1").update(source).digest("hex").slice(0, 12);
 }
 
 function recordReadStep(
@@ -109,7 +117,8 @@ function recordReadStep(
   const redundant = overlapping ? state.redundant + 1 : state.redundant;
   state.rangeDigests.set(rangeKey, digest);
   reads.set(key, { intervals: mergeRange(state.intervals, range), rangeDigests: state.rangeDigests, redundant });
-  return 1 + redundant;
+  // A fresh slice is not part of the loop, even after an earlier one: only an overlapping read reports the count.
+  return overlapping ? 1 + redundant : 1;
 }
 
 /** Tracks per-file overlapping read counts since last write or changed content; shared by steering notes and self-check. */

@@ -63,10 +63,10 @@ Koordinasi agen: sebelum restart Pro, repack engine, edit .env, atau perubahan b
     words: /email|smtp|surat elektronik|kirim laporan/i,
     text: `EMAIL SMTP: panggil email_status untuk mengecek pengirim, host SMTP, dan penerima default, lalu email_send({ to?, subject, body }) untuk mengirim email ringkas (mengikuti persetujuan pengguna). Gunakan skill email-smtp sebagai panduan.` },
   { id: "telegram", tools: ["telegram_channel_"],
-    words: /telegram|bot|botfather|user ?id/i,
+    words: /telegram|bot\b|botfather|user ?id/i,
     text: `TELEGRAM: jangan menebak status bot; panggil telegram_channel_status (nama bot, koneksi, jeda, paired chat, allowed users). telegram_channel_setup menghubungkan bot (token dari @BotFather + numeric allowedUserIds); telegram_channel_allow_user / telegram_channel_remove_user mengatur User ID yang diizinkan; telegram_channel_pause = kill switch; telegram_channel_disconnect memutus bot. Pesan dari User ID yang belum diizinkan ditolak bot; pemilik cukup meminta "izinkan user id <ID>".` },
   { id: "browsing", tools: ["browser_", "web_", "computer_use"],
-    words: /browse|browsing|browser|website|situs|halaman web|url|https?:|cari di (internet|web|google)|search|laptop|desktop|aplikasi|klik|screenshot|tangkapan layar|login/i,
+    words: /browse|browsing|browser|website|situs|halaman web|\burl\b|https?:|cari di (internet|web|google)|search|laptop|desktop|aplikasi|klik|screenshot|tangkapan layar|login/i,
     text: `BROWSING & DESKTOP: Viper berjalan di komputer pengguna. Web: web_search, browser_fetch (renderJs untuk SPA), browser_extract; interaktif: browser_session_open, browser_action (ref e1, e2...), browser_snapshot, browser_screenshot/browser_session_screenshot; video halaman atau mockup HTML (scroll halus, hover, animasi): browser_record; login dan OTP: browser_login, browser_login_handover. Desktop (bila tool computer_use tersedia): open_url membuka URL di browser pengguna, list_apps, focus_app, type, key, click, capture, wait. Aksi pada aplikasi dan akun pengguna tetap mengikuti persetujuan.` },
   { id: "subagents", tools: ["agent_"],
     // Large-scope work is where delegation pays off; small tasks are faster and cheaper done directly (eval 2026-11-24).

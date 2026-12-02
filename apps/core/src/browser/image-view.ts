@@ -11,7 +11,7 @@ import { MAX_ATTACHED_IMAGE_BYTES } from "../server/image-result.js";
  * browser_screenshot cannot do this: the URL guard rejects file:// and loopback hosts by design. Bytes are read through
  * workspacePath (no escape from the workspace), embedded as data: URLs in a blank page (no network), and captured as a
  * model-sized JPEG next to a uuid name, which image-result.ts attaches as one image block (<= 150 KB). Supports both a
- * single image (with optional crop) and a labeled 2..6 image montage grid so multi-page inspections share one image slot.
+ * single image (with optional crop) and a labeled 2..9 image montage grid so multi-page inspections share one image slot.
  */
 const MIME: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif",
@@ -141,18 +141,18 @@ async function readSingle(targetPath: string, options: ImageReadOptions): Promis
   }, { signal: options.signal });
 }
 
-function buildMontageHtml(sources: readonly LoadedImage[], realRoot: string, cols: number): string {
+function buildMontageHtml(sources: readonly LoadedImage[], realRoot: string, cols: number, rows: number): string {
   const tilesHtml = sources.map((src, idx) => {
     const label = `[${idx + 1}] ${escapeHtml(path.basename(src.file) || toRel(realRoot, src.file))}`;
     return `<div class="tile"><div class="lbl">${label}</div><div class="box"><img data-idx="${idx}"></div></div>`;
   }).join("");
   return `<!doctype html><html><head><style>`
-    + `*{box-sizing:border-box}body{margin:0;padding:8px;background:#e5e7eb;font-family:Arial,sans-serif;overflow:hidden}`
-    + `#g{display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:8px;width:100%;height:100%}`
+    + `*{box-sizing:border-box}html,body{height:100%}body{margin:0;padding:8px;background:#e5e7eb;font-family:Arial,sans-serif;overflow:hidden}`
+    + `#g{display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));grid-template-rows:repeat(${rows},minmax(0,1fr));gap:8px;width:100%;height:100%}`
     + `.tile{background:#fff;border:1px solid #cbd5e1;border-radius:4px;overflow:hidden;display:flex;flex-direction:column;min-width:0;min-height:0}`
     + `.lbl{background:#0f172a;color:#fff;font-size:11px;line-height:16px;padding:2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`
     + `.box{flex:1;display:flex;align-items:center;justify-content:center;padding:4px;min-height:0;background:#f8fafc}`
-    + `img{max-width:100%;max-height:100%;object-fit:contain;display:block}`
+    + `img{width:100%;height:100%;object-fit:contain;display:block}`  // every tile fits its cell: nothing is cut off
     + `</style></head><body><div id="g">${tilesHtml}</div></body></html>`;
 }
 
@@ -174,7 +174,7 @@ async function readMontage(targetPaths: readonly string[], options: ImageReadOpt
   const startEdge = clampEdge(options.maxEdge, 1400);
 
   return getSharedBrowserPool().withPage(async page => {
-    await page.setContent(buildMontageHtml(sources, realRoot, cols));
+    await page.setContent(buildMontageHtml(sources, realRoot, cols, rows));
     const sizes = await page.evaluate(async (urls: string[]) => {
       const imgs = [...document.querySelectorAll<HTMLImageElement>("img[data-idx]")];
       return Promise.all(imgs.map(async (img, idx) => {

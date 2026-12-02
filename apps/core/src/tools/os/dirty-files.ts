@@ -21,9 +21,14 @@ function isInside(parentDir: string, absFile: string): boolean {
 export class DirtyFileTracker {
   private readonly files = new Map<string, { readonly abs: string; readonly at: number }>();
 
+  /**
+   * Age counts from the workspace's last edit, not the file's: during a long coding task every unverified file stays listed,
+   * and only leftovers of a workspace idle for STALE_DIRTY_MS (an earlier session) expire.
+   */
   recordModified(root: string | undefined, filePath: string, now = Date.now()): void {
-    if (!root || !isTrackableCodeFile(filePath)) return;
+    if (!root || !isTrackableCodeFile(filePath, root)) return;
     const abs = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(root, filePath);
+    for (const [key, entry] of this.files) if (isInside(root, entry.abs)) this.files.set(key, { abs: entry.abs, at: now });
     this.files.set(canonical(abs), { abs, at: now });
   }
 
@@ -74,7 +79,7 @@ export class DirtyFileTracker {
   private recordIfEdit(root: string, name: string, filePath: unknown, rec: Record<string, unknown>) {
     if (name !== "os_file_write" && name !== "os_file_edit") return rec;
     if (rec.ok === false || typeof filePath !== "string") return rec;
-    if (!isTrackableCodeFile(filePath)) return rec;
+    if (!isTrackableCodeFile(filePath, root)) return rec;
     this.recordModified(root, filePath);
     const dirty = this.listDirty(root);
     if (!dirty.length) return rec;

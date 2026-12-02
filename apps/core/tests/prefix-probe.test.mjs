@@ -82,3 +82,19 @@ test("an empty or shrinking request does not throw and is reported", () => {
   assert.equal(change.messages, 0);
   assert.equal(change.change, "replaced");
 });
+
+test("a tool whose definition changes under the same name is named in toolsModified; a rewrite reports the message size before and after", () => {
+  const probe = new PrefixProbe();
+  const tools = (description) => [{ name: "os_file_read", description: "read" }, { name: "viper_status", description }];
+  probe.observe("r", "c1", base(), tools("status v1"));
+  probe.observe("r", "c2", [...base(), msg("a2", "assistant", "next")], tools("status v2"));
+  const toolsBreak = probe.forRun("r").at(-1);
+  assert.equal(toolsBreak.toolsChanged, true);
+  assert.deepEqual(toolsBreak.toolsModified, ["viper_status"]);
+  assert.deepEqual(toolsBreak.toolsAdded, []);
+  const rewritten = base(); rewritten[3] = msg("t1", "tool", "x".repeat(400) + " [note]");
+  probe.observe("r", "c3", rewritten, tools("status v2"));
+  const change = probe.forRun("r").at(-1);
+  assert.equal(change.change, "rewritten");
+  assert.ok(change.changedSize.after > change.changedSize.before);
+});

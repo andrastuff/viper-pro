@@ -70,11 +70,15 @@ export async function usage(db, runId) {
 
 /** Tool calls of the run from the engine ledger (the conversation API pages at 100 messages). */
 export async function toolStats(db, runId) {
-  const { rows } = await db.query("SELECT tool_name, arguments FROM viper_engine.tool_calls WHERE run_id = $1", [runId]);
-  const calls = rows.map((row) => { const a = typeof row.arguments === "string" ? JSON.parse(row.arguments) : row.arguments ?? {};
-    return { name: String(row.tool_name ?? "").split("__").pop(), path: a.path }; });
+  const { rows } = await db.query("SELECT tool_calls FROM viper_engine.messages WHERE run_id = $1 AND role = 'assistant' AND tool_calls IS NOT NULL ORDER BY position", [runId]);
+  const calls = rows.flatMap((row) => {
+    const items = typeof row.tool_calls === "string" ? JSON.parse(row.tool_calls) : row.tool_calls;
+    return Array.isArray(items) ? items.map(item => ({ name: String(item.name ?? "").split("__").pop(), path: item.arguments?.path })) : [];
+  });
   const reads = calls.filter((c) => c.name === "os_file_read" && c.path).map((c) => String(c.path));
-  return { toolCalls: calls.length, fileReads: reads.length, rereads: reads.length - new Set(reads).size };
+  const diagnosticResults = await db.query("SELECT count(*) AS n FROM viper_engine.messages WHERE run_id = $1 AND role = 'tool' AND content::text LIKE '%semanticDiagnostics%'", [runId]);
+  return { toolCalls: calls.length, fileReads: reads.length, rereads: reads.length - new Set(reads).size,
+    diagnosticResults: Number(diagnosticResults.rows[0]?.n ?? 0) };
 }
 
 /** Wall time of the run as the engine recorded it (created -> last update). */

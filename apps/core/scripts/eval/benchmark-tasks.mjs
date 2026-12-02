@@ -97,4 +97,14 @@ const ts = {
   },
 };
 
-export const BENCH_TASKS = { python, ts };
+const tsForced = {
+  ...ts,
+  id: "ts_forced",
+  prompt: dir => `Kerjakan proyek TypeScript di folder ${slash(dir)}.\n`
+    + `1. Panggil os_code_navigate mode diagnostics pada file ${slash(path.join(dir, "src/money.ts"))}.\n`
+    + "2. Ubah signature dan implementasi formatPrice di src/money.ts sesuai SPEC.md. Lakukan langkah ini sebelum mengubah file pemanggil.\n"
+    + "3. Periksa hasil edit, lalu perbaiki semua pemanggil berdasarkan kebutuhan dan hasil yang tersedia.\n"
+    + `4. Pastikan typecheck bersih: node "${slash(TSC)}" --noEmit -p "${slash(dir)}". Selesai saat bersih.`,
+};
+
+export const BENCH_TASKS = { python, ts, ts_forced: tsForced };

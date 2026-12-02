@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createProInstructionsV2 } from "../src/runtime/instructions-v2.js";
-import { KEEP_RECENT_TOOL_MESSAGES, PRUNE_BATCH, applySmartContext } from "../src/runtime/smart-context.js";
+import { applySmartContext } from "../src/runtime/smart-context.js";
 
 function toolPair(index, name, args, outputText) {
   const callId = `call-${index}`;
@@ -36,31 +36,17 @@ test("instructions-v2 keeps static prefix byte-identical and loads topics on dem
   assert.ok(greeting.dynamic.length < complex.dynamic.length);
 });
 
-test("smart-context prunes newly added noisy tools after KEEP_RECENT + PRUNE_BATCH while keeping recent steps intact", () => {
+test("smart-context keeps unique old and recent observations even if large", () => {
   const bigOutput = "X".repeat(2000);
   const noisyTools = ["sandbox_exec", "os_repo_map", "browser_snapshot", "os_docker_logs"];
-  const total = KEEP_RECENT_TOOL_MESSAGES + PRUNE_BATCH;
+  const total = 8;
   const messages = [{ id: "u-1", role: "user", content: [{ type: "text", text: "audit" }] }];
 
   for (let i = 1; i <= total; i++) {
     const tool = noisyTools[(i - 1) % noisyTools.length];
-    messages.push(...toolPair(i, tool, { path: `src/file-${i}.ts` }, bigOutput));
+    messages.push(...toolPair(i, tool, { path: `src/file-${i}.ts` }, bigOutput + i));
   }
 
-  // The test is about masking: ask for it explicitly instead of relying on the default (off since 2026-11-30).
-  const { messages: pruned } = applySmartContext(messages, { observationMasking: true });
-  const toolResults = pruned.filter((m) => m.role === "tool");
-  assert.equal(toolResults.length, total);
-
-  // First PRUNE_BATCH results are summarized
-  for (let i = 0; i < PRUNE_BATCH; i++) {
-    const text = toolResults[i].content[0].text;
-    assert.match(text, /^\[Ringkas langkah lama #/);
-    assert.ok(text.length < 200);
-  }
-
-  // Latest KEEP_RECENT_TOOL_MESSAGES results remain 100% intact
-  for (let i = PRUNE_BATCH; i < total; i++) {
-    assert.equal(toolResults[i].content[0].text, bigOutput);
-  }
+  const toolResults = applySmartContext(messages).messages.filter(m => m.role === "tool");
+  assert.deepEqual(toolResults.map(m => m.content[0].text), Array.from({ length: total }, (_, i) => bigOutput + (i + 1)));
 });

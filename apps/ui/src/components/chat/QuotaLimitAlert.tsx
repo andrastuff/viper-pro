@@ -7,6 +7,7 @@ import { usePrefs } from "@/lib/prefs";
 import { useSendOptions } from "@/lib/chat/use-send-options";
 import type { ChatMessage } from "@/lib/chat/types";
 import { ChatDivider } from "./ChatDivider";
+import { LimitDiagnosticsPanel } from "./LimitDiagnosticsPanel";
 import { AUTO_CONTINUE_DELAY_MS, CONTINUE_TEXT, autoContinueAllowed, claimAutoContinue, isFreshLimit, limitNoticeDetails } from "@/lib/chat/auto-continue";
 
 export { isLimitNotice } from "@/lib/chat/auto-continue";
@@ -72,8 +73,11 @@ export function QuotaLimitAlert({ message, compact = false }: { readonly message
   const autoFire = React.useCallback(() => { if (claimAutoContinue(message.id)) handleContinue(); }, [message.id, handleContinue]);
   const [secondsLeft, cancelAuto] = useAutoCountdown(auto, autoFire);
 
-  if (continued) return <ContinuedDivider />;
-  return (
+  const messageId = message.limitMessageId;
+  const diagnostics = messageId && driver.limitDiagnostics
+    ? <LimitDiagnosticsPanel key={messageId} messageId={messageId} load={driver.limitDiagnostics.bind(driver)} /> : null;
+  if (continued) return <><ContinuedDivider />{diagnostics}</>;
+  const card = (
     <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2 text-xs shadow-xs dark:bg-muted/30">
       <div className="flex min-w-0 items-center gap-2">
         <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
@@ -105,4 +109,5 @@ export function QuotaLimitAlert({ message, compact = false }: { readonly message
       </div>
     </div>
   );
+  return <>{card}{diagnostics}</>;
 }

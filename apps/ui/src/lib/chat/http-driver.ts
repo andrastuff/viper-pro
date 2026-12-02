@@ -18,7 +18,6 @@ import { watchRun, type RunWatchHooks } from "./run-watcher";
 import { watchIdle } from "./idle-watch"; import { loadAskRequest } from "./ask-request";
 import { BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type ChatDriver, type ChatError, type ChatState, type ConversationSummary, type RunStatus, type SendOptions } from "./types";
 export type { HttpDriverOptions } from "./http-driver-options";
-
 /** ChatDriver over HTTP/SSE: durable replay, live deltas, client tools, queued approvals, steering and a message queue. */
 export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private run: { id: string; revision: number; cursor: string | undefined; lastSequence: number } | null = null;
@@ -42,7 +41,6 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private readonly clientTools?: ClientToolRunner;
   private readonly queue: InputQueue;
   private lastOptions: SendOptions = {};
-
   constructor(private readonly api: ViperClient, options: HttpDriverOptions = {}) {
     super(options.newId ?? (() => crypto.randomUUID()), resolveStreamDelay(options.streamDelayMs));
     this.delays = options.reconnectDelaysMs ?? [500, 1000, 2000, 4000, 8000];
@@ -158,7 +156,6 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     await cancel(id).catch(() => undefined);
     await this.refreshFollowups();
   }
-
   private checkForeignRun(signal: AbortSignal): Promise<void> {
     return pollForeignRun({ api: this.api, signal, runId: this.run?.id, seenMessages: this.seenMessages, getState: () => this.getState(),
       isIdle: () => !BUSY_STATUSES.includes(this.getState().status) && this.recoveryWatcher === null,
@@ -169,8 +166,11 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   reset(): void { this.detach(); this.replace({ ...EMPTY_CHAT, queued: this.queue.load(null) }); }
   /** The user's history from the engine (newest first); this session's list if the host cannot list (older engine). */
   listConversations(): Promise<readonly ConversationSummary[]> { return this.history.list(); } moreConversations() { return this.history.more(); }
-
   async renameConversation(id: string, title: string): Promise<void> { const error = await this.history.rename(id, title); if (error) this.set({ error }); }
+  async limitDiagnostics(messageId: string) {
+    const { conversationId } = this.getState();
+    return conversationId ? await this.api.limitDiagnostics?.(conversationId, messageId).catch(() => null) ?? null : null;
+  }
 
   async deleteConversation(conversationId: string): Promise<void> {
     const error = await this.history.delete(conversationId); if (error) return this.set({ error });

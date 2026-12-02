@@ -1,6 +1,7 @@
 import type { TrustedScope } from "viper-engine";
 import { isSqlite, type ProQuery } from "../runtime/database.js";
 import { clip, extractText, likePattern, queryTerms, redactSecrets, scoreText, snippet, stem } from "./text.js";
+import { archivedMessage } from "./archive.js";
 
 /**
  * Read-only access to the owner's own chat transcripts (PLAN-CONVERSATION-SEARCH.md).
@@ -21,7 +22,8 @@ const POSTGRES: Dialect = { msgAt: "floor(extract(epoch FROM m.created_at) * 100
 
 export interface SearchOptions { readonly query: string; readonly limit?: number | undefined; readonly since?: string | undefined;
   readonly until?: string | undefined; readonly role?: "user" | "assistant" | undefined }
-export interface ReadOptions { readonly conversationId: string; readonly fromPosition?: number | undefined; readonly maxMessages?: number | undefined }
+export interface ReadOptions { readonly conversationId: string; readonly fromPosition?: number | undefined; readonly maxMessages?: number | undefined;
+  readonly includeToolIndex?: boolean | undefined }
 
 type Row = Record<string, unknown>;
 const str = (row: Row, key: string) => { const value = row[key]; return value === null || value === undefined ? undefined : String(value); };
@@ -94,12 +96,29 @@ export class ConversationHistoryReader {
     const conversation = head.rows[0] as Row | undefined;
     if (!conversation) throw new Error("Conversation not found for this user (it may be deleted)");
     const max = bounded(options.maxMessages ?? 10, 1, 20), from = Math.max(1, Math.trunc(options.fromPosition ?? 1));
-    const rows = await this.db.query(`SELECT m.id, m.position, m.role, m.content, ${d.msgAt} AS at_ms FROM viper_engine.messages m
+    const roleFilter = options.includeToolIndex ? "m.role IN ('user','assistant','tool')" : "m.role IN ('user','assistant')";
+    const rows = await this.db.query(`SELECT m.id, m.position, m.role, CASE WHEN m.role <> 'tool' THEN m.content END AS content,
+        t.tool_name, m.outcome, ${d.msgAt} AS at_ms
+      FROM viper_engine.messages m LEFT JOIN viper_engine.tool_calls t ON t.run_id=m.run_id AND t.id=m.tool_call_id
+        AND t.actor_id=m.actor_id AND t.app_id=m.app_id AND t.tenant_key=m.tenant_key
       WHERE m.actor_id = $1 AND m.app_id = $2 AND m.tenant_key = $3 AND m.conversation_id = $4
-        AND m.role IN ('user','assistant') AND m.position >= $5 ORDER BY m.position ASC LIMIT $6`, [...owner, options.conversationId, from, max * 4]);
+        AND ${roleFilter} AND m.position >= $5 ORDER BY m.position ASC LIMIT $6`, [...owner, options.conversationId, from, max * 4]);
     const page = collectMessages(rows.rows as Row[], max, max * 4);
     return { conversationId: options.conversationId, title: str(conversation, "title") ?? null, source: source(str(conversation, "title")),
       startedAt: iso(num(conversation, "created_ms")), totalPositions: num(conversation, "count"), ...page, note: HISTORY_NOTE };
+  }
+
+  async recall(scope: TrustedScope, conversationId: string, messageId: string, offset: number) {
+    const d = this.d;
+    const result = await this.db.query(`SELECT m.role, m.content, m.tool_calls, m.position, m.outcome, ${d.msgAt} AS at_ms
+      FROM viper_engine.messages m JOIN viper_engine.conversations c ON c.id=m.conversation_id
+        AND c.actor_id=m.actor_id AND c.app_id=m.app_id AND c.tenant_key=m.tenant_key
+      WHERE m.actor_id=$1 AND m.app_id=$2 AND m.tenant_key=$3 AND m.conversation_id=$4 AND m.id=$5
+        AND ${d.alive} AND m.role IN ('user','assistant','tool')`, [...this.owner(scope), conversationId, messageId]);
+    const row = result.rows[0] as Row | undefined;
+    if (!row) throw new Error("Message not found in this conversation");
+    return { messageId, position: num(row, "position"), role: str(row, "role"), outcome: str(row, "outcome"),
+      at: iso(num(row, "at_ms")), ...archivedMessage(row.content, offset, row.tool_calls), note: HISTORY_NOTE };
   }
 }
 
@@ -131,11 +150,16 @@ function compareHits(a: Hit, b: Hit) {
   return 0;
 }
 
+function indexedText(row: Row): string {
+  if (row.role !== "tool") return redactSecrets(extractText(row.content));
+  return `[${str(row, "tool_name") ?? "tool"}: ${str(row, "outcome") ?? "unknown"}]`;
+}
+
 function collectMessages(rows: readonly Row[], max: number, fetched: number) {
   const messages: { messageId?: string | undefined; position: number; role?: string | undefined; at: string; text: string; truncated: boolean }[] = [];
   let used = 0, nextPosition: number | null = null;
   for (const row of rows) {
-    const text = redactSecrets(extractText(row.content));
+    const text = indexedText(row);
     if (!text) continue;
     const clipped = clip(text, MESSAGE_CHARS);
     if (messages.length >= max || used + clipped.text.length > READ_BUDGET) { nextPosition = num(row, "position"); break; }

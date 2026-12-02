@@ -1,11 +1,13 @@
 import type { EngineModel, TrustedScope } from "viper-engine";
-import { applySmartContext, type RecoveredPitfall } from "./smart-context.js";
+import { applySmartContext, projectRepeatedObservations, type RecoveredPitfall } from "./smart-context.js";
 import { sharedPrefixProbe } from "./prefix-probe.js";
 import { placeRunContextAtRunStart, runContextPlacementEnabled, RUN_CONTEXT_ID, sharedRunContextMemory } from "./run-context-placement.js";
 import { compactionStabilizerEnabled, sharedCompactionStabilizer } from "./compaction-stabilizer.js";
 import { sharedSelfCheck } from "./self-check/gate.js";
 import { addDynamicToolGuidance } from "./dynamic-guidance.js";
 import { defuseToolOutput } from "./trusted-markers.js";
+import { approximateRequestTokens, contextCalibration, explicitContextTarget } from "../models/context-calibration.js";
+import { isCompactedToolText } from "./observation-dedupe.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -16,6 +18,32 @@ function placeContext(messages: ModelRequest["messages"]) {
   return { messages: enabled ? placeRunContextAtRunStart(messages) : messages, memory: enabled ? sharedRunContextMemory : undefined };
 }
 
+function compactedOutput(message: ModelRequest["messages"][number]): boolean {
+  const block = message.content[0];
+  const text = block?.type === "text" ? block.text : "";
+  if (message.role === "assistant") {
+    return text === "[Assistant text compacted]" || (message.toolCalls?.some(call =>
+      call.arguments._compacted === true && Object.keys(call.arguments).length === 1) ?? false);
+  }
+  return message.role === "tool" && isCompactedToolText(text);
+}
+
+function withRecallHint(request: ModelRequest, messages: ModelRequest["messages"]): ModelRequest["messages"] {
+  const reader = request.tools.find(tool => tool.name === "os__conversation_read" || tool.name === "conversation_read");
+  if (!reader) return messages;
+  const summary = messages.findIndex(message => message.role === "user" && String(message.id).startsWith("context-"));
+  const firstCompacted = messages.findIndex(compactedOutput);
+  const index = summary >= 0 ? summary : firstCompacted;
+  if (index < 0) return messages;
+  const conversation = JSON.stringify(request.conversationId);
+  const general = `Ambil bukti lama lewat ${reader.name} dengan conversationId=${conversation} dan messageId. Untuk mencari ID, gunakan includeToolIndex, lalu nextPosition atau offset bila perlu.`;
+  return messages.map((message, i) => {
+    const reference = compactedOutput(message) ? `Arsip messageId=${message.id}.` : "";
+    const text = i === index ? [reference, general].filter(Boolean).join(" ") : reference;
+    return text ? { ...message, content: [...message.content, { type: "text", text }] } : message;
+  });
+}
+
 export interface SmartGatewayHooks {
   /** No longer injected into the prompt: a list that changes between steps breaks prompt caching (file tools report dirtyFilesRemaining themselves). */
   readonly listDirtyFiles?: () => readonly string[];
@@ -23,7 +51,7 @@ export interface SmartGatewayHooks {
 }
 
 /**
- * Wraps any EngineModel gateway so outbound requests get Smart Working Memory pruning (batched),
+ * Wraps any EngineModel gateway so outbound requests deduplicate exact observations,
  * thrashing/verification notes attached to the tool result that caused them, and pitfall recovery notifications.
  * Cache-safe: the system messages and all but the newest batch of messages stay identical between steps.
  */
@@ -36,8 +64,9 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
 
   const gateway: Gateway = {
     get capabilities() { return inner.capabilities; },
+    projectObservations: projectRepeatedObservations,
     generate: (request: ModelRequest, options?: ModelCallOptions) => {
-      // First freeze the engine's compaction cut (it moves almost every step), then prune and place the run context on that stable list.
+      // Reuse unchanged summaries without extending the engine's cut.
       const stable = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), request.messages) : request.messages;
       const smart = applySmartContext(stable);
       const analysis = smart.analysis;
@@ -45,7 +74,7 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       const placed = placeContext(defuseToolOutput(smart.messages));
       const selfCheck = sharedSelfCheck();
       selfCheck.beforeCall(request, stable, analysis.steps);
-      const messages = addDynamicToolGuidance(placed.messages, placed.memory);
+      const messages = withRecallHint(request, addDynamicToolGuidance(placed.messages, placed.memory));
       try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools); } catch { /* diagnostics must never break a model call */ }
       if (hooks.onPitfallRecovered && analysis.recoveredPitfalls.length > 0) {
         for (const item of analysis.recoveredPitfalls) {
@@ -56,7 +85,14 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
           void Promise.resolve(hooks.onPitfallRecovered(request.scope, item)).catch(() => undefined);
         }
       }
-      return inner.generate({ ...request, messages }, options).then(result => { selfCheck.afterCall(request, result); return result; });
+      const outbound = { ...request, messages };
+      return inner.generate(outbound, options).then(result => {
+        if (binding.provider && explicitContextTarget(process.env) !== undefined && result.usage.source === "provider") {
+          contextCalibration.observe(binding.provider, request.model, approximateRequestTokens(outbound), result.usage.inputTokens);
+        }
+        selfCheck.afterCall(request, result);
+        return result;
+      });
     },
   };
 

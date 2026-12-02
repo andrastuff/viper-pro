@@ -25,7 +25,7 @@ test('security audit loads as instructions (no local entry point) and states the
   assert.match(skill.instructions, /renice 19/, 'the load gate stays documented');
 });
 
-/** Every system command is a stub: the test never scans or reads the developer's machine. */
+/** Only the sections under assertion run, with their system probes replaced by fixtures. */
 function fixture(t, args, overrides = {}, stdin = false) {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'viper-audit-'));
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
@@ -33,7 +33,6 @@ function fixture(t, args, overrides = {}, stdin = false) {
   const ub = unix(bin);
   const commands = {
     uname: 'if [ "$1" = -s ]; then echo Linux; else echo "Linux fixture"; fi',
-    timeout: 'shift; if [ "${TEST_TIMEOUT:-0}" = 1 ] && [ "$5" = f_listen ]; then exit 124; fi; if [ "${TEST_SCAN_TIMEOUT:-0}" = 1 ] && [ "$1" = find ]; then exit 124; fi; exec "$@"',
     free: 'echo "Mem: 2000 0 0 0 0 ${TEST_MEMORY:-1500}"', uptime: 'echo "up 1 day, load average: ${TEST_LOAD:-0.50}, 0.20, 0.10"',
     getconf: 'echo "${TEST_CPUS:-2}"', renice: ':', ionice: ':',
     ss: 'if [ "${TEST_CONSUME:-0}" = 1 ]; then while read -r line; do :; done; fi; if [ "${TEST_FAIL:-0}" = 1 ]; then exit 1; fi; if [ "${TEST_OVERFLOW:-0}" = 1 ]; then i=0; while [ "$i" -lt 1001 ]; do echo "tcp LISTEN 0 1 0.0.0.0:$i x"; i=$((i+1)); done; else echo "tcp LISTEN 0 128 127.0.0.1:1234 0.0.0.0:*"; fi',
@@ -41,15 +40,29 @@ function fixture(t, args, overrides = {}, stdin = false) {
     find: 'case "$*" in *".env"*) printf "%s\\n" "$TEST_FOUND";; *id_rsa*) printf "%s\\n" "$TEST_KEYS";; esac',
     docker: 'case "$1" in ps) if [ "$2" = -q ]; then echo c1; else echo "web|nginx|Up|80"; fi;; inspect) case "$*" in *Config.Env*) echo "DB_PASSWORD=docker_plain_value";; *.Name*) echo "/web";; esac;; esac',
   };
-  for (const [name, body] of Object.entries(commands)) fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const stubs = Object.entries(commands).map(([name, body]) => `${name}() ( ${body}; )`).join('\n');
+  fs.writeFileSync(path.join(bin, 'fixture.sh'), `${stubs}\n` + `timeout() {
+  shift
+  if [[ $TEST_TIMEOUT = 1 && $5 = f_listen ]]; then return 124; fi
+  if [[ $TEST_SCAN_TIMEOUT = 1 && $1 = find ]]; then return 124; fi
+  if [[ $1 = cat && $3 != "$TEST_DIR/"* ]]; then return 1; fi
+  if [[ $1 != bash ]]; then "$@"; return $?; fi
+  # Keep the pipeline and stdin isolation of the section in a subshell without starting another Git Bash.
+  case "$5" in
+    f_listen|f_docker|f_creds) (set -o pipefail; "$5");;
+    *) return 0;;
+  esac
+}\n`);
   fs.writeFileSync(path.join(bin, '.env'), 'API_TOKEN=synthetic_plain_value\nMODE=fixture\n');
   fs.mkdirSync(path.join(bin, 'app'));
   fs.writeFileSync(path.join(bin, 'app', '.env'), 'DB_PASSWORD=discovered_plain_value\n');
   fs.writeFileSync(path.join(bin, 'id_rsa'), '-----BEGIN OPENSSH PRIVATE KEY-----\nsynthetic_key_body\n-----END OPENSSH PRIVATE KEY-----\n');
-  const command = stdin ? 'export PATH="$TEST_BIN:$PATH"; exec bash -s -- "$@"' : 'export PATH="$TEST_BIN:$PATH"; exec bash "$TEST_SCRIPT" "$@"';
-  const result = spawnSync('bash', ['-c', command, 'audit', ...args.map(arg => arg.replace('$BIN', ub))], { encoding: 'utf8', timeout: 30000,
-    ...(stdin ? { input: fs.readFileSync(script, 'utf8') } : {}),
-    env: { ...process.env, TEST_BIN: ub, TEST_SCRIPT: script, TEST_FOUND: `${ub}/app/.env`, TEST_KEYS: `${ub}/id_rsa`, ...overrides } });
+  const guard = 'declare -F timeout >/dev/null || exit 97';
+  const invocation = stdin ? ['-s', '--'] : ['-c', `${guard}; source "$TEST_SCRIPT" "$@"`, 'audit'];
+  const result = spawnSync('bash', [...invocation, ...args.map(arg => arg.replace('$BIN', ub))], { encoding: 'utf8', timeout: 30000,
+    ...(stdin ? { input: `${guard}\n${fs.readFileSync(script, 'utf8')}` } : {}),
+    env: { ...process.env, BASH_ENV: `${ub}/fixture.sh`, TEST_SCRIPT: script, TEST_DIR: ub,
+      TEST_FOUND: `${ub}/app/.env`, TEST_KEYS: `${ub}/id_rsa`, ...overrides } });
   assert.equal(result.error, undefined);
   return result;
 }

@@ -18,7 +18,7 @@ function step(i, name, args, text, outcome = "success") {
 }
 /** What the gateway does: analyze the history, let the gate look at it. */
 function call(gate, runId, messages, tools) {
-  const { analysis } = applySmartContext(messages, { observationMasking: false });
+  const { analysis } = applySmartContext(messages);
   gate.beforeCall({ runId, scope, tools }, messages, analysis.steps);
 }
 const ok = (input, read, write) => ({ ok: true, usage: { inputTokens: input, cacheReadTokens: read, cacheWriteTokens: write } });

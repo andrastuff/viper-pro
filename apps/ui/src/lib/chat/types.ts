@@ -79,6 +79,8 @@ export interface ChatMessage {
   /** Ordered steps (assistant only). Absent = show `tools` in order (mock/older data). */
   readonly timeline?: readonly TimelineEntry[];
   readonly activity?: RunActivity;
+  /** Real engine notice ID when the displayed bubble merges several messages. */
+  readonly limitMessageId?: string;
   readonly image?: { readonly data: string; readonly mimeType: string; readonly name?: string };
 }
 
@@ -182,6 +184,8 @@ export interface ChatDriver {
   clearAllConversations(): Promise<void>;
   /** Cancels a pending scheduled follow-up (Pro host); optional for drivers without schedules. */
   cancelFollowup?(id: string): Promise<void>;
+  /** Fetches owner-scoped limit details on demand. Older hosts may have no record. */
+  limitDiagnostics?(messageId: string): Promise<import("./limit-diagnostics").LimitDiagnostics | null>;
 }
 
 export const EMPTY_CHAT: ChatState = Object.freeze({

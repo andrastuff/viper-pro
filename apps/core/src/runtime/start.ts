@@ -16,6 +16,7 @@ import { lockProDatabase, openProDatabase } from "./database.js";
 import { startOsMcpHttpServer } from "../server/os-mcp-server.js";
 import { FollowupStore } from "../followups/store.js";
 import { registerFollowupRoutes } from "../followups/routes.js";
+import { registerLimitDiagnostics } from "../usage/limit-diagnostics.js";
 import { loadOptimizationSettings, registerOptimizationRoutes } from "./optimization-settings.js";
 import { startupFingerprint } from "./fingerprint.js";
 import { WorkClaims, claimsFile } from "../coordination/claims.js";
@@ -83,7 +84,6 @@ interface RouteDeps {
   readonly chatgpt: { readonly accounts: AuthStore; readonly service: ChatGptService; readonly appId: string };
   readonly followups?: FollowupStore;
 }
-
 function registerProRoutes(deps: RouteDeps) {
   registerArtifactRoute(deps.app, { signer: deps.artifacts, authenticate: deps.authenticate, rootFor: deps.rootFor, log: e => console.log(JSON.stringify(e)) });
   deps.accountRuntime.register(deps.app, deps.modelManager, deps.onGoogleChanged);
@@ -258,7 +258,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
         antigravity: { accounts, service: antigravity, appId: config.appId }, chatgpt: { accounts, service: chatgpt, appId: config.appId },
         mcpHub: { store: accounts, hub, oauth: accountRuntime.mcpOAuth, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
         ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}), followups });
-    host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes: app => { routes(app); dreaming?.register(app); }, antigravity, chatgpt,
+    host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes: app => { routes(app); registerLimitDiagnostics(app, pool, authenticate); dreaming?.register(app); }, antigravity, chatgpt,
       canManageModels: modelManagerAuthorizer(accounts, auth.verified, config.access.operators),
       notifySchedule: createScheduleNotifier({ accounts, telegram: accountRuntime.telegram, email: accountRuntime.email }),
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),

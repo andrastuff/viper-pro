@@ -12,15 +12,28 @@ import { normalizedPath, type ToolStepRecord } from "./thrashing-guard.js";
  *   history before it, so the provider's prompt-cache prefix stays valid (replacing the OLD copy would rewrite it).
  * - Lossless: it applies only to read-only tools whose result text is byte-identical to an earlier one.
  *
- * It is not used together with observation masking: masking replaces old results wholesale and could drop the very copy a
- * pointer refers to.
+ * A pointer is anchored only to a full copy in the same projected request.
  */
 const DEDUPE_TOOLS = new Set([
   "os_file_read", "os_grep", "os_directory_list", "os_code_outline", "os_repo_map", "os_code_navigate", "os_git_status", "os_git_diff",
 ]);
 const MIN_CHARS = 400;
+// Retain original evidence for local loop detection while the projected message is alive.
+const repeatedOriginals = new WeakMap<Message, ToolResultMessage>();
 
-const baseName = (name: string) => { const at = name.lastIndexOf("__"); return at === -1 ? name : name.slice(at + 2); };
+export function originalObservation(message: ToolResultMessage): ToolResultMessage {
+  return repeatedOriginals.get(message) ?? message;
+}
+
+export function hasProjectedObservations(messages: readonly Message[]): boolean {
+  return messages.some(message => repeatedOriginals.has(message));
+}
+
+export function isCompactedToolText(text: string): boolean {
+  return /^\[Tool output compacted \(\d+ bytes omitted\)\](?:\r?\n|$)/.test(text);
+}
+
+const baseName = (name: string) => name.startsWith("os__") ? name.slice(4) : name;
 
 /** On by default; VIPER_DEDUPE_OBSERVATIONS=off restores the old behaviour. */
 export function observationDedupeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -35,12 +48,18 @@ function pointer(first: ToolStepRecord, repeat: ToolStepRecord, times: number): 
     + "Pakai itu, jangan baca ulang; lanjutkan ke edit atau eksekusi.]";
 }
 
+function incomplete(block: ToolResultMessage["content"][number]): boolean {
+  if (block.type === "text") return isCompactedToolText(block.text) || /^\[(?:Image|Audio) omitted/.test(block.text);
+  return block.type !== "json";
+}
+
 export function dedupeRepeatedObservations(messages: readonly Message[], steps: readonly ToolStepRecord[]): Message[] {
   const seen = new Map<string, { first: ToolStepRecord; times: number }>();
   const notes = new Map<number, string>();
   for (const step of steps) {
-    if (!DEDUPE_TOOLS.has(baseName(step.call.name)) || !step.logicalOk || step.text.length < MIN_CHARS) continue;
-    const key = createHash("sha256").update(baseName(step.call.name)).update("\0").update(step.text).digest("hex");
+    if (!DEDUPE_TOOLS.has(baseName(step.call.name)) || step.result.outcome !== "success" || !step.logicalOk || step.text.length < MIN_CHARS) continue;
+    if (step.result.content.some(incomplete)) continue;
+    const key = createHash("sha256").update(step.call.name).update("\0").update(JSON.stringify(step.result.content)).digest("hex");
     const entry = seen.get(key);
     if (!entry) { seen.set(key, { first: step, times: 1 }); continue; }
     entry.times += 1;
@@ -51,6 +70,8 @@ export function dedupeRepeatedObservations(messages: readonly Message[], steps: 
     const note = notes.get(index);
     if (note === undefined) return message;
     const result = message as ToolResultMessage;
-    return { ...result, content: [{ type: "text", text: note }, ...result.content.filter(block => block.type === "image" || block.type === "audio")] };
+    const projected: ToolResultMessage = { ...result, content: [{ type: "text", text: note }] };
+    repeatedOriginals.set(projected, originalObservation(result));
+    return projected;
   });
 }

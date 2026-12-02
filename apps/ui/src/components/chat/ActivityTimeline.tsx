@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, CircleAlert, CircleCheck, Hourglass, Loader2 } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, Hourglass, Loader2, PauseCircle } from "lucide-react";
+import { isLimitNotice } from "@/lib/chat/auto-continue";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { formatDuration, timelineOf } from "@/lib/chat/timeline";
@@ -67,17 +68,22 @@ function Note({ text }: { readonly text: string }) {
 
 type ActivityLabels = ReturnType<typeof useI18n>["t"]["activity"];
 
-/** "Bekerja · 1m 05s" / "Selesai dalam 12 s", plus step and tool counts. */
+function activityLabel(live: boolean, paused: boolean, elapsed: string | null, count: number, labels: ActivityLabels): string {
+  if (live) return elapsed ? labels.workingFor(elapsed) : labels.working;
+  if (paused) return elapsed ? labels.pausedAfter(elapsed) : labels.paused;
+  return elapsed ? labels.doneIn(elapsed) : labels.tools(count);
+}
+
 function headerText(message: ChatMessage, live: boolean, now: number, labels: ActivityLabels, planLabel?: string | null) {
   const activity = message.activity;
   const elapsed = activity ? formatDuration((activity.endedAt ?? now) - activity.startedAt) : null;
   const count = message.tools.length;
-  const done = elapsed ? labels.doneIn(elapsed) : labels.tools(count);
-  const label = !live ? done : elapsed ? labels.workingFor(elapsed) : labels.working;
+  const paused = !live && isLimitNotice(message.text);
+  const label = activityLabel(live, paused, elapsed, count, labels);
   const steps = planLabel ?? (activity && activity.steps > 0 ? labels.steps(activity.steps) : null);
   const tools = count > 0 ? labels.tools(count) : null;
   const meta = [steps, tools].filter((part): part is string => part !== null && part !== label);
-  return { label, meta };
+  return { label, meta, paused };
 }
 
 function Header({ message, live, now, expanded, onToggle }: {
@@ -86,11 +92,11 @@ function Header({ message, live, now, expanded, onToggle }: {
   const { t } = useI18n();
   const plan = extractPlan(message.tools);
   const planLabel = plan && plan.totalSteps > 0 ? t.plan.stepProgress(plan.currentStep, plan.totalSteps) : null;
-  const { label, meta } = headerText(message, live, now, t.activity, planLabel);
+  const { label, meta, paused } = headerText(message, live, now, t.activity, planLabel);
   return (
     <button type="button" onClick={onToggle} aria-expanded={expanded} aria-label={t.activity.toggle}
       className="flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-      <HeaderIcon live={live} failed={message.tools.some((tool) => tool.status === "failed")} />
+      <HeaderIcon live={live} paused={paused} failed={message.tools.some((tool) => tool.status === "failed")} />
       <span role={live ? "status" : undefined} className="truncate font-medium tabular-nums text-foreground">{label}</span>
       {meta.length > 0 ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{meta.join(" · ")}</span> : null}
       <ChevronDown className={cn("ml-auto size-4 shrink-0 transition-transform", expanded && "rotate-180")} />
@@ -98,8 +104,9 @@ function Header({ message, live, now, expanded, onToggle }: {
   );
 }
 
-function HeaderIcon({ live, failed }: { readonly live: boolean; readonly failed: boolean }) {
+function HeaderIcon({ live, failed, paused }: { readonly live: boolean; readonly failed: boolean; readonly paused: boolean }) {
   if (live) return <Loader2 className="size-4 shrink-0 animate-spin text-[var(--brand-viper)]" />;
+  if (paused) return <PauseCircle className="size-4 shrink-0 text-muted-foreground" />;
   if (failed) return <CircleAlert className="size-4 shrink-0 text-destructive" />;
   return <CircleCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />;
 }

@@ -1,12 +1,12 @@
 import { SseParser } from "./sse"; import { branchClient } from "./branch-client";
 import { memoryClient } from "@/lib/memory/client";
 import { skillsClient } from "@/lib/skills/client";
+import type { LimitDiagnostics } from "@/lib/chat/limit-diagnostics";
 import type {
   ApiErrorBody, ApprovalBinding, ConversationPage, ConversationSnapshot, DurableEvent,
   ModelCatalogResponse, ModelConfigResponse, ModelSyncResponse, RunAccepted, RunSnapshot,
   SaveModelConfigResponse, ScheduledFollowup, SetModelRequest, SetModelResponse, SteerAccepted,
 } from "./types";
-
 /** HTTP failure from viper-host; `status` 0 = network error (no response). Message is safe to log, never the token. */
 export class ViperApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly retryable = false) {
@@ -77,7 +77,6 @@ export interface MessageDelta {
 }
 
 type Requester = <T>(method: "GET" | "POST" | "DELETE" | "PUT", path: string, body?: unknown, headers?: Record<string, string>) => Promise<T>;
-
 function conversationOps(request: Requester) {
   return {
     createConversation: (title?: string) =>
@@ -92,9 +91,10 @@ function conversationOps(request: Requester) {
     /** Scheduled follow-ups of a conversation that are waiting or running (Pro host; older hosts answer 404). */ followups: (conversationId: string) =>
       request<{ followups: readonly ScheduledFollowup[] }>("GET", `/api/pro/followups?conversationId=${encodeURIComponent(conversationId)}`),
     cancelFollowup: (id: string) => request<unknown>("POST", `/api/pro/followups/${encodeURIComponent(id)}/cancel`, {}),
+    limitDiagnostics: (conversationId: string, messageId: string) => request<LimitDiagnostics>("GET",
+      `/api/pro/conversations/${encodeURIComponent(conversationId)}/limit-diagnostics/${encodeURIComponent(messageId)}`),
   };
 }
-
 function runOps(request: Requester) {
   return {
     startRun: (conversationId: string, text: string, idempotencyKey: string, pageContext?: Readonly<Record<string, unknown>>, options: StartRunOptions = {}) =>

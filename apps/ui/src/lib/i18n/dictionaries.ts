@@ -107,8 +107,6 @@ export interface Dictionary {
     readonly cleared: string;
     readonly compactShellOutput: string;
     readonly compactShellOutputDesc: string;
-    readonly observationMasking: string;
-    readonly observationMaskingDesc: string;
     readonly autoPitfallMemory: string;
     readonly autoPitfallMemoryDesc: string;
     readonly dreamingTitle: string;
@@ -140,6 +138,8 @@ export interface Dictionary {
     readonly evaluating: string;
     readonly workingFor: (time: string) => string;
     readonly doneIn: (time: string) => string;
+    readonly pausedAfter: (time: string) => string;
+    readonly paused: string;
     readonly waitingApproval: string;
     readonly waitingInput: string;
     readonly steps: (count: number) => string;

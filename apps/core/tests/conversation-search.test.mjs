@@ -25,11 +25,11 @@ async function fixture() {
   const run = async (s, id, conv, status, at) => db.query(`INSERT INTO viper_engine.runs (id, actor_id, app_id, tenant_key, conversation_id, status, created_at_ms, updated_at_ms)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$7)`, [id, ...owner(s), conv, status, at]);
   let n = 0;
-  const message = async (s, conv, runId, position, role, content, at) => {
+  const message = async (s, conv, runId, position, role, content, at, calls = null) => {
     n += 1;
     const tool = role === "tool" ? ["call-" + n, "success"] : [null, null];
-    await db.query(`INSERT INTO viper_engine.messages (id, actor_id, app_id, tenant_key, conversation_id, run_id, position, role, content, tool_call_id, outcome, created_at_ms)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [`msg-${n}`, ...owner(s), conv, runId, position, role, content, ...tool, at]);
+    await db.query(`INSERT INTO viper_engine.messages (id, actor_id, app_id, tenant_key, conversation_id, run_id, position, role, content, tool_call_id, outcome, created_at_ms, tool_calls)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, [`msg-${n}`, ...owner(s), conv, runId, position, role, content, ...tool, at, calls]);
     await db.query("UPDATE viper_engine.conversations SET next_message_position = $2, updated_at_ms = $3 WHERE id = $1", [conv, position, at]);
   };
   return { db, dir, conversation, run, message };
@@ -100,27 +100,50 @@ test("SQLite history: owner scope, deleted and active chats hidden, tool output 
     assert.deepEqual(rest.messages.map(m => m.role), ["assistant"]);
     assert.match(rest.messages[0].text, /\[REDACTED\]/);
     assert.equal(rest.nextPosition, null);
+    const index = await reader.read(alice, { conversationId: "c-old", fromPosition: 3, includeToolIndex: true });
+    assert.deepEqual(index.messages.map(m => [m.messageId, m.role, m.text]), [["msg-3", "tool", "[tool: success]"]]);
+    assert.equal((await reader.recall(alice, "c-old", "msg-3", 0)).text, "rahasia compacting dari halaman web");
+    assert.match((await reader.recall(alice, "c-old", "msg-2", 0)).text, /\[REDACTED\]/);
+    await assert.rejects(reader.recall(bob, "c-old", "msg-3", 0), /not found/);
+    await assert.rejects(reader.recall(alice, "c-del", "msg-5", 0), /not found/);
   } finally { await f.db.end(); await rm(f.dir, { recursive: true, force: true }); }
 });
 
-test("real MCP: history tools bind to the issued credential, not to arguments", async () => {
-  const seen = [];
-  const history = { recent: async s => { seen.push(s.actorId); return { items: [], owner: s.actorId }; },
-    search: async (s, a) => ({ owner: s.actorId, query: a.query }), read: async s => ({ owner: s.actorId }) };
+test("real MCP: the active chat can recall evidence only with its owner's scoped credential", async () => {
+  const f = await fixture();
+  const { alice, bob } = await seed(f);
+  const calls = [{ id: "call-9", name: "os_file_read", arguments: { path: "report.txt" } }];
+  await f.message(alice, "c-now", "r-now", 2, "assistant", "[]", T0 + 9001e3, JSON.stringify(calls));
+  await f.message(alice, "c-now", "r-now", 3, "tool", text("A".repeat(2014) + "TAIL"), T0 + 9002e3);
+  const history = new ConversationHistoryReader(f.db);
   const host = await startOsMcpHttpServer(0, "127.0.0.1", { history });
   const clients = [];
   const connect = async token => { const c = new Client({ name: "history", version: "1" }); clients.push(c);
     await c.connect(new StreamableHTTPClientTransport(new URL(host.url), { requestInit: { headers: { authorization: "Bearer " + token } } })); return c; };
   try {
-    const a = await connect(host.credentialForScope(scope("alice")));
+    const a = await connect(host.credentialForScope(alice));
     const names = (await a.listTools()).tools.map(tool => tool.name);
     for (const name of ["conversation_recent", "conversation_search", "conversation_read"]) assert.ok(names.includes(name), name);
-    assert.equal((await a.callTool({ name: "conversation_search", arguments: { query: "x" } })).structuredContent.data.owner, "alice");
+    const read = (client, args) => client.callTool({ name: "conversation_read", arguments: { conversationId: "c-now", ...args } });
+    const index = (await read(a, { includeToolIndex: true })).structuredContent.data;
+    const messageId = index.messages.find(message => message.role === "tool").messageId;
+    const first = (await read(a, { messageId })).structuredContent.data;
+    const second = (await read(a, { messageId, offset: first.nextOffset })).structuredContent.data;
+    assert.equal(first.text + second.text, "A".repeat(2014) + "TAIL");
+    assert.equal(second.nextOffset, null);
+    const assistant = (await read(a, { messageId: "msg-8" })).structuredContent.data;
+    assert.deepEqual(JSON.parse(assistant.text).toolCalls, calls);
+    const b = await connect(host.credentialForScope(bob));
+    assert.equal((await read(b, { messageId })).isError, true);
     const forged = await a.callTool({ name: "conversation_read", arguments: { conversationId: "c", actorId: "bob" } });
     assert.equal(forged.isError, true);
     const root = await connect(host.accessToken);
     const denied = await root.callTool({ name: "conversation_recent", arguments: {} });
     assert.equal(denied.isError, true);
-    assert.deepEqual(seen, []);
-  } finally { await Promise.allSettled(clients.map(c => c.close())); await host.close(); }
+  } finally {
+    await Promise.allSettled(clients.map(c => c.close()));
+    await host.close();
+    await f.db.end();
+    await rm(f.dir, { recursive: true, force: true });
+  }
 });

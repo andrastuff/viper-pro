@@ -75,6 +75,15 @@ describe("ActivityTimeline", () => {
     mount(new FakeDriver(), <ActivityTimeline message={{ ...working, tools: [], timeline: [], activity: { startedAt: Date.now(), steps: 1, thinking: true } }} />);
     expect(screen.getByText("Berpikir…")).toBeTruthy();
   });
+
+  it("marks an ended partial run as paused", () => {
+    mount(new FakeDriver(), <ActivityTimeline message={{ ...working, streaming: false,
+      text: "Pekerjaan dihentikan karena mencapai batas token untuk mode ini. Ketik **lanjut** untuk melanjutkan.",
+      activity: { startedAt: 0, endedAt: 12_000, steps: 3 },
+    }} />);
+    expect(screen.getByText("Dijeda setelah 12 s")).toBeTruthy();
+    expect(screen.queryByText("Selesai dalam 12 s")).toBeNull();
+  });
 });
 
 describe("Composer while Viper works", () => {

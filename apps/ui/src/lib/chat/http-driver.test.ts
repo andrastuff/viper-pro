@@ -48,6 +48,26 @@ const settle = async (driver: HttpChatDriver, done: (s: ReturnType<HttpChatDrive
 const make = (fake: ReturnType<typeof fakeApi>, streamDelayMs = 0) => new HttpChatDriver(fake.api, { reconnectDelaysMs: [0, 0], newId: () => `id${++seq}`, streamDelayMs });
 
 describe("HttpChatDriver", () => {
+  it("uses the persisted pause notice ID live and after reloading a merged turn", async () => {
+    const notice = assistant("Pekerjaan dihentikan karena mencapai batas token. Ketik **lanjut** untuk melanjutkan.");
+    const limitDiagnostics = vi.fn(async () => ({ cause: "token_preflight" }));
+    const fake = fakeApi([[ev("message.completed", { message: notice }), ev("run.partial", { finalMessageId: notice.id })]], { limitDiagnostics });
+    const driver = make(fake);
+    await driver.send("Run the report");
+    const state = await settle(driver, s => s.status === "partial");
+    const live = state.messages.at(-1)!;
+    expect(live.id).not.toBe(notice.id);
+    expect(live.limitMessageId).toBe(notice.id);
+    await driver.limitDiagnostics(live.limitMessageId!);
+    expect(limitDiagnostics).toHaveBeenLastCalledWith("c1", notice.id);
+    fake.raw.conversation.mockResolvedValueOnce({ conversationId: "c1", revision: 1, updatedAt: 1,
+      messages: [assistant("Working", [{ id: "call", name: "os_file_read" }]), notice] });
+    await driver.open("c1");
+    const historical = driver.getState().messages.at(-1)!;
+    expect(historical.id).not.toBe(notice.id);
+    expect(historical.limitMessageId).toBe(notice.id);
+  });
+
   it("retains the provider error when reconnecting to a finished run", async () => {
     const fake = fakeApi([]);
     fake.raw.run.mockResolvedValueOnce({ runId: "r1", conversationId: "c1", status: "failed", revision: 5,

@@ -36,10 +36,6 @@ export function isCompactShellOutputEnabled(): boolean {
   return current.compactShellOutput;
 }
 
-export function isObservationMaskingEnabled(): boolean {
-  return current.observationMasking;
-}
-
 export function isAutoPitfallMemoryEnabled(): boolean {
   return current.autoPitfallMemory;
 }
@@ -51,7 +47,7 @@ export function setOptimizationSettings(patch: {
 }): OptimizationSettings {
   current = {
     compactShellOutput: typeof patch.compactShellOutput === "boolean" ? patch.compactShellOutput : current.compactShellOutput,
-    observationMasking: typeof patch.observationMasking === "boolean" ? patch.observationMasking : current.observationMasking,
+    observationMasking: false, // Ignore legacy clients and stored settings that enabled lossy masking.
     autoPitfallMemory: typeof patch.autoPitfallMemory === "boolean" ? patch.autoPitfallMemory : current.autoPitfallMemory,
   };
   return current;

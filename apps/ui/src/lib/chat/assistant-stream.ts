@@ -7,6 +7,7 @@ import { hasContent, hasTool, patchTool, withActivity, withActivityEnd, withNote
 import { Typewriter } from "./typewriter";
 import type { ChatMessage } from "./types";
 import { maskSecrets } from "./mask-secrets";
+import { isLimitNotice } from "./auto-continue";
 
 type Update = (message: ChatMessage) => ChatMessage;
 
@@ -121,7 +122,7 @@ export abstract class AssistantStream extends ChatStore {
       this.updateAssistant((m) => withTools(withNote({ ...withActivity(m, { thinking: false }), text: before ?? m.text }, message.id, text), tools));
       return;
     }
-    this.updateAssistant((m) => withActivity(m, { thinking: false }));
+    this.updateAssistant((m) => withActivity(isLimitNotice(text) ? { ...m, limitMessageId: message.id } : m, { thinking: false }));
     const full = this.live.complete(text);
     if (full !== null) this.updateAssistant((m) => ({ ...m, text: full })); // streamed live: final text at once
     else if (text !== "") this.typewriter.append(this.assistantId!, text); // no deltas (other host): typewriter

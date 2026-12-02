@@ -148,16 +148,15 @@ function BehaviorGroup() {
   );
 }
 
-function ContextOptimizationGroup({ onUpdate }: { readonly onUpdate: (patch: { compactShellOutput?: boolean; observationMasking?: boolean; autoPitfallMemory?: boolean }) => void }) {
+type OptimizationPatch = { compactShellOutput?: boolean; autoPitfallMemory?: boolean };
+
+function ContextOptimizationGroup({ onUpdate }: { readonly onUpdate: (patch: OptimizationPatch) => void }) {
   const { t, locale } = useI18n();
-  const { compactShellOutput, observationMasking, autoPitfallMemory } = usePrefs();
+  const { compactShellOutput, autoPitfallMemory } = usePrefs();
   return (
     <SectionGroup title={locale === "id" ? "Optimasi Konteks" : "Context Optimization"}>
       <Row label={t.settings.compactShellOutput} description={t.settings.compactShellOutputDesc}>
         <ToggleSwitch label={t.settings.compactShellOutput} checked={compactShellOutput} onChange={(next) => onUpdate({ compactShellOutput: next })} />
-      </Row>
-      <Row label={t.settings.observationMasking} description={t.settings.observationMaskingDesc}>
-        <ToggleSwitch label={t.settings.observationMasking} checked={observationMasking} onChange={(next) => onUpdate({ observationMasking: next })} />
       </Row>
       <Row label={t.settings.autoPitfallMemory} description={t.settings.autoPitfallMemoryDesc}>
         <ToggleSwitch label={t.settings.autoPitfallMemory} checked={autoPitfallMemory} onChange={(next) => onUpdate({ autoPitfallMemory: next })} />
@@ -179,11 +178,10 @@ export function GeneralSection() {
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { compactShellOutput?: boolean; observationMasking?: boolean; autoPitfallMemory?: boolean } | null) => {
+      .then((data: OptimizationPatch | null) => {
         if (!data) return;
         updatePrefs({
           ...(typeof data.compactShellOutput === "boolean" ? { compactShellOutput: data.compactShellOutput } : {}),
-          ...(typeof data.observationMasking === "boolean" ? { observationMasking: data.observationMasking } : {}),
           ...(typeof data.autoPitfallMemory === "boolean" ? { autoPitfallMemory: data.autoPitfallMemory } : {}),
         });
       })
@@ -191,7 +189,7 @@ export function GeneralSection() {
     return () => controller.abort();
   }, []);
 
-  const updateOptimization = (patch: { compactShellOutput?: boolean; observationMasking?: boolean; autoPitfallMemory?: boolean }) => {
+  const updateOptimization = (patch: OptimizationPatch) => {
     updatePrefs(patch);
     const token = readBrowserToken();
     if (!token) return;

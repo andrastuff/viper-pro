@@ -8,24 +8,10 @@ import {
 } from "./thrashing-guard.js";
 import { baseToolName } from "./thrashing-guard.js";
 import { CODE_FILE_EXT, FILE_WRITE_TOOLS, findSupersededReadsAndDirty, isVerificationCommand } from "./supersede.js";
-import { isObservationMaskingEnabled } from "./optimization-settings.js";
 import { readLoopNotes } from "./read-loop.js";
-import { dedupeRepeatedObservations, observationDedupeEnabled } from "./observation-dedupe.js";
+import { dedupeRepeatedObservations, hasProjectedObservations, observationDedupeEnabled, originalObservation } from "./observation-dedupe.js";
 
 export type { RecoveredPitfall, ToolStepRecord };
-
-export const KEEP_RECENT_TOOL_MESSAGES = 4;
-const MAX_PRUNE_MIN_CHARS = 500;
-const MAX_GENERIC_MASK_MIN_CHARS = 1200;
-const MAX_READ_SUPERSEDE_MIN_CHARS = 160;
-const NOISY_OBSERVATION_TOOLS = new Set([
-  "os_grep", "os_directory_list", "os_repo_map",
-  "os_shell_exec", "sandbox_exec", "os_git_diff", "os_project_check", "os_docker_logs", "os_process_list",
-  "browser_fetch", "browser_extract", "browser_snapshot", "web_search", "web_read_document",
-  "viper_usage", "workspace_briefing",
-]);
-// Code the model read is never masked, only superseded (same range re-read / file edited). Masking reads caused a 316-read loop (2026-11-29).
-const NEVER_MASK_TOOLS = new Set(["os_file_read", "os_code_outline", "os_code_navigate"]);
 
 export interface ContextAnalysis {
   readonly steps: readonly ToolStepRecord[];
@@ -74,8 +60,9 @@ function pairToolSteps(messages: readonly Message[]): ToolStepRecord[] {
     const call = pending.get(msg.toolCallId);
     if (!call) continue;
     pending.delete(msg.toolCallId);
-    const text = messageText(msg);
-    steps.push({ callIndex: steps.length + 1, msgIndex: i, call, result: msg, text, logicalOk: !isLogicalFailure(msg, text) });
+    const result = originalObservation(msg);
+    const text = messageText(result);
+    steps.push({ callIndex: steps.length + 1, msgIndex: i, call, result, text, logicalOk: !isLogicalFailure(result, text) });
   }
   return steps;
 }
@@ -91,98 +78,6 @@ export function analyzeMessageHistory(messages: readonly Message[]): ContextAnal
     ...(detectThrashing(steps) ? { thrashingAlert: detectThrashing(steps) } : {}),
     recoveredPitfalls: collectRecoveredPitfalls(steps),
   };
-}
-
-function extractJsonError(obj: Record<string, unknown>): string | undefined {
-  const errObj = obj.error && typeof obj.error === "object" ? (obj.error as Record<string, unknown>) : undefined;
-  if (typeof errObj?.message === "string") return errObj.message;
-  if (typeof obj.error === "string") return obj.error;
-  if (typeof obj.stderr === "string") return obj.stderr.split(/\r?\n/)[0];
-  return undefined;
-}
-
-function extractJsonMetaParts(obj: Record<string, unknown>, logicalOk: boolean): string[] {
-  const parts: string[] = [];
-  if (typeof obj.startLine === "number" && typeof obj.endLine === "number") {
-    const total = typeof obj.totalLines === "number" ? `/${obj.totalLines}` : "";
-    parts.push(`lines=${obj.startLine}..${obj.endLine}${total}`);
-  }
-  if (typeof obj.sha256 === "string" && obj.sha256.length >= 12) {
-    parts.push(`sha256=${obj.sha256.slice(0, 12)}`);
-  }
-  if (!logicalOk) {
-    const errMsg = extractJsonError(obj);
-    if (errMsg) parts.push(`err=${errMsg.replace(/\s+/g, " ").slice(0, 80)}`);
-  }
-  return parts;
-}
-
-function extractPlainTextError(trimmed: string): string {
-  const firstLine = trimmed.split(/\r?\n/).find(l => l.trim().length > 0);
-  return firstLine ? `, err=${firstLine.trim().slice(0, 80)}` : "";
-}
-
-function extractObservationMeta(step: ToolStepRecord): string {
-  const trimmed = step.text.trim();
-  if (trimmed.startsWith("{")) {
-    try {
-      const obj = JSON.parse(trimmed) as Record<string, unknown>;
-      const parts = extractJsonMetaParts(obj, step.logicalOk);
-      if (parts.length > 0) return `, ${parts.join(", ")}`;
-    } catch {
-      // fall through to plain-text error extraction
-    }
-  }
-  return step.logicalOk ? "" : extractPlainTextError(trimmed);
-}
-
-function summarizeOldStep(step: ToolStepRecord): string {
-  const args = step.call.arguments as Record<string, unknown>;
-  const target = normalizedPath(args.path) ?? String(args.pattern ?? args.command ?? args.url ?? "");
-  const label = target ? `(${target.slice(0, 60)})` : "";
-  const status = step.logicalOk ? "ok" : "error";
-  const meta = extractObservationMeta(step);
-  return `[Ringkas langkah lama #${step.callIndex} | ${step.call.name}${label} | ${status}${meta}, ${step.text.length} chars]`;
-}
-
-function compactedMessage(msg: ToolResultMessage, note: string): ToolResultMessage {
-  const media = msg.content.filter(b => b.type === "image" || b.type === "audio");
-  return { ...msg, content: [{ type: "text", text: note }, ...media] };
-}
-
-/**
- * Anthropic's prompt cache matches an exact PREFIX. Anything that changes an earlier message (or the system text before the
- * history) on every step forces the whole history to be rewritten to the cache (measured: ~96% of a 340k-token context rewritten
- * on ~25 of 56 steps of one run). So every transformation here must be a pure function of the history UP TO a point, and may only
- * change at coarse boundaries: pruning happens in batches of PRUNE_BATCH steps, and steering notes are attached once, permanently,
- * to the tool result that triggered them instead of being rewritten into the system message each step.
- */
-export const PRUNE_BATCH = 4;
-
-/** Highest step number that may be pruned: moves only in PRUNE_BATCH jumps, always at least KEEP_RECENT_TOOL_MESSAGES behind the tail. */
-function frozenBoundary(totalSteps: number): number {
-  return Math.floor(Math.max(0, totalSteps - KEEP_RECENT_TOOL_MESSAGES) / PRUNE_BATCH) * PRUNE_BATCH;
-}
-
-function pruneToolMessages(messages: readonly Message[], analysis: ContextAnalysis): Message[] {
-  const boundary = frozenBoundary(analysis.steps.length);
-  if (boundary === 0) return [...messages];
-  // Supersede is decided on the frozen part only, so a re-read/edit never rewrites an old message before the next boundary.
-  const frozen = analysis.steps.filter(step => step.callIndex <= boundary);
-  const superseded = findSupersededReadsAndDirty(frozen).superseded;
-  const byMsg = new Map(frozen.map(step => [step.msgIndex, step]));
-  return messages.map((msg, idx) => {
-    const step = byMsg.get(idx);
-    if (!step) return msg;
-    const supersededNote = superseded.get(idx);
-    if (supersededNote && step.text.length > MAX_READ_SUPERSEDE_MIN_CHARS) return compactedMessage(step.result, supersededNote);
-    const name = baseToolName(step.call.name);
-    if (NEVER_MASK_TOOLS.has(name)) return msg;
-    const shouldMaskNoisy = step.logicalOk && step.text.length > MAX_PRUNE_MIN_CHARS && NOISY_OBSERVATION_TOOLS.has(name);
-    const shouldMaskLarge = step.text.length > MAX_GENERIC_MASK_MIN_CHARS;
-    if (shouldMaskNoisy || shouldMaskLarge) return compactedMessage(step.result, summarizeOldStep(step));
-    return msg;
-  });
 }
 
 /** Files with code edits not yet followed by a passing check, after each step (same rules as findSupersededReadsAndDirty). */
@@ -237,22 +132,16 @@ function withNote(msg: Message, note: string): Message {
   return { ...msg, content: [...msg.content, { type: "text", text: `\n${note}` }] } as Message;
 }
 
-/**
- * Smart Working Memory: batched supersede + old-observation pruning, and steering alerts (thrashing guard, pending verification)
- * attached to the tool result that caused them. The system messages and every message before the newest batch stay byte-identical
- * between steps, so the provider's prompt cache keeps hitting. The tracker-based list of other runs' dirty files is deliberately not
- * injected: it changes between steps, and the file tools already report `dirtyFilesRemaining` themselves.
- */
-export function applySmartContext(
-  messages: readonly Message[],
-  options?: { readonly observationMasking?: boolean },
-): { readonly messages: readonly Message[]; readonly analysis: ContextAnalysis } {
+/** The engine fits this projection before compacting the original history. */
+export function projectRepeatedObservations(messages: readonly Message[]): readonly Message[] {
+  return observationDedupeEnabled() && !hasProjectedObservations(messages) ? dedupeRepeatedObservations(messages, pairToolSteps(messages)) : messages;
+}
+
+/** Keep unique observations and attach stable steering notes to the steps that caused them. */
+export function applySmartContext(messages: readonly Message[]): { readonly messages: readonly Message[]; readonly analysis: ContextAnalysis } {
   const analysis = analyzeMessageHistory(messages);
-  const maskEnabled = options?.observationMasking ?? isObservationMaskingEnabled();
-  // Masking and de-duplication are alternatives: see observation-dedupe.ts for why they are not combined.
-  const pruned = maskEnabled ? pruneToolMessages(messages, analysis)
-    : observationDedupeEnabled() ? dedupeRepeatedObservations(messages, analysis.steps) : [...messages];
+  const projected = observationDedupeEnabled() && !hasProjectedObservations(messages) ? dedupeRepeatedObservations(messages, analysis.steps) : messages;
   const notes = steeringNotes(analysis.steps);
-  const annotated = notes.size === 0 ? pruned : pruned.map((msg, idx) => (notes.has(idx) ? withNote(msg, notes.get(idx)!) : msg));
+  const annotated = notes.size === 0 ? projected : projected.map((msg, idx) => (notes.has(idx) ? withNote(msg, notes.get(idx)!) : msg));
   return { messages: annotated, analysis };
 }

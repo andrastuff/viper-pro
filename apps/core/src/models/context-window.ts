@@ -1,6 +1,7 @@
 import type { ContextBudget } from "viper-engine";
 import { loadModelsConfig } from "./config-store.js";
 import STANDARD_MODELS from "./standard-models.json" with { type: "json" };
+import { contextCalibration, explicitContextTarget } from "./context-calibration.js";
 
 const DEFAULT_WINDOW = 1_000_000;
 
@@ -32,22 +33,21 @@ export const DEFAULT_CONTEXT_TARGET_TOKENS = 1_000_000;
 function contextTarget(env: NodeJS.ProcessEnv): number | undefined {
   const raw = env.VIPER_CONTEXT_TARGET_TOKENS?.trim().toLowerCase();
   if (raw === "off" || raw === "none" || raw === "full") return undefined;
-  const value = Number(raw);
-  return Number.isSafeInteger(value) && value >= 32_768 ? value : DEFAULT_CONTEXT_TARGET_TOKENS;
+  return explicitContextTarget(env) ?? DEFAULT_CONTEXT_TARGET_TOKENS;
 }
 
 /**
  * The engine's estimator (chars/3.5 blended with words*1.3) undercounts JSON and code: with a 200k target, DeepSeek billed
- * 236k input tokens per call (measured 2026-11-30, ratio 1.18). An explicit target is therefore handed to the engine with this
- * margin, so the provider-counted input lands near the target. The model's real window is never scaled.
+ * 236k input tokens per call (measured 2026-11-30, ratio 1.18). Start with this margin for explicit targets, then use
+ * the observed provider-to-estimate ratio when it indicates a larger shortfall. The model's real window is never scaled.
  */
 export const TARGET_ESTIMATOR_MARGIN = 0.85;
 
 export function resolveModelContextBudget(provider: string, model: string, env: NodeJS.ProcessEnv = process.env): ContextBudget {
   const real = Math.min(2_000_000, Math.max(8_192, resolveModelContextWindow(provider, model)));
   const target = contextTarget(env);
-  const explicit = target !== undefined && Number(env.VIPER_CONTEXT_TARGET_TOKENS?.trim()) === target;
-  const windowTokens = target === undefined ? real : Math.min(real, explicit ? Math.floor(target * TARGET_ESTIMATOR_MARGIN) : target);
+  const margin = explicitContextTarget(env) === undefined ? 1 : contextCalibration.margin(provider, model, TARGET_ESTIMATOR_MARGIN);
+  const windowTokens = target === undefined ? real : Math.min(real, Math.floor(target * margin));
   const maxInputBytes = Math.min(16_777_216, Math.max(4_194_304, windowTokens * 4));
   const framingReserveTokens = Math.min(4096, Math.max(2048, Math.floor(windowTokens * 0.02)));
   return {

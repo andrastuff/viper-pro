@@ -5,6 +5,7 @@ import type { ApprovalView, ContentBlock, DurableEvent, Failure, PublicMessage }
 import type { ChatError, ChatMessage, PendingApproval, ToolActivity, ToolStatus } from "./types";
 import { patchTool, toolResultData, toolResultText, withNote, withTools } from "./timeline";
 import { maskSecrets } from "./mask-secrets";
+import { isLimitNotice } from "./auto-continue";
 
 /** Labels for known tools; anything else is humanised from its name. */
 const TOOL_TITLES: Readonly<Record<string, string>> = {
@@ -135,7 +136,7 @@ function mergeAssistant(out: ChatMessage[], message: Extract<PublicMessage, { ro
   const base: ChatMessage = last?.role === "assistant" ? last
     : { id: message.id, role: "assistant", text: "", streaming: false, tools: [], timeline: [], createdAt };
   const next = tools.length > 0 ? withTools(withNote(base, message.id, text), tools)
-    : { ...base, text: joinText(base.text, text) };
+    : { ...base, text: joinText(base.text, text), ...(isLimitNotice(text) ? { limitMessageId: message.id } : {}) };
   if (last?.role === "assistant") out[out.length - 1] = next;
   else out.push(next);
 }

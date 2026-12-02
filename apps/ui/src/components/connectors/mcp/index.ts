@@ -5,5 +5,6 @@
 export { McpConnectDialog, connectorId, connectorProblem, type McpConnectDialogProps } from "./McpConnectDialog";
 export { McpToolsDialog } from "./McpToolsDialog";
 export { McpLoginButton } from "./McpLoginButton";
+export { ServerActions, toolsLabel, type ServerHandlers } from "./ServerActions";
 export { McpConnectorCatalog, BrandMark } from "./McpConnectorCatalog";
 export { MCP_CATALOG, sameServer, type McpCatalogEntry } from "./catalog";

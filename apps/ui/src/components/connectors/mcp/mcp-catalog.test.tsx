@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mcpApi, type ExternalMcpServerItem, type McpHubStatus } from "@/lib/plugins/mcp-api";
-import { MCP_CATALOG, McpConnectorCatalog, sameServer } from "./index";
+import { MCP_CATALOG, McpConnectorCatalog, sameServer, type ServerHandlers } from "./index";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -9,6 +9,8 @@ const server = (id: string, url: string, extra: Partial<ExternalMcpServerItem> =
   id, url, enabled: true, roles: ["owner"], allowAll: true, allowCount: 1, denyCount: 0, readOnlyCount: 1,
   authKind: "oauth", authServices: [], authorizationReady: true, ...extra });
 const status = (servers: ExternalMcpServerItem[]): McpHubStatus => ({ configPath: "", servers });
+const handlers = (extra: Partial<ServerHandlers> = {}): ServerHandlers => ({ busy: false, onToggle: vi.fn(), onRemove: vi.fn(), onTools: vi.fn(),
+  onStatus: vi.fn(), onProblem: vi.fn(), ...extra });
 
 describe("MCP connector catalog", () => {
   it("every entry is an https MCP endpoint; the same server is recognised despite case and trailing slash", () => {
@@ -20,9 +22,15 @@ describe("MCP connector catalog", () => {
 
   it("an existing connection (even under another id) shows as connected and is never added again", () => {
     const save = vi.spyOn(mcpApi, "save");
-    render(<McpConnectorCatalog servers={[server("cf", "https://mcp.cloudflare.com/mcp")]} onStatus={vi.fn()} onProblem={vi.fn()} onOwnClient={vi.fn()} />);
+    const onTools = vi.fn();
+    render(<McpConnectorCatalog servers={[server("cf", "https://mcp.cloudflare.com/mcp")]} handlers={handlers({ onTools })} onOwnClient={vi.fn()} />);
     expect(screen.queryByRole("button", { name: "Hubungkan Cloudflare" })).toBeNull();
     expect(screen.getByText("Terhubung")).toBeTruthy();
+    // managed right on its card: sign out, tools, switch off, remove
+    expect(screen.getByRole("button", { name: "Keluar" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hapus layanan cf" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Alat cf" }));
+    expect(onTools).toHaveBeenCalledWith("cf");
     expect(screen.getByRole("button", { name: "Hubungkan Notion" })).toBeTruthy();
     expect(save).not.toHaveBeenCalled();
   });
@@ -34,7 +42,7 @@ describe("MCP connector catalog", () => {
     const save = vi.spyOn(mcpApi, "save").mockResolvedValue({ ok: true, data: saved });
     const start = vi.spyOn(mcpApi, "startLogin").mockResolvedValue({ ok: true, data: { authUrl: "https://mcp.notion.com/authorize?x=1" } });
     const onStatus = vi.fn();
-    render(<McpConnectorCatalog servers={[]} onStatus={onStatus} onProblem={vi.fn()} onOwnClient={vi.fn()} />);
+    render(<McpConnectorCatalog servers={[]} handlers={handlers({ onStatus })} onOwnClient={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Hubungkan Notion" }));
     await waitFor(() => expect(start).toHaveBeenCalledWith("notion"));
     expect(save).toHaveBeenCalledWith({ id: "notion", url: "https://mcp.notion.com/mcp" });
@@ -50,7 +58,7 @@ describe("MCP connector catalog", () => {
     vi.spyOn(mcpApi, "save").mockResolvedValue({ ok: true, data: status([server("huggingface", "https://huggingface.co/mcp", { authKind: "none" })]) });
     const start = vi.spyOn(mcpApi, "startLogin");
     const onOwnClient = vi.fn();
-    render(<McpConnectorCatalog servers={[]} onStatus={vi.fn()} onProblem={vi.fn()} onOwnClient={onOwnClient} />);
+    render(<McpConnectorCatalog servers={[]} handlers={handlers()} onOwnClient={onOwnClient} />);
     fireEvent.click(screen.getByRole("button", { name: "Hubungkan Hugging Face" }));
     await waitFor(() => expect(popup.close).toHaveBeenCalled());
     expect(start).not.toHaveBeenCalled();

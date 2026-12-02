@@ -8,7 +8,7 @@ import { mcpApi, type ExternalMcpServerItem, type McpHubStatus } from "@/lib/plu
 import { PluginBadge, PluginCard, PluginGroup } from "@/components/plugins/plugin-ui";
 import { MCP_CATALOG, sameServer, type McpCatalogEntry } from "./catalog";
 import { openLoginPopup, startLogin, useLoginResult } from "./login-flow";
-import { McpLoginButton } from "./McpLoginButton";
+import { ServerActions, toolsLabel, type ServerHandlers } from "./ServerActions";
 
 /** Brand mark from simple-icons; near-black brands use the text colour so they stay visible in dark mode. */
 export function BrandMark({ icon }: { readonly icon?: SimpleIcon }) {
@@ -47,13 +47,13 @@ function statusBadge(server: ExternalMcpServerItem | undefined) {
 
 /**
  * One-click connectors: saving the known URL, then (when the server asks for a login) the MCP OAuth popup right away.
- * A server already in the list is recognised by its URL and never added twice. GitHub needs the owner's OAuth app,
+ * A configured server is recognised by its URL (never added twice) and managed right on its card. GitHub needs the owner's OAuth app,
  * so its card opens the connect form prefilled instead.
  */
-export function McpConnectorCatalog({ servers, onStatus, onProblem, onOwnClient }: {
-  readonly servers: readonly ExternalMcpServerItem[]; readonly onStatus: (status: McpHubStatus) => void;
-  readonly onProblem: (message: string | null) => void; readonly onOwnClient: (entry: McpCatalogEntry) => void;
+export function McpConnectorCatalog({ servers, handlers, onOwnClient }: {
+  readonly servers: readonly ExternalMcpServerItem[]; readonly handlers: ServerHandlers; readonly onOwnClient: (entry: McpCatalogEntry) => void;
 }) {
+  const { onStatus, onProblem } = handlers;
   const [busy, setBusy] = React.useState<string | null>(null);
   const [waiting, setWaiting] = React.useState(false);
   const done = React.useCallback(() => { setWaiting(false); setBusy(null); }, []);
@@ -73,20 +73,15 @@ export function McpConnectorCatalog({ servers, onStatus, onProblem, onOwnClient 
       {MCP_CATALOG.map((entry) => {
         const existing = servers.find((server) => sameServer(server.url, entry.url));
         return (
-          <PluginCard key={entry.id} icon={<BrandMark icon={entry.icon} />} name={entry.name} badge={statusBadge(existing)} detail={entry.description}
-            action={action(entry, existing, busy, (target) => void connect(target), onStatus, onProblem)} />
+          <PluginCard key={entry.id} icon={<BrandMark icon={entry.icon} />} name={entry.name} badge={statusBadge(existing)} detail={existing ? `${entry.description} · ${toolsLabel(existing)}` : entry.description}
+            action={existing ? <ServerActions server={existing} handlers={handlers} /> : connectButton(entry, busy, (target) => void connect(target))} />
         );
       })}
     </PluginGroup>
   );
 }
 
-function action(entry: McpCatalogEntry, existing: ExternalMcpServerItem | undefined, busy: string | null, connect: (entry: McpCatalogEntry) => void,
-  onStatus: (status: McpHubStatus) => void, onProblem: (message: string | null) => void) {
-  if (existing?.authKind === "oauth" && !existing.authorizationReady) {
-    return <McpLoginButton serverId={existing.id} connected={false} onStatus={onStatus} onProblem={onProblem} />;
-  }
-  if (existing) return null; // connected: managed in the server list below
+function connectButton(entry: McpCatalogEntry, busy: string | null, connect: (entry: McpCatalogEntry) => void) {
   return (
     <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => connect(entry)} aria-label={`Hubungkan ${entry.name}`}>
       {busy === entry.id ? <Loader2 className="size-3.5 animate-spin" /> : <Plug className="size-3.5" />}Hubungkan

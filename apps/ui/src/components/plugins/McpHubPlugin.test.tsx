@@ -84,7 +84,8 @@ describe("OAuth MCP server card", () => {
     const cf = { ...makeServer("cf", "https://mcp.cloudflare.com/mcp", 1), allowAll: true, authKind: "oauth" as const, authorizationReady: false };
     vi.spyOn(mcpApi, "status").mockResolvedValue(makeStatus([cf]));
     render(<McpHubPlugin />);
-    expect((await screen.findAllByText("Perlu login")).length).toBe(2); // catalog card + server list
+    expect((await screen.findAllByText("Perlu login")).length).toBe(1); // only on its catalog card, not again in the list
+    expect(screen.getByText(/Belum ada server lain/)).toBeTruthy();
     expect(screen.getByText(/semua alat/)).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Hubungkan" }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("button", { name: "Alat cf" })).toBeTruthy();
@@ -92,7 +93,7 @@ describe("OAuth MCP server card", () => {
     vi.spyOn(mcpApi, "status").mockResolvedValue(makeStatus([{ ...cf, authorizationReady: true }]));
     render(<McpHubPlugin />);
     expect(await screen.findByRole("button", { name: "Keluar" })).toBeTruthy();
-    expect(screen.getByText("Aktif")).toBeTruthy();
+    expect(screen.getByText("Terhubung")).toBeTruthy();
   });
 });
 

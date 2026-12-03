@@ -50,7 +50,7 @@ describe("UX-07 Controls and Navigation Polish", () => {
     const limitMessage: ChatMessage = {
       id: "m-limit",
       role: "assistant",
-      text: "Pekerjaan dihentikan karena mencapai batas token. Ketik **lanjut** untuk melanjutkan.",
+      text: "Pekerjaan dihentikan karena mencapai batas langkah. Ketik **lanjut** untuk melanjutkan.",
       createdAt: 1000,
       streaming: false,
       tools: [],
@@ -79,6 +79,18 @@ describe("UX-07 Controls and Navigation Polish", () => {
     expect(screen.queryByRole("button", { name: "Lanjutkan" })).toBeNull();
   });
 
+  it("shows a historical token budget without offering to resume", () => {
+    const driver = new MockDriver();
+    const message: ChatMessage = {
+      id: "old-token-stop", role: "assistant", createdAt: Date.now(), streaming: false, tools: [],
+      text: "Pekerjaan dihentikan karena mencapai batas token. Ketik **lanjut** untuk melanjutkan.",
+    };
+    mountWithDriver(driver, <MessageItem message={message} />);
+    expect(screen.getByText("Anggaran token run tercapai")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Lanjutkan" })).toBeNull();
+    expect(driver.send).not.toHaveBeenCalled();
+  });
+
   it("hides redundant lanjut user bubble immediately following a limit notice", () => {
     const driver = new MockDriver();
     const limitMsg: ChatMessage = {
@@ -100,6 +112,27 @@ describe("UX-07 Controls and Navigation Polish", () => {
     driver.patch({ messages: [limitMsg, continueMsg] });
     const { container } = mountWithDriver(driver, <MessageItem message={continueMsg} />);
     expect(container.textContent).toBe("");
+  });
+
+  it("hides superseded context notices, keeps partial answers, and renders the latest notice outside the assistant row", () => {
+    const driver = new MockDriver();
+    const notice: ChatMessage = {
+      id: "context-1", role: "assistant", createdAt: 1000, streaming: false, tools: [],
+      text: "Pekerjaan dihentikan karena mencapai batas ukuran konteks. Ketik **lanjut** untuk melanjutkan.",
+    };
+    const withProgress = { ...notice, id: "context-2", text: `Draf laporan tersimpan.\n\n${notice.text}` };
+    const latest = { ...notice, id: "context-3" };
+    driver.patch({ messages: [notice, withProgress, latest] });
+    const { container } = mountWithDriver(driver, <>
+      <MessageItem message={notice} />
+      <MessageItem message={withProgress} />
+      <MessageItem message={latest} />
+    </>);
+    expect(container.children).toHaveLength(2);
+    expect(screen.getByText("Draf laporan tersimpan.")).toBeDefined();
+    expect(screen.getByRole("status")).toBe(container.lastElementChild);
+    expect(screen.getAllByText("Permintaan terlalu besar")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Lanjutkan" })).toBeNull();
   });
 
   it("refills composer with last user message on ArrowUp when composer is empty", () => {

@@ -5,10 +5,7 @@ import { resolveModelContextBudget } from "../src/models/context-window.ts";
 import { wrapSmartModel } from "../src/runtime/smart-gateway.ts";
 import { archivedMessage } from "../src/conversations/archive.ts";
 
-test("model usage calibrates the sent context after deduplication, only for explicit targets", async t => {
-  const key = "VIPER_CONTEXT_TARGET_TOKENS";
-  const previous = process.env[key];
-  t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+test("model usage calibrates the automatic compaction target after deduplication", async () => {
   const model = "fixture-context-calibration";
   const sent = [];
   const binding = wrapSmartModel({ provider: "anthropic", model, gateway: {
@@ -26,20 +23,16 @@ test("model usage calibrates the sent context after deduplication, only for expl
   }
   const request = { model, conversationId: "fixture-context", runId: "fixture-run", modelCallId: "call", tools: [],
     messages };
-  const env = { VIPER_CONTEXT_TARGET_TOKENS: "250000" };
-  process.env[key] = "full";
-  for (let i = 0; i < 3; i++) await binding.gateway.generate({ ...request, modelCallId: "full-" + i });
-  assert.equal(resolveModelContextBudget("anthropic", model, env).windowTokens, 212500);
-  process.env[key] = env[key];
+  assert.equal(resolveModelContextBudget("anthropic", model).compactAtTokens, 102_000);
   for (let i = 0; i < 3; i++) await binding.gateway.generate({ ...request, modelCallId: "call-" + i });
-  const calibrated = resolveModelContextBudget("anthropic", model, env).windowTokens;
-  assert.ok(calibrated > 139690 && calibrated <= 139706, `calibrated target was ${calibrated}`);
+  const calibrated = resolveModelContextBudget("anthropic", model).compactAtTokens;
+  assert.ok(calibrated > 67_050 && calibrated <= 67_059, `calibrated target was ${calibrated}`);
   assert.ok(approximateRequestTokens(sent[0]) < approximateRequestTokens(request) * 0.26);
   assert.deepEqual(sent[0].messages[2].content, content);
-  assert.equal(resolveModelContextBudget("qwen", model, env).windowTokens, 212500);
-  assert.equal(resolveModelContextBudget("anthropic", model, { VIPER_CONTEXT_TARGET_TOKENS: "full" }).windowTokens, 1000000);
+  assert.equal(resolveModelContextBudget("qwen", model).compactAtTokens, 102_000);
+  assert.equal(resolveModelContextBudget("anthropic", model).windowTokens, 1_000_000);
   contextCalibration.observe("anthropic", model, 0, 999999);
-  assert.equal(resolveModelContextBudget("anthropic", model, env).windowTokens, calibrated);
+  assert.equal(resolveModelContextBudget("anthropic", model).compactAtTokens, calibrated);
 });
 
 test("archived evidence can be paged without leaking a credential across the split", () => {

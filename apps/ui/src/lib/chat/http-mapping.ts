@@ -99,6 +99,13 @@ export function textOf(content: readonly ContentBlock[]): string {
   return content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n").trim();
 }
 
+export function assistantReplyFlags(message: PublicMessage, text: string): Partial<Pick<ChatMessage, "budgetClosing" | "limitMessageId">> {
+  const closing = message.content.some((block) => block.type === "json"
+    && (block.data as { readonly viperRunNotice?: unknown } | null)?.viperRunNotice === "token_budget_closing");
+  if (closing) return { budgetClosing: true };
+  return isLimitNotice(text) ? { limitMessageId: message.id } : {};
+}
+
 const TOOL_STATUS: Readonly<Record<"success" | "error" | "unknown", ToolStatus>> = { success: "succeeded", error: "failed", unknown: "unknown" };
 
 export function toolActivity(id: string, name: string, status: ToolStatus = "running"): ToolActivity {
@@ -136,7 +143,7 @@ function mergeAssistant(out: ChatMessage[], message: Extract<PublicMessage, { ro
   const base: ChatMessage = last?.role === "assistant" ? last
     : { id: message.id, role: "assistant", text: "", streaming: false, tools: [], timeline: [], createdAt };
   const next = tools.length > 0 ? withTools(withNote(base, message.id, text), tools)
-    : { ...base, text: joinText(base.text, text), ...(isLimitNotice(text) ? { limitMessageId: message.id } : {}) };
+    : { ...base, text: joinText(base.text, text), ...assistantReplyFlags(message, text) };
   if (last?.role === "assistant") out[out.length - 1] = next;
   else out.push(next);
 }

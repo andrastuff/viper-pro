@@ -5,7 +5,7 @@ import { Cpu, Database, Monitor, Moon, ShieldCheck, SlidersHorizontal, Sun, Zap 
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n, type Locale } from "@/lib/i18n";
 import { AUTO_CONTINUE_DEFAULT, updatePrefs, usePrefs, type Theme } from "@/lib/prefs";
-import { readBrowserToken } from "@/lib/auth/session";
+import { readBrowserToken, standaloneAuth } from "@/lib/auth/session";
 import { AUTO_CONTINUE_CHOICES } from "@/lib/chat/auto-continue";
 import { Button } from "@/components/ui/button";
 import { ConfirmModal } from "@/components/ui/modal";
@@ -14,6 +14,7 @@ export { MemorySection } from "./MemorySection";
 import { ModelSettings } from "@/components/chat/ModelSettings";
 import { cn } from "@/lib/utils";
 import { SettingsCard } from "./settings-ui";
+import { RunTokenBudgetSetting } from "./RunTokenBudgetSetting";
 
 function Row({ label, info, children, description }: { readonly label: string; readonly info?: React.ReactNode; readonly children: React.ReactNode; readonly description?: string }) {
   return (
@@ -130,6 +131,7 @@ function BehaviorGroup() {
   const continueValue = AUTO_CONTINUE_CHOICES.includes(autoContinue as (typeof AUTO_CONTINUE_CHOICES)[number]) ? String(autoContinue) : String(AUTO_CONTINUE_DEFAULT);
   return (
     <SectionGroup title={locale === "id" ? "Perilaku & Persetujuan" : "Behavior & Approval"}>
+      {standaloneAuth() ? <RunTokenBudgetSetting /> : null}
       <Row label={t.settings.autoContinue}>
         <Segmented label={t.settings.autoContinue} value={continueValue} options={continues} onChange={(value) => updatePrefs({ autoContinue: Number(value) })} />
       </Row>

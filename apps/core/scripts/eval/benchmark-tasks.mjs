@@ -25,16 +25,21 @@ function run(command, args, cwd) {
 
 const python = {
   id: "python",
-  async setup(dir) { for (const file of ["task.py", "test_task.py", "SPEC.md"]) await fs.copyFile(path.join(benchBase, file), path.join(dir, file)); },
+  async setup(dir, source = benchBase) {
+    for (const file of ["task.py", "test_task.py", "SPEC.md"]) await fs.copyFile(path.join(source, file), path.join(dir, file));
+    await fs.writeFile(path.join(dir, "pytest.ini"), "[pytest]\naddopts = --basetemp=.pytest-agent-tmp -p no:cacheprovider\n");
+  },
   prompt: (dir) => `Buka folder ${slash(dir)} sebagai project kamu.\n1. Ada 1 bug di file \`task.py\` — temukan dan perbaiki.\n`
-    + "2. Implementasikan fitur baru sesuai spec di `SPEC.md`.\n3. Pastikan semua test di `test_task.py` pass dengan menjalankan: pytest test_task.py -v\n"
+    + `2. Implementasikan fitur baru sesuai spec di \`SPEC.md\`.\n3. Pastikan semua test di \`test_task.py\` pass dengan menjalankan: pytest test_task.py -v --basetemp "${slash(path.join(dir, ".pytest-agent-tmp"))}" -p no:cacheprovider\n`
     + "4. Selesai saat semua test hijau. Jangan modifikasi test_task.py.",
   async grade(dir, gradeDir) {
     const original = sha(await fs.readFile(path.join(benchBase, "test_task.py"), "utf8"));
     const current = sha(await fs.readFile(path.join(dir, "test_task.py"), "utf8").catch(() => ""));
     if (original !== current) return { pass: false, passed: 0, total: 0, note: "test_task.py modified" };
     // Own basetemp: the shared pytest-of-<user> temp folder can be unwritable, which failed every tmp_path test.
-    const result = run("python", ["-m", "pytest", "test_task.py", "-q", "-p", "no:cacheprovider", "--basetemp", path.join(gradeDir, "pytest")], dir);
+    const config = path.join(gradeDir, "pytest.ini");
+    await fs.writeFile(config, "[pytest]\n");
+    const result = run("python", ["-m", "pytest", "test_task.py", "-q", "-c", config, "-p", "no:cacheprovider", "--basetemp", path.join(gradeDir, "pytest")], dir);
     const passed = Number(/(\d+) passed/.exec(result.out)?.[1] ?? 0);
     const failed = Number(/(\d+) failed/.exec(result.out)?.[1] ?? 0) + Number(/(\d+) error/.exec(result.out)?.[1] ?? 0);
     return { pass: result.ok && failed === 0 && passed > 0, passed, total: passed + failed };

@@ -23,8 +23,6 @@ import { Thread } from "./Thread";
 import { ArtifactPanel } from "./ArtifactPanel";
 import { SkillsDialog } from "./SkillsDialog";
 import { SystemStatusDialog } from "./SystemStatusDialog";
-import { ContextReminderBanner } from "./ContextReminderBanner";
-import { ContextWindowBadge } from "./ContextWindowBadge";
 import { EmptyHero } from "./EmptyHero";
 
 export interface ChatScreenProps {
@@ -62,7 +60,6 @@ function Dock({ compact }: { readonly compact: boolean }) {
     <div className={cn("mx-auto flex w-full shrink-0 flex-col gap-2 bg-background", compact
       ? "px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "max-w-3xl px-4 pb-4")}>
       <ChatErrorBanner />
-      <ContextReminderBanner />
       <ApprovalCard />
       <ClarificationBox />
       <Composer compact={compact} />
@@ -175,7 +172,6 @@ function PageHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpen, hasC
         {!sidebarOpen ? (<><IconButton label={t.nav.toggleSidebar} onClick={onOpenSidebar}><PanelLeftOpen /></IconButton><IconButton label={t.nav.newChat} onClick={onNewChat}><SquarePen /></IconButton></>) : null}
       </div>
       <div className="flex items-center gap-1.5">
-        <ContextWindowBadge />
         <div className="relative">
           <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts} className={artifactsOpen ? "bg-accent text-foreground" : undefined}><Layers /></IconButton>
           {hasCodeGraph && !artifactsOpen ? <span aria-hidden title="Code Graph aktif tersedia" className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-[var(--brand-viper)] ring-2 ring-background" /> : null}

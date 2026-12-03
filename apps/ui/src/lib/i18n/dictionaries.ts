@@ -239,6 +239,7 @@ export interface Dictionary {
     readonly status: {
       readonly planned: string;
       readonly working: string;
+      readonly unfinished: string;
       readonly blocked: string;
       readonly done: string;
     };

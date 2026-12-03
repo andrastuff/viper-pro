@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { PREFS_KEY } from "./theme-boot";
+import { RUN_TOKEN_BUDGETS, type RunTokenBudget } from "./chat/run-token-budget";
 
 /** Per-browser preferences (localStorage). Never security relevant: losing them only resets the UI. */
 export type Theme = "system" | "light" | "dark";
@@ -15,6 +16,7 @@ export interface Prefs {
   readonly locale: Locale;
   /** Composer mode for new messages (engine StartRun.options.effort). */
   readonly effort: Effort;
+  readonly tokenBudget: RunTokenBudget;
   /** Sub-agent delegation mode: auto (allow sub-agents) or off (single-agent direct answer). */
   readonly delegation: DelegationMode;
   /** Conversation ids pinned to the top of the history. */
@@ -34,7 +36,7 @@ export interface Prefs {
 const KEY = PREFS_KEY;
 export const AUTO_CONTINUE_DEFAULT = 10;
 export const DEFAULT_PREFS: Prefs = Object.freeze({
-  theme: "system", locale: "id", effort: "medium", delegation: "auto", pinned: [], autoContinue: 10, approvalMode: "ask",
+  theme: "system", locale: "id", effort: "medium", tokenBudget: "auto", delegation: "auto", pinned: [], autoContinue: 10, approvalMode: "ask",
   compactShellOutput: true, autoPitfallMemory: true, dreamingEnabled: false,
 });
 
@@ -62,6 +64,7 @@ function sanitize(value: Partial<Prefs>): Prefs {
     theme: value.theme === "light" || value.theme === "dark" ? value.theme : "system",
     locale: value.locale === "en" ? "en" : "id",
     effort: value.effort === "low" || value.effort === "high" ? value.effort : "medium",
+    tokenBudget: RUN_TOKEN_BUDGETS.find((budget) => budget === value.tokenBudget) ?? "auto",
     delegation: value.delegation === "off" ? "off" : "auto",
     pinned: Array.isArray(value.pinned) ? value.pinned.filter((id): id is string => typeof id === "string").slice(0, 50) : [],
     autoContinue: autoContinueOf(value.autoContinue),

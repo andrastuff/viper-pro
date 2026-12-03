@@ -249,6 +249,7 @@ export const id: Dictionary = {
     status: {
       planned: "Direncanakan",
       working: "Sedang berjalan",
+      unfinished: "Belum selesai",
       blocked: "Tertahan",
       done: "Selesai",
     },

@@ -16,12 +16,14 @@ export interface NavigateOptions {
   readonly path: string; readonly mode: CodeNavMode;
   readonly line?: number | undefined; readonly column?: number | undefined;
   readonly symbol?: string | undefined; readonly boundaryRoot?: string | undefined;
+  readonly syncChanges?: boolean | undefined;
 }
 export interface ProjectServiceState {
   readonly projectRoot: string; readonly compilerOptions: ts.CompilerOptions;
   readonly versions: Map<string, number>; readonly mtimes: Map<string, number>;
   readonly snapshots: Map<string, { readonly version: number; readonly snapshot: ts.IScriptSnapshot }>;
   readonly fileSet: Set<string>; readonly service: ts.LanguageService; touchedAt: number;
+  readonly deadline: { at?: number };
 }
 
 function canon(file: string): string {
@@ -105,8 +107,10 @@ function makeServiceHost(
   fileSet: Set<string>,
   versions: Map<string, number>,
   snapshots: Map<string, { readonly version: number; readonly snapshot: ts.IScriptSnapshot }>,
+  deadline: { at?: number },
 ): ts.LanguageServiceHost {
   return {
+    getCancellationToken: () => ({ isCancellationRequested: () => deadline.at !== undefined && Date.now() >= deadline.at }),
     getCompilationSettings: () => compilerOptions,
     getScriptFileNames: () => [...fileSet],
     getScriptVersion: fileName => String(versions.get(canon(fileName)) ?? 1),
@@ -183,6 +187,7 @@ function readMtimeMs(file: string): number | undefined {
 
 export class PersistentTsPool {
   private readonly projects = new Map<string, ProjectServiceState>();
+  peekProject(projectRoot: string): ProjectServiceState | undefined { return this.projects.get(canon(projectRoot)); }
   private evictOldest(): void {
     let oldestKey: string | undefined, oldestTime = Infinity;
     for (const [k, v] of this.projects) if (v.touchedAt < oldestTime) { oldestTime = v.touchedAt; oldestKey = k; }
@@ -199,8 +204,9 @@ export class PersistentTsPool {
     const snapshots = new Map<string, { readonly version: number; readonly snapshot: ts.IScriptSnapshot }>();
     const fileSet = new Set(fileNames.map(f => path.resolve(f)));
     for (const f of fileSet) { const k = canon(f), m = readMtimeMs(f); versions.set(k, 1); if (m !== undefined) mtimes.set(k, m); }
-    const host = makeServiceHost(root, options, fileSet, versions, snapshots);
-    const state: ProjectServiceState = { projectRoot: root, compilerOptions: options, versions, mtimes, snapshots, fileSet,
+    const deadline: { at?: number } = {};
+    const host = makeServiceHost(root, options, fileSet, versions, snapshots, deadline);
+    const state: ProjectServiceState = { projectRoot: root, compilerOptions: options, versions, mtimes, snapshots, fileSet, deadline,
       service: ts.createLanguageService(host, ts.createDocumentRegistry()), touchedAt: Date.now() };
     this.projects.set(key, state);
     return state;
@@ -275,7 +281,7 @@ export async function navigateCode(options: NavigateOptions) {
   const target = normalizeOsPath(options.path);
   const projectRoot = await findProjectRoot(target, options.boundaryRoot);
   const state = await sharedTsPool.getProject(projectRoot);
-  sharedTsPool.syncDiskChanges(state);
+  if (options.syncChanges !== false) sharedTsPool.syncDiskChanges(state);
   if (options.mode === "diagnostics") {
     const diagnostics = diagnosticsForTarget(state, target);
     return { mode: options.mode, projectRoot, count: diagnostics.length, diagnostics };

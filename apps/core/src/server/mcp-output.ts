@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { utf8Prefix } from "../tools/os/files/read.js";
 
 export const MAX_MCP_RESULT_BYTES = 12_288;
 export const MAX_MCP_DISPLAY_CEILING_BYTES = 32_768;
@@ -11,18 +10,14 @@ const PREVIEW_HEAD_BYTES = 3_072;
 const PREVIEW_TAIL_BYTES = 7_168;
 const MAX_OVERFLOW_FILES = 30;
 
-function utf8Suffix(text: string, maxBytes: number): string {
-  const buf = Buffer.from(text, "utf8");
-  if (buf.length <= maxBytes) return text;
-  let start = buf.length - maxBytes;
-  while (start < buf.length && (buf[start]! & 0xc0) === 0x80) start++;
-  return buf.subarray(start).toString("utf8");
-}
-
-function buildHeadTail(text: string, totalBytes: number): string {
-  const omitted = Math.max(1, totalBytes - PREVIEW_HEAD_BYTES - PREVIEW_TAIL_BYTES);
-  const head = utf8Prefix(text, PREVIEW_HEAD_BYTES);
-  const tail = utf8Suffix(text, PREVIEW_TAIL_BYTES);
+function buildHeadTail(bytes: Buffer, previewBytes: number): string {
+  let end = Math.floor(previewBytes * PREVIEW_HEAD_BYTES / (PREVIEW_HEAD_BYTES + PREVIEW_TAIL_BYTES));
+  let start = bytes.length - (previewBytes - end);
+  while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--;
+  while (start < bytes.length && (bytes[start]! & 0xc0) === 0x80) start++;
+  const omitted = start - end;
+  const head = bytes.subarray(0, end).toString("utf8");
+  const tail = bytes.subarray(start).toString("utf8");
   return `${head}\n[... ${omitted} bytes omitted ...]\n${tail}`;
 }
 
@@ -100,6 +95,28 @@ function trimFileChunkResult(
   return best > 0 ? build(best) : undefined;
 }
 
+function boundPreview(text: string, limitBytes: number, fullOutputPath?: string): Record<string, unknown> {
+  const bytes = Buffer.from(text, "utf8");
+  const hint = fullOutputPath
+    ? `Full output saved at ${fullOutputPath} (inspect with os_file_read startLine/endLine) or narrow your query.`
+    : "Narrow the query; this is not a complete result.";
+  const metadata = { truncated: true, totalBytes: bytes.length, ...(fullOutputPath ? { fullOutputPath } : {}),
+    warning: `Result exceeds ${limitBytes} byte display limit. ${hint}` };
+  const candidate = (previewBytes: number) => ({ ...metadata, partialText: buildHeadTail(bytes, previewBytes) });
+  let low = 1;
+  let high = Math.min(bytes.length - 1, PREVIEW_HEAD_BYTES + PREVIEW_TAIL_BYTES);
+  const largest = candidate(high);
+  if (Buffer.byteLength(JSON.stringify(largest)) <= limitBytes) return largest;
+  let best = candidate(0);
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const next = candidate(middle);
+    if (Buffer.byteLength(JSON.stringify(next)) <= limitBytes) { best = next; low = middle + 1; }
+    else high = middle - 1;
+  }
+  return best;
+}
+
 /**
  * Caps MCP tool JSON payloads to limitBytes (default 12 KB, up to 32 KB when maxBytes is requested),
  * trimming file-chunk results on clean line boundaries with nextStartLine when possible.
@@ -117,15 +134,5 @@ export async function boundMcpResult(
     const clean = trimFileChunkResult(result, totalBytes, limitBytes, fullOutputPath);
     if (clean) return clean;
   }
-  const partialText = buildHeadTail(text, totalBytes);
-  const hint = fullOutputPath
-    ? `Full output saved at ${fullOutputPath} (inspect with os_file_read startLine/endLine) or narrow your query.`
-    : "Narrow the query; this is not a complete result.";
-  return {
-    truncated: true,
-    totalBytes,
-    partialText,
-    ...(fullOutputPath ? { fullOutputPath } : {}),
-    warning: `Result exceeds ${limitBytes} byte display limit. ${hint}`,
-  };
+  return boundPreview(text, limitBytes, fullOutputPath);
 }

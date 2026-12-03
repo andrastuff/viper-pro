@@ -6,8 +6,10 @@ import { compactionStabilizerEnabled, sharedCompactionStabilizer } from "./compa
 import { sharedSelfCheck } from "./self-check/gate.js";
 import { addDynamicToolGuidance } from "./dynamic-guidance.js";
 import { defuseToolOutput } from "./trusted-markers.js";
-import { approximateRequestTokens, contextCalibration, explicitContextTarget } from "../models/context-calibration.js";
+import { contextCalibration } from "../models/context-calibration.js";
 import { isCompactedToolText } from "./observation-dedupe.js";
+import { canonicalMessages } from "./canonical-messages.js";
+import { sharedCompositionTracker } from "./context-composition.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -50,6 +52,15 @@ export interface SmartGatewayHooks {
   readonly onPitfallRecovered?: (scope: TrustedScope, pitfall: RecoveredPitfall) => Promise<void> | void;
 }
 
+function logComposition(request: ModelRequest, provider: string | undefined) {
+  try {
+    const prefix = sharedPrefixProbe.forRun(String(request.runId)).at(-1);
+    const current = prefix?.modelCallId === String(request.modelCallId) ? prefix : undefined;
+    console.log(JSON.stringify({ ...sharedCompositionTracker.record(request, provider),
+      prefixChange: current?.change ?? null, toolsChanged: current?.toolsChanged ?? null }));
+  } catch { /* measurement is optional */ }
+}
+
 /**
  * Wraps any EngineModel gateway so outbound requests deduplicate exact observations,
  * thrashing/verification notes attached to the tool result that caused them, and pitfall recovery notifications.
@@ -74,7 +85,7 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       const placed = placeContext(defuseToolOutput(smart.messages));
       const selfCheck = sharedSelfCheck();
       selfCheck.beforeCall(request, stable, analysis.steps);
-      const messages = withRecallHint(request, addDynamicToolGuidance(placed.messages, placed.memory));
+      const messages = canonicalMessages(withRecallHint(request, addDynamicToolGuidance(placed.messages, placed.memory)));
       try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools); } catch { /* diagnostics must never break a model call */ }
       if (hooks.onPitfallRecovered && analysis.recoveredPitfalls.length > 0) {
         for (const item of analysis.recoveredPitfalls) {
@@ -86,9 +97,10 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
         }
       }
       const outbound = { ...request, messages };
+      logComposition(outbound, binding.provider);
       return inner.generate(outbound, options).then(result => {
-        if (binding.provider && explicitContextTarget(process.env) !== undefined && result.usage.source === "provider") {
-          contextCalibration.observe(binding.provider, request.model, approximateRequestTokens(outbound), result.usage.inputTokens);
+        if (binding.provider && result.usage.source === "provider") {
+          contextCalibration.observeRequest(binding.provider, outbound, result.usage.inputTokens);
         }
         selfCheck.afterCall(request, result);
         return result;

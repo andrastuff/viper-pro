@@ -246,6 +246,27 @@ describe("Settings", () => {
 });
 
 describe("Error banner and approval", () => {
+  it("keeps brief watch reconnects quiet and clears the notice when a longer reconnect recovers", () => {
+    vi.useFakeTimers();
+    try {
+      const driver = new FakeDriver();
+      driver.setState({ status: "running", connection: "reconnecting" });
+      mount(driver, <ChatErrorBanner />);
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(screen.queryByRole("status")).toBeNull();
+      act(() => driver.setState({ connection: "online" }));
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(screen.queryByRole("status")).toBeNull();
+      act(() => driver.setState({ connection: "reconnecting" }));
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(screen.getByRole("status").textContent).toMatch(/menyambung|menghubungkan/i);
+      act(() => driver.setState({ connection: "online" }));
+      expect(screen.queryByRole("status")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a stopped run is a centred divider with the reason and no buttons (retry used to replace the answer)", () => {
     const driver = new FakeDriver();
     driver.setState({

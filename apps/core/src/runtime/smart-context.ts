@@ -103,25 +103,24 @@ function steeringNotes(steps: readonly ToolStepRecord[]): Map<number, string> {
   const timeline = dirtyTimeline(steps);
   const rereads = readLoopNotes(steps);
   const notes = new Map<number, string>();
-  let lastDirty = "";
+  let hadDirty = false;
   let lastAlert: string | undefined;
-  let stepsSinceDirtyChange = 0;
+  let stepsSinceDirty = 0;
   steps.forEach((step, index) => {
     const parts: string[] = [];
     const dirty = timeline[index]!;
-    const key = dirty.join("|");
-    if (dirty.length > 0 && key !== lastDirty) {
+    if (dirty.length > 0 && !hadDirty) {
       parts.push(`[VERIFIKASI TERTUNDA] ${dirty.length} file kode diubah sejak cek terakhir (${formatDirtySummary(dirty)}). Jalankan os_project_check untuk memastikan lintas-file tetap valid.`);
-      stepsSinceDirtyChange = 0;
+      stepsSinceDirty = 0;
     } else if (dirty.length > 0) {
-      stepsSinceDirtyChange++;
-      if (stepsSinceDirtyChange === 3) {
+      stepsSinceDirty++;
+      if (stepsSinceDirty % 3 === 0) {
         parts.push(`[DIRTY-FILE GUARD] Masih ada ${dirty.length} file kode belum diverifikasi (${formatDirtySummary(dirty)}). Jalankan os_project_check sebelum mengakhiri tugas.`);
       }
     } else {
-      stepsSinceDirtyChange = 0;
+      stepsSinceDirty = 0;
     }
-    lastDirty = key;
+    hadDirty = dirty.length > 0;
     const alert = detectThrashing(steps.slice(Math.max(0, index - 9), index + 1));
     if (alert && alert !== lastAlert) parts.push(`[THRASHING GUARD] ${alert}`);
     lastAlert = alert;

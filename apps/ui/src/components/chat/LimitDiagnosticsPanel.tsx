@@ -14,7 +14,6 @@ function Details({ data, en }: { readonly data: LimitDiagnostics; readonly en: b
   const max = significant(data.maxTokens, formatter);
   const entries = [
     [en ? "Run token budget" : "Anggaran token run", used && max ? `${used} / ${max}` : undefined],
-    [en ? "Context window" : "Jendela konteks", significant(data.contextWindow, formatter)],
     [en ? "Provider input" : "Input menurut provider", significant(data.inputTokens, formatter)],
     [en ? "Provider output" : "Output menurut provider", significant(data.outputTokens, formatter)],
     [en ? "Cached input" : "Input dari cache", significant(data.cachedInputTokens, formatter)],

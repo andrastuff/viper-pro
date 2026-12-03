@@ -13,6 +13,7 @@ import { ChatDivider, type DividerTone } from "./ChatDivider";
  * next message (e.g. "lanjut") or changing the model in the composer. The divider goes away with the next message.
  */
 const QUOTA_ERROR_PATTERN = /quota|kuota|limit|rate|429|exhausted|habis|saldo|credit|overloaded/i;
+const CONNECTION_NOTICE_DELAY_MS = 10_000;
 
 export function stopPresentation(error: ChatError, locale: string): { readonly label: string; readonly tone: DividerTone; readonly Icon: typeof CircleAlert } {
   const en = locale === "en";
@@ -27,8 +28,17 @@ export function stopPresentation(error: ChatError, locale: string): { readonly l
 export function ChatErrorBanner() {
   const { state } = useChat();
   const { locale, t } = useI18n();
-  if (state.connection === "reconnecting") {
-    return <ChatDivider role="status" tone="warning" icon={<Loader2 className="animate-spin" />} label={t.error.reconnecting} detail={t.error.reconnectingHint} />;
+  const reconnecting = state.connection === "reconnecting";
+  const [showReconnect, setShowReconnect] = React.useState(false);
+  React.useEffect(() => {
+    if (!reconnecting) return;
+    const timer = window.setTimeout(() => setShowReconnect(true), CONNECTION_NOTICE_DELAY_MS);
+    return () => { window.clearTimeout(timer); setShowReconnect(false); };
+  }, [reconnecting]);
+  if (reconnecting && !state.error) {
+    return showReconnect
+      ? <ChatDivider role="status" icon={<Loader2 className="animate-spin" />} label={t.error.reconnecting} detail={t.error.reconnectingHint} />
+      : null;
   }
   const error = state.error;
   if (!error || error.kind === "auth") return null;

@@ -15,6 +15,8 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { OS_REGISTRY, dispatchOsTool } from "../tools/os/index.js";
 import { sharedDirtyTracker } from "../tools/os/dirty-files.js";
 import { checkEditedFileDiagnostics } from "../tools/os/code/post-edit-check.js";
+import { afterEdit, matchesRevision, withEditSnapshot, type EditSnapshot } from "../tools/os/code/importer-diagnostics.js";
+import { PREVIOUS_FILE_SHA256 } from "../tools/os/files/edit-revision.js";
 import { invalidateWorkspaceGraph, touchActiveCodeFile } from "../tools/os/code/memory-graph-store.js";
 import { boundMcpResult, resolveMcpResultLimit } from "./mcp-output.js";
 import { withPublishedScreenshot } from "../browser/publish-screenshot.js";
@@ -85,13 +87,25 @@ async function formatted(value: unknown, workspaceRoot?: string, limitBytes?: nu
   return { isError: error, structuredContent: coded, content: [{ type: "text" as const, text: error ? "Command failed; inspect the structured result." : "OS result attached." }] };
 }
 
-async function attachPostEditDiagnostics(workspaceRoot: string | undefined, filePath: string, executed: unknown, mutated: boolean): Promise<unknown> {
-  if (!mutated || typeof executed !== "object" || executed === null) return executed;
-  const diags = await checkEditedFileDiagnostics(workspaceRoot, filePath).catch(() => undefined);
-  return diags?.length ? { ...(executed as Record<string, unknown>), semanticDiagnostics: diags } : executed;
+async function importerResults(executed: object, snapshot?: EditSnapshot) {
+  const result = executed as Record<string, unknown>;
+  const previousHash = (executed as Record<symbol, unknown>)[PREVIOUS_FILE_SHA256];
+  if (!snapshot || previousHash !== snapshot.beforeSha256 || typeof result.sha256 !== "string") return [];
+  return afterEdit(snapshot, result.sha256).catch(() => []);
 }
 
-async function syncCodeGraphAfterTool(toolName: string, args: Record<string, unknown>, executed: unknown, workspaceRoot?: string): Promise<unknown> {
+async function attachPostEditDiagnostics(workspaceRoot: string | undefined, filePath: string, executed: unknown, mutated: boolean, unrestricted: boolean, snapshot?: EditSnapshot): Promise<unknown> {
+  if (!mutated || typeof executed !== "object" || executed === null) return executed;
+  const result = executed as Record<string, unknown>;
+  const diags = await checkEditedFileDiagnostics(workspaceRoot, filePath, false, unrestricted).catch(() => undefined);
+  const importers = await importerResults(executed, snapshot);
+  const combined = [...(diags ?? []), ...importers].slice(0, 5);
+  if (combined.length && typeof result.path === "string" && typeof result.sha256 === "string"
+    && !await matchesRevision(result.path, result.sha256)) return executed;
+  return combined.length ? { ...result, semanticDiagnostics: combined } : executed;
+}
+
+async function syncCodeGraphAfterTool(toolName: string, args: Record<string, unknown>, executed: unknown, unrestricted: boolean, workspaceRoot?: string, snapshot?: EditSnapshot): Promise<unknown> {
   if (/^os_(?:project_check|git_rollback|shell_exec)$/.test(toolName)) {
     invalidateWorkspaceGraph(workspaceRoot);
     return executed;
@@ -101,8 +115,8 @@ async function syncCodeGraphAfterTool(toolName: string, args: Record<string, unk
   }
   const failed = typeof executed === "object" && executed !== null && hasToolFailure(executed as Record<string, unknown>);
   const mutated = (toolName === "os_file_write" || toolName === "os_file_edit") && !failed;
-  await touchActiveCodeFile(workspaceRoot, args.path, mutated, toolName === "os_repo_map").catch(() => undefined);
-  return attachPostEditDiagnostics(workspaceRoot, args.path, executed, mutated);
+  await touchActiveCodeFile(workspaceRoot, args.path, false, toolName === "os_repo_map").catch(() => undefined);
+  return attachPostEditDiagnostics(workspaceRoot, args.path, executed, mutated, unrestricted, snapshot);
 }
 
 export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
@@ -115,8 +129,11 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
     server.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema,
       annotations: { readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly, openWorldHint: !tool.readOnly } }, async (args, extra) => {
       try {
-        const executed = await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted: options.workspaceContext?.operator === true });
-        const synced = await syncCodeGraphAfterTool(tool.name, args, executed, options.workspaceRoot);
+        const unrestricted = options.workspaceContext?.operator === true;
+        const synced = await withEditSnapshot(tool.name, args, options.workspaceRoot, unrestricted, async snapshot => {
+          const executed = await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted });
+          return syncCodeGraphAfterTool(tool.name, args, executed, unrestricted, options.workspaceRoot, snapshot);
+        });
         const tracked = sharedDirtyTracker.syncToolResult(tool.name, args, synced, options.workspaceRoot);
         const withClaim = await withClaims(tool.name, tracked, options.claims);
         const enriched = await withPublishedScreenshot(tool.name, withClaim, publish, options.workspaceRoot);

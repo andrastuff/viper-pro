@@ -29,6 +29,14 @@ test("boundMcpResult caps large payloads to 12 KB with head+tail and saves overf
     assert.match(saved, /START_MARK_/);
     assert.match(saved, /_END_MARK/);
 
+    const escaped = { stdout: `ESCAPED_START${'é🙂\n"\\'.repeat(5000)}ESCAPED_END` };
+    const escapedPreview = await boundMcpResult(escaped, root);
+    assert.ok(Buffer.byteLength(JSON.stringify(escapedPreview), "utf8") <= MAX_MCP_RESULT_BYTES);
+    assert.match(String(escapedPreview.partialText), /ESCAPED_START.*ESCAPED_END/s);
+    assert.doesNotMatch(String(escapedPreview.partialText), /\uFFFD/);
+    const archived = await fs.readFile(path.resolve(root, String(escapedPreview.fullOutputPath)), "utf8");
+    assert.deepEqual(JSON.parse(archived), escaped);
+
     assert.equal(resolveMcpResultLimit("os_file_read", { maxBytes: 14_000 }), 18_096);
     assert.equal(resolveMcpResultLimit("os_file_read", { maxBytes: 64_000 }), MAX_MCP_DISPLAY_CEILING_BYTES);
     const lines = Array.from({ length: 400 }, (_, i) => `${i + 1}| line ${i + 1} `.padEnd(90, "a")).join("\n");

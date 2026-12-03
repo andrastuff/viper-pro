@@ -10,6 +10,7 @@ import type { ChatDriver, SendOptions } from "@/lib/chat/types";
 import { EMPTY_CHAT } from "@/lib/chat/types";
 import { agentsApi } from "@/lib/agents/api";
 import { updatePrefs } from "@/lib/prefs";
+import { RunTokenBudgetSetting } from "@/components/settings/RunTokenBudgetSetting";
 
 class MockDriver extends ChatStore implements ChatDriver {
   sent: { text: string; options?: SendOptions }[] = [];
@@ -33,7 +34,7 @@ class MockDriver extends ChatStore implements ChatDriver {
 describe("DelegationPicker (Sub-agent P3 Delegation Control)", () => {
   beforeEach(() => {
     vi.stubEnv("STANDALONE_AUTH", "true");
-    updatePrefs({ delegation: "auto", effort: "medium" });
+    updatePrefs({ delegation: "auto", effort: "medium", tokenBudget: "auto" });
   });
 
   afterEach(() => {
@@ -112,11 +113,12 @@ describe("DelegationPicker (Sub-agent P3 Delegation Control)", () => {
 
     expect(driver.send).toHaveBeenCalledWith("Halo Viper tanpa sub-agent", {
       effort: "medium",
+      tokenBudget: "auto",
       delegation: "off",
     });
   });
 
-  it("submits message with default options when mode is Otomatis", async () => {
+  it("submits the selected token budget independently from effort and delegation", async () => {
     vi.spyOn(agentsApi, "profiles").mockResolvedValue({
       ok: true,
       data: { enabled: true, builtin: [], custom: [], tools: [] },
@@ -128,11 +130,16 @@ describe("DelegationPicker (Sub-agent P3 Delegation Control)", () => {
     render(
       <ChatProvider driver={driver}>
         <I18nProvider>
+          <RunTokenBudgetSetting />
           <Composer />
         </I18nProvider>
       </ChatProvider>
     );
 
+    const slider = screen.getByRole("slider", { name: "Anggaran token per run" });
+    expect(slider.getAttribute("aria-valuetext")).toMatch(/^Auto · maks\./);
+    fireEvent.change(slider, { target: { value: "0" } });
+    expect(slider.getAttribute("aria-valuetext")).toBe("2,5 jt");
     const textarea = screen.getByRole("textbox");
     fireEvent.change(textarea, { target: { value: "Halo Viper otomatis" } });
 
@@ -141,6 +148,7 @@ describe("DelegationPicker (Sub-agent P3 Delegation Control)", () => {
 
     expect(driver.send).toHaveBeenCalledWith("Halo Viper otomatis", {
       effort: "high",
+      tokenBudget: 2_500_000,
     });
   });
 });

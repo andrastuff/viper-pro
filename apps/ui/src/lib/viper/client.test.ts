@@ -33,13 +33,14 @@ describe("viper client", () => {
   it("sends the launchpad token as Bearer, JSON bodies and the idempotency key", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ runId: "r1", conversationId: "c1", status: "queued", revision: 1 }, { status: 202 }));
     const client = createViperClient({ baseUrl: "/viper-api/", getToken: () => "tok", fetch: fetchMock });
-    await client.startRun("c1", "Halo", "key-1");
+    await client.startRun("c1", "Halo", "key-1", undefined, { effort: "low", tokenBudget: 10_000_000 });
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("/viper-api/api/v1/conversations/c1/runs");
     const headers = new Headers(init?.headers);
     expect(headers.get("authorization")).toBe("Bearer tok");
     expect(headers.get("idempotency-key")).toBe("key-1");
-    expect(JSON.parse(String(init?.body))).toEqual({ input: { content: [{ type: "text", text: "Halo" }] } });
+    expect(JSON.parse(String(init?.body))).toEqual({ input: { content: [{ type: "text", text: "Halo" }] },
+      options: { effort: "low", tokenBudget: 10_000_000 } });
   });
 
   it("maps API errors and network failures to ViperApiError; omits Authorization when signed out", async () => {

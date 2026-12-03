@@ -32,7 +32,6 @@ export interface ViperClientOptions {
   readonly fetch?: typeof fetch;
 }
 
-/** One cursor-resumable SSE read of a run's durable events. */
 /** A durable event (with cursor), or provisional answer text (`message.delta`: no cursor, never replayed). */
 export type EventStreamItem =
   | { readonly cursor: string | undefined; readonly event: DurableEvent; readonly delta?: undefined; readonly clientRequest?: undefined }
@@ -61,8 +60,8 @@ export const CLIENT_TOOL_ERROR_CODES = ["not_allowed", "not_embedded", "loader_o
 export type ClientToolErrorCode = (typeof CLIENT_TOOL_ERROR_CODES)[number];
 
 export interface StartRunOptions {
-  /** Composer mode (low/medium/high), stored on the run; absent = host default. */
   readonly effort?: "low" | "medium" | "high";
+  readonly tokenBudget?: import("@/lib/chat/run-token-budget").RunTokenBudget;
   /** Sub-agent delegation mode: auto (allow sub-agents) or off (single-agent direct answer). */
   readonly delegation?: "off" | "auto";
   /** Client tools this panel can run (e.g. ["read_page"] in the embed panel). */
@@ -287,6 +286,7 @@ function streamItem(frame: { readonly id?: string; readonly event?: string; read
 
 function runOptions(options: StartRunOptions): { options?: Record<string, unknown> } {
   const value = { ...(options.effort ? { effort: options.effort } : {}),
+    ...(options.tokenBudget ? { tokenBudget: options.tokenBudget } : {}),
     ...(options.delegation ? { delegation: options.delegation } : {}),
     ...(options.clientTools && options.clientTools.length > 0 ? { clientTools: [...options.clientTools] } : {}) };
   return Object.keys(value).length > 0 ? { options: value } : {};

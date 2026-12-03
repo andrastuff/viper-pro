@@ -1,21 +1,16 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, CircleAlert, CircleCheck, Hourglass, Loader2, PauseCircle } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, CircleMinus, Hourglass, Loader2, PauseCircle } from "lucide-react";
 import { isLimitNotice } from "@/lib/chat/auto-continue";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
-import { formatDuration, timelineOf } from "@/lib/chat/timeline";
+import { formatDuration, isLive, timelineOf } from "@/lib/chat/timeline";
 import { extractPlan } from "@/lib/chat/plan";
 import type { ChatMessage, ToolActivity } from "@/lib/chat/types";
 import { cn } from "@/lib/utils";
 import { StepNode, ToolStep } from "./ToolStep";
 import { useNow } from "./use-now";
-
-/** Still working: streaming, or its run clock has not stopped (e.g. waiting for an approval). */
-export function isLive(message: ChatMessage): boolean {
-  return message.streaming || (message.activity !== undefined && message.activity.endedAt === undefined);
-}
 
 /**
  * The answer's process as a card, top to bottom like a coding agent: a header with the run clock, then narration
@@ -89,15 +84,19 @@ function headerText(message: ChatMessage, live: boolean, now: number, labels: Ac
 function Header({ message, live, now, expanded, onToggle }: {
   readonly message: ChatMessage; readonly live: boolean; readonly now: number; readonly expanded: boolean; readonly onToggle: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const plan = extractPlan(message.tools);
   const planLabel = plan && plan.totalSteps > 0 ? t.plan.stepProgress(plan.currentStep, plan.totalSteps) : null;
   const { label, meta, paused } = headerText(message, live, now, t.activity, planLabel);
+  const budgetClosed = !live && message.budgetClosing === true;
   return (
     <button type="button" onClick={onToggle} aria-expanded={expanded} aria-label={t.activity.toggle}
       className="flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-      <HeaderIcon live={live} paused={paused} failed={message.tools.some((tool) => tool.status === "failed")} />
-      <span role={live ? "status" : undefined} className="truncate font-medium tabular-nums text-foreground">{label}</span>
+      {budgetClosed ? <CircleMinus className="size-4 shrink-0 text-muted-foreground" />
+        : <HeaderIcon live={live} paused={paused} failed={message.tools.some((tool) => tool.status === "failed")} />}
+      <span role={live ? "status" : undefined} className="truncate font-medium tabular-nums text-foreground">
+        {budgetClosed ? (locale === "en" ? "Run ended" : "Run berakhir") : label}
+      </span>
       {meta.length > 0 ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{meta.join(" · ")}</span> : null}
       <ChevronDown className={cn("ml-auto size-4 shrink-0 transition-transform", expanded && "rotate-180")} />
     </button>

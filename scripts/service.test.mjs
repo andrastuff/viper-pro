@@ -11,6 +11,23 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
 import { startPage } from "./lib/first-start.mjs";
+import { ENV_FILE_KEYS, mergeServiceEnv } from "./lib/service-env.mjs";
+
+test("a restart re-reads .env: values core inherited from an earlier .env no longer shadow edits, operator overrides still win", () => {
+  // First start: nothing inherited, everything comes from the file and is remembered.
+  const first = mergeServiceEnv({ VIPER_CONTEXT_TARGET_TOKENS: "250000", VIPER_MODE: "production" }, { PATH: "p", VIPER_MODE: "development" });
+  assert.equal(first.VIPER_CONTEXT_TARGET_TOKENS, "250000");
+  assert.equal(first.VIPER_MODE, "development", "a real process override beats the file");
+  assert.equal(first[ENV_FILE_KEYS], "VIPER_CONTEXT_TARGET_TOKENS");
+  // core runs with `first`; .env is edited; the restart worker inherits core's environment.
+  const second = mergeServiceEnv({ VIPER_CONTEXT_TARGET_TOKENS: "32768", VIPER_MODE: "production" }, first);
+  assert.equal(second.VIPER_CONTEXT_TARGET_TOKENS, "32768", "the edit is applied");
+  assert.equal(second.VIPER_MODE, "development", "the override is still not shadowed by the file");
+  assert.equal(second.PATH, "p");
+  // A key removed from the file disappears instead of lingering.
+  assert.equal(mergeServiceEnv({}, second).VIPER_CONTEXT_TARGET_TOKENS, undefined);
+  assert.equal(mergeServiceEnv({}, { PATH: "p" })[ENV_FILE_KEYS], undefined);
+});
 
 test("OS launchers use production and the default environment selects production services", () => {
   const windows = fs.readFileSync(path.join(repoRoot, "launch-windows.ps1"), "utf8");
@@ -19,7 +36,9 @@ test("OS launchers use production and the default environment selects production
     assert.match(source, /node scripts\/start\.mjs --open/);
     assert.doesNotMatch(source, /node scripts\/dev\.mjs/);
   }
-  assert.equal(parseEnv(fs.readFileSync(path.join(repoRoot, ".env.example"), "utf8")).VIPER_MODE, "production");
+  const example = fs.readFileSync(path.join(repoRoot, ".env.example"), "utf8");
+  assert.equal(parseEnv(example).VIPER_MODE, "production");
+  assert.doesNotMatch(example, /VIPER_CONTEXT_TARGET_TOKENS|VIPER_RUN_(?:LOW|MEDIUM|HIGH|HARD)_MAX_TOTAL_TOKENS/);
 });
 
 test("first-run production and development share the setup redirect", async () => {

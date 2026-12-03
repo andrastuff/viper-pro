@@ -12,9 +12,25 @@ export function isLimitNotice(text: string): boolean {
     (/batas (token|waktu|langkah|anggaran|output|ukuran konteks|konteks)/i.test(text) && /ketik\s+(\*\*)?lanjut(\*\*)?/i.test(text));
 }
 
+export function isTokenBudgetNotice(text: string): boolean {
+  return /pekerjaan dihentikan karena (?:mencapai )?batas token\b/i.test(text)
+    || (isLimitNotice(text) && /batas (?:token|anggaran)\b/i.test(text));
+}
+
+export function isContextLimitNotice(text: string): boolean {
+  return isLimitNotice(text) && /batas (?:ukuran )?konteks\b/i.test(text);
+}
+
+/** History may merge the engine notice with the preceding answer. */
+export function splitContextLimitNotice(text: string): { answer: string; notice: string } | undefined {
+  const paragraphs = text.trim().split(/\r?\n\r?\n/);
+  const notice = paragraphs.pop() ?? "";
+  return isContextLimitNotice(notice) ? { answer: paragraphs.join("\n\n"), notice } : undefined;
+}
+
 export function limitNoticeDetails(text: string): { readonly label: string; readonly subtitle: string; readonly retrySafe: boolean } {
-  if (/batas (?:ukuran )?konteks/i.test(text)) {
-    return { label: "Batas konteks tercapai", subtitle: "· Progres tersimpan", retrySafe: true };
+  if (isContextLimitNotice(text)) {
+    return { label: "Permintaan terlalu besar", subtitle: "· Progres tersimpan", retrySafe: false };
   }
   if (/batas waktu/i.test(text)) return { label: "Batas waktu tercapai", subtitle: "· Progres tersimpan", retrySafe: true };
   if (/batas (?:token|anggaran|output)/i.test(text)) return { label: "Batas token tercapai", subtitle: "· Progres tersimpan", retrySafe: true };

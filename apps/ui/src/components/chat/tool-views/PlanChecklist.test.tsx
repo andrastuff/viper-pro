@@ -49,11 +49,11 @@ describe("PlanChecklist component", () => {
       role: "assistant",
       text: "Plan updated",
       createdAt: 1000,
-      streaming: false,
+      streaming: true,
       tools,
     };
 
-    renderWithI18n(<PlanChecklist message={message} />);
+    const { rerender } = renderWithI18n(<PlanChecklist message={message} />);
     expect(screen.getByText("Selesaikan Migrasi Database")).toBeDefined();
     expect(screen.getByText("Sedang berjalan")).toBeDefined();
     expect(screen.getByText("Skema dibuat")).toBeDefined();
@@ -62,6 +62,10 @@ describe("PlanChecklist component", () => {
     expect(screen.getByText("Verifikasi integritas data")).toBeDefined();
     expect(screen.getByText("Hambatan")).toBeDefined();
     expect(screen.getByText("Menunggu persetujuan admin")).toBeDefined();
+    rerender(<I18nProvider><PlanChecklist message={{ ...message, streaming: false }} /></I18nProvider>);
+    expect(screen.getByText("Belum selesai")).toBeDefined();
+    expect(screen.queryByText("Sedang berjalan")).toBeNull();
+    expect(screen.getByText("Verifikasi integritas data")).toBeDefined();
   });
 
   it("renders latest call when consecutive updates exist", () => {

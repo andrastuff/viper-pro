@@ -8,7 +8,8 @@ import { useSendOptions } from "@/lib/chat/use-send-options";
 import type { ChatMessage } from "@/lib/chat/types";
 import { ChatDivider } from "./ChatDivider";
 import { LimitDiagnosticsPanel } from "./LimitDiagnosticsPanel";
-import { AUTO_CONTINUE_DELAY_MS, CONTINUE_TEXT, autoContinueAllowed, claimAutoContinue, isFreshLimit, limitNoticeDetails } from "@/lib/chat/auto-continue";
+import { AUTO_CONTINUE_DELAY_MS, CONTINUE_TEXT, autoContinueAllowed, claimAutoContinue, isContextLimitNotice, isFreshLimit, isTokenBudgetNotice, limitNoticeDetails, splitContextLimitNotice } from "@/lib/chat/auto-continue";
+import { useI18n } from "@/lib/i18n";
 
 export { isLimitNotice } from "@/lib/chat/auto-continue";
 
@@ -57,6 +58,46 @@ function canAutoContinue(
  * with a visible countdown and a cancel button; otherwise waits for the user. Morphs into a divider once continued.
  */
 export function QuotaLimitAlert({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
+  if (isContextLimitNotice(message.text)) return <OversizeRequest message={message} />;
+  return isTokenBudgetNotice(message.text) ? <PastTokenBudget message={message} /> : <ContinueLimit message={message} compact={compact} />;
+}
+
+export function AssistantContextNotice({ message, renderAnswer }: {
+  readonly message: ChatMessage;
+  readonly renderAnswer: (message: ChatMessage) => React.ReactNode;
+}) {
+  const split = splitContextLimitNotice(message.text);
+  if (!split) return renderAnswer(message);
+  const hasContent = Boolean(split.answer || message.tools.length || message.timeline?.length
+    || message.charts?.length || message.memorySuggestions?.length);
+  return <>
+    {hasContent ? renderAnswer({ ...message, text: split.answer }) : null}
+    <OversizeRequest message={message} />
+  </>;
+}
+
+function OversizeRequest({ message }: { readonly message: ChatMessage }) {
+  const { state } = useChat();
+  const { locale } = useI18n();
+  if (isAlreadyContinued(message.id, state.messages)) return null;
+  return <ChatDivider role="status" label={locale === "en" ? "Request was too large" : "Permintaan terlalu besar"}
+    detail={locale === "en" ? "Progress saved. Try a new conversation or smaller attachments."
+      : "Progres tersimpan. Coba percakapan baru atau lampiran yang lebih kecil."} />;
+}
+
+function PastTokenBudget({ message }: { readonly message: ChatMessage }) {
+  const { driver } = useChat();
+  const { locale } = useI18n();
+  return (
+    <div className="space-y-2">
+      <ChatDivider label={locale === "en" ? "Run token budget reached" : "Anggaran token run tercapai"} />
+      {message.limitMessageId && driver.limitDiagnostics
+        ? <LimitDiagnosticsPanel messageId={message.limitMessageId} load={driver.limitDiagnostics.bind(driver)} /> : null}
+    </div>
+  );
+}
+
+function ContinueLimit({ message, compact }: { readonly message: ChatMessage; readonly compact: boolean }) {
   const { state, driver } = useChat();
   const { autoContinue } = usePrefs();
   const options = useSendOptions(compact);

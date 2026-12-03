@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, paint, readEnv } from "./lib/launch.mjs";
+import { mergeServiceEnv } from "./lib/service-env.mjs";
 import { databaseDriver, migrateDatabase, requireDatabaseDriver } from "./lib/database-config.mjs";
 import { WINDOWS, alive, commandLine, inContainer, listeners, sleep, stopTree, unixParentPid } from "./lib/service-process.mjs";
 import { PRODUCTION_PROCESS, ensureBuild, productionCommand } from "./lib/production.mjs";
@@ -22,7 +23,8 @@ const STATE_DIR = path.join(ROOT, ".viper", "state");
 const STATE = path.join(STATE_DIR, "service.json");
 const RESTART_MARKER = path.join(STATE_DIR, "restart.json");
 const LOGS = path.join(ROOT, ".viper", "logs");
-const env = { ...readEnv(), ...process.env };
+// Not `{ ...readEnv(), ...process.env }`: the restart worker inherits core's environment, which holds the OLD .env values.
+const env = mergeServiceEnv(readEnv(), process.env);
 const APPS = {
   core: { port: Number(env.VIPER_PRO_PORT || 4400), health: coreHealthy, ready: 120_000 },
   ui: { port: Number(env.VIPER_UI_PORT?.trim() || 3100), health: uiHealthy, ready: 180_000 },

@@ -14,8 +14,8 @@ describe("isLimitNotice & limitNoticeDetails", () => {
     expect(isLimitNotice("")).toBe(false);
 
     const ctx = limitNoticeDetails("Pekerjaan dihentikan karena mencapai batas ukuran konteks untuk mode ini. Ketik **lanjut** untuk melanjutkan.");
-    expect(ctx.label).toBe("Batas konteks tercapai");
-    expect(ctx.retrySafe).toBe(true);
+    expect(ctx.label).toBe("Permintaan terlalu besar");
+    expect(ctx.retrySafe).toBe(false);
 
     const steps = limitNoticeDetails("Pekerjaan dihentikan karena mencapai batas langkah.");
     expect(steps.label).toBe("Batas langkah tercapai");

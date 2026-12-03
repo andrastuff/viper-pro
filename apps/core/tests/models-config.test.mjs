@@ -65,23 +65,19 @@ test("saveRawModelsConfig validates and saves valid json", async () => {
   }
 });
 
-test("resolveModelContextWindow and resolveModelContextBudget default globally to 1M tokens", async () => {
+test("automatic context budget uses the resolved model window", async () => {
   const { resolveModelContextWindow, resolveModelContextBudget } = await import("../src/models/context-window.ts");
-  assert.equal(resolveModelContextWindow("gemini", "gemini-4-hydrogen"), 1_048_576, "catalog (documented) above the 1M floor");
+  assert.equal(resolveModelContextWindow("gemini", "gemini-4-hydrogen"), 1_048_576);
   assert.equal(resolveModelContextWindow("anthropic", "claude-opus-5-5"), 1_000_000);
   assert.equal(resolveModelContextWindow("chatgpt", "gpt-6.1-terra"), 1_000_000);
   assert.equal(resolveModelContextWindow("qwen", "deepseek-v4.1-flash"), 1_048_576);
-  assert.equal(resolveModelContextWindow("gemini", "gemini-nano-banana-2.1"), 1_000_000);
+  assert.equal(resolveModelContextWindow("gemini", "gemini-nano-banana-2.1"), 65_536);
 
-  const geminiDefaultBudget = resolveModelContextBudget("gemini", "gemini-4-hydrogen", {});
-  assert.equal(geminiDefaultBudget.windowTokens, 1_000_000);
+  const geminiDefaultBudget = resolveModelContextBudget("gemini", "gemini-4-hydrogen");
+  assert.equal(geminiDefaultBudget.windowTokens, 1_048_576);
+  assert.equal(geminiDefaultBudget.compactAtTokens, 102_000);
   assert.equal(geminiDefaultBudget.recentTurns, 6);
-
-  const geminiFullBudget = resolveModelContextBudget("gemini", "gemini-4-hydrogen", { VIPER_CONTEXT_TARGET_TOKENS: "off" });
-  assert.equal(geminiFullBudget.windowTokens, 1_048_576, "off = the model's real window");
-  assert.equal(geminiFullBudget.recentTurns, 6);
-
-  const qwenMaxBudget = resolveModelContextBudget("qwen", "qwen-max", {});
+  const qwenMaxBudget = resolveModelContextBudget("qwen", "qwen-max");
   assert.equal(qwenMaxBudget.windowTokens, 1_000_000);
   assert.equal(qwenMaxBudget.recentTurns, 6);
 });

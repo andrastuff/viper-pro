@@ -81,6 +81,7 @@ export interface ChatMessage {
   readonly activity?: RunActivity;
   /** Real engine notice ID when the displayed bubble merges several messages. */
   readonly limitMessageId?: string;
+  readonly budgetClosing?: true;
   readonly image?: { readonly data: string; readonly mimeType: string; readonly name?: string };
 }
 
@@ -114,6 +115,7 @@ export interface ChatError {
 
 export interface SendOptions {
   readonly effort?: "low" | "medium" | "high";
+  readonly tokenBudget?: import("./run-token-budget").RunTokenBudget;
   readonly delegation?: "off" | "auto";
   readonly image?: { readonly data: string; readonly mimeType: string; readonly name?: string };
 }

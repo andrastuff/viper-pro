@@ -1,5 +1,4 @@
 "use client";
-
 import { SubAgentApprovals } from "./SubAgentApprovals";
 import { SubAgentActivity } from "./SubAgentActivity"; import { AssistantMessageMeta, UserMessageShell } from "./branching";
 import * as React from "react";
@@ -14,6 +13,7 @@ import { useChat } from "@/lib/chat/use-chat"; import { shownAsCard } from "@/li
 import { standaloneAuth } from "@/lib/auth/session";
 import { useSendOptions } from "@/lib/chat/use-send-options";
 import type { ChatMessage } from "@/lib/chat/types";
+import { isLive } from "@/lib/chat/timeline";
 import { ActivityTimeline } from "./ActivityTimeline";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -23,13 +23,12 @@ import { MessageCharts } from "@/components/charts/MessageCharts";
 import { FileChangesSummary } from "./tool-views/FileChangesSummary";
 import { DownloadsSummary } from "./tool-views/DownloadsSummary";
 import { PlanChecklist } from "./tool-views/PlanChecklist";
-import { isLimitNotice, QuotaLimitAlert } from "./QuotaLimitAlert";
+import { AssistantContextNotice, isLimitNotice, QuotaLimitAlert } from "./QuotaLimitAlert";
 import { extractHandoverData, extractScreenshotData } from "./tool-views/browser/types";
 import { BrowserScreenshotView } from "./tool-views/browser/BrowserScreenshotView";
 import { BrowserHandoverCard } from "./tool-views/browser/BrowserHandoverCard";
 import { ScheduledPromptCard } from "./ScheduledFollowups";
 import { parseScheduledPrompt } from "@/lib/chat/followup-text";
-
 function isAutoContinueTrigger(message: ChatMessage, messages: readonly ChatMessage[]): boolean {
   if (message.role !== "user" || message.image) return false;
   if (message.text.trim().toLowerCase() !== "lanjut") return false;
@@ -43,9 +42,10 @@ export function MessageItem({ message, compact = false }: { readonly message: Ch
   const { state } = useChat();
   if (isAutoContinueTrigger(message, state.messages)) return null;
   if (message.role === "user" && parseScheduledPrompt(message.text)) return <ScheduledPromptCard message={message} compact={compact} />;
-  return message.role === "user" ? <UserMessage message={message} /> : <AssistantMessage message={message} compact={compact} />;
+  if (message.role === "user") return <UserMessage message={message} />;
+  const renderAnswer = (answer: ChatMessage) => <AssistantMessage message={answer} compact={compact} />;
+  return isLive(message) || message.budgetClosing ? renderAnswer(message) : <AssistantContextNotice message={message} renderAnswer={renderAnswer} />;
 }
-
 function triggerAttachmentDownload(src: string, name: string) {
   void fetch(src)
     .then((res) => (res.ok ? res.blob() : Promise.reject(new Error("Download failed"))))
@@ -173,10 +173,12 @@ function UserMessage({ message }: { readonly message: ChatMessage }) {
 
 function MessageContent({ message, compact, isLimit }: { readonly message: ChatMessage; readonly compact: boolean; readonly isLimit: boolean }) {
   const { state } = useChat();
+  const { locale } = useI18n();
   if (isLimit) return <QuotaLimitAlert message={message} compact={compact} />;
   if (!message.text || shownAsCard(state, message.id)) return null; // the choice card below shows this question
   return (
     <div className={cn("break-words text-foreground", compact ? "text-sm leading-6" : "text-[15px] leading-7")}>
+      {message.budgetClosing && <p className="mb-2 text-xs font-medium text-muted-foreground">{locale === "en" ? "Partial result · Run token budget" : "Hasil sementara · Anggaran token run"}</p>}
       <MarkdownRenderer content={message.text} />
       {message.streaming ? <span aria-hidden className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-foreground/60" /> : null}
     </div>
@@ -189,7 +191,7 @@ function MessageActions({ message, isLimit, compact }: { readonly message: ChatM
   if (isLimit) return null;
   return (
     <>
-      <ContinueChip message={message} compact={compact} />
+      {message.budgetClosing ? null : <ContinueChip message={message} compact={compact} />}
       {!message.streaming && message.text ? (
         <div className="-ml-1.5 flex items-center gap-0.5">
           <CopyButton text={message.text} label={t.message.copy} copiedLabel={t.message.copied} />
@@ -210,7 +212,7 @@ function MessageActions({ message, isLimit, compact }: { readonly message: ChatM
 }
 
 function AssistantMessage({ message, compact }: { readonly message: ChatMessage; readonly compact: boolean }) {
-  const isLimit = isLimitNotice(message.text);
+  const isLimit = !message.budgetClosing && isLimitNotice(message.text);
   return (
     <div className="group flex gap-3">
       <span aria-hidden className={cn("mt-0.5 flex shrink-0 items-center justify-center rounded-full bg-[var(--brand-viper)] text-white", compact ? "size-6" : "size-7")}>

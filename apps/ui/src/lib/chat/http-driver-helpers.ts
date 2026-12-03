@@ -60,6 +60,7 @@ export function resolveForeignRunAction(
 export function buildStartRunOptions(options: SendOptions, clientTools: readonly string[]) {
   return {
     ...(options.effort ? { effort: options.effort } : {}),
+    ...(options.tokenBudget ? { tokenBudget: options.tokenBudget } : {}),
     ...(options.delegation ? { delegation: options.delegation } : {}),
     clientTools,
     ...(options.image ? { image: options.image } : {}),

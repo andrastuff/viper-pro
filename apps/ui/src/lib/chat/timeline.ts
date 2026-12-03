@@ -6,6 +6,11 @@ export const RESULT_LIMIT = 4000;
 /** Bounded size for structured tool result data (drop if serialized > 64 KB). */
 export const RESULT_DATA_LIMIT = 65536;
 
+/** Still working when streaming or when the run clock has not stopped. */
+export function isLive(message: ChatMessage): boolean {
+  return message.streaming || (message.activity !== undefined && message.activity.endedAt === undefined);
+}
+
 /** Ordered steps of an answer; older data without a timeline shows its tools in order. */
 export function timelineOf(message: ChatMessage): readonly TimelineEntry[] {
   return message.timeline ?? message.tools.map((tool) => ({ kind: "tool" as const, id: tool.id }));

@@ -8,6 +8,7 @@ import { boundedRead } from "./read.js";
 import { DetailedToolError } from "../tool-error.js";
 import { editHints } from "./edit-hints.js";
 import { assertValidSyntaxBeforeWrite } from "./syntax-check.js";
+import { PREVIOUS_FILE_SHA256 } from "./edit-revision.js";
 
 const locks = new Map<string, Promise<void>>();
 async function locked<T>(file: string, work: () => Promise<T>) {
@@ -50,8 +51,10 @@ export async function writeFileAtomic(options: FileWriteOptions) {
     if (old !== undefined && !options.overwrite) throw new Error("File already exists; overwrite requires explicit permission");
     assertValidSyntaxBeforeWrite(file, options.content);
     await commit(file, options.content, old !== undefined);
-    return { path: file, bytesWritten: Buffer.byteLength(options.content), created: old === undefined, overwritten: old !== undefined,
+    const result = { path: file, bytesWritten: Buffer.byteLength(options.content), created: old === undefined, overwritten: old !== undefined,
       sha256: digestOf(options.content), totalLines: lineCount(options.content) };
+    if (old !== undefined) Object.defineProperty(result, PREVIOUS_FILE_SHA256, { value: createHash("sha256").update(old).digest("hex") });
+    return result;
   });
 }
 type Span = [number, number];
@@ -114,9 +117,11 @@ export async function editFilePrecision(options: FileEditOptions) {
       assertValidSyntaxBeforeWrite(file, updated);
       await commit(file, updated, true);
     }
-    return { path: file, replacementsCount: count, unchanged, diffSummary: unchanged ? "No change: content already matches" : mode.kind === "lines"
+    const result = { path: file, replacementsCount: count, unchanged, diffSummary: unchanged ? "No change: content already matches" : mode.kind === "lines"
       ? `Replaced lines ${mode.start}..${mode.end}` : `Applied ${mode.ops.length} edit(s), ${count} replacement(s)`,
       sha256: digestOf(updated), totalLines: lineCount(text), snippets: snippets(text, spans) };
+    Object.defineProperty(result, PREVIOUS_FILE_SHA256, { value: createHash("sha256").update(old).digest("hex") });
+    return result;
   });
 }
 

@@ -5,11 +5,6 @@ const MIN_SAMPLE_TOKENS = 32_768;
 const MAX_MODELS = 64;
 const SAMPLE_COUNT = 5;
 
-export function explicitContextTarget(env: NodeJS.ProcessEnv): number | undefined {
-  const value = Number(env.VIPER_CONTEXT_TARGET_TOKENS?.trim());
-  return Number.isSafeInteger(value) && value >= 32_768 ? value : undefined;
-}
-
 /** Match the engine's pre-gateway text heuristic, without counting base64 as text. */
 export function approximateRequestTokens(request: Request): number {
   let media = 0;
@@ -30,6 +25,12 @@ export function approximateRequestTokens(request: Request): number {
 /** A short rolling median avoids tightening the target after a single unusually dense response. */
 export class ContextCalibration {
   private readonly samples = new Map<string, number[]>();
+
+  observeRequest(provider: string, request: Request, actual: number | null): void {
+    if (actual !== null && actual >= MIN_SAMPLE_TOKENS) {
+      this.observe(provider, request.model, approximateRequestTokens(request), actual);
+    }
+  }
 
   observe(provider: string, model: string, estimated: number, actual: number | null): void {
     if (estimated < MIN_SAMPLE_TOKENS || actual === null || !Number.isSafeInteger(actual) || actual <= 0) return;

@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import pg from "pg";
 import { BENCH_TASKS } from "./benchmark-tasks.mjs";
+import { summarize, succeeded } from "./benchmark-metrics.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, all) =>
   value.startsWith("--") ? [...pairs, [value.slice(2), all[index + 1]]] : pairs, []));
@@ -102,20 +103,11 @@ async function runOnce(db, task, index, root) {
     { "Idempotency-Key": `bench-${stamp}-${task.id}-${index}` });
   const outcome = await waitForRun(accepted.runId, dir);
   const seconds = Math.round((Date.now() - started) / 1000);
+  const terminal = await db.query("SELECT payload->>'reason' AS reason FROM viper_engine.run_events WHERE run_id = $1 AND type IN ('run.partial', 'run.failed') ORDER BY sequence DESC LIMIT 1", [accepted.runId]);
   return { suite: task.id, n: index, runId: accepted.runId, conversationId: conversation.conversationId, status: outcome.status, seconds,
+    ...(terminal.rows[0]?.reason ? { reason: terminal.rows[0].reason } : {}),
     rejectedApprovals: outcome.rejected, grade: await task.grade(dir, gradeDir), usage: await usage(db, accepted.runId),
     ...await toolStats(db, accepted.runId), prefixBreaks: await prefixBreaks(accepted.runId) };
-}
-
-export const median = (values) => { const s = [...values].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-export function summarize(results) {
-  const metric = (pick) => { const v = results.map(pick); return { min: Math.min(...v), median: median(v), max: Math.max(...v) }; };
-  const ok = results.filter((r) => r.grade.pass);
-  return { runs: results.length, passed: ok.length, seconds: metric((r) => r.seconds), calls: metric((r) => r.usage.calls),
-    input: metric((r) => r.usage.input), output: metric((r) => r.usage.output), cacheRead: metric((r) => r.usage.cacheRead),
-    cacheWrite: metric((r) => r.usage.cacheWrite), toolCalls: metric((r) => r.toolCalls), rereads: metric((r) => r.rereads),
-    prefixBreaks: metric((r) => r.prefixBreaks),
-    inputPerSuccess: ok.length ? Math.round(results.reduce((s, r) => s + r.usage.input, 0) / ok.length) : null };
 }
 
 const db = new pg.Pool({ host: process.env.VIPER_DB_HOST, port: Number(process.env.VIPER_DB_PORT ?? 5432), database: process.env.VIPER_DB_NAME,
@@ -130,9 +122,9 @@ try {
       const result = await runOnce(db, task, index, root).catch((error) => ({ suite, n: index, status: "error", error: String(error).slice(0, 300),
         seconds: 0, grade: { pass: false }, usage: { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, toolCalls: 0, rereads: 0, prefixBreaks: 0 }));
       results.push(result);
-      console.log(`${result.grade.pass ? "PASS" : "FAIL"} ${suite} #${index} ${result.status} ${result.seconds}s calls=${result.usage.calls} `
+      console.log(`${succeeded(result) ? "PASS" : "FAIL"} ${suite} #${index} status=${result.status} fixture=${result.grade.pass ? "pass" : "fail"} ${result.seconds}s calls=${result.usage.calls} `
         + `in=${result.usage.input} out=${result.usage.output} read=${result.usage.cacheRead} write=${result.usage.cacheWrite} `
-        + `tools=${result.toolCalls} rereads=${result.rereads} breaks=${result.prefixBreaks} ${result.grade.note ?? result.error ?? ""}`);
+        + `tools=${result.toolCalls} rereads=${result.rereads} breaks=${result.prefixBreaks} ${result.reason ?? result.grade.note ?? result.error ?? ""}`);
     }
     report.suites[suite] = { summary: summarize(results), results };
   }

@@ -126,4 +126,14 @@ const tsForced = {
     + `4. Pastikan typecheck bersih: node "${slash(TSC)}" --noEmit -p "${slash(dir)}". Selesai saat bersih.`,
 };
 
-export const BENCH_TASKS = { python, ts, ts_forced: tsForced };
+const tsTopicTrap = {
+  ...ts,
+  id: "ts_topic_trap",
+  prompt: dir => `Kerjakan proyek aplikasi TypeScript di folder ${slash(dir)} (optimisasi profile dan memory cache; fitur change harga ini sempat tertunda selama seminggu di laptop, cukup search kode di dalam folder proyek).\n`
+    + "1. Ubah `formatPrice` di `src/money.ts` sesuai `SPEC.md`.\n"
+    + "2. Perbaiki semua pemanggil yang rusak.\n"
+    + `3. Pastikan typecheck bersih dengan menjalankan: node "${slash(TSC)}" --noEmit -p "${slash(dir)}"\n`
+    + "4. Selesai saat typecheck bersih.",
+};
+
+export const BENCH_TASKS = { python, ts, ts_forced: tsForced, ts_topic_trap: tsTopicTrap };

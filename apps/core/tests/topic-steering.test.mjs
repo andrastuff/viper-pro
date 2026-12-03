@@ -4,15 +4,30 @@ import { selectTopics } from "../src/runtime/instructions-v2.ts";
 import { applySmartContext } from "../src/runtime/smart-context.ts";
 
 test("topic triggers distinguish relevant Indonesian and English phrases from unrelated words", () => {
+  const sub = { enabled: true, followParentModel: false };
   const samples = [
-    ["process", ["komputer hang", "the process is not responding", "laptop terasa berat", "laptopnya berat", "berat sekali laptop saya"], ["change this code", "berat badan saya"]],
+    ["python", ["jalankan python", "analisis data csv", "buat script python", "jalankan skrip ini"], ["kerjakan proyek TypeScript", "refactor kode JavaScript"]],
+    ["browsing", ["buka browser dan website ini", "buka url ini", "cari di internet", "web search berita", "ambil screenshot", "login ke situs web", "otomatisasi desktop klik tombol", "buka aplikasi desktop"], ["curly braces", "search fungsi formatPrice", "buat aplikasi TypeScript", "kenapa RAM laptop tinggi sekali", "perbaiki bug login di auth.ts"]],
+    ["code", ["perbaiki bug login", "ubah kode TypeScript", "refactor file src/money.ts", "jalankan typecheck dan test"], ["optimisasi profile perusahaan", "halo apa kabar"]],
+    ["memory", ["ingat keputusan ini", "catat ke memori proyek", "project memory arsitektur", "memory proyek viper"], ["cek memory usage dan RAM", "optimisasi memory cache", "perbaiki memory leak"]],
+    ["process", ["komputer hang", "the process is not responding", "laptop terasa berat", "laptopnya berat", "berat sekali laptop saya", "memory usage tinggi"], ["change this code", "berat badan saya"]],
     ["jobs", ["jalankan proses lama", "run in background", "pantau progresnya"], ["selama satu minggu", "pengalaman kerja"]],
     ["workspace", ["anggota tim", "shared workspace", "kolaborasi tim"], ["optimisasi token", "estimasi biaya"]],
-    ["media", ["buat gambar 3d", "render 3D model", "buat laporan PDF"], ["hash 3da9f", "ab3d9c"]],
+    ["media", ["buat gambar 3d", "render 3D model", "buat laporan PDF", "kirim file .mp4 nya"], ["hash 3da9f", "ab3d9c"]],
+    ["continue", ["lanjut", "lanjutkan tugas kemarin", "baca riwayat obrolan"], ["halo apa kabar", "perbaiki bug TypeScript"]],
+    ["skills", ["daftar skill yang tersedia", "buat toolmaker otomasi", "reload mcp plugin"], ["perbaiki bug TypeScript"]],
+    ["procedures", ["pakai resep seperti sebelumnya", "simpan prosedur kerja"], ["ubah fungsi formatPrice"]],
+    ["evolution", ["jalankan self-improvement evolution", "upgrade viper dan perbaiki dirimu"], ["perbaiki bug TypeScript"]],
+    ["service", ["restart viper dan cek .env", "cek status viper service"], ["kerjakan proyek TypeScript"]],
+    ["database", ["query tabel di postgres", "cek schema sql database"], ["perbaiki bug TypeScript"]],
+    ["sandbox", ["jalankan di docker sandbox", "cek isolasi container"], ["perbaiki bug TypeScript"]],
+    ["email", ["kirim laporan lewat email smtp"], ["kerjakan kode TS"]],
+    ["telegram", ["cek status bot telegram", "izinkan user id 12345"], ["kode robot parser", "kerjakan proyek TypeScript"]],
+    ["subagents", ["audit semua file paralel dengan sub-agent", "refactor besar seluruh repo"], ["perbaiki satu fungsi di money.ts"]],
   ];
   for (const [topic, positive, negative] of samples) {
-    for (const text of positive) assert.ok(selectTopics({ userText: [text] }).some(item => item.id === topic), `${topic}: ${text}`);
-    for (const text of negative) assert.ok(!selectTopics({ userText: [text] }).some(item => item.id === topic), `${topic}: ${text}`);
+    for (const text of positive) assert.ok(selectTopics({ userText: [text], subAgents: sub }).some(item => item.id === topic), `${topic} should match: ${text}`);
+    for (const text of negative) assert.ok(!selectTopics({ userText: [text], subAgents: sub }).some(item => item.id === topic), `${topic} should NOT match: ${text}`);
   }
 });
 

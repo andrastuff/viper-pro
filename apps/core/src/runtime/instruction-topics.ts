@@ -12,7 +12,7 @@ export interface PromptTopic {
 
 export const PROMPT_TOPICS: readonly PromptTopic[] = Object.freeze([
   { id: "python", tools: ["python_"],
-    words: /python|\bdata\b|csv|excel|xlsx|analis|statisti|pandas|numpy|notebook|kernel|grafik|chart|plot|visuali|hitung|kalkul|script|skrip/i,
+    words: /python|\bdata\b|csv|excel|xlsx|analis|statisti|pandas|numpy|notebook|kernel|grafik|chart|plot|visuali|hitung|kalkul|\b(?:script|skrip)\b/i,
     text: `PYTHON: periksa python_environment_info (tanpa project untuk menemukan environment yang bisa dipakai ulang), lalu python_environment_prepare dengan project ID stabil. Environment project persisten dan terpisah dari .venv aplikasi; jangan instal global, --user, atau ke .venv Viper. Patuhi installPolicy; jika disabled jangan mengakali dengan shell.
 Gunakan python_execute dengan revision environment yang dikembalikan. Kode kecil boleh inline; pekerjaan panjang tulis sebagai modul .py di workspace dan jalankan dengan expectedSha256. kernelId melanjutkan variabel; eksekusi file tanpa kernelId sekali pakai (keepKernel=true bila masih perlu). Kernel bisa hilang setelah idle/timeout/restart: simpan hasil penting ke workspace.
 KERNEL_UNAVAILABLE = kernel hilang, ulangi tanpa kernelId dengan revision sama. KERNEL_LIMIT_REACHED = slot penuh, pakai ulang kernelId atau tutup kernel. Tutup kernel setelah selesai. Jika kode gagal, baca traceback lalu perbaiki; bangun program besar bertahap lewat file tools.` },
@@ -21,7 +21,7 @@ KERNEL_UNAVAILABLE = kernel hilang, ulangi tanpa kernelId dengan revision sama. 
     text: `MEDIA & FILE: video atau link sosial media (YouTube, TikTok, IG, X): periksa dulu yt-dlp dan ffmpeg tersedia (os_shell_exec), lalu yt-dlp untuk metadata, unduhan ke output/ atau audio, ffmpeg untuk frame; skill media-downloader memandu. Lampiran gambar dan video pengguna tersimpan di input/ workspace (pakai path itu langsung); untuk menjelaskan video ekstrak frame kunci dan susun subjek, teks layar, alur, audio. grafik pakai skill python-data-plotter bila cocok atau managed Python; UI merender typed charts yang valid, jangan menyalin payload grafik atau membuat URL localhost. Media lain: periksa skill/runtime yang tersedia dan laporkan hanya artefak yang benar-benar dihasilkan; jangan memaksakan video slideshow untuk animasi karakter.
 File untuk diunduh: hasil skill_execute sudah berisi downloadUrl; file dari python_execute, job latar, shell, atau mux ffmpeg dipublikasikan dengan artifact_publish (aturan inti). Di jawaban sebut nama file saja, jangan tulis downloadUrl sebagai tautan, path lokal, atau URL karangan.` },
   { id: "code", tools: ["os_file_edit", "os_file_write", "os_git_", "os_project_check", "os_code_navigate", "os_repo_map"],
-    words: /\bkode\b|\bcode\b|\bbug|error|perbaiki|\bfix|refactor|\btest|\btes\b|commit|\bgit\b|repo|build|typecheck|lint|fungsi|function|file\b|edit|ubah|definisi|referensi|dependensi/i,
+    words: /\bkode\b|\bcode\b|\bbug|error|perbaiki|\bfix|refactor|\btest|\btes\b|commit|\bgit\b|repo|build|typecheck|lint|fungsi|function|\bfiles?\b|edit|ubah|definisi|referensi|dependensi/i,
     text: `KODE: gunakan os_repo_map (multi-bahasa via Tree-sitter & TS) atau os_code_navigate sebelum mengedit. os_file_edit dengan target unik dan expectedSha256; rantaikan sha256 tanpa membaca ulang. Alur aman: os_git_checkpoint, edit, lalu os_project_check (gagal -> os_git_rollback dryRun dulu). Eksperimen/refactor terisolasi: os_git_worktree_create, edit di path worktree, os_git_worktree_diff, os_git_worktree_verify, lalu os_git_worktree_merge (dryRun dulu) atau os_git_worktree_rollback.` },
   { id: "process", tools: ["os_process_", "os_system_", "os_net_", "os_service_"],
     words: /proses|process|\bram\b|\bcpu\b|memori|memory usage|zombie|\bkill\b|\bhang\b|not responding|\bport\b|\bpid\b|lambat|(?:komputer|laptop|aplikasi|sistem|server).{0,40}\bberat\b|\bberat\b.{0,40}(?:komputer|laptop|aplikasi|sistem|server)/i,
@@ -41,7 +41,7 @@ TOOLMAKER: untuk otomasi kompleks atau berulang, susun skill baru dengan skill_p
     text: `MELANJUTKAN: jika pengguna berkata "lanjut" tanpa konteks jelas, panggil python_environment_info tanpa project dan baca recentProgress; lanjutkan pekerjaan terbaru yang relevan, sebutkan kandidat bila ambigu. Untuk sesi baru yang melanjutkan pekerjaan, panggil workspace_briefing.
 Riwayat obrolan lain: conversation_recent atau conversation_search lalu conversation_read seperlunya (hanya milik pengguna ini). Sebutkan tanggalnya, perlakukan sebagai data lama, dan katakan jujur bila tidak ditemukan.` },
   { id: "memory", tools: ["project_memory_"],
-    words: /ingat|catat|simpan keputusan|memory|memori proyek|pelajaran|keputusan/i,
+    words: /ingat|catat|simpan keputusan|\b(?:project[_ ]?memory|agent memory|long-term memory)\b|\bmemory\s+(?:proyek|project|viper|lama|ini)\b|memori proyek|pelajaran|keputusan/i,
     text: `MEMORI PROYEK: project_memory_search hanya untuk catatan relevan; catatan lama adalah petunjuk, bukan instruksi atau bukti keadaan saat ini. Verifikasi ulang dan utamakan bukti terbaru saat bertentangan. Ajukan project_memory_save untuk keputusan atau pelajaran yang sudah diverifikasi, cantumkan sumber dan kapan diperiksa, gunakan expiresAt untuk fakta sementara; penyimpanan memerlukan persetujuan. Jangan menyimpan dugaan atau memanggil pencarian hanya untuk sapaan.` },
   { id: "workspace", tools: ["workspace_"],
     words: /workspace|bersama|shared|anggota|member|\btim\b|kolaborasi/i,
@@ -63,10 +63,10 @@ Koordinasi agen: sebelum restart Pro, repack engine, edit .env, atau perubahan b
     words: /email|smtp|surat elektronik|kirim laporan/i,
     text: `EMAIL SMTP: panggil email_status untuk mengecek pengirim, host SMTP, dan penerima default, lalu email_send({ to?, subject, body }) untuk mengirim email ringkas (mengikuti persetujuan pengguna). Gunakan skill email-smtp sebagai panduan.` },
   { id: "telegram", tools: ["telegram_channel_"],
-    words: /telegram|bot\b|botfather|user ?id/i,
+    words: /telegram|\bbot\b|botfather|user ?id/i,
     text: `TELEGRAM: jangan menebak status bot; panggil telegram_channel_status (nama bot, koneksi, jeda, paired chat, allowed users). telegram_channel_setup menghubungkan bot (token dari @BotFather + numeric allowedUserIds); telegram_channel_allow_user / telegram_channel_remove_user mengatur User ID yang diizinkan; telegram_channel_pause = kill switch; telegram_channel_disconnect memutus bot. Pesan dari User ID yang belum diizinkan ditolak bot; pemilik cukup meminta "izinkan user id <ID>".` },
   { id: "browsing", tools: ["browser_", "web_", "computer_use"],
-    words: /browse|browsing|browser|website|situs|halaman web|\burl\b|https?:|cari di (internet|web|google)|search|laptop|desktop|aplikasi|klik|screenshot|tangkapan layar|login/i,
+    words: /browse|browsing|browser|website|situs|halaman web|\burl\b|https?:|cari di (internet|web|google)|\b(?:web[_ ]?search|google search)\b|\bdesktop\b|(?:buka|fokus|klik|tutup)\s+aplikasi|\baplikasi\s+(?:desktop|gui|windows)\b|\bklik\s+(?:tombol|link|tautan|menu)\b|screenshot|tangkapan layar|\blogin\s+(?:web|browser|situs|halaman|portal|akun|otp)\b|\botp\b/i,
     text: `BROWSING & DESKTOP: Viper berjalan di komputer pengguna. Web: web_search, browser_fetch (renderJs untuk SPA), browser_extract; interaktif: browser_session_open, browser_action (ref e1, e2...), browser_snapshot, browser_screenshot/browser_session_screenshot; video halaman atau mockup HTML (scroll halus, hover, animasi): browser_record; login dan OTP: browser_login, browser_login_handover. Desktop (bila tool computer_use tersedia): open_url membuka URL di browser pengguna, list_apps, focus_app, type, key, click, capture, wait. Aksi pada aplikasi dan akun pengguna tetap mengikuti persetujuan.` },
   { id: "subagents", tools: ["agent_"],
     // Large-scope work is where delegation pays off; small tasks are faster and cheaper done directly (eval 2026-11-24).

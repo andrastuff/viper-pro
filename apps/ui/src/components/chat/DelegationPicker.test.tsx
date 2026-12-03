@@ -136,7 +136,7 @@ describe("DelegationPicker (Sub-agent P3 Delegation Control)", () => {
       </ChatProvider>
     );
 
-    const slider = screen.getByRole("slider", { name: "Anggaran token per run" });
+    const slider = screen.getByRole("slider", { name: "Anggaran token tugas" });
     expect(slider.getAttribute("aria-valuetext")).toMatch(/^Auto · maks\./);
     fireEvent.change(slider, { target: { value: "0" } });
     expect(slider.getAttribute("aria-valuetext")).toBe("2,5 jt");

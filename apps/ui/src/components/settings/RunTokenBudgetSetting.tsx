@@ -10,7 +10,7 @@ export function RunTokenBudgetSetting() {
   const { locale } = useI18n();
   const id = useId();
   const en = locale === "en";
-  const label = en ? "Token budget per run" : "Anggaran token per run";
+  const label = en ? "Task token budget" : "Anggaran token tugas";
   const options = en ? ["2.5M", "5M", "10M", "Auto"] : ["2,5 jt", "5 jt", "10 jt", "Auto"];
   const index = RUN_TOKEN_BUDGETS.indexOf(tokenBudget);
   const autoCeiling = new Intl.NumberFormat(locale, { notation: "compact" }).format(AUTO_RUN_TOKEN_CEILING);
@@ -28,8 +28,8 @@ export function RunTokenBudgetSetting() {
         {options.map((option) => <span key={option}>{option}</span>)}
       </div>
       <p id={`${id}-help`} className="text-sm text-muted-foreground">
-        {en ? "Applies to new runs. A lower server limit takes precedence."
-          : "Berlaku untuk run baru. Jika batas server lebih rendah, Viper memakai batas server."}
+        {en ? "Each new main run shares this budget with its sub-agents."
+          : "Setiap run utama baru berbagi anggaran ini dengan sub-agent-nya."}
       </p>
     </div>
   );

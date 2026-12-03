@@ -44,7 +44,7 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
     approvalTtlMs: config.approvalTtlMs,
     maxHistoryUserTurns: config.maxChatBubbles,
     limits: config.limits,
-    userMemory: config.userMemory, budgetProfiles: config.budgetProfiles, toolDiscovery: config.toolDiscovery,
+    userMemory: config.userMemory, budgetProfiles: config.budgetProfiles, sharedTaskTokenBudget: true, toolDiscovery: config.toolDiscovery,
     ...subAgentEngineOptions(),
     requestTimeoutMs: config.requestTimeoutMs,
     connections: async scope => [{ id: parseId("mcp_connection", osConnectionId(scope)), namespace: "os" }, ...await hub?.connections(scope) ?? []],

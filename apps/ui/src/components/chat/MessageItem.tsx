@@ -178,7 +178,7 @@ function MessageContent({ message, compact, isLimit }: { readonly message: ChatM
   if (!message.text || shownAsCard(state, message.id)) return null; // the choice card below shows this question
   return (
     <div className={cn("break-words text-foreground", compact ? "text-sm leading-6" : "text-[15px] leading-7")}>
-      {message.budgetClosing && <p className="mb-2 text-xs font-medium text-muted-foreground">{locale === "en" ? "Partial result · Run token budget" : "Hasil sementara · Anggaran token run"}</p>}
+      {message.budgetClosing && <p className="mb-2 text-xs font-medium text-muted-foreground">{locale === "en" ? "Partial result · Token budget" : "Hasil sementara · Anggaran token"}</p>}
       <MarkdownRenderer content={message.text} />
       {message.streaming ? <span aria-hidden className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-foreground/60" /> : null}
     </div>

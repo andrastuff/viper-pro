@@ -1,8 +1,8 @@
 {
   "name": "@devduluin/viper-engine",
   "version": "0.1.0",
-  "artifact": "viper-engine-0.1.0-9ce678aa0ece44dd.tgz",
-  "sha256": "9ce678aa0ece44dda84431f76ccd8ce9a0269148e2e243f7d960dc3df03583fb",
-  "integrity": "sha512-e3QBb79zEbl71XOMXsZWVh4RWHcgDnRlR0Z/Y2E1Z1iqLQt6n3m4ScwOB7qQV7kHPC7GY9UsfLg5nCgOOgctBQ==",
-  "files": 1149
+  "artifact": "viper-engine-0.1.0-8294f3bea17ef7f0.tgz",
+  "sha256": "8294f3bea17ef7f0051461cc73302e30a880fbfbf290d5f2a53862a7c9f3e3ea",
+  "integrity": "sha512-VqN9VzXEH5QToG7ebsvqmmzJdXObA1nT7uVd2PrZHow0oQ1/F+A9Qmg1ukpxIb0DnkcBdeS+0T8wWn6yj1pemg==",
+  "files": 1158
 }

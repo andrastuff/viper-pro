@@ -49,3 +49,15 @@ test("verification reminders are periodic during consecutive edits and restart a
   const prefix = applySmartContext(first).messages;
   assert.deepEqual(applySmartContext(extended).messages.slice(0, prefix.length), prefix);
 });
+
+test("pytest activates python topic and core/shell guidance steers away from blocked shell and revision collisions", async () => {
+  const { CORE_PROMPT } = await import("../src/runtime/instructions-v2.ts");
+  const { OS_TOOLS_DEFINITIONS } = await import("../src/tools/os/index.ts");
+  assert.ok(selectTopics({ userText: ["run pytest test_task.py -v"] }).some(t => t.id === "python"));
+  assert.match(CORE_PROMPT, /os_directory_list/);
+  assert.match(CORE_PROMPT, /Get-ChildItem -Recurse/);
+  assert.match(CORE_PROMPT, /progress_read/);
+  const shellDef = OS_TOOLS_DEFINITIONS.find(t => t.name === "os_shell_exec");
+  assert.match(shellDef.description, /os_directory_list/);
+  assert.match(shellDef.description, /python_execute/);
+});

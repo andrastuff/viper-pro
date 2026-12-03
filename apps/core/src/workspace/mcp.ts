@@ -45,7 +45,7 @@ async function workspaceResult(work: () => Promise<unknown>) {
 type Call = typeof workspaceResult;
 function registerProgress(server: McpServer, pool: WorkspaceResourcesPool, scope: TrustedScope, id: string, root: string, call: Call) {
   const project = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).describe("Short lowercase project slug matching ^[a-z0-9][a-z0-9_-]{0,47}$ (e.g. 'viper-pro').");
-  const task = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).default("main").describe("Short lowercase task slug matching ^[a-z0-9][a-z0-9_-]{0,47}$ (default: 'main').");
+  const task = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).default("main").describe("Short lowercase task slug matching ^[a-z0-9][a-z0-9_-]{0,47}$ (default: 'main'). Pick a distinct suffix for new work (avoid reusing generic slugs like 'main'); call progress_read first before reusing an existing project/task.");
   server.registerTool("progress_read", { description: "Read authoritative database progress/revision for this workspace project/task. PROGRESS.md is only a generated view. Do not assume yesterday's validation is still current.",
     inputSchema: z.object({ project, task }).strict(), annotations: { readOnlyHint: true } }, args => call(async () => (await pool.resolve(scope, id)).progress.read(args.project, args.task)));
   server.registerTool("progress_list", { description: "List recent task progress in the selected authorized workspace; no other user's or system evolution notes are included.",
@@ -54,7 +54,7 @@ function registerProgress(server: McpServer, pool: WorkspaceResourcesPool, scope
       return rows.map(row => ({ project: row.project_id, task: row.task_id, revision: row.revision, updatedAt: row.updated_at,
         goal: row.body.goal, status: row.body.status }));
     }));
-  server.registerTool("progress_update", { description: "The visible plan: call before the first step of multi-step work (goal, status working, next[] = planned steps), after each major step (move items to completed[], add evidence[]) and at the end (status done/blocked). The UI renders it as the user's checklist. Save structured project/task progress with expectedRevision (0 for new). Conflicts require reading current state; never overwrite blindly. Writes an audit revision and a generated markdown view. Database remains authoritative if the view cannot be written.",
+  server.registerTool("progress_update", { description: "The visible plan: call before the first step of multi-step work (goal, status working, next[] = planned steps), after each major step (move items to completed[], add evidence[]) and at the end (status done/blocked). The UI renders it as the user's checklist. Save structured project/task progress with expectedRevision (0 ONLY when this project+task pair is brand new; otherwise call progress_read first or choose a distinct task slug). Conflicts require reading current state; never overwrite blindly. Writes an audit revision and a generated markdown view. Database remains authoritative if the view cannot be written.",
     inputSchema: z.object({
       project,
       task,

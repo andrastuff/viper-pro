@@ -12,8 +12,8 @@ export interface PromptTopic {
 
 export const PROMPT_TOPICS: readonly PromptTopic[] = Object.freeze([
   { id: "python", tools: ["python_"],
-    words: /python|\bdata\b|csv|excel|xlsx|analis|statisti|pandas|numpy|notebook|kernel|grafik|chart|plot|visuali|hitung|kalkul|\b(?:script|skrip)\b/i,
-    text: `PYTHON: periksa python_environment_info (tanpa project untuk menemukan environment yang bisa dipakai ulang), lalu python_environment_prepare dengan project ID stabil. Environment project persisten dan terpisah dari .venv aplikasi; jangan instal global, --user, atau ke .venv Viper. Patuhi installPolicy; jika disabled jangan mengakali dengan shell.
+    words: /python|\bpytest\b|\bdata\b|csv|excel|xlsx|analis|statisti|pandas|numpy|notebook|kernel|grafik|chart|plot|visuali|hitung|kalkul|\b(?:script|skrip)\b/i,
+    text: `PYTHON: untuk skrip Python atau menjalankan pytest (meski prompt menyebut perintah \`pytest ...\`), JANGAN mulai dari os_shell_exec ke Python global (kecuali folder proyek memiliki .venv lokal dengan paket itu); periksa python_environment_info (tanpa project untuk menemukan environment yang bisa dipakai ulang), lalu python_environment_prepare dengan project ID stabil dan jalankan lewat python_execute. Environment project persisten dan terpisah dari .venv aplikasi; jangan instal global, --user, atau ke .venv Viper. Patuhi installPolicy; jika disabled jangan mengakali dengan shell.
 Gunakan python_execute dengan revision environment yang dikembalikan. Kode kecil boleh inline; pekerjaan panjang tulis sebagai modul .py di workspace dan jalankan dengan expectedSha256. kernelId melanjutkan variabel; eksekusi file tanpa kernelId sekali pakai (keepKernel=true bila masih perlu). Kernel bisa hilang setelah idle/timeout/restart: simpan hasil penting ke workspace.
 KERNEL_UNAVAILABLE = kernel hilang, ulangi tanpa kernelId dengan revision sama. KERNEL_LIMIT_REACHED = slot penuh, pakai ulang kernelId atau tutup kernel. Tutup kernel setelah selesai. Jika kode gagal, baca traceback lalu perbaiki; bangun program besar bertahap lewat file tools.` },
   { id: "media", tools: ["artifact_"],

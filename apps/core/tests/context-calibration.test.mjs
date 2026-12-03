@@ -26,11 +26,12 @@ test("model usage calibrates the automatic compaction target after deduplication
   assert.equal(resolveModelContextBudget("anthropic", model).compactAtTokens, 102_000);
   for (let i = 0; i < 3; i++) await binding.gateway.generate({ ...request, modelCallId: "call-" + i });
   const calibrated = resolveModelContextBudget("anthropic", model).compactAtTokens;
-  assert.ok(calibrated > 67_050 && calibrated <= 67_059, `calibrated target was ${calibrated}`);
+  assert.ok(calibrated > 98_000 && calibrated < 100_000, `calibrated target was ${calibrated}`);
   assert.ok(approximateRequestTokens(sent[0]) < approximateRequestTokens(request) * 0.26);
   assert.deepEqual(sent[0].messages[2].content, content);
   assert.equal(resolveModelContextBudget("qwen", model).compactAtTokens, 102_000);
   assert.equal(resolveModelContextBudget("anthropic", model).windowTokens, 1_000_000);
+  assert.equal(resolveModelContextBudget("qwen", "qwen-image-3.0").compactAtTokens, 55_705);
   contextCalibration.observe("anthropic", model, 0, 999999);
   assert.equal(resolveModelContextBudget("anthropic", model).compactAtTokens, calibrated);
 });

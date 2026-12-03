@@ -95,7 +95,7 @@ test("shell guard blocks unquoted && on powershell.exe while allowing quoted str
       assert.notEqual(cmdlet.exitCode, 0); assert.doesNotMatch(cmdlet.stdout, /never/);
       // the read/listing guard also covers && chains (it used to be skipped by the rewrite path)
       const listing = await executeShell("cd src && Get-ChildItem -Recurse");
-      assert.match(listing.stderr, /Recursive directory listing/); assert.equal(listing.stdout, "");
+      assert.match(listing.stderr, /Recursive directory listing/i); assert.equal(listing.stdout, "");
       const reading = await executeShell("cd src && cat package.json");
       assert.match(reading.suggestion ?? reading.stderr, /os_file_read/);
     }

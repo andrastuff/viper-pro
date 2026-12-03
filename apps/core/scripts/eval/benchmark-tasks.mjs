@@ -23,6 +23,19 @@ function run(command, args, cwd) {
   catch (error) { return { ok: false, out: `${error.stdout ?? ""}${error.stderr ?? ""}` }; }
 }
 
+export async function resolvePytestPython(root = path.resolve(coreRoot, "../..")) {
+  if (run("python", ["-m", "pytest", "--version"], root).ok) return "python";
+  const sub = process.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python");
+  const benchDir = path.join(root, ".viper", "python", "native", "viper-bench");
+  const entries = await fs.readdir(benchDir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const candidate = path.join(benchDir, entry.name, sub);
+    if (await fs.stat(candidate).then(s => s.isFile(), () => false)) return candidate;
+  }
+  return "python";
+}
+
 const python = {
   id: "python",
   async setup(dir, source = benchBase) {
@@ -39,7 +52,8 @@ const python = {
     // Own basetemp: the shared pytest-of-<user> temp folder can be unwritable, which failed every tmp_path test.
     const config = path.join(gradeDir, "pytest.ini");
     await fs.writeFile(config, "[pytest]\n");
-    const result = run("python", ["-m", "pytest", "test_task.py", "-q", "-c", config, "-p", "no:cacheprovider", "--basetemp", path.join(gradeDir, "pytest")], dir);
+    const python = await resolvePytestPython();
+    const result = run(python, ["-m", "pytest", "test_task.py", "-q", "-c", config, "-p", "no:cacheprovider", "--basetemp", path.join(gradeDir, "pytest")], dir);
     const passed = Number(/(\d+) passed/.exec(result.out)?.[1] ?? 0);
     const failed = Number(/(\d+) failed/.exec(result.out)?.[1] ?? 0) + Number(/(\d+) error/.exec(result.out)?.[1] ?? 0);
     return { pass: result.ok && failed === 0 && passed > 0, passed, total: passed + failed };

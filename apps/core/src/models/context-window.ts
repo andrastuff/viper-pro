@@ -18,6 +18,8 @@ export function resolveModelContextWindow(provider: string, model: string): numb
 }
 
 const COMPACTION_TARGET = 120_000;
+const CALIBRATED_INPUT_CEILING = 140_000;
+const ASSUMED_OUTPUT_RESERVE = 20_480;
 const TARGET_ESTIMATOR_MARGIN = 0.85;
 
 /** Pin an inexpensive compaction target for the run, while leaving room for indivisible input up to the model limit. */
@@ -26,7 +28,10 @@ export function resolveModelContextBudget(provider: string, model: string): Cont
   const maxInputBytes = Math.min(16_777_216, Math.max(4_194_304, windowTokens * 4));
   const framingReserveTokens = Math.min(4096, Math.max(2048, Math.floor(windowTokens * 0.02)));
   const margin = contextCalibration.margin(provider, model, TARGET_ESTIMATOR_MARGIN);
-  const compactAtTokens = Math.max(framingReserveTokens + 1, Math.floor(Math.min(windowTokens, COMPACTION_TARGET) * margin));
+  const softTarget = Math.floor(COMPACTION_TARGET * TARGET_ESTIMATOR_MARGIN);
+  const calibratedSoft = Math.floor(CALIBRATED_INPUT_CEILING * margin) + Math.min(ASSUMED_OUTPUT_RESERVE, Math.floor(windowTokens * 0.2));
+  const windowCap = Math.floor(windowTokens * margin);
+  const compactAtTokens = Math.max(framingReserveTokens + 1, Math.min(windowCap, softTarget, calibratedSoft));
   return {
     windowTokens, compactAtTokens,
     maxInputBytes,

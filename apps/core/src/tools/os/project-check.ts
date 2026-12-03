@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -105,10 +106,31 @@ async function runCheck(check: CheckKind, options: ProjectCheckOptions, run: Run
   return checkScripts(options, run);
 }
 
+const require = createRequire(import.meta.url);
+
+async function resolveTscPath(cwd: string): Promise<string | undefined> {
+  let dir = path.resolve(cwd);
+  for (;;) {
+    const candidate = path.join(dir, "node_modules", "typescript", "bin", "tsc");
+    if (await fs.stat(candidate).then(s => s.isFile(), () => false)) return candidate;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  try {
+    const bundled = require.resolve("typescript/bin/tsc");
+    return await fs.stat(bundled).then(s => s.isFile(), () => false) ? bundled : undefined;
+  } catch { return undefined; }
+}
+
 async function checkTypes(options: ProjectCheckOptions, run: Runner) {
-  const cwd = options.cwd; const tsc = path.join(cwd, "node_modules/typescript/bin/tsc");
-  if (!await fs.stat(tsc).then(s => s.isFile(), () => false)) return { name: "typecheck", ok: false, skipped: "typescript is not installed in cwd/node_modules" };
+  const cwd = options.cwd;
   const project = await inside(cwd, options.tsconfig ?? "tsconfig.json");
+  if (!await fs.stat(project).then(s => s.isFile(), () => false)) {
+    return { name: "typecheck", ok: false, skipped: `${path.relative(cwd, project)} not found in cwd` };
+  }
+  const tsc = await resolveTscPath(cwd);
+  if (!tsc) return { name: "typecheck", ok: false, skipped: "typescript is not installed" };
   const r = await run(process.execPath, [tsc, "--noEmit", "--pretty", "false", "-p", project]);
   const output = r.stdout + "\n" + r.stderr; const diagnostics = parseTsc(output);
   return { name: "typecheck", ...outcome(r), errorCount: (output.match(/\): error TS\d+/g) ?? []).length, diagnostics,

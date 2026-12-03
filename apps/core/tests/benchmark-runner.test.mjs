@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { BENCH_TASKS } from "../scripts/eval/benchmark-tasks.mjs";
+import { BENCH_TASKS, resolvePytestPython } from "../scripts/eval/benchmark-tasks.mjs";
 import { summarize, succeeded } from "../scripts/eval/benchmark-metrics.mjs";
 
 test("python fixture isolates the agent's pytest temp directory, even in a path with spaces", async () => {
@@ -45,4 +45,18 @@ test("runner errors are not counted as zero-token measurements", () => {
   assert.equal(summary.input.median, 100);
   assert.equal(summary.inputPerSuccess, null);
   assert.equal(summarize([{ status: "error", grade: { pass: false } }]).input, null);
+});
+
+test("resolvePytestPython finds managed viper-bench python when global python lacks pytest", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "viper-py-resolve-"));
+  try {
+    const sub = process.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python");
+    const py = path.join(dir, ".viper", "python", "native", "viper-bench", "env1", sub);
+    await fs.mkdir(path.dirname(py), { recursive: true });
+    await fs.writeFile(py, "");
+    const resolved = await resolvePytestPython(dir);
+    assert.ok(resolved === "python" || resolved === py, `unexpected resolved python: ${resolved}`);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });

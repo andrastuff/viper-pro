@@ -98,7 +98,19 @@ const CHAIN_AFTER = "if ($LASTEXITCODE) { exit $LASTEXITCODE }\n"
   + "if ($Error.Count -gt $viperErrorBase -and @($Error[0..($Error.Count - $viperErrorBase - 1)] | "
   + "Where-Object { $_ -is [System.Management.Automation.ErrorRecord] -and $_.FullyQualifiedErrorId -notlike 'NativeCommandError*' }).Count -gt 0) { exit 1 }";
 
-const RECURSIVE_LIST_RE = /\b(?:Get-ChildItem|gci)\b[^\n;|&]*\s-Recurse\b/i;
+// `ls`/`dir` count only as the command itself, so `Remove-Item dir -Recurse` (a folder named dir) is not a listing.
+const RECURSIVE_LIST_RE = /(?:\b(?:Get-ChildItem|gci)\b|(?:^|[;&|(]\s*)(?:ls|dir)\b)[^\n;|&]*\s-Recurse\b/i;
+/** Output is bounded when depth is shallow, or the listing is piped into a counter or a small head/tail. */
+const BOUNDED_DEPTH_RE = /\s-Depth\s+([0-3])\b/i;
+const BOUNDED_PIPE_RE = /\|\s*(?:(?:Select-Object|select)\s+(?:-First|-Last)\s+(\d+)\b|(?:Measure-Object|measure)\b)/i;
+const MAX_BOUNDED_LINES = 200;
+
+function isBoundedRecursiveList(command: string): boolean {
+  if (BOUNDED_DEPTH_RE.test(command)) return true;
+  const pipe = BOUNDED_PIPE_RE.exec(command);
+  if (!pipe) return false;
+  return pipe[1] === undefined || Number(pipe[1]) <= MAX_BOUNDED_LINES;
+}
 const PYTHON_INLINE_RE = /\bpython(?:3)?(?:\.exe)?\s+-c\b/i;
 const PYTHON_DUMP_RE = /\bopen\s*\([\s\S]*(?:\.read\s*\(|sys\.stdout\.write\s*\()/i;
 const PYTHON_WRITE_OR_TEST_RE = /\b(?:write_text\s*\(|json\.dump|pytest|unittest|assert)\b|open\s*\([^)]*,\s*['"][wax]/i;
@@ -107,10 +119,10 @@ const STANDALONE_READ_RE = /^(?:(?:cd|Set-Location|sl)\s+[^;\n]+;\s*)*(?:Get-Con
 /** Detects shell commands used as a read/listing bypass instead of structured file/grep tools. */
 export function findShellReadBypass(command: string): ShellPitfall | undefined {
   const trimmed = command.trim();
-  if (RECURSIVE_LIST_RE.test(trimmed)) {
+  if (RECURSIVE_LIST_RE.test(trimmed) && !isBoundedRecursiveList(trimmed)) {
     return {
-      stderr: "Recursive directory listing via shell (Get-ChildItem -Recurse) is blocked to prevent context flooding.",
-      suggestion: "Use os_directory_list, os_grep, or os_repo_map instead.",
+      stderr: "Unbounded recursive directory listing via shell (Get-ChildItem -Recurse) is blocked to prevent context flooding.",
+      suggestion: "Use os_grep (filePattern '*.ts'), os_directory_list or os_repo_map; or bound the shell output with '-Depth 0..3', '| Select-Object -First N' (N <= 200) or '| Measure-Object'.",
     };
   }
   if (PYTHON_INLINE_RE.test(trimmed) && PYTHON_DUMP_RE.test(trimmed) && !PYTHON_WRITE_OR_TEST_RE.test(trimmed)) {

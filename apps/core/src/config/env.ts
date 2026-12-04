@@ -96,7 +96,7 @@ export type AppConfig = ReturnType<typeof parseAppConfig>;
 function optional(value: string | undefined) { return value?.trim() || undefined; }
 function lazyToolDiscovery(env: Environment) {
   const discoveryEnv = env.VIPER_TOOL_DISCOVERY_MODE?.trim() ? env : { ...env, VIPER_TOOL_DISCOVERY_MODE: "on" };
-  return withCorePinned(parseToolDiscoveryConfig(discoveryEnv), env);
+  return withCorePinned({ ...parseToolDiscoveryConfig(discoveryEnv), batchSearch: true }, env);
 }
 function runLimits(env: Environment) {
   return {

@@ -3,6 +3,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import ts from "typescript";
 import { normalizeOsPath } from "../paths.js";
+import { resolveSymbolOffset } from "./symbol-offset.js";
 
 const MARKERS = ["tsconfig.json", "package.json", "pyproject.toml", "go.mod", "Cargo.toml", "composer.json", "pom.xml", ".git"] as const;
 const IGNORED = new Set(["node_modules", ".git", ".next", ".venv", "venv", "dist", "build", ".viper", ".viper-cache", "coverage"]);
@@ -20,7 +21,7 @@ export interface NavigateOptions {
 }
 export interface ProjectServiceState {
   readonly projectRoot: string; readonly compilerOptions: ts.CompilerOptions;
-  readonly versions: Map<string, number>; readonly mtimes: Map<string, number>;
+  readonly versions: Map<string, number>; readonly revisions: Map<string, string>;
   readonly snapshots: Map<string, { readonly version: number; readonly snapshot: ts.IScriptSnapshot }>;
   readonly fileSet: Set<string>; readonly service: ts.LanguageService; touchedAt: number;
   readonly deadline: { at?: number };
@@ -135,16 +136,6 @@ function makeServiceHost(
   };
 }
 
-function resolveOffset(source: ts.SourceFile, line?: number, column?: number, symbol?: string): number {
-  if (line !== undefined) {
-    return source.getPositionOfLineAndCharacter(Math.max(0, line - 1), Math.max(0, (column ?? 1) - 1));
-  }
-  if (!symbol) throw new Error("Provide line (and optional column) or symbol name");
-  const idx = source.text.indexOf(symbol);
-  if (idx < 0) throw new Error(`Symbol '${symbol}' not found in ${path.basename(source.fileName)}`);
-  return idx;
-}
-
 function formatSpan(program: ts.Program, fileName: string, start: number) {
   const sf = program.getSourceFile(fileName);
   if (!sf) return { line: 1, column: 1, preview: "" };
@@ -181,8 +172,11 @@ function collectProjectDiagnostics(state: ProjectServiceState) {
   return items.slice(0, 40);
 }
 
-function readMtimeMs(file: string): number | undefined {
-  try { return fs.statSync(file).mtimeMs; } catch { return undefined; }
+function readFileRevision(file: string): string | undefined {
+  try {
+    const stat = fs.statSync(file);
+    return `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+  } catch { return undefined; }
 }
 
 export class PersistentTsPool {
@@ -200,13 +194,13 @@ export class PersistentTsPool {
     if (existing) { existing.touchedAt = Date.now(); return existing; }
     if (this.projects.size >= MAX_PROJECTS) this.evictOldest();
     const root = path.resolve(projectRoot), { options, fileNames } = parseProjectConfig(root);
-    const versions = new Map<string, number>(), mtimes = new Map<string, number>();
+    const versions = new Map<string, number>(), revisions = new Map<string, string>();
     const snapshots = new Map<string, { readonly version: number; readonly snapshot: ts.IScriptSnapshot }>();
     const fileSet = new Set(fileNames.map(f => path.resolve(f)));
-    for (const f of fileSet) { const k = canon(f), m = readMtimeMs(f); versions.set(k, 1); if (m !== undefined) mtimes.set(k, m); }
+    for (const f of fileSet) { const k = canon(f), revision = readFileRevision(f); versions.set(k, 1); if (revision !== undefined) revisions.set(k, revision); }
     const deadline: { at?: number } = {};
     const host = makeServiceHost(root, options, fileSet, versions, snapshots, deadline);
-    const state: ProjectServiceState = { projectRoot: root, compilerOptions: options, versions, mtimes, snapshots, fileSet, deadline,
+    const state: ProjectServiceState = { projectRoot: root, compilerOptions: options, versions, revisions, snapshots, fileSet, deadline,
       service: ts.createLanguageService(host, ts.createDocumentRegistry()), touchedAt: Date.now() };
     this.projects.set(key, state);
     return state;
@@ -215,9 +209,10 @@ export class PersistentTsPool {
   syncDiskChanges(state: ProjectServiceState): boolean {
     let changed = false;
     for (const file of state.fileSet) {
-      const k = canon(file), mtime = readMtimeMs(file);
-      if (mtime === undefined || state.mtimes.get(k) === mtime) continue;
-      state.mtimes.set(k, mtime);
+      const k = canon(file), revision = readFileRevision(file);
+      if (state.revisions.get(k) === revision) continue;
+      if (revision === undefined) state.revisions.delete(k);
+      else state.revisions.set(k, revision);
       state.versions.set(k, (state.versions.get(k) ?? 1) + 1);
       state.snapshots.delete(k);
       changed = true;
@@ -226,11 +221,11 @@ export class PersistentTsPool {
   }
 
   invalidateFile(filePath: string): void {
-    const abs = path.resolve(filePath), key = canon(abs), mtime = readMtimeMs(abs);
+    const abs = path.resolve(filePath), key = canon(abs), revision = readFileRevision(abs);
     for (const proj of this.projects.values()) {
       if (!isInsideDir(abs, proj.projectRoot)) continue;
       proj.versions.set(key, (proj.versions.get(key) ?? 1) + 1);
-      if (mtime !== undefined) proj.mtimes.set(key, mtime);
+      if (revision !== undefined) proj.revisions.set(key, revision);
       proj.snapshots.delete(key);
       if (CODE_EXT.test(abs) && fs.existsSync(abs)) proj.fileSet.add(abs);
       proj.touchedAt = Date.now();
@@ -287,9 +282,12 @@ export async function navigateCode(options: NavigateOptions) {
     return { mode: options.mode, projectRoot, count: diagnostics.length, diagnostics };
   }
   state.fileSet.add(target);
-  const sf = state.service.getProgram()?.getSourceFile(target);
-  if (!sf) throw new Error(`TypeScript source unavailable for ${relPath(projectRoot, target)}`);
-  const offset = resolveOffset(sf, options.line, options.column, options.symbol);
+  const program = state.service.getProgram();
+  const sf = program?.getSourceFile(target);
+  if (!program || !sf) throw new Error(`TypeScript source unavailable for ${relPath(projectRoot, target)}`);
+  const offset = options.line === undefined
+    ? resolveSymbolOffset(sf, program.getTypeChecker(), options.symbol)
+    : sf.getPositionOfLineAndCharacter(Math.max(0, options.line - 1), Math.max(0, (options.column ?? 1) - 1));
   if (options.mode === "definition") return { mode: options.mode, projectRoot, definitions: findDefinitions(state, target, offset) };
   const references = findRefs(state, target, offset);
   return { mode: options.mode, projectRoot, count: references.length, references };

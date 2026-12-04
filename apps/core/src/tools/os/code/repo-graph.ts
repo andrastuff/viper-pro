@@ -1,10 +1,12 @@
 import fs from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import ts from "typescript";
 import { normalizeOsPath } from "../paths.js";
 import { sharedDirtyTracker } from "../dirty-files.js";
 import { findProjectRoot, sharedTsPool, type ProjectServiceState } from "./language-service.js";
 import { collectMultiLangGraph } from "./repo-graph-multilang.js";
+import { enrichVisibleSemanticDiags } from "./graph-diagnostics.js";
 
 export type NodeStatus = "clean" | "dirty" | "error";
 
@@ -48,18 +50,13 @@ const MAX_MAP_NODES = 32;
 const CACHE_LIMIT = 4;
 
 interface CachedGraphEntry {
-  readonly versionStamp: string;
+  readonly program: ts.Program | undefined;
+  readonly multiDigest: string;
   readonly allNodes: readonly CodeGraphNode[];
   readonly allEdges: readonly CodeGraphEdge[];
 }
 
 const graphCache = new Map<string, CachedGraphEntry>();
-
-function versionStampFor(state: ProjectServiceState): string {
-  let sum = 0;
-  for (const v of state.versions.values()) sum += v;
-  return `${state.fileSet.size}:${sum}`;
-}
 
 function relUnix(root: string, abs: string): string {
   return path.relative(root, abs).replace(/\\/g, "/");
@@ -136,7 +133,7 @@ function groupFor(rel: string): string {
   return parts.length > 2 ? parts.slice(0, 2).join("/") : (parts[0] ?? ".");
 }
 
-function collectGraphData(state: ProjectServiceState, sourceFiles: readonly ts.SourceFile[], idSet: ReadonlySet<string>) {
+function collectGraphData(state: ProjectServiceState, program: ts.Program | undefined, sourceFiles: readonly ts.SourceFile[], idSet: ReadonlySet<string>) {
   const host = ts.createCompilerHost(state.compilerOptions);
   const edges: CodeGraphEdge[] = [];
   const exportsByFile = new Map<string, string[]>();
@@ -145,28 +142,13 @@ function collectGraphData(state: ProjectServiceState, sourceFiles: readonly ts.S
   for (const sf of sourceFiles) {
     const id = relUnix(state.projectRoot, sf.fileName);
     exportsByFile.set(id, exportedSymbols(sf));
-    const synDiags = state.service.getSyntacticDiagnostics(sf.fileName).length;
+    const synDiags = program?.getSyntacticDiagnostics(sf).length ?? 0;
     if (synDiags) diagCounts.set(id, synDiags);
     for (const to of resolveImportTargets(sf, state, host)) {
       if (idSet.has(to) && to !== id) edges.push({ from: id, to });
     }
   }
   return { edges, exportsByFile, diagCounts };
-}
-
-const TS_JS_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/i;
-
-function enrichVisibleSemanticDiags(state: ProjectServiceState, nodes: readonly CodeGraphNode[], dirtySet: ReadonlySet<string>): CodeGraphNode[] {
-  const MAX_SEMANTIC_CHECKS = 20;
-  const program = state.service.getProgram();
-  return nodes.map((node, index) => {
-    const abs = path.resolve(state.projectRoot, node.path);
-    const hasTsFile = index < MAX_SEMANTIC_CHECKS && TS_JS_EXT.test(node.path) && Boolean(program?.getSourceFile(abs));
-    const semantic = hasTsFile ? state.service.getSemanticDiagnostics(abs).length : 0;
-    const diagnosticCount = node.diagnosticCount + semantic;
-    const status: NodeStatus = diagnosticCount > 0 ? "error" : (dirtySet.has(node.id) ? "dirty" : "clean");
-    return { ...node, diagnosticCount, status };
-  });
 }
 
 function toGraphNode(
@@ -190,24 +172,21 @@ function toGraphNode(
 }
 
 function storeGraphCache(root: string, entry: CachedGraphEntry): void {
-  if (graphCache.size >= CACHE_LIMIT) {
+  if (!graphCache.has(root) && graphCache.size >= CACHE_LIMIT) {
     const first = graphCache.keys().next().value;
     if (first !== undefined) graphCache.delete(first);
   }
   graphCache.set(root, entry);
 }
 
-async function buildGraphSnapshot(state: ProjectServiceState): Promise<CachedGraphEntry> {
-  const sourceFiles = (state.service.getProgram()?.getSourceFiles() ?? [])
-    .filter(sf => !sf.isDeclarationFile && !sf.fileName.includes("node_modules") && !relUnix(state.projectRoot, sf.fileName).startsWith(".."));
-  const tsIds = new Set(sourceFiles.map(sf => relUnix(state.projectRoot, sf.fileName)));
-  const multi = await collectMultiLangGraph(state.projectRoot, tsIds);
-  const errSum = multi.nodes.reduce((acc, n) => acc + n.syntaxErrors, 0);
-  const stamp = `${versionStampFor(state)}|${multi.nodes.length}:${multi.edges.length}:${errSum}`;
-  const cached = graphCache.get(state.projectRoot);
-  if (cached?.versionStamp === stamp) return cached;
-
-  const tsData = collectGraphData(state, sourceFiles, tsIds);
+function graphStructure(
+  state: ProjectServiceState,
+  program: ts.Program | undefined,
+  sourceFiles: readonly ts.SourceFile[],
+  tsIds: ReadonlySet<string>,
+  multi: Awaited<ReturnType<typeof collectMultiLangGraph>>,
+) {
+  const tsData = collectGraphData(state, program, sourceFiles, tsIds);
   const allIds = [...tsIds, ...multi.nodes.map(n => n.id)];
   const edges = [...tsData.edges, ...multi.edges];
   for (const m of multi.nodes) {
@@ -221,7 +200,21 @@ async function buildGraphSnapshot(state: ProjectServiceState): Promise<CachedGra
     inDeg.set(e.to, (inDeg.get(e.to) ?? 0) + 1);
   }
   const nodes = allIds.map(id => toGraphNode(id, tsData.exportsByFile, tsData.diagCounts, ranks, inDeg, outDeg));
-  const entry = { versionStamp: stamp, allNodes: nodes, allEdges: edges };
+  return { allNodes: nodes, allEdges: edges };
+}
+
+async function buildGraphSnapshot(state: ProjectServiceState): Promise<CachedGraphEntry> {
+  const program = state.service.getProgram();
+  const sourceFiles = (program?.getSourceFiles() ?? [])
+    .filter(sf => !sf.isDeclarationFile && !sf.fileName.includes("node_modules") && !relUnix(state.projectRoot, sf.fileName).startsWith(".."));
+  const tsIds = new Set(sourceFiles.map(sf => relUnix(state.projectRoot, sf.fileName)));
+  const multi = await collectMultiLangGraph(state.projectRoot, tsIds);
+  // Two snapshots can have the same totals while exposing different symbols or dependencies.
+  const multiDigest = createHash("sha256").update(JSON.stringify(multi)).digest("hex");
+  const cached = graphCache.get(state.projectRoot);
+  if (cached?.program === program && cached?.multiDigest === multiDigest) return cached;
+
+  const entry = { program, multiDigest, ...graphStructure(state, program, sourceFiles, tsIds, multi) };
   storeGraphCache(state.projectRoot, entry);
   return entry;
 }
@@ -279,10 +272,9 @@ export async function buildRepoMap(options: RepoMapOptions = {}) {
     status: (n.diagnosticCount > 0 ? "error" : dirtySet.has(n.id) ? "dirty" : "clean") as NodeStatus,
   }));
   const limit = Math.min(options.maxNodes ?? MAX_MAP_NODES, 60);
-  const picked = [...prelim]
-    .sort((a, b) => applyBoost(b, focusSet, terms, neighborSet) - applyBoost(a, focusSet, terms, neighborSet))
-    .slice(0, limit);
-  const selected = enrichVisibleSemanticDiags(state, picked, dirtySet);
+  const picked = prelim.map(node => ({ node, score: applyBoost(node, focusSet, terms, neighborSet) }))
+    .sort((a, b) => b.score - a.score).slice(0, limit).map(item => item.node);
+  const selected = enrichVisibleSemanticDiags(snapshot.program, projectRoot, picked, dirtySet);
   const selectedIds = new Set(selected.map(n => n.id));
   const edges = snapshot.allEdges.filter(e => selectedIds.has(e.from) && selectedIds.has(e.to));
   const projectName = path.basename(projectRoot);

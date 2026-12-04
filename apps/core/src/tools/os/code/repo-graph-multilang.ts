@@ -4,6 +4,7 @@ import { parseTreeSitterFile, supportsTreeSitter, treeSitterLanguageFor } from "
 
 const IGNORED_DIRS = new Set(["node_modules", ".git", ".next", ".venv", "venv", "target", "vendor", "dist", "build", ".viper", ".viper-cache", "__pycache__", "coverage"]);
 const MAX_MULTI_FILES = 300;
+const FILE_READ_BATCH = 4;
 const MAX_FILE_BYTES = 512 * 1024;
 
 export interface MultiLangNode {
@@ -14,7 +15,7 @@ export interface MultiLangNode {
 }
 
 interface CachedAstEntry {
-  readonly mtimeMs: number;
+  readonly revision: string;
   readonly exports: readonly string[];
   readonly imports: readonly string[];
   readonly syntaxErrors: number;
@@ -47,7 +48,7 @@ async function scanMultiLangFiles(root: string): Promise<string[]> {
 }
 
 function cachePutAst(abs: string, entry: CachedAstEntry): void {
-  if (astCache.size >= 600) {
+  if (!astCache.has(abs) && astCache.size >= 600) {
     const first = astCache.keys().next().value;
     if (first !== undefined) astCache.delete(first);
   }
@@ -57,14 +58,15 @@ function cachePutAst(abs: string, entry: CachedAstEntry): void {
 async function parseCached(abs: string): Promise<CachedAstEntry | undefined> {
   const st = await fs.stat(abs).catch(() => undefined);
   if (!st?.isFile() || st.size > MAX_FILE_BYTES) return undefined;
+  const revision = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
   const cached = astCache.get(abs);
-  if (cached?.mtimeMs === st.mtimeMs) return cached;
+  if (cached?.revision === revision) return cached;
   const text = await fs.readFile(abs, "utf8").catch(() => undefined);
   const parsed = text === undefined ? undefined : await parseTreeSitterFile(abs, text);
   if (!parsed) return undefined;
   const topExports = parsed.symbols.filter(s => s.exported).map(s => s.name);
   const symbols = topExports.length ? topExports : parsed.symbols.map(s => s.name);
-  const entry: CachedAstEntry = { mtimeMs: st.mtimeMs, exports: symbols.slice(0, 12), imports: parsed.imports, syntaxErrors: parsed.syntaxErrors };
+  const entry: CachedAstEntry = { revision, exports: symbols.slice(0, 12), imports: parsed.imports, syntaxErrors: parsed.syntaxErrors };
   cachePutAst(abs, entry);
   return entry;
 }
@@ -104,13 +106,16 @@ export async function collectMultiLangGraph(projectRoot: string, existingIds: Re
   const parsedList: MultiLangNode[] = [];
   const allIds = new Set(existingIds);
 
-  for (const abs of files) {
-    const id = toUnixRel(projectRoot, abs);
-    if (allIds.has(id)) continue;
-    const entry = await parseCached(abs);
-    if (!entry) continue;
-    allIds.add(id);
-    parsedList.push({ id, exports: entry.exports, syntaxErrors: entry.syntaxErrors, imports: entry.imports });
+  const candidates = files.map(abs => ({ abs, id: toUnixRel(projectRoot, abs) }))
+    .filter(file => !existingIds.has(file.id));
+  for (let offset = 0; offset < candidates.length; offset += FILE_READ_BATCH) {
+    const batch = await Promise.all(candidates.slice(offset, offset + FILE_READ_BATCH).map(async ({ abs, id }) =>
+      ({ id, entry: await parseCached(abs) })));
+    for (const { id, entry } of batch) {
+      if (!entry) continue;
+      allIds.add(id);
+      parsedList.push({ id, exports: entry.exports, syntaxErrors: entry.syntaxErrors, imports: entry.imports });
+    }
   }
 
   const edges: { from: string; to: string }[] = [];

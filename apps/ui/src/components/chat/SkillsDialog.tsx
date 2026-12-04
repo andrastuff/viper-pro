@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Sparkles, X } from "lucide-react";
+import { Blocks, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { browserSkills } from "@/lib/skills/service";
@@ -32,7 +32,7 @@ function SkillsHeader({
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border/60 pb-3">
       <div>
         <h2 className="flex items-center gap-2 text-base font-bold tracking-tight text-foreground">
-          <Sparkles className="size-4 text-[var(--brand-viper)]" /> Katalog Skill
+          <Blocks className="size-4 text-amber-600 dark:text-amber-400" /> Katalog Skill
         </h2>
         <p className="text-xs text-muted-foreground">Ekstensi kapabilitas mandiri untuk agen otonom Viper Pro.</p>
       </div>

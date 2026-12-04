@@ -27,33 +27,48 @@ function mergeFirstPage(current: readonly ConversationSummary[] | null, first: r
 }
 
 const PAGE_SIZE = 50;
+const INITIAL_RETRY_MS = 1_500;
+const MAX_INITIAL_RETRIES = 5;
 
 /**
  * The history plus infinite scroll: `loadMore` fetches the next page (one request at a time) until the host has no more.
  * Opening a chat or a settled run refreshes the first page and keeps the older pages already loaded (the open chat
- * stays listed); refreshHistory() (delete, rename) starts over. A failed page stops auto-loading but keeps the button.
+ * stays listed); refreshHistory() (delete, rename) starts over. On page reload while a run is already active, the
+ * initial load runs immediately and retries transient errors instead of staying stuck until New Chat is clicked.
  */
 export function useConversationPages(driver: ChatDriver, conversationId: string | null, status: RunStatus, enabled = true) {
   const [list, setList] = useState<readonly ConversationSummary[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [stalled, setStalled] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   const loading = useRef(false);
+  const hasLoaded = useRef(false);
+  const retries = useRef(0);
   const seenRevision = useRef<number | null>(null);
   const settled = !BUSY_STATUSES.includes(status);
   const revision = useSyncExternalStore(subscribeHistory, historyVersion, () => 0);
+
   useEffect(() => {
-    if (!enabled || !settled) return;
+    const needsInitial = !hasLoaded.current;
+    if (!enabled || (!settled && !needsInitial)) return;
     let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const restart = seenRevision.current !== revision;
     driver.listConversations().then((items) => {
       if (!active) return;
+      hasLoaded.current = true;
+      retries.current = 0;
       seenRevision.current = revision;
       setList((current) => (restart ? items : mergeFirstPage(current, items)));
       if (restart) setHasMore(driver.moreConversations !== undefined && items.length >= PAGE_SIZE);
       setStalled(false);
-    }, () => undefined);
-    return () => { active = false; };
-  }, [driver, conversationId, settled, enabled, revision]);
+    }, () => {
+      if (!active || !needsInitial || retries.current >= MAX_INITIAL_RETRIES) return;
+      retries.current += 1;
+      timer = setTimeout(() => setRetryTick((n) => n + 1), INITIAL_RETRY_MS);
+    });
+    return () => { active = false; clearTimeout(timer); };
+  }, [driver, conversationId, settled, enabled, revision, retryTick]);
   const loadMore = useCallback(async () => {
     if (!hasMore || loading.current || !driver.moreConversations) return;
     loading.current = true;

@@ -61,13 +61,18 @@ async function pageOnHost(api: ViperClient, cursor?: string, known?: ReadonlySet
   return { items, waiting: asking, ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
 }
 
-/** The first page of the user's history. Older hosts without the list endpoint: this session's list. 401 propagates. */
+/** The first page of the user's history. Older hosts without the list endpoint: this session's list. Transient errors and 401 propagate for retry. */
 export async function listOnHost(api: ViperClient, fallback: () => ConversationSummary[]): Promise<HistoryPage> {
+  if (typeof (api as Partial<ViperClient>).conversations !== "function") {
+    return { items: fallback().sort((a, b) => b.updatedAt - a.updatedAt) };
+  }
   try {
     return await pageOnHost(api);
   } catch (error) {
-    if (isViperApiError(error) && error.status === 401) throw error;
-    return { items: fallback().sort((a, b) => b.updatedAt - a.updatedAt) };
+    if (isViperApiError(error) && (error.status === 404 || error.status === 405 || error.status === 501)) {
+      return { items: fallback().sort((a, b) => b.updatedAt - a.updatedAt) };
+    }
+    throw error;
   }
 }
 

@@ -9,6 +9,7 @@ import { TokenUsageMenu } from "./TokenUsageMenu";
 class UsageDriver extends MockChatDriver {
   conversationTokenUsage = vi.fn<(id: string) => Promise<ConversationTokenUsage | null>>();
   selectForTest(id: string) { this.set({ conversationId: id, messages: [{ id: "m1", role: "user", text: "cek", tools: [], streaming: false, createdAt: 1 }] }); }
+  setRunningForTest(id: string) { this.set({ conversationId: id, status: "running", messages: [{ id: "m1", role: "user", text: "cek", tools: [], streaming: false, createdAt: 1 }] }); }
 }
 
 function mount(driver: UsageDriver) {
@@ -139,5 +140,24 @@ describe("TokenUsageMenu", () => {
     fireEvent.click(trigger);
     await act(async () => { await vi.advanceTimersByTimeAsync(16_000); });
     expect(driver.conversationTokenUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows 0 / window pill while busy before usage settles and polls live even when panel is closed", async () => {
+    vi.useFakeTimers();
+    const driver = new UsageDriver();
+    driver.conversationTokenUsage
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ ...usage, run: { ...run, active: true } });
+    act(() => {
+      driver.setRunningForTest("chat-live");
+    });
+
+    await act(async () => { mount(driver); });
+    const trigger = screen.getByRole("button", { name: "Penggunaan token" });
+    expect(trigger.textContent).toContain("0 / 1.0M");
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
+    expect(trigger.textContent).toContain("18k / 1.0M");
+    expect(trigger.textContent).toContain("90% cache");
   });
 });

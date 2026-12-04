@@ -1,9 +1,10 @@
 "use client";
 
-import { ChartNoAxesColumnIncreasing, GitFork, SquarePen } from "lucide-react";
+import { GitFork, Loader2, SquarePen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { publishConversationUsage, type ConversationTokenUsage } from "@/lib/chat/conversation-usage";
-import { formatCompactTokens, splitToNewChat } from "@/lib/chat/context-handoff";
+import { formatCompactTokens, resolveModelWindow, splitToNewChat } from "@/lib/chat/context-handoff";
+import { useModelConfig } from "@/lib/chat/use-model-config";
 import {
   barToneClass,
   cacheToneClass,
@@ -12,18 +13,38 @@ import {
   tokenUsageCopy,
   type UsageCopy,
 } from "@/lib/chat/token-usage-view";
-import { BUSY_STATUSES, type ChatDriver } from "@/lib/chat/types";
+import { BUSY_STATUSES, type ChatDriver, type ChatMessage } from "@/lib/chat/types";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { InfoPopover } from "@/components/ui/info-popover";
 
 const REFRESH_MS = 8_000;
+const BUSY_INITIAL_POLL_MS = 2_000;
+const BUSY_STEP_POLL_MS = 3_500;
 
-function useUsage(driver: ChatDriver, conversationId: string, busy: boolean, messageCount: number, open: boolean) {
+function countSettledSteps(messages: readonly ChatMessage[]): number {
+  let count = 0;
+  for (const m of messages) {
+    if (m.text) count += 1;
+    for (const tool of m.tools) {
+      if (tool.status !== "running") count += 1;
+    }
+  }
+  return count;
+}
+
+function useUsage(
+  driver: ChatDriver,
+  conversationId: string,
+  busy: boolean,
+  stepVersion: number,
+  open: boolean,
+) {
   const [entry, setEntry] = useState<{ readonly id: string; readonly data: ConversationTokenUsage | null }>();
   const usage = entry?.id === conversationId ? entry.data : undefined;
   const activeRun = Boolean(usage?.run?.active);
+  const hasLastInput = Boolean(usage?.run?.lastInput?.tokens != null);
 
   useEffect(() => {
     if (!conversationId || !driver.conversationTokenUsage) return;
@@ -36,22 +57,24 @@ function useUsage(driver: ChatDriver, conversationId: string, busy: boolean, mes
     };
     void load();
     return () => { cancelled = true; };
-  }, [driver, conversationId, busy, messageCount]);
+  }, [driver, conversationId, busy, stepVersion]);
 
   useEffect(() => {
-    if (!open || !conversationId || !driver.conversationTokenUsage || (!busy && !activeRun)) return;
+    const canPoll = Boolean(conversationId && driver.conversationTokenUsage);
+    if (!canPoll || (!busy && !(open && activeRun))) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const delay = busy ? (hasLastInput ? BUSY_STEP_POLL_MS : BUSY_INITIAL_POLL_MS) : REFRESH_MS;
     const poll = async () => {
       const next = await driver.conversationTokenUsage?.(conversationId).catch(() => null) ?? null;
       if (cancelled) return;
       publishConversationUsage(conversationId, next);
       setEntry({ id: conversationId, data: next });
-      if (busy || next?.run?.active) timer = setTimeout(poll, REFRESH_MS);
+      if (busy || next?.run?.active) timer = setTimeout(poll, delay);
     };
-    timer = setTimeout(poll, REFRESH_MS);
+    timer = setTimeout(poll, delay);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [driver, conversationId, open, busy, activeRun]);
+  }, [driver, conversationId, open, busy, activeRun, hasLastInput]);
 
   return usage;
 }
@@ -74,9 +97,28 @@ function UsageRow({ label, value, detail, valueClassName, emphasized }: {
   );
 }
 
-function HeaderTrigger({ usage, labels }: { readonly usage: ConversationTokenUsage | null | undefined; readonly labels: UsageCopy }) {
+function PendingHeaderPill({ busy, windowTokens }: { readonly busy: boolean; readonly windowTokens: number }) {
+  const windowLabel = formatCompactTokens(windowTokens);
+  return (
+    <>
+      {busy ? (
+        <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
+      ) : (
+        <span aria-hidden className="hidden sm:block h-1.5 w-7 overflow-hidden rounded-full bg-background/80 ring-1 ring-border/50" />
+      )}
+      <span className="tabular-nums">{busy ? `0 / ${windowLabel}` : `— / ${windowLabel}`}</span>
+    </>
+  );
+}
+
+function HeaderTrigger({ usage, labels, busy, fallbackWindow }: {
+  readonly usage: ConversationTokenUsage | null | undefined;
+  readonly labels: UsageCopy;
+  readonly busy: boolean;
+  readonly fallbackWindow: number;
+}) {
   const metrics = deriveHeaderMetrics(usage);
-  if (!metrics) return <ChartNoAxesColumnIncreasing className="size-[17px]" aria-hidden="true" />;
+  if (!metrics) return <PendingHeaderPill busy={busy} windowTokens={fallbackWindow} />;
   const { lastTokens, windowTokens, pct, cachePct, compacted } = metrics;
   const text = windowTokens != null ? `${formatCompactTokens(lastTokens)} / ${formatCompactTokens(windowTokens)}` : formatCompactTokens(lastTokens);
   return (
@@ -85,9 +127,7 @@ function HeaderTrigger({ usage, labels }: { readonly usage: ConversationTokenUsa
         <span aria-hidden className="hidden sm:block h-1.5 w-7 overflow-hidden rounded-full bg-background/80 ring-1 ring-border/50">
           <span className={cn("block h-full rounded-full transition-all", barToneClass(pct))} style={{ width: `${Math.max(4, pct)}%` }} />
         </span>
-      ) : (
-        <ChartNoAxesColumnIncreasing className="size-3.5 shrink-0" aria-hidden="true" />
-      )}
+      ) : null}
       <span className="tabular-nums">{text}</span>
       {cachePct != null ? <span className={cn("hidden sm:inline tabular-nums", cacheToneClass(cachePct))}>· {Math.round(cachePct)}% cache</span> : null}
       {compacted ? <span className="hidden md:inline rounded bg-background/80 px-1 py-0.5 text-[10px] text-foreground/80 ring-1 ring-border/50">{labels.compactedPill}</span> : null}
@@ -158,16 +198,17 @@ function UsageDetails({ usage, labels, canSplit, onSplit, onNewBlank }: {
 export function TokenUsageMenu() {
   const { state, driver } = useChat();
   const { locale } = useI18n();
+  const { catalog } = useModelConfig();
   const [open, setOpen] = useState(false);
   const conversationId = state.conversationId;
   const busy = BUSY_STATUSES.includes(state.status);
-  const usage = useUsage(driver, conversationId ?? "", busy, state.messages.length, open && Boolean(conversationId));
+  const stepVersion = countSettledSteps(state.messages);
+  const usage = useUsage(driver, conversationId ?? "", busy, stepVersion, open && Boolean(conversationId));
 
   if (!conversationId || !driver.conversationTokenUsage) return null;
   const labels = locale === "en" ? tokenUsageCopy.en : tokenUsageCopy.id;
-  const triggerClass = deriveHeaderMetrics(usage)
-    ? "h-7.5 w-auto max-w-[60vw] gap-1.5 rounded-full border border-border/70 bg-muted/40 px-2.5 text-[11px] font-medium hover:bg-accent"
-    : "h-8 w-8 rounded-lg";
+  const fallbackWindow = resolveModelWindow(catalog.current.provider, catalog.current.model, catalog);
+  const triggerClass = "h-7.5 w-auto max-w-[60vw] gap-1.5 rounded-full border border-border/70 bg-muted/40 px-2.5 text-[11px] font-medium hover:bg-accent";
 
   return (
     <InfoPopover
@@ -178,7 +219,7 @@ export function TokenUsageMenu() {
       label={labels.title}
       align="end"
       panelClassName="w-80 max-w-[calc(100vw-2rem)]"
-      icon={<HeaderTrigger usage={usage} labels={labels} />}
+      icon={<HeaderTrigger usage={usage} labels={labels} busy={busy} fallbackWindow={fallbackWindow} />}
       triggerClassName={triggerClass}
     >
       <div aria-live="polite">

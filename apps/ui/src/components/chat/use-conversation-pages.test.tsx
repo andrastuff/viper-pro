@@ -47,4 +47,23 @@ describe("sidebar pages", () => {
     expect(result.current.stalled).toBe(false);
     expect(result.current.list).toHaveLength(60);
   });
+
+  it("loads initial history immediately even if active run is running on reload and retries transient initial failures", async () => {
+    vi.useFakeTimers();
+    try {
+      const first = vi.fn(async () => range(1, 2))
+        .mockRejectedValueOnce(new Error("503"));
+      const driver = { listConversations: first } as unknown as ChatDriver;
+      const { result } = renderHook(() => useConversationPages(driver, "c1", "running", true));
+
+      await act(async () => { await Promise.resolve(); });
+      expect(result.current.list).toBeNull();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_600); });
+      expect(result.current.list).toHaveLength(2);
+      expect(first).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

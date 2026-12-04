@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ViperClient } from "@/lib/viper/client";
+import { ViperApiError, type ViperClient } from "@/lib/viper/client";
 import { SessionHistory } from "./session-history";
 
 const item = (n: number) => ({ conversationId: `c${n}`, title: `Chat ${n}`, updatedAt: 1000 - n });
@@ -39,5 +39,18 @@ describe("waiting marker on later pages", () => {
     await history.list();
     expect((await history.more())?.[0]?.waiting).toBe(true);
     expect(waitingConversations).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to session memory on 404, but propagates transient errors for retry", async () => {
+    const conversations = vi.fn()
+      .mockRejectedValueOnce(new ViperApiError(503, "SERVICE_UNAVAILABLE", "booting"))
+      .mockRejectedValueOnce(new ViperApiError(404, "NOT_FOUND", "old host"));
+    const api = { conversations, waitingConversations: vi.fn(async () => ({ conversationIds: [] })) } as unknown as ViperClient;
+    const history = new SessionHistory(api);
+    history.remember("local-1", "Chat pertama", 2000, true);
+
+    await expect(history.list()).rejects.toMatchObject({ status: 503 });
+    const fallback = await history.list();
+    expect(fallback.map((c) => c.id)).toEqual(["local-1"]);
   });
 });

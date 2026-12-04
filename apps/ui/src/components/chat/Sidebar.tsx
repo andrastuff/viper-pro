@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { PanelLeftClose, Sparkles, SquarePen } from "lucide-react";
+import { Blocks, ChevronRight, PanelLeftClose, SquarePen } from "lucide-react";
 import { PluginsButton } from "@/components/plugins/PluginsButton";
 import { useI18n } from "@/lib/i18n";
 import { ViperIcon } from "@/components/ui/viper-icon";
@@ -18,6 +18,42 @@ export interface SidebarProps {
   readonly onOpenSettings: () => void;
   readonly onOpenAbout?: () => void;
   readonly onOpenSkills?: () => void;
+}
+
+function SidebarMenu({ newChatLabel, skillsLabel, onNewChat, onOpenSkills }: {
+  readonly newChatLabel: string;
+  readonly skillsLabel: string;
+  readonly onNewChat: () => void;
+  readonly onOpenSkills?: () => void;
+}) {
+  return (
+    <div className="px-2.5 pt-0.5 space-y-2">
+      <button type="button" onClick={onNewChat}
+        className="group flex w-full items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/90 px-2.5 py-2 text-[13px] font-medium text-foreground shadow-2xs outline-none transition-all hover:border-[var(--brand-viper)]/35 hover:bg-accent/70 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring">
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span aria-hidden className="flex size-6.5 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-viper)]/12 text-[var(--brand-viper)] ring-1 ring-[var(--brand-viper)]/20 transition-transform group-hover:scale-105">
+            <SquarePen className="size-3.5" />
+          </span>
+          <span className="truncate">{newChatLabel}</span>
+        </span>
+      </button>
+      <div className="flex flex-col gap-0.5">
+        {onOpenSkills ? (
+          <button type="button" onClick={onOpenSkills}
+            className="group flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-[13px] font-medium text-foreground/85 outline-none transition-all hover:bg-accent/80 hover:text-foreground active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span aria-hidden className="flex size-6.5 shrink-0 items-center justify-center rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 ring-1 ring-amber-500/20 transition-transform group-hover:scale-105">
+                <Blocks className="size-3.5" />
+              </span>
+              <span className="truncate">{skillsLabel}</span>
+            </span>
+            <ChevronRight aria-hidden className="size-3.5 shrink-0 -translate-x-1 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0 group-hover:opacity-60" />
+          </button>
+        ) : null}
+        <PluginsButton />
+      </div>
+    </div>
+  );
 }
 
 /** Full-page sidebar (/chat): brand + collapse, New chat, history, account menu. Overlay below md. */
@@ -48,21 +84,7 @@ export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings, on
           </div>
           <IconButton label={t.nav.toggleSidebar} onClick={onClose}><PanelLeftClose /></IconButton>
         </div>
-        <div className="space-y-1 px-2.5">
-          <button type="button" onClick={onNewChat}
-            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-foreground outline-none transition-colors hover:bg-accent/80 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring">
-            <SquarePen className="size-4 text-[var(--brand-viper)] shrink-0" />
-            <span>{t.nav.newChat}</span>
-          </button>
-          {onOpenSkills ? (
-            <button type="button" onClick={onOpenSkills}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13.5px] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring">
-              <Sparkles className="size-4 text-[var(--brand-viper)] shrink-0" />
-              <span>{t.nav.skills ?? "Skills"}</span>
-            </button>
-          ) : null}
-          <PluginsButton />
-        </div>
+        <SidebarMenu newChatLabel={t.nav.newChat} skillsLabel={t.nav.skills ?? "Skills"} onNewChat={onNewChat} onOpenSkills={onOpenSkills} />
         <div className="my-2 border-t border-border/50 mx-3" />
         <div className="min-h-0 flex-1 flex flex-col px-2 pb-2">
           <HistoryList onSelect={onSelect} onActiveDeleted={onNewChat} enabled={open} />

@@ -209,7 +209,8 @@ function ArtifactRow({ item }: { readonly item: ArtifactItem }) {
 
 const EXT_ICONS: readonly (readonly [RegExp, React.ComponentType<{ className?: string }>, string])[] = [
   [/\.(png|jpe?g|webp|gif|svg)$/i, ImageIcon, "text-purple-500"],
-  [/\.pdf$/i, FileText, "text-red-500"],
+  [/\.pdf$/i, FileText, "text-rose-500"],
+  [/\.(?:md|markdown)$/i, FileText, "text-blue-500"],
   [/\.(xlsx|xls|csv)$/i, FileSpreadsheet, "text-emerald-500"],
 ];
 

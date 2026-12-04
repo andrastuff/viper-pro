@@ -1,11 +1,11 @@
 import { SseParser } from "./sse"; import { branchClient } from "./branch-client";
+import { conversationOps, type Requester } from "./conversation-client";
 import { memoryClient } from "@/lib/memory/client";
 import { skillsClient } from "@/lib/skills/client";
-import type { LimitDiagnostics } from "@/lib/chat/limit-diagnostics";
 import type {
-  ApiErrorBody, ApprovalBinding, ConversationPage, ConversationSnapshot, DurableEvent,
+  ApiErrorBody, ApprovalBinding, DurableEvent,
   ModelCatalogResponse, ModelConfigResponse, ModelSyncResponse, RunAccepted, RunSnapshot,
-  SaveModelConfigResponse, ScheduledFollowup, SetModelRequest, SetModelResponse, SteerAccepted,
+  SaveModelConfigResponse, SetModelRequest, SetModelResponse, SteerAccepted,
 } from "./types";
 /** HTTP failure from viper-host; `status` 0 = network error (no response). Message is safe to log, never the token. */
 export class ViperApiError extends Error {
@@ -67,6 +67,7 @@ export interface StartRunOptions {
   /** Client tools this panel can run (e.g. ["read_page"] in the embed panel). */
   readonly clientTools?: readonly string[];
   readonly image?: { readonly data: string; readonly mimeType: string; readonly name?: string };
+  readonly images?: readonly { readonly data: string; readonly mimeType: string; readonly name?: string }[];
 }
 
 export interface MessageDelta {
@@ -75,29 +76,10 @@ export interface MessageDelta {
   readonly delta: string;
 }
 
-type Requester = <T>(method: "GET" | "POST" | "DELETE" | "PUT", path: string, body?: unknown, headers?: Record<string, string>) => Promise<T>;
-function conversationOps(request: Requester) {
-  return {
-    createConversation: (title?: string) =>
-      request<ConversationSnapshot>("POST", "/api/v1/conversations", title ? { title: title.slice(0, 200) } : {}),
-    titleConversation: (id: string, title?: string) =>
-      request<{ conversationId: string; title: string }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/title`, title ? { title } : {}),
-    conversations: (limit = 50, cursor?: string) => request<ConversationPage>("GET", `/api/v1/conversations?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`),
-    conversation: (id: string) => wholeConversation(request, id),
-    deleteConversation: (id: string) =>
-      request<{ conversationId: string; deletedAt: number }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/delete`, {}),
-    waitingConversations: () => request<{ conversationIds: readonly string[] }>("GET", "/api/pro/conversations/waiting"), // Pro host, sidebar
-    /** Scheduled follow-ups of a conversation that are waiting or running (Pro host; older hosts answer 404). */ followups: (conversationId: string) =>
-      request<{ followups: readonly ScheduledFollowup[] }>("GET", `/api/pro/followups?conversationId=${encodeURIComponent(conversationId)}`),
-    cancelFollowup: (id: string) => request<unknown>("POST", `/api/pro/followups/${encodeURIComponent(id)}/cancel`, {}),
-    limitDiagnostics: (conversationId: string, messageId: string) => request<LimitDiagnostics>("GET",
-      `/api/pro/conversations/${encodeURIComponent(conversationId)}/limit-diagnostics/${encodeURIComponent(messageId)}`),
-  };
-}
 function runOps(request: Requester) {
   return {
     startRun: (conversationId: string, text: string, idempotencyKey: string, pageContext?: Readonly<Record<string, unknown>>, options: StartRunOptions = {}) =>
-      request<RunAccepted>("POST", `/api/v1/conversations/${encodeURIComponent(conversationId)}/runs`, { input: { content: userContent(text, pageContext, options.image) }, ...runOptions(options) }, { "Idempotency-Key": idempotencyKey }),
+      request<RunAccepted>("POST", `/api/v1/conversations/${encodeURIComponent(conversationId)}/runs`, { input: { content: userContent(text, pageContext, options.image, options.images) }, ...runOptions(options) }, { "Idempotency-Key": idempotencyKey }),
     submitClientResult: (runId: string, toolCallId: string, outcome: ClientToolOutcome) => request<{ accepted: boolean }>("POST", `/api/v1/runs/${encodeURIComponent(runId)}/client-results`, { toolCallId, ...wireOutcome(outcome) }),
     run: (runId: string) => request<RunSnapshot>("GET", `/api/v1/runs/${encodeURIComponent(runId)}`),
     /** `answer`: the structured reply to a viper_ask_user question (ask_user_answer json), sent next to the text. */
@@ -230,18 +212,32 @@ export type ViperClient = ReturnType<typeof createViperClient>;
 
 const textInput = (text: string) => ({ content: [{ type: "text", text }] });
 
-function userContent(text: string, pageContext?: Readonly<Record<string, unknown>>, image?: { data: string; mimeType: string }) {
+function normalizeContentImages(
+  image?: { readonly data: string; readonly mimeType: string },
+  images?: readonly { readonly data: string; readonly mimeType: string }[],
+) {
+  if (images && images.length > 0) return images;
+  return image ? [image] : [];
+}
+
+function userContent(
+  text: string,
+  pageContext?: Readonly<Record<string, unknown>>,
+  image?: { data: string; mimeType: string },
+  images?: readonly { readonly data: string; readonly mimeType: string }[],
+) {
+  const mediaList = normalizeContentImages(image, images);
   const blocks: unknown[] = [];
-  if (text || !image) {
+  if (text || mediaList.length === 0) {
     blocks.push({ type: "text", text: text || " " });
   }
-  if (image) {
-    const data = image.data.includes(",") ? image.data.split(",")[1] : image.data;
+  for (const media of mediaList) {
+    const data = media.data.includes(",") ? media.data.split(",")[1] : media.data;
     blocks.push({
       type: "image",
       source: {
         kind: "inline",
-        mediaType: image.mimeType,
+        mediaType: media.mimeType,
         encoding: "base64",
         data,
       },
@@ -257,25 +253,6 @@ async function apiError(response: Response): Promise<ViperApiError> {
   const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
   const code = body?.error?.code ?? `HTTP_${response.status}`;
   return new ViperApiError(response.status, code, body?.error?.message ?? response.statusText, body?.error?.retryable ?? false);
-}
-
-/**
- * The engine pages oldest first (max 100 per page) and has no "newest first" cursor, so stopping early drops the NEWEST
- * turns: a long agent session (each tool call and result is a message) lost its last answer and plan on reload with 10
- * pages. 200 pages = 20 000 messages; the pages are small and fetched only when a conversation is opened.
- */
-const MAX_HISTORY_PAGES = 200;
-
-/** Whole history: the engine pages oldest first, so follow nextCursor (bounded) or the newest turns would be missing. */
-async function wholeConversation(request: Requester, id: string): Promise<ConversationSnapshot> {
-  const path = `/api/v1/conversations/${encodeURIComponent(id)}?limit=100`;
-  let page = await request<ConversationSnapshot>("GET", path);
-  const messages = [...page.messages];
-  for (let pages = 1; page.nextCursor && pages < MAX_HISTORY_PAGES; pages += 1) {
-    page = await request<ConversationSnapshot>("GET", `${path}&cursor=${encodeURIComponent(page.nextCursor)}`);
-    messages.push(...page.messages);
-  }
-  return { ...page, messages, nextCursor: undefined };
 }
 
 function streamItem(frame: { readonly id?: string; readonly event?: string; readonly data: string }): EventStreamItem {

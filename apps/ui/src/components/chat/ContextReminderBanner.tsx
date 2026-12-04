@@ -10,7 +10,36 @@ import {
   splitToNewChat,
   usePendingHandoff,
 } from "@/lib/chat/context-handoff";
+import { usePublishedConversationUsage, type ConversationTokenUsage } from "@/lib/chat/conversation-usage";
+import type { ChatMessage } from "@/lib/chat/types";
+import type { ModelCatalogResponse } from "@/lib/viper/types";
 import { cn } from "@/lib/utils";
+
+interface BannerUsage {
+  readonly usedTokens: number;
+  readonly windowTokens: number;
+  readonly pct: number;
+  readonly estimated: boolean;
+}
+
+function readRealContext(realUsage: ConversationTokenUsage | null | undefined) {
+  if (!realUsage || !realUsage.run || !realUsage.run.lastInput || !realUsage.run.context) return null;
+  const used = realUsage.run.lastInput.tokens;
+  const window = realUsage.run.context.windowTokens;
+  if (used == null || window == null || window <= 0) return null;
+  return { usedTokens: used, windowTokens: window, pct: Math.min(100, Math.round((used / window) * 100)), estimated: false };
+}
+
+function resolveBannerUsage(
+  messages: readonly ChatMessage[],
+  catalog: ModelCatalogResponse,
+  realUsage: ConversationTokenUsage | null | undefined,
+): BannerUsage | null {
+  if (messages.length === 0) return null;
+  const real = readRealContext(realUsage);
+  if (real) return real;
+  return { ...computeContextUsage(messages, catalog.current.provider, catalog.current.model, catalog), estimated: true };
+}
 
 const DISMISSED_STORAGE_KEY = "viper:context-reminder-dismissed";
 const AUTO_DISMISS_MS = 25_000;
@@ -72,10 +101,9 @@ export function ContextReminderBanner() {
     return () => window.removeEventListener("viper:split-chat", onSplit);
   }, []);
 
-  const usage = state.messages.length > 0
-    ? computeContextUsage(state.messages, catalog.current.provider, catalog.current.model, catalog)
-    : null;
-  const visible = state.messages.length > 0 && handoff === null && !dismissedKeys.has(convKey) && usage !== null && usage.pct >= 80;
+  const realUsage = usePublishedConversationUsage(state.conversationId);
+  const usage = resolveBannerUsage(state.messages, catalog, realUsage);
+  const visible = handoff === null && !dismissedKeys.has(convKey) && usage !== null && usage.pct >= 80;
 
   React.useEffect(() => {
     if (!visible) return;
@@ -89,6 +117,7 @@ export function ContextReminderBanner() {
     <BannerCard
       usedTokens={usage.usedTokens}
       windowTokens={usage.windowTokens}
+      estimated={usage.estimated}
       critical={usage.usedTokens >= usage.windowTokens}
       onSplit={() => splitToNewChat({ conversationId: state.conversationId, messages: state.messages })}
       onNewBlank={() => window.dispatchEvent(new CustomEvent("viper:new-chat"))}
@@ -97,26 +126,26 @@ export function ContextReminderBanner() {
   );
 }
 
-function BannerCard({ usedTokens, windowTokens, critical, onSplit, onNewBlank, onDismiss }: {
+function BannerCard({ usedTokens, windowTokens, estimated, critical, onSplit, onNewBlank, onDismiss }: {
   readonly usedTokens: number;
   readonly windowTokens: number;
+  readonly estimated: boolean;
   readonly critical: boolean;
   readonly onSplit: () => void;
   readonly onNewBlank: () => void;
   readonly onDismiss: () => void;
 }) {
-  const used = formatCompactTokens(usedTokens);
+  const used = `${estimated ? "~" : ""}${formatCompactTokens(usedTokens)}`;
   const limit = formatCompactTokens(windowTokens);
   return (
-    <div role="status" className={cn("overflow-hidden rounded-2xl border bg-card px-3.5 py-2.5 text-xs shadow-xs",
-      critical ? "border-destructive/35 bg-destructive/5" : "border-amber-500/35 bg-amber-500/5")}>
+    <div role="status" className="overflow-hidden rounded-2xl border border-border bg-card px-3.5 py-2.5 text-xs text-foreground shadow-xs dark:bg-muted/40">
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2">
           <AlertTriangle aria-hidden className={cn("mt-0.5 size-4 shrink-0",
-            critical ? "text-destructive" : "text-amber-600 dark:text-amber-400")} />
+            critical ? "text-rose-600 dark:text-rose-400" : "text-amber-600 dark:text-amber-400")} />
           <div className="min-w-0">
             <p className="font-semibold text-foreground">
-              {critical ? `Riwayat melewati jendela model (~${used} / ${limit})` : `Konteks mulai penuh (~${used} / ${limit})`}
+              {critical ? `Riwayat melewati jendela model (${used} / ${limit})` : `Konteks mulai penuh (${used} / ${limit})`}
             </p>
             <p className="mt-0.5 text-muted-foreground">
               Pindah ke chat baru sambil membawa ringkasan konteks terakhir agar tetap fokus &amp; hemat kuota.

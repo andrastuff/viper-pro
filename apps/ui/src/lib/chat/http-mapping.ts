@@ -110,6 +110,7 @@ const TOOL_STATUS: Readonly<Record<"success" | "error" | "unknown", ToolStatus>>
 
 export function toolActivity(id: string, name: string, status: ToolStatus = "running"): ToolActivity {
   return { id, name: remoteToolName(name), title: toolTitle(name), status,
+    ...(name === "os__os_project_check" ? { projectCheck: true as const } : {}),
     ...(name === "viper_memory_suggest" ? { memoryProposal: true as const } : {}) };
 }
 

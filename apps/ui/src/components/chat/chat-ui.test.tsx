@@ -107,9 +107,11 @@ describe("Composer", () => {
     expect(await screen.findByText("photo.png")).toBeTruthy();
     expect(createUrlSpy).toHaveBeenCalledWith(imageFile);
 
-    fireEvent.click(screen.getByRole("button", { name: "Hapus lampiran" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hapus lampiran photo.png" }));
     expect(screen.queryByText("photo.png")).toBeNull();
     expect(revokeUrlSpy).toHaveBeenCalledWith("blob:preview-1");
+    fireEvent.click(screen.getByRole("button", { name: "Hapus lampiran notes.txt" }));
+    expect(screen.queryByText("notes.txt")).toBeNull();
 
     fireEvent.change(fileInput, { target: { files: [imageFile] } });
     expect(await screen.findByText("photo.png")).toBeTruthy();

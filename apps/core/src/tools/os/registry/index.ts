@@ -21,6 +21,9 @@ import { recordPage, type RecordOptions } from "../../../browser/record.js";
 import { navigateCode } from "../code/language-service.js";
 import { buildRepoMap } from "../code/repo-graph.js";
 import { checkToolLoop } from "./loop-guard.js";
+import { targetedProjectCheck } from "../targeted-check.js";
+import { sharedDirtyTracker } from "../dirty-files.js";
+import type { ProjectCheckOptions } from "../project-check.js";
 /** `unrestricted`: the owner (super user) may use any host path; relative paths still start at the workspace root. */
 interface DispatchOptions { workspaceRoot?: string; signal?: AbortSignal; requireDocker?: boolean; isolation?: WorkspaceIsolation; unrestricted?: boolean }
 export const OS_REGISTRY = [
@@ -60,6 +63,11 @@ function invokeScopedTool(
       workspaceRoot: options.workspaceRoot ?? process.cwd(),
       signal: options.signal,
     });
+  }
+  if (name === "os_project_check") {
+    const parsed = tool.schema.parse(input) as Omit<ProjectCheckOptions, "cwd"> & { cwd?: string };
+    const cwd = parsed.cwd ?? ".";
+    return targetedProjectCheck({ ...parsed, cwd, workspaceRoot: options.workspaceRoot, signal: options.signal }, sharedDirtyTracker.listDirty(cwd));
   }
   if (name in BOUNDARY_HANDLERS) {
     return dispatchBounded(name as keyof typeof BOUNDARY_HANDLERS, tool.schema.parse(input), options);

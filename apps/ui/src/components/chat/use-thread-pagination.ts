@@ -3,6 +3,8 @@
 import * as React from "react";
 import type { ChatMessage } from "@/lib/chat/types";
 
+type FetchOlder = (beforeApply: () => void) => Promise<boolean>;
+
 export const DEFAULT_PAGE_SIZE = 20;
 
 export function getMessageLimit(): number {
@@ -41,11 +43,40 @@ function useScrollCompensation(
   }, [visibleMessages, pinnedToBottomRef, prevScrollHeightRef, prevScrollTopRef, scrollRef]);
 }
 
-export function useThreadPagination(messages: readonly ChatMessage[], conversationId: string | null) {
+function useOlderHistory(
+  conversationId: string | null, rememberAnchor: () => void,
+) {
+  const request = React.useRef<Promise<boolean> | null>(null);
+  const [result, setResult] = React.useState<{ id: string | null; state: "idle" | "loading" | "failed" }>({ id: conversationId, state: "idle" });
+  React.useLayoutEffect(() => { request.current = null; }, [conversationId]);
+  const load = React.useCallback((fetchOlder: FetchOlder) => {
+    if (request.current) return;
+    const pending = fetchOlder(rememberAnchor);
+    request.current = pending;
+    setResult({ id: conversationId, state: "loading" });
+    void pending.catch(() => false).then(loaded => {
+      if (request.current !== pending) return;
+      request.current = null;
+      setResult({ id: conversationId, state: loaded ? "idle" : "failed" });
+    });
+  }, [conversationId, rememberAnchor]);
+  return { state: result.id === conversationId ? result.state : "idle", load };
+}
+
+export function useThreadPagination(
+  messages: readonly ChatMessage[], conversationId: string | null, fetchOlder?: FetchOlder,
+) {
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const pinnedToBottomRef = React.useRef(true);
   const prevScrollHeightRef = React.useRef<number | null>(null);
   const prevScrollTopRef = React.useRef<number | null>(null);
+  const rememberAnchor = React.useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    prevScrollHeightRef.current = el.scrollHeight;
+    prevScrollTopRef.current = el.scrollTop;
+  }, []);
+  const { state: olderState, load } = useOlderHistory(conversationId, rememberAnchor);
 
   const pageSize = getMessageLimit();
   const total = messages.length;
@@ -66,19 +97,18 @@ export function useThreadPagination(messages: readonly ChatMessage[], conversati
     else setVisibleCount((prev) => Math.min(total, prev));
   }
 
-  const hasMore = visibleCount < total;
+  const hasLocal = visibleCount < total;
+  const hasMore = hasLocal || fetchOlder !== undefined;
   const remaining = Math.max(0, total - visibleCount);
-  const visibleMessages = hasMore ? messages.slice(-visibleCount) : messages;
+  const visibleMessages = React.useMemo(() => hasLocal ? messages.slice(-visibleCount) : messages, [hasLocal, messages, visibleCount]);
 
   const loadPrevious = React.useCallback(() => {
-    if (!hasMore || prevScrollHeightRef.current !== null) return;
-    const el = scrollRef.current;
-    if (el) {
-      prevScrollHeightRef.current = el.scrollHeight;
-      prevScrollTopRef.current = el.scrollTop;
-    }
-    setVisibleCount((prev) => Math.min(total, prev + pageSize));
-  }, [hasMore, total, pageSize]);
+    if (!hasMore || prevScrollHeightRef.current !== null || olderState === "loading") return;
+    if (hasLocal) {
+      rememberAnchor();
+      setVisibleCount((prev) => Math.min(total, prev + pageSize));
+    } else if (fetchOlder) load(fetchOlder);
+  }, [fetchOlder, hasLocal, hasMore, total, pageSize, load, olderState, rememberAnchor]);
 
   const scrollToBottom = React.useCallback(() => {
     const el = scrollRef.current;
@@ -94,10 +124,10 @@ export function useThreadPagination(messages: readonly ChatMessage[], conversati
     const pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     pinnedToBottomRef.current = pinned;
     setIsPinned(pinned);
-    if (el.scrollTop < 50 && hasMore && prevScrollHeightRef.current === null) loadPrevious();
-  }, [hasMore, loadPrevious]);
+    if (!pinned && el.scrollTop < 50 && olderState !== "failed") loadPrevious();
+  }, [loadPrevious, olderState]);
 
   useScrollCompensation(scrollRef, pinnedToBottomRef, prevScrollHeightRef, prevScrollTopRef, conversationId, visibleMessages);
 
-  return { scrollRef, visibleMessages, hasMore, remaining, total, pageSize, loadPrevious, onScroll, isPinned, scrollToBottom };
+  return { scrollRef, visibleMessages, hasMore, remaining, total, pageSize, loadPrevious, olderState, onScroll, isPinned, scrollToBottom };
 }

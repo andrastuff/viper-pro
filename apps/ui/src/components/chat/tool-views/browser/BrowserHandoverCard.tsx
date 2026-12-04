@@ -5,7 +5,6 @@ import { CheckCircle2, KeyRound, ShieldAlert } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import type { ToolActivity } from "@/lib/chat/types";
 import { extractHandoverData, type BrowserHandoverData } from "./types";
-import { cn } from "@/lib/utils";
 
 /**
  * Login handover: Viper's browser session is its own (headless), so the user does not log in there. They send what the
@@ -50,18 +49,18 @@ export function BrowserHandoverCard({ tool }: { readonly tool: ToolActivity }) {
   let host = "";
   try { host = data.url ? new URL(data.url).host : ""; } catch { host = ""; }
   return (
-    <section className="overflow-hidden rounded-xl border border-amber-500/40 bg-amber-500/5 p-3.5 shadow-xs dark:border-amber-500/30 dark:bg-amber-500/10">
+    <section className="overflow-hidden rounded-xl border border-border bg-card p-3.5 shadow-xs dark:bg-muted/40">
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-amber-600 dark:text-amber-400">
             {answered ? <CheckCircle2 className="size-4.5" /> : <ShieldAlert className="size-4.5" />}
           </div>
           <div className="min-w-0">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">Viper perlu bantuan login</h4>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Viper perlu bantuan login</h4>
             <p className="truncate text-xs font-medium text-foreground">{meta.title}{host ? ` · ${host}` : ""}</p>
           </div>
         </div>
-        <span className={cn("shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-semibold", meta.color)}>{answered ? "Sudah dibalas" : "Balas di chat"}</span>
+        <span className="shrink-0 rounded-md border border-border bg-muted/70 px-2 py-0.5 text-[11px] font-semibold text-foreground">{answered ? "Sudah dibalas" : "Balas di chat"}</span>
       </div>
       {data.message ? <p className="mt-2 text-xs text-muted-foreground">{data.message}</p> : null}
       {answered ? null : <Steps ask={meta.ask} />}

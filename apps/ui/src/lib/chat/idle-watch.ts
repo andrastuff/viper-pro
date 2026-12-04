@@ -7,8 +7,13 @@ export function watchIdle(signal: AbortSignal, intervalMs: number, tick: () => P
   const loop = async () => {
     while (!signal.aborted) {
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, intervalMs);
-        signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+        const done = () => {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", done);
+          resolve();
+        };
+        const timer = setTimeout(done, intervalMs);
+        signal.addEventListener("abort", done, { once: true });
       });
       if (signal.aborted) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") continue;

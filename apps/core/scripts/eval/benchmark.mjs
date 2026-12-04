@@ -6,9 +6,9 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import pg from "pg";
+import { openEvalDb } from "./eval-db.mjs";
 import { BENCH_TASKS } from "./benchmark-tasks.mjs";
-import { summarize, succeeded } from "./benchmark-metrics.mjs";
+import { summarize, succeeded, countSameRevisionRereads } from "./benchmark-metrics.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, all) =>
   value.startsWith("--") ? [...pairs, [value.slice(2), all[index + 1]]] : pairs, []));
@@ -74,16 +74,22 @@ export async function toolStats(db, runId) {
   const { rows } = await db.query("SELECT tool_calls FROM viper_engine.messages WHERE run_id = $1 AND role = 'assistant' AND tool_calls IS NOT NULL ORDER BY position", [runId]);
   const calls = rows.flatMap((row) => {
     const items = typeof row.tool_calls === "string" ? JSON.parse(row.tool_calls) : row.tool_calls;
-    return Array.isArray(items) ? items.map(item => ({ name: String(item.name ?? "").split("__").pop(), path: item.arguments?.path })) : [];
+    return Array.isArray(items) ? items.map(item => ({ id: item.id, name: String(item.name ?? "").split("__").pop(), path: item.arguments?.path })) : [];
   });
-  const reads = calls.filter((c) => c.name === "os_file_read" && c.path).map((c) => String(c.path));
-  const diagnosticResults = await db.query("SELECT count(*) AS n FROM viper_engine.messages WHERE run_id = $1 AND role = 'tool' AND content::text LIKE '%semanticDiagnostics%'", [runId]);
-  return { toolCalls: calls.length, fileReads: reads.length, rereads: reads.length - new Set(reads).size,
-    diagnosticResults: Number(diagnosticResults.rows[0]?.n ?? 0) };
+  const reads = calls.filter((c) => c.name === "os_file_read" && c.path);
+  const readIds = new Set(reads.map(c => c.id));
+  const results = await db.query("SELECT tool_call_id, outcome, content FROM viper_engine.messages WHERE run_id = $1 AND role = 'tool'", [runId]);
+  return { toolCalls: calls.length, fileReads: reads.length, rereads: reads.length - new Set(reads.map(c => String(c.path))).size,
+    sameRevisionRereads: countSameRevisionRereads(results.rows.filter(row => row.outcome === "success" && readIds.has(row.tool_call_id))),
+    diagnosticResults: results.rows.filter(row => JSON.stringify(row.content).includes("semanticDiagnostics")).length };
 }
 
 /** Wall time of the run as the engine recorded it (created -> last update). */
 export async function runSeconds(db, runId) {
+  if (db.dialect === "sqlite") {
+    const { rows } = await db.query("SELECT (updated_at_ms - created_at_ms) / 1000.0 AS s FROM viper_engine.runs WHERE id = $1", [runId]);
+    return Math.round(Number(rows[0]?.s ?? 0));
+  }
   const { rows } = await db.query("SELECT extract(epoch from (updated_at - created_at)) AS s FROM viper_engine.runs WHERE id = $1", [runId]);
   return Math.round(Number(rows[0]?.s ?? 0));
 }
@@ -103,15 +109,16 @@ async function runOnce(db, task, index, root) {
     { "Idempotency-Key": `bench-${stamp}-${task.id}-${index}` });
   const outcome = await waitForRun(accepted.runId, dir);
   const seconds = Math.round((Date.now() - started) / 1000);
-  const terminal = await db.query("SELECT payload->>'reason' AS reason FROM viper_engine.run_events WHERE run_id = $1 AND type IN ('run.partial', 'run.failed') ORDER BY sequence DESC LIMIT 1", [accepted.runId]);
+  const terminal = await db.query("SELECT payload FROM viper_engine.run_events WHERE run_id = $1 AND type IN ('run.partial', 'run.failed') ORDER BY sequence DESC LIMIT 1", [accepted.runId]);
+  const rawPayload = terminal.rows[0]?.payload;
+  const reason = (typeof rawPayload === "string" ? JSON.parse(rawPayload) : rawPayload)?.reason;
   return { suite: task.id, n: index, runId: accepted.runId, conversationId: conversation.conversationId, status: outcome.status, seconds,
-    ...(terminal.rows[0]?.reason ? { reason: terminal.rows[0].reason } : {}),
+    ...(reason ? { reason } : {}),
     rejectedApprovals: outcome.rejected, grade: await task.grade(dir, gradeDir), usage: await usage(db, accepted.runId),
     ...await toolStats(db, accepted.runId), prefixBreaks: await prefixBreaks(accepted.runId) };
 }
 
-const db = new pg.Pool({ host: process.env.VIPER_DB_HOST, port: Number(process.env.VIPER_DB_PORT ?? 5432), database: process.env.VIPER_DB_NAME,
-  user: process.env.VIPER_DB_USER, password: process.env.VIPER_DB_PASSWORD, ssl: process.env.VIPER_DB_SSL === "true" ? { rejectUnauthorized: false } : false });
+const db = await openEvalDb();
 const model = (await api("GET", "/api/v1/models")).current;
 const root = path.join(os.tmpdir(), `viper-bench-${label}-${stamp}`);
 const report = { label, at: new Date().toISOString(), model, runsPerSuite: runs, suites: {} };

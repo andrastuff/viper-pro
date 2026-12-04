@@ -13,7 +13,16 @@ export interface DownloadItem {
 }
 
 const DOWNLOAD_URL = /^\/files\/[A-Za-z0-9_.%-]{1,96}\/[A-Za-z0-9_-]{27}\/[^?#\s]+$/;
-const PREVIEW_MIMES = new Set(["application/pdf", "image/png", "image/jpeg", "image/webp", "audio/mpeg", "audio/wav", "video/mp4"]);
+const PREVIEW_MIMES = new Set(["application/pdf", "image/png", "image/jpeg", "image/webp", "audio/mpeg", "audio/wav", "video/mp4", "text/markdown", "text/x-markdown"]);
+
+export function normalizedMime(mime: string): string {
+  return mime.split(";")[0]?.trim().toLowerCase() ?? "";
+}
+
+export function isMarkdownFile(mime: string, name: string): boolean {
+  const base = normalizedMime(mime);
+  return base === "text/markdown" || base === "text/x-markdown" || /\.(?:md|markdown)$/i.test(name);
+}
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -65,7 +74,7 @@ export function extractMessageDownloads(tools: readonly ToolActivity[]): readonl
 }
 
 export function canPreview(item: DownloadItem): boolean {
-  return PREVIEW_MIMES.has(item.mime);
+  return PREVIEW_MIMES.has(normalizedMime(item.mime)) || isMarkdownFile(item.mime, item.name);
 }
 
 export function isExpired(item: DownloadItem, now = Date.now()): boolean {

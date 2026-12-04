@@ -185,7 +185,7 @@ function AgentSendForm({ agents, initialPrompt, onClose, onSent }: AgentFormProp
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-3.5">
       {submitError && (
-        <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
+        <div role="alert" className="rounded-lg border border-border bg-muted/70 p-2.5 text-xs text-foreground">
           {submitError}
         </div>
       )}
@@ -234,7 +234,7 @@ function SendToAgentDialogContent({
 
   if (error) {
     return (
-      <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+      <div role="alert" className="rounded-lg border border-border bg-muted/70 p-3 text-xs text-foreground">
         {error}
       </div>
     );

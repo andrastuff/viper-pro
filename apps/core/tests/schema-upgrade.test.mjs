@@ -26,6 +26,24 @@ async function scratch(prefix) {
   return mkdtemp(path.join(base, prefix));
 }
 
+test("SQLite upgrades deployed scheduler migration 11 without losing existing schedules", async () => {
+  const root = await scratch("upgrade-scheduler-");
+  const db = await openProDatabase({ driver: "sqlite", directory: path.join(root, "db") });
+  try {
+    assert.equal(PRO_SQLITE[10].checksum, "7e9efd2b1630bf604b0d98d62b7df113be6d7a0a76d5ff96dc223c58d21473af");
+    await migrateDatabase(db);
+    await db.migrateSeries(PRO_SQLITE.slice(0, 11), "viper_pro");
+    await db.query(`INSERT INTO viper_pro.schedules
+      (id,actor_id,app_id,tenant_key,conversation_id,source_run_id,kind,timezone,prompt,max_tokens_per_run,status,created_at,approved_at,request_key)
+      VALUES ('reminder','actor','app','','conversation','run','once','UTC','Keep this reminder',2500000,'paused','2026-12-01','2026-12-01','key')`);
+    await migrateProDatabase(db);
+    await migrateProDatabase(db);
+    await assertProSchema(db);
+    const { rows: [schedule] } = await db.query("SELECT prompt,status,target,recipient FROM viper_pro.schedules WHERE id='reminder'");
+    assert.deepEqual({ ...schedule }, { prompt: "Keep this reminder", status: "paused", target: "chat", recipient: null });
+  } finally { await db.end(); await rm(root, { recursive: true, force: true }); }
+});
+
 test("SQLite install from the previous release is upgraded at start; opt-out keeps refusing", { timeout: 60000 }, async () => {
   const root = await scratch("upgrade-sqlite-");
   const db = await openProDatabase({ driver: "sqlite", directory: path.join(root, "db") });

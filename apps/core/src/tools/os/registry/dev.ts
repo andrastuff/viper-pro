@@ -8,9 +8,10 @@ import { TOOL_TIMEOUT_MAX_MS } from "../../../config/limits.js";
 const relativePaths = z.array(z.string().min(1).max(1024)).max(200).optional();
 /** Self-healing loop: os_git_checkpoint -> os_file_edit -> os_project_check -> fix, or os_git_rollback. */
 export const devTools = [
-  define("os_project_check", "Verify code after edits: runs TypeScript typecheck, node:test, pytest (Python), vitest, eslint lint and/or package.json scripts in cwd, returning parsed diagnostics (file, line, column, code, message) and failing tests instead of raw logs. When checks/tests are omitted, auto-targets modified dirty files across packages/callers. Executes project code natively.",
+  define("os_project_check", "Verify code after edits: runs TypeScript typecheck, node:test, pytest (Python via project .venv, optional pythonProject, or Viper's managed python_execute env), vitest, eslint lint and/or package.json scripts in cwd, returning parsed diagnostics (file, line, column, code, message) and failing tests instead of raw logs. When checks/tests are omitted, auto-targets modified dirty files across packages/callers (including Python). Executes project code natively.",
     { cwd: location.optional(), checks: z.array(z.enum(["typecheck", "test", "script", "pytest", "vitest", "lint"])).min(1).max(6).optional(),
       tests: relativePaths, scripts: z.array(z.string().min(1).max(64)).max(10).optional(), tsconfig: z.string().min(1).max(1024).optional(),
+      pythonProject: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).optional(),
       timeoutMs: z.number().int().min(1000).max(TOOL_TIMEOUT_MAX_MS).optional() }, false,
     (args, signal) => {
       const cwd = args.cwd ?? ".";

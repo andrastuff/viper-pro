@@ -1,6 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { clipFileRead, type FileReadPage } from "../tools/os/files/read-page.js";
+import { utf8Prefix } from "../tools/os/files/read-source.js";
 
 export const MAX_MCP_RESULT_BYTES = 12_288;
 export const MAX_MCP_DISPLAY_CEILING_BYTES = 32_768;
@@ -56,43 +58,36 @@ export function resolveMcpResultLimit(toolName?: string, args?: Readonly<Record<
   return MAX_MCP_RESULT_BYTES;
 }
 
-function isFileChunkResult(value: Record<string, unknown>): value is Record<string, unknown> & {
-  content: string; startLine: number; endLine: number;
-} {
+function isFileChunkResult(value: Record<string, unknown>): value is Record<string, unknown> & FileReadPage {
   return typeof value.content === "string" && typeof value.startLine === "number" && typeof value.endLine === "number";
 }
 
 function trimFileChunkResult(
-  result: Record<string, unknown> & { content: string; startLine: number; endLine: number },
+  result: Record<string, unknown> & FileReadPage,
   totalBytes: number,
   limitBytes: number,
   fullOutputPath: string | undefined,
 ): Record<string, unknown> | undefined {
-  const lines = result.content.split("\n");
-  if (lines.length === 0) return undefined;
-  const build = (count: number) => {
-    const actualCount = Math.max(0, Math.min(lines.length, count));
-    const endLine = actualCount > 0 ? result.startLine + actualCount - 1 : result.startLine - 1;
-    const nextStartLine = endLine + 1;
-    const where = fullOutputPath ? ` or inspect full overflow at ${fullOutputPath}` : "";
-    return {
-      ...result,
-      content: lines.slice(0, actualCount).join("\n"),
-      endLine,
-      nextStartLine,
-      truncated: true,
-      totalBytes,
-      ...(fullOutputPath ? { fullOutputPath } : {}),
-      warning: `Result exceeds ${limitBytes} byte display limit (last visible line: ${endLine}; call os_file_read with startLine=${nextStartLine}${where}).`,
-    };
-  };
-  let low = 1, high = lines.length, best = 0;
+  let low = 1, high = Math.min(limitBytes, Buffer.byteLength(result.content) - 1);
+  let best: Record<string, unknown> | undefined;
   while (low <= high) {
     const mid = Math.floor((low + high) / 2);
-    if (Buffer.byteLength(JSON.stringify(build(mid)), "utf8") <= limitBytes) { best = mid; low = mid + 1; }
+    const page = clipFileRead(result, utf8Prefix(result.content, mid));
+    if (!page) { low = mid + 1; continue; }
+    const candidate = filePagePreview(result, page, totalBytes, fullOutputPath);
+    if (Buffer.byteLength(JSON.stringify(candidate)) <= limitBytes) { best = candidate; low = mid + 1; }
     else high = mid - 1;
   }
-  return best > 0 ? build(best) : undefined;
+  return best;
+}
+
+function filePagePreview(
+  result: Record<string, unknown>, page: NonNullable<ReturnType<typeof clipFileRead>>,
+  totalBytes: number, fullOutputPath: string | undefined,
+) {
+  const continuation = `Continue with nextRead and the same path (startLine=${page.nextStartLine}).`;
+  const warning = typeof result.warning === "string" ? `${result.warning} ${continuation}` : continuation;
+  return { ...result, ...page, totalBytes, ...(fullOutputPath ? { fullOutputPath } : {}), warning };
 }
 
 function boundPreview(text: string, limitBytes: number, fullOutputPath?: string): Record<string, unknown> {

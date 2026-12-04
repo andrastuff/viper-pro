@@ -1,13 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { Info, KeyRound, UserRound } from "lucide-react";
+import { KeyRound, UserRound } from "lucide-react";
 import { Field } from "@/components/auth/AuthShell";
 import { Avatar } from "@/components/chat/ProfileMenu";
 import { Button } from "@/components/ui/button";
 import { accountApi, type AccountView } from "@/lib/auth/account-api";
 import { useI18n } from "@/lib/i18n";
-import { BusyLabel, InfoRow, Pill, SettingsCard, StatusText, failureText, formatDate, useStatus } from "./settings-ui";
+import { BusyLabel, SettingsCard, StatusText, failureText, useStatus } from "./settings-ui";
 
 /** Profile: editable username, email and role (read-only). */
 export function ProfileSection({ view, onRenamed }: { readonly view: AccountView; readonly onRenamed: (name: string) => void }) {
@@ -89,24 +89,5 @@ export function SecuritySection() {
         </div>
       </SettingsCard>
     </form>
-  );
-}
-
-/** Installation facts and when the risk acknowledgement was accepted. */
-export function AboutSection({ view }: { readonly view: AccountView }) {
-  const { t, locale } = useI18n();
-  const l = t.account;
-  return (
-    <SettingsCard id="about" icon={<Info />} title={l.aboutTitle} description={l.aboutDesc}>
-      <InfoRow label={l.database}><span className="capitalize">{view.about.database}</span></InfoRow>
-      <InfoRow label={l.python}>
-        <Pill tone={view.about.python ? "good" : "muted"}>{view.about.python ? l.available : l.unavailable}</Pill>
-      </InfoRow>
-      <InfoRow label={`${l.terms} · ${l.riskVersion(view.terms.version)}`}>
-        {view.terms.accepted
-          ? <Pill tone="good">{l.termsAccepted(formatDate(view.terms.acceptedAt, locale))}</Pill>
-          : <Pill tone="warn">{l.termsPending}</Pill>}
-      </InfoRow>
-    </SettingsCard>
   );
 }

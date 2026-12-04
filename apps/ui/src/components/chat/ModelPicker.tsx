@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, Clock, Cpu, Sparkles, Zap, AlertCircle, Trash2 } from "lucide-react";
+import { Check, Clock, Cpu, Loader2, Sparkles, Zap, AlertCircle, Trash2 } from "lucide-react";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import type { ModelInfo, ProviderInfo } from "@/lib/viper/types";
 import { cn } from "@/lib/utils";
@@ -53,15 +53,16 @@ function usePickerActions(selectModel: ReturnType<typeof useModelConfig>["select
   return { saving, choose, removeCustom };
 }
 
-function PickerTrigger({ disabled, open, onToggle, name, provider, reset }: {
-  readonly disabled: boolean; readonly open: boolean; readonly onToggle: () => void;
+function PickerTrigger({ disabled, loading, open, onToggle, name, provider, reset }: {
+  readonly disabled: boolean; readonly loading: boolean; readonly open: boolean; readonly onToggle: () => void;
   readonly name: string; readonly provider: string; readonly reset: ReturnType<typeof formatResetIndicator>;
 }) {
   const limited = reset?.tone === "limit";
-  return <button type="button" disabled={disabled} onClick={onToggle} aria-expanded={open} aria-haspopup="true"
+  return <button type="button" disabled={disabled} onClick={onToggle} aria-expanded={open} aria-haspopup="true" aria-busy={loading}
     className={cn("flex h-8 items-center gap-1.5 rounded-full border border-border/80 bg-background/80 px-2.5 text-xs font-medium text-foreground transition outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
       limited && "border-amber-500/60 bg-amber-500/5", open && "border-ring ring-1 ring-ring")}>
-    <span className="max-w-[130px] truncate" title={`${provider} · ${name}${reset ? ` (${reset.title})` : ""}`}>{name}</span>
+    {loading ? <Loader2 aria-hidden className="size-3 shrink-0 animate-spin text-muted-foreground" /> : null}
+    <span className="max-w-[140px] truncate" title={`${provider} · ${name}${reset ? ` (${reset.title})` : ""}`}>{name}</span>
   </button>;
 }
 
@@ -74,37 +75,44 @@ function formatFallbackModelName(id: string): string {
     .join(" ");
 }
 
-function selectedModel(catalog: ReturnType<typeof useModelConfig>["catalog"]) {
-  const provider = catalog.providers.find((p) => p.id === catalog.current.provider);
-  const model = provider?.models.find((m) => m.id === catalog.current.model);
-  return { limit: model?.rateLimit ?? provider?.rateLimit, quota: model?.quota ?? provider?.quota,
-    name: model?.name ?? formatFallbackModelName(catalog.current.model),
-    providerName: providerLabel(provider, catalog.current.provider) };
+function pickQuotaOrLimit<T>(fromModel: T | undefined, fromProvider: T | undefined): T | undefined { return fromModel ?? fromProvider; }
+
+function displayModelName(model: { name: string } | undefined, currentModel: string, loading: boolean, emptyCatalog: boolean): string {
+  return loading && emptyCatalog && !currentModel ? "Memuat model…" : (model?.name ?? formatFallbackModelName(currentModel));
 }
 
-function useSelectedModel(catalog: ReturnType<typeof useModelConfig>["catalog"], open: boolean) {
-  const { limit, quota, name, providerName } = selectedModel(catalog);
+function selectedModel(catalog: ReturnType<typeof useModelConfig>["catalog"], loading: boolean) {
+  const provider = catalog.providers.find((p) => p.id === catalog.current.provider);
+  const model = provider?.models.find((m) => m.id === catalog.current.model);
+  return { limit: pickQuotaOrLimit(model?.rateLimit, provider?.rateLimit), quota: pickQuotaOrLimit(model?.quota, provider?.quota),
+    name: displayModelName(model, catalog.current.model, loading, catalog.providers.length === 0),
+    providerName: providerLabel(provider, catalog.current.provider || "model") };
+}
+
+function useSelectedModel(catalog: ReturnType<typeof useModelConfig>["catalog"], loading: boolean, open: boolean) {
+  const { limit, quota, name, providerName } = selectedModel(catalog, loading);
   const { nowMs, refreshNow } = useLiveNow(open || Boolean(limit || quota));
   return { nowMs, refreshNow, reset: nowMs ? formatResetIndicator(limit, nowMs, quota) : null, name, providerName };
 }
 
 export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
-  const { catalog, selectModel, error } = useModelConfig();
+  const { catalog, loading, selectModel, error } = useModelConfig();
   const [open, setOpen] = React.useState(false);
   const { saving, choose, removeCustom } = usePickerActions(selectModel, setOpen);
   const containerRef = React.useRef<HTMLDivElement>(null);
   useOutsideClick(containerRef, open, () => setOpen(false));
 
-  const { nowMs, refreshNow, reset, name, providerName } = useSelectedModel(catalog, open);
+  const { nowMs, refreshNow, reset, name, providerName } = useSelectedModel(catalog, Boolean(loading), open);
 
   return (
     <div ref={containerRef} className="relative inline-block text-left">
-      <PickerTrigger disabled={Boolean(disabled || saving)} open={open} name={name} provider={providerName} reset={reset}
+      <PickerTrigger disabled={Boolean(disabled || saving)} loading={Boolean(loading)} open={open} name={name} provider={providerName} reset={reset}
         onToggle={() => { if (!open) { refreshNow(); window.dispatchEvent(new Event("viper:model-changed")); } setOpen(!open); }} />
 
       {open ? (
         <DropdownPanel
           catalog={catalog}
+          loading={Boolean(loading)}
           error={error}
           disabled={saving || Boolean(disabled)}
           nowMs={nowMs}
@@ -118,6 +126,7 @@ export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
 
 function DropdownPanel({
   catalog,
+  loading,
   error,
   disabled,
   nowMs,
@@ -125,6 +134,7 @@ function DropdownPanel({
   onRemove,
 }: {
   readonly catalog: ReturnType<typeof useModelConfig>["catalog"];
+  readonly loading: boolean;
   readonly error: string | null;
   readonly disabled: boolean;
   readonly nowMs: number;
@@ -133,10 +143,11 @@ function DropdownPanel({
 }) {
   return (
     <div className="absolute bottom-full left-0 mb-2 w-80 max-h-96 overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-2xl backdrop-blur-xl z-50">
-      <div className="border-b border-border/60 px-3 py-2">
+      <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
         <h3 className="text-xs font-semibold text-foreground">Model & Provider</h3>
-        {error ? <p role="alert" className="mt-1 text-xs text-destructive">{error}</p> : null}
+        {loading ? <span className="flex items-center gap-1 text-[11px] text-muted-foreground"><Loader2 className="size-3 animate-spin" />Memuat…</span> : null}
       </div>
+      {error ? <p role="alert" className="mx-2 mt-2 rounded-lg border border-border bg-muted/70 px-2.5 py-1.5 text-xs text-foreground">{error}</p> : null}
 
       <div className="divide-y divide-border/40 py-1">
         {catalog.providers.map((provider) => (
@@ -263,16 +274,9 @@ function ModelItem({
         {selected ? <Check className="size-3.5 shrink-0 text-[var(--brand-viper)] mt-1" /> : null}
       </button>
       {model.isCustom && onRemove ? (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemove();
-          }}
-          title={`Hapus model ${model.name}`}
-          aria-label={`Hapus model ${model.name}`}
-          className="absolute right-2 opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-opacity"
-        >
+        <button type="button" onClick={(e) => { e.stopPropagation(); onRemove(); }}
+          title={`Hapus model ${model.name}`} aria-label={`Hapus model ${model.name}`}
+          className="absolute right-2 opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-opacity">
           <Trash2 className="size-3.5" />
         </button>
       ) : null}

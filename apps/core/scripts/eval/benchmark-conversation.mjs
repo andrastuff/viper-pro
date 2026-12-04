@@ -2,16 +2,14 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import pg from "pg";
+import { openEvalDb } from "./eval-db.mjs";
 
 const token = process.env.VIPER_API_TOKEN;
 if (!token) throw new Error("VIPER_API_TOKEN is required");
 const runs = Number(process.argv[2] ?? 5);
 if (!Number.isInteger(runs) || runs < 1 || runs > 10) throw new Error("Use 1 to 10 conversations");
 const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-const db = new pg.Pool({ host: process.env.VIPER_DB_HOST, port: Number(process.env.VIPER_DB_PORT ?? 5432),
-  database: process.env.VIPER_DB_NAME, user: process.env.VIPER_DB_USER, password: process.env.VIPER_DB_PASSWORD,
-  ssl: process.env.VIPER_DB_SSL === "true" ? { rejectUnauthorized: false } : false });
+const db = await openEvalDb();
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function api(method, url, body, extra = {}) {

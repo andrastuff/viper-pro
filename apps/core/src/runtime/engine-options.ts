@@ -26,18 +26,20 @@ export interface EngineAdaptersOptions {
   /** Proactive workspace briefing, relevant pitfalls, and procedures injected into per-run context. */
   readonly getProactiveContext?: (scope: TrustedScope, history: RunCheckpoint["history"]) => Promise<string | undefined>;
 }
+function buildReadOnlyTools(): Set<string> {
+  const readOnly = new Set(OS_TOOLS_DEFINITIONS.filter(tool => tool.annotations?.readOnlyHint).map(tool => tool.name));
+  for (const name of ["skill_list", "skill_read", "viper_status", "os_mcp_reload", "python_environment_info",
+    "job_status", "job_list", "os_git_worktree_verify", "self_check_list", "telegram_channel_status", "email_status",
+    "procedure_search", "procedure_read", "procedure_proposals", "procedure_outcome", "procedure_runs", "procedure_proposal_read",
+    "workspace_list", "progress_read", "progress_list", "evolution_list", "evolution_read", "evolution_triage",
+    "conversation_recent", "conversation_search", "conversation_read", ...MEMORY_READ_TOOLS, ...LEARNING_READ_TOOLS]) {
+    readOnly.add(name);
+  }
+  return readOnly;
+}
 export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel, hub, getTelegramStatus, getProactiveContext }: EngineAdaptersOptions) {
   configureSelfCheck(config.workspaceRoot);
-  const readOnly = new Set(OS_TOOLS_DEFINITIONS.filter(tool => tool.annotations?.readOnlyHint).map(tool => tool.name));
-  readOnly.add("skill_list"); readOnly.add("skill_read"); readOnly.add("viper_status"); readOnly.add("os_mcp_reload");
-  readOnly.add("python_environment_info"); readOnly.add("job_status"); readOnly.add("job_list");
-  readOnly.add("os_git_worktree_verify");
-  readOnly.add("self_check_list");
-  readOnly.add("telegram_channel_status"); readOnly.add("email_status");
-  for (const name of ["procedure_search", "procedure_read", "procedure_proposals", "procedure_outcome", "procedure_runs", "procedure_proposal_read"]) readOnly.add(name);
-  for (const name of ["workspace_list", "progress_read", "progress_list", "evolution_list", "evolution_read", "evolution_triage"]) readOnly.add(name);
-  for (const name of ["conversation_recent", "conversation_search", "conversation_read"]) readOnly.add(name);
-  for (const name of [...MEMORY_READ_TOOLS, ...LEARNING_READ_TOOLS]) readOnly.add(name);
+  const readOnly = buildReadOnlyTools();
   const local = (scope: TrustedScope) => ({ ok: true as const, credential: { kind: "bearer" as const, token: credentialForScope?.(scope) ?? osMcpToken } });
   const revoked = { ok: false, code: "revoked" } as const;
   const options: Omit<ViperEngineOptions, "model"> = {
@@ -75,8 +77,9 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
         { enabled: subAgentsEnabled(), followParentModel: followParentByEnv() }, runtimeStatus).map(message => parseMessage(message));
     },
     // Default for anything a model does not set; each run gets the window of the model it is pinned to (contextForModel).
-    context: resolveModelContextBudget("", ""),
-    contextForModel: ({ provider, model }) => resolveModelContextBudget(provider ?? "", model),
+    context: { ...resolveModelContextBudget("", ""), ...(config.conversationHistory ? { inheritedHistoryTokens: 20_000 } : {}) },
+    contextForModel: ({ provider, model }) => ({ ...resolveModelContextBudget(provider ?? "", model),
+      ...(config.conversationHistory ? { inheritedHistoryTokens: 20_000 } : {}) }),
     onEvent: event => {
       if (event.type === "run_stopped") {
         const failure = "modelFailure" in event ? (event as { modelFailure?: unknown }).modelFailure : undefined;

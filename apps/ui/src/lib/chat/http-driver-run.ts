@@ -1,71 +1,15 @@
 import { isViperApiError, type ViperClient } from "@/lib/viper/client";
 import type { ApprovalView, RunSnapshot } from "@/lib/viper/types";
 import { handoffConversationTitle } from "./context-handoff";
-import { approvalFrom, chatError, messagesFromHistory } from "./http-mapping";
-import { buildStartRunOptions, resolveForeignRunAction, startRecoveryWatch, type ActiveRun } from "./http-driver-helpers";
+import { approvalFrom, chatError } from "./http-mapping";
+import { buildStartRunOptions, startRecoveryWatch } from "./http-driver-helpers";
 import { isStaleDecision, type ApprovalQueue } from "./pending-approvals";
-import { withReconnect } from "./resilience";
+import { ReconnectAbortedError, withReconnect } from "./resilience";
 import type { SessionHistory } from "./session-history";
 import type { InputQueue } from "./steering";
-import { beforeActiveTurn, hasContent } from "./timeline";
+import { hasContent } from "./timeline";
 import { isAlwaysAllowEnabled } from "../prefs";
-import { BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type ChatError, type ChatMessage, type ChatState, type RunStatus, type SendOptions } from "./types";
-
-export async function openConversationSnapshot(ctx: {
-  readonly api: ViperClient;
-  readonly conversationId: string;
-  readonly generation: number;
-  readonly getGeneration: () => number;
-  readonly history: SessionHistory;
-  readonly queue: InputQueue;
-  readonly replace: (state: ChatState) => void;
-  readonly set: (patch: Partial<ChatState>) => void;
-  readonly setSeenMessages: (count: number | undefined) => void;
-  readonly attach: (active: ActiveRun) => void;
-}): Promise<void> {
-  ctx.replace({ ...EMPTY_CHAT, conversationId: ctx.conversationId, queued: ctx.queue.load(ctx.conversationId) });
-  try {
-    const snapshot = await ctx.api.conversation(ctx.conversationId);
-    if (ctx.generation !== ctx.getGeneration()) return;
-    ctx.history.remember(ctx.conversationId, handoffConversationTitle(snapshot.title ?? "Percakapan"), snapshot.updatedAt);
-    const messages = messagesFromHistory(snapshot.messages);
-    ctx.set({ messages: snapshot.activeRun ? beforeActiveTurn(messages, snapshot.activeRun.firstMessageId) : messages });
-    ctx.setSeenMessages(snapshot.activeRun ? undefined : snapshot.messages.length);
-    if (snapshot.activeRun) ctx.attach(snapshot.activeRun);
-  } catch (error) {
-    if (ctx.generation !== ctx.getGeneration()) return;
-    ctx.set({ error: chatError(error) });
-  }
-}
-
-export async function pollForeignRun(ctx: {
-  readonly api: ViperClient;
-  readonly signal: AbortSignal;
-  readonly runId: string | undefined;
-  readonly seenMessages: number | undefined;
-  readonly getState: () => ChatState;
-  readonly isIdle: () => boolean;
-  readonly clearNetworkError: () => void;
-  readonly setSeenMessages: (count: number | undefined) => void;
-  readonly set: (patch: Partial<ChatState>) => void;
-  readonly attach: (active: ActiveRun) => void;
-}): Promise<void> {
-  const id = ctx.getState().conversationId;
-  if (id === null || !ctx.isIdle()) return;
-  const snapshot = await ctx.api.conversation(id);
-  if (ctx.signal.aborted || ctx.getState().conversationId !== id || !ctx.isIdle()) return;
-  ctx.clearNetworkError();
-  const action = resolveForeignRunAction(snapshot, ctx.runId, ctx.seenMessages, ctx.getState().status);
-  if (action.kind === "attach") {
-    ctx.setSeenMessages(undefined);
-    ctx.set({ messages: action.messages, error: null });
-    ctx.attach(action.active);
-  } else if (action.kind === "sync") {
-    ctx.set({ messages: action.messages, error: null, ...(action.resetFailed ? { status: "idle" } : {}) });
-  } else if (action.seenCount !== undefined) {
-    ctx.setSeenMessages(action.seenCount);
-  }
-}
+import { BUSY_STATUSES, type ApprovalDecision, type ChatError, type ChatMessage, type ChatState, type RunStatus, type SendOptions } from "./types";
 
 export async function startNewRun(ctx: {
   readonly api: ViperClient;
@@ -81,18 +25,34 @@ export async function startNewRun(ctx: {
   readonly set: (patch: Partial<ChatState>) => void;
   readonly beginAssistant: () => void;
   readonly follow: (runId: string, revision: number) => void;
+  readonly signal?: AbortSignal;
+  readonly isStopped?: () => boolean;
+  readonly onStoppedBeforeRun?: () => void;
 }): Promise<void> {
   const existing = ctx.getState().conversationId;
   const title = handoffConversationTitle(ctx.text);
-  const conversationId = existing ?? (await withReconnect(() => ctx.api.createConversation(title), ctx.connectionHook)).conversationId;
+  const conversationId = existing ?? (await withReconnect(() => ctx.api.createConversation(title), ctx.connectionHook, undefined, ctx.signal)).conversationId;
   ctx.set({ conversationId });
   ctx.queue.adopt(conversationId);
   ctx.history.remember(conversationId, title, Date.now(), existing === null);
+  if (ctx.isStopped?.()) {
+    ctx.onStoppedBeforeRun?.();
+    return;
+  }
   const accepted = await withReconnect(
     () => ctx.api.startRun(conversationId, ctx.text, ctx.key, ctx.getContext(), buildStartRunOptions(ctx.options, ctx.clientTools)),
     ctx.connectionHook,
+    undefined,
+    ctx.signal,
   );
   ctx.beginAssistant();
+  if (ctx.isStopped?.()) {
+    const snap = await ctx.api.cancel(accepted.runId).catch(() => undefined);
+    if (snap?.status === "cancelled") {
+      ctx.onStoppedBeforeRun?.();
+      return;
+    }
+  }
   ctx.follow(accepted.runId, accepted.revision);
 }
 
@@ -173,7 +133,7 @@ export function settleFinishedRun(ctx: {
   ctx.approvals.reset();
   ctx.endAssistant(ctx.at);
   const messages = ctx.getState().messages.filter((m) => hasContent(m) || ctx.isRevealing(m.id));
-  ctx.set({ status: ctx.status, error: ctx.error, approval: null, input: null, messages });
+  ctx.set({ status: ctx.status, error: ctx.error, approval: null, input: null, messages, stopping: false });
   ctx.history.settled(ctx.getState().conversationId, ctx.status);
   ctx.requeueUnread();
   ctx.sendQueuedAfter(ctx.status);
@@ -184,10 +144,16 @@ export async function runStartWithFallback(
   start: () => Promise<void>,
   attachToActiveRun: () => Promise<boolean>,
   finishFailed: (error: ChatError) => void,
+  isStopped?: () => boolean,
+  finishCancelled?: () => void,
 ): Promise<void> {
   try {
     await start();
   } catch (error) {
+    if (isStopped?.() || error instanceof ReconnectAbortedError) {
+      finishCancelled?.();
+      return;
+    }
     if (!(isViperApiError(error) && error.code === "INVALID_STATE" && (await attachToActiveRun()))) {
       finishFailed(chatError(error));
     }

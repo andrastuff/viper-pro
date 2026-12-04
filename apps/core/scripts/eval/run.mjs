@@ -3,7 +3,7 @@
 // automatically: every task only touches its own folder under artifacts/evals/. Metrics come from the engine database.
 import fs from "node:fs/promises";
 import path from "node:path";
-import { createRequire } from "node:module";
+import { openEvalDb } from "./eval-db.mjs";
 import { TASKS } from "./tasks.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, value, index, all) =>
@@ -56,14 +56,14 @@ function answerOf(conversation) {
 
 async function metrics(db, runId) {
   if (!db) return {};
-  const model = await db.query(`SELECT count(*)::int calls, coalesce(sum(input_tokens),0)::bigint input, coalesce(sum(output_tokens),0)::bigint output,
-    count(*) FILTER (WHERE outcome <> 'succeeded')::int failed FROM viper_engine.model_calls WHERE run_id = $1`, [runId]);
-  const tools = await db.query(`SELECT count(*) FILTER (WHERE type = 'tool.started')::int started, count(*) FILTER (WHERE type = 'tool.failed')::int failed
-    FROM viper_engine.run_events WHERE run_id = $1`, [runId]);
-  const rejected = await db.query(`SELECT count(*)::int n FROM viper_engine.tool_calls WHERE run_id = $1 AND status = 'rejected'`, [runId]);
-  const m = model.rows[0]; const t = tools.rows[0];
-  return { modelCalls: m.calls, failedModelCalls: m.failed, inputTokens: Number(m.input), outputTokens: Number(m.output),
-    toolCalls: t.started, failedTools: t.failed, rejectedCalls: rejected.rows[0].n };
+  const model = await db.query(`SELECT count(*) AS calls, coalesce(sum(input_tokens), 0) AS input, coalesce(sum(output_tokens), 0) AS output,
+    sum(CASE WHEN outcome <> 'succeeded' THEN 1 ELSE 0 END) AS failed FROM viper_engine.model_calls WHERE run_id = $1`, [runId]);
+  const tools = await db.query(`SELECT sum(CASE WHEN type = 'tool.started' THEN 1 ELSE 0 END) AS started,
+    sum(CASE WHEN type = 'tool.failed' THEN 1 ELSE 0 END) AS failed FROM viper_engine.run_events WHERE run_id = $1`, [runId]);
+  const rejected = await db.query(`SELECT count(*) AS n FROM viper_engine.tool_calls WHERE run_id = $1 AND status = 'rejected'`, [runId]);
+  const m = model.rows[0] ?? {}; const t = tools.rows[0] ?? {};
+  return { modelCalls: Number(m.calls ?? 0), failedModelCalls: Number(m.failed ?? 0), inputTokens: Number(m.input ?? 0),
+    outputTokens: Number(m.output ?? 0), toolCalls: Number(t.started ?? 0), failedTools: Number(t.failed ?? 0), rejectedCalls: Number(rejected.rows[0]?.n ?? 0) };
 }
 
 async function runTask(task, root, db) {
@@ -85,11 +85,10 @@ async function runTask(task, root, db) {
 }
 
 async function database() {
-  if (!process.env.VIPER_DB_NAME) return undefined;
-  const pg = createRequire(import.meta.url)("pg");
-  const client = new pg.Client({ host: process.env.VIPER_DB_HOST, port: Number(process.env.VIPER_DB_PORT), database: process.env.VIPER_DB_NAME,
-    user: process.env.VIPER_DB_USER, password: process.env.VIPER_DB_PASSWORD });
-  await client.connect(); return client;
+  if (process.env.VIPER_DB_DRIVER?.trim() === "sqlite" || process.env.VIPER_DB_NAME) {
+    return openEvalDb();
+  }
+  return undefined;
 }
 
 const root = path.resolve(process.env.VIPER_PRO_WORKSPACE_ROOT?.trim() || ".", "artifacts", "evals", label); // app root, not cwd

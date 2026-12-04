@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Paperclip, Square } from "lucide-react";
+import { ArrowUp, Loader2, Paperclip, Square } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { standaloneAuth } from "@/lib/auth/session";
@@ -9,7 +9,7 @@ import { BUSY_STATUSES, type SendOptions } from "@/lib/chat/types";
 import { useSendOptions } from "@/lib/chat/use-send-options";
 import { cn } from "@/lib/utils";
 import { ApprovalModePicker } from "./ApprovalModePicker";
-import { AttachmentPreview } from "./AttachmentPreview";
+import { AttachmentPreviewList } from "./AttachmentPreview";
 import { ComposerGearMenu } from "./ComposerGearMenu";
 import { ComposerHandoffChip } from "./ComposerHandoffChip";
 import { EffortPicker } from "./EffortPicker";
@@ -28,7 +28,7 @@ import { useDraft } from "./use-draft";
 import { useSlashCommands } from "./use-slash-commands";
 import {
   ACCEPTED_MEDIA_TYPES,
-  prepareAttachment,
+  prepareAttachments,
   useImageAttachment,
   type AttachedImage,
 } from "./use-image-attachment";
@@ -72,17 +72,18 @@ function dispatchMessage(
   else void driver.send(prompt, options);
 }
 
-async function submitWithAttachment(
+async function submitWithAttachments(
   driver: ReturnType<typeof useChat>["driver"],
   value: string,
-  attachment: AttachedImage,
+  attachments: readonly AttachedImage[],
   status: { answering: boolean; busy: boolean },
   options: SendOptions,
 ) {
-  const { payload, note } = await prepareAttachment(attachment);
+  const { images, note } = await prepareAttachments(attachments);
   const prompt = note ? (value ? `${value}${note}` : note.trim()) : value;
-  if (!prompt && !payload) return;
-  const nextOptions = payload ? { ...options, image: payload } : options;
+  if (!prompt && images.length === 0) return;
+  const imagePatch = images.length > 1 ? { image: images[0], images } : (images.length === 1 ? { image: images[0] } : {});
+  const nextOptions = { ...options, ...imagePatch };
   dispatchMessage(driver, prompt, status, nextOptions);
 }
 
@@ -92,21 +93,22 @@ function submitMessage(
   setText: (v: string) => void,
   status: { answering: boolean; busy: boolean },
   options: SendOptions,
-  attachment: AttachedImage | null,
-  removeAttachment: () => void,
+  attachments: readonly AttachedImage[],
+  clearAttachments: () => void,
   handoff: PendingHandoff | null,
 ) {
   const raw = text.trim();
-  if (raw === "" && !attachment && !handoff) return;
+  if (raw === "" && attachments.length === 0 && !handoff) return;
   const value = handoff ? mergeHandoffPrompt(handoff, raw) : raw;
   if (handoff) clearPendingHandoff();
   setText("");
-  if (!attachment) {
+  if (attachments.length === 0) {
     dispatchMessage(driver, value, status, options);
     return;
   }
-  removeAttachment();
-  void submitWithAttachment(driver, value, attachment, status, options);
+  const queued = [...attachments];
+  clearAttachments();
+  void submitWithAttachments(driver, value, queued, status, options);
 }
 
 function ComposerPillBar({ disabled, queueOnly, canSend, compact, onAttach, onSendToAgent }: {
@@ -132,8 +134,8 @@ function ComposerPillBar({ disabled, queueOnly, canSend, compact, onAttach, onSe
   );
 }
 
-function canSubmitDraft(text: string, attachment: AttachedImage | null, handoff: PendingHandoff | null): boolean {
-  return Boolean(text.trim() || attachment || handoff);
+function canSubmitDraft(text: string, attachments: readonly AttachedImage[], handoff: PendingHandoff | null): boolean {
+  return Boolean(text.trim() || attachments.length > 0 || handoff);
 }
 
 /**
@@ -153,9 +155,9 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
   const openAgentDialog = React.useCallback(() => setAgentDraft(text.startsWith("/") ? "" : text), [text]);
   const slash = useSlashCommands({ text, setText, includeStandalone: standaloneAuth() && !compact, onSendToAgent: openAgentDialog });
   const {
-    attachment, error: mediaError, isDragging, fileInputRef,
+    attachments, error: mediaError, isDragging, fileInputRef,
     handlePaste, handleDrop, handleDragOver, handleDragLeave,
-    removeAttachment, openFilePicker, onFileInputChange,
+    removeAttachment, clearAttachments, openFilePicker, onFileInputChange,
   } = useImageAttachment(mediaDisabled);
   useDrafts(setText, inputRef);
   useDraft(state.conversationId, text, setText);
@@ -164,7 +166,7 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
   const placeholder = placeholderFor(answering, busy, queueOnly, t.composer);
   const submit = () => {
     if (slash.tryExecuteExact(text)) return;
-    submitMessage(driver, text, setText, { answering, busy }, options, attachment, removeAttachment, handoff);
+    submitMessage(driver, text, setText, { answering, busy }, options, attachments, clearAttachments, handoff);
   };
 
   return (
@@ -180,16 +182,16 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
           className={formClass(isDragging, busy, compact)}>
           <WorkingStrip queueOnly={queueOnly} />
           {handoff ? <ComposerHandoffChip handoff={handoff} /> : null}
-          <input ref={fileInputRef} type="file" accept={ACCEPTED_MEDIA_TYPES}
+          <input ref={fileInputRef} type="file" multiple accept={ACCEPTED_MEDIA_TYPES}
             onChange={onFileInputChange} className="hidden" aria-label="Pilih file media" />
-          {attachment && <AttachmentPreview attachment={attachment} onRemove={removeAttachment} />}
-          {mediaError && <p role="alert" className="mb-1.5 px-1.5 text-xs text-destructive">{mediaError}</p>}
+          <AttachmentPreviewList attachments={attachments} onRemove={removeAttachment} />
+          {mediaError && <p role="alert" className="mb-1.5 rounded-xl border border-border bg-muted/70 px-2.5 py-1 text-xs text-foreground">{mediaError}</p>}
           <label htmlFor="viper-composer" className="sr-only">{placeholder}</label>
           <textarea id="viper-composer" ref={inputRef} rows={1} value={text} placeholder={placeholder}
             onChange={(event) => setText(event.target.value)} onPaste={handlePaste}
             onKeyDown={(event) => { if (!slash.handleSlashKeyDown(event)) onKeyDownHandler(event, text, submit, state.messages, setText); }}
             className={textareaClass(compact)} style={{ maxHeight: MAX_HEIGHT }} />
-          <ComposerPillBar disabled={mediaDisabled} canSend={canSubmitDraft(text, attachment, handoff)}
+          <ComposerPillBar disabled={mediaDisabled} canSend={canSubmitDraft(text, attachments, handoff)}
             queueOnly={queueOnly} compact={compact} onAttach={openFilePicker} onSendToAgent={openAgentDialog} />
         </form>
       </div>
@@ -239,12 +241,13 @@ function SendOrStop({ canSend, queueOnly }: { readonly canSend: boolean; readonl
     </button>
   );
   if (!working) return send;
+  const stopping = Boolean(state.stopping);
   return (
     <div className="flex items-center gap-1.5">
       {canSend ? send : null}
-      <button type="button" onClick={() => void driver.stop()} aria-label={t.composer.stop} title={t.composer.stop}
-        className={cn(round, "bg-primary text-primary-foreground")}>
-        <Square aria-hidden fill="currentColor" className="size-3.5" />
+      <button type="button" disabled={stopping} onClick={() => void driver.stop()} aria-label={t.composer.stop} title={t.composer.stop}
+        className={cn(round, "bg-primary text-primary-foreground disabled:opacity-60")}>
+        {stopping ? <Loader2 aria-hidden className="size-4 animate-spin" /> : <Square aria-hidden fill="currentColor" className="size-3.5" />}
       </button>
     </div>
   );

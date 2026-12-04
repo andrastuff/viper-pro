@@ -4,26 +4,16 @@ import * as React from "react";
 import { Suspense, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { History, Layers, PanelLeftOpen, SquarePen, X } from "lucide-react";
-import { ChatProvider, useChat } from "@/lib/chat/use-chat";
-import { I18nProvider, useI18n } from "@/lib/i18n";
-import { useSendOptions } from "@/lib/chat/use-send-options";
-import { requestClose } from "@/lib/embed/bridge";
-import { ViperIcon } from "@/components/ui/viper-icon";
-import { cn } from "@/lib/utils";
-import { ApprovalCard } from "./ApprovalCard";
-import { ChatErrorBanner } from "./ChatErrorBanner";
-import { ClarificationBox } from "./ClarificationBox";
-import { Composer, fillComposer } from "./Composer";
-import { HistoryList } from "./HistoryList";
-import { SettingsDialog } from "./SettingsDialog";
+import { ChatProvider, useChat } from "@/lib/chat/use-chat"; import { BUSY_STATUSES } from "@/lib/chat/types";
+import { I18nProvider, useI18n } from "@/lib/i18n"; import { useSendOptions } from "@/lib/chat/use-send-options";
+import { requestClose } from "@/lib/embed/bridge"; import { ViperIcon } from "@/components/ui/viper-icon"; import { cn } from "@/lib/utils";
+import { ApprovalCard } from "./ApprovalCard"; import { ChatErrorBanner } from "./ChatErrorBanner"; import { ClarificationBox } from "./ClarificationBox";
+import { Composer, fillComposer } from "./Composer"; import { HistoryList } from "./HistoryList"; import { SettingsDialog } from "./SettingsDialog";
 import { OPEN_SETTINGS_EVENT, openSettingsTab, type SettingsTab } from "@/lib/settings/navigation";
-import { RiskAcknowledgementGate } from "./RiskAcknowledgement";
-import { IconButton, Sidebar } from "./Sidebar";
-import { Thread } from "./Thread";
-import { ArtifactPanel } from "./ArtifactPanel";
-import { SkillsDialog } from "./SkillsDialog";
-import { SystemStatusDialog } from "./SystemStatusDialog";
-import { EmptyHero } from "./EmptyHero";
+import { RiskAcknowledgementGate } from "./RiskAcknowledgement"; import { IconButton, Sidebar } from "./Sidebar";
+import { Thread } from "./Thread"; import { ArtifactPanel } from "./ArtifactPanel"; import { SkillsDialog } from "./SkillsDialog";
+import { SystemStatusDialog } from "./SystemStatusDialog"; import { AboutDialog } from "./AboutDialog"; import { TokenUsageMenu } from "./TokenUsageMenu";
+import { PageFileDropOverlay } from "./PageFileDropOverlay"; import { EmptyHero } from "./EmptyHero";
 
 export interface ChatScreenProps {
   /** `page` = full page (/chat), `embed` = narrow panel inside another app (/embed). */
@@ -172,6 +162,7 @@ function PageHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpen, hasC
         {!sidebarOpen ? (<><IconButton label={t.nav.toggleSidebar} onClick={onOpenSidebar}><PanelLeftOpen /></IconButton><IconButton label={t.nav.newChat} onClick={onNewChat}><SquarePen /></IconButton></>) : null}
       </div>
       <div className="flex items-center gap-1.5">
+        <TokenUsageMenu />
         <div className="relative">
           <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts} className={artifactsOpen ? "bg-accent text-foreground" : undefined}><Layers /></IconButton>
           {hasCodeGraph && !artifactsOpen ? <span aria-hidden title="Code Graph aktif tersedia" className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-[var(--brand-viper)] ring-2 ring-background" /> : null}
@@ -193,6 +184,7 @@ function PageLayout() {
   const { settingsOpen, setSettingsOpen, target } = useSettingsState();
   const [skillsOpen, setSkillsOpen] = React.useState(false);
   const [statusOpen, setStatusOpen] = React.useState(false);
+  const [aboutOpen, setAboutOpen] = React.useState(false);
   const isMobile = () => !isDesktop();
 
   useChatKeyboardShortcuts(state.status, driver, setSidebarOpen);
@@ -207,9 +199,11 @@ function PageLayout() {
 
   return (
     <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+      <PageFileDropOverlay disabled={BUSY_STATUSES.includes(state.status)} />
       <Suspense fallback={null}><OpenFromUrl /></Suspense>
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} onNewChat={newChat} onSelect={select}
         onOpenSettings={() => { setSettingsOpen(true); if (isMobile()) setSidebarOpen(false); }}
+        onOpenAbout={() => { setAboutOpen(true); if (isMobile()) setSidebarOpen(false); }}
         onOpenSkills={() => { setSkillsOpen(true); if (isMobile()) setSidebarOpen(false); }} />
       <main className="flex min-w-0 flex-1 flex-col">
         <PageHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={newChat}
@@ -219,19 +213,16 @@ function PageLayout() {
             {state.messages.length === 0 ? (
               <EmptyHero onSuggestion={onSuggestion} dock={<Dock compact={false} />} />
             ) : (
-              <>
-                <Thread onSuggestion={onSuggestion} />
-                <Dock compact={false} />
-              </>
+              <><Thread onSuggestion={onSuggestion} /><Dock compact={false} /></>
             )}
           </div>
           <ArtifactPanel open={artifactsOpen} onClose={() => setArtifactsOpen(false)} />
         </div>
       </main>
-      <SettingsDialog key={target.version} open={settingsOpen} onClose={() => setSettingsOpen(false)}
-        initialTab={target.tab} agentId={target.agentId} />
+      <SettingsDialog key={target.version} open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab={target.tab} agentId={target.agentId} />
       <SkillsDialog open={skillsOpen} onClose={() => setSkillsOpen(false)} onRunSkill={(prompt) => fillComposer(prompt)} />
       <SystemStatusDialog open={statusOpen} onClose={() => setStatusOpen(false)} onNewChat={newChat} />
+      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <RiskAcknowledgementGate />
     </div>
   );
@@ -239,7 +230,7 @@ function PageLayout() {
 
 /** Narrow panel: title, history, new chat and close. Settings stay on the full chat page. */
 function EmbedLayout() {
-  const { driver } = useChat();
+  const { state, driver } = useChat();
   const { t } = useI18n();
   const onSuggestion = useSuggestion(true);
   const [historyOpen, setHistoryOpen] = React.useState(false);
@@ -265,6 +256,7 @@ function EmbedLayout() {
 
   return (
     <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
+      <PageFileDropOverlay disabled={BUSY_STATUSES.includes(state.status)} />
       <header className="flex h-14 shrink-0 items-center gap-0.5 border-b border-border px-2">
         <div className="flex min-w-0 flex-1 items-center gap-2 px-1.5">
           <span aria-hidden className="flex size-6 items-center justify-center rounded-md bg-[var(--brand-viper)] text-white">

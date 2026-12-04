@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import type { Message, TrustedScope } from "viper-engine";
 import { scopeKey as keyOf } from "../../workspace/access.js";
@@ -85,10 +86,27 @@ export class SelfCheckGate {
   }
 }
 
+const VERSION_RE = /^##\s+\[?v?([0-9]+\.[0-9]+\.[0-9]+(?:-[^\s\]]+)?)\]?/m;
+
+/** Reads the active release version from VIPER_APP_VERSION or root CHANGELOG.md (used to tag new anomalies). */
+export function resolveSelfCheckVersion(workspaceRoot?: string, env: Readonly<Record<string, string | undefined>> = process.env): string | undefined {
+  const explicit = env.VIPER_APP_VERSION?.trim();
+  if (explicit) return explicit;
+  if (!workspaceRoot) return undefined;
+  for (const name of ["CHANGELOG.md", "changelog.md"]) {
+    try {
+      const match = VERSION_RE.exec(fs.readFileSync(path.join(workspaceRoot, name), "utf8"));
+      if (match?.[1]) return match[1];
+    } catch { /* missing changelog: leave untagged */ }
+  }
+  return undefined;
+}
+
 let shared = new SelfCheckGate();
 export function sharedSelfCheck(): SelfCheckGate { return shared; }
 /** Called once at startup: persists the ledger under <workspaceRoot>/.viper/state/anomalies.json. */
 export function configureSelfCheck(workspaceRoot: string): SelfCheckGate {
-  shared = new SelfCheckGate(new AnomalyLedger(path.join(workspaceRoot, ".viper", "state", "anomalies.json")));
+  shared = new SelfCheckGate(new AnomalyLedger(path.join(workspaceRoot, ".viper", "state", "anomalies.json"),
+    resolveSelfCheckVersion(workspaceRoot)));
   return shared;
 }

@@ -157,7 +157,7 @@ export function ArtifactCard({ item }: { readonly item: DownloadItem }) {
         <CardHeader item={item} meta={meta} expired={expired} expiredText={t.downloads.expired} />
         <CardActions item={item} busy={busy} expired={expired} onDownload={() => void handleAction(false)} onPreview={() => void handleAction(true)} />
         {busy ? <span className="sr-only" role="status">{t.downloads.downloading}</span> : null}
-        {error ? <span role="alert" className="mt-1.5 text-[11px] text-rose-600 dark:text-rose-400">{error}</span> : null}
+        {error ? <span role="alert" className="mt-1.5 rounded-lg border border-border bg-muted/70 px-2 py-1 text-[11px] text-foreground">{error}</span> : null}
       </div>
       {preview ? (
         <ArtifactLightbox

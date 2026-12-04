@@ -85,6 +85,7 @@ export interface Dictionary {
   readonly profile: {
     readonly menu: string;
     readonly settings: string;
+    readonly about: string;
     readonly logout: string;
   };
   readonly settings: {
@@ -197,6 +198,8 @@ export interface Dictionary {
   };
   readonly thread: {
     readonly loadPrevious: (count: number) => string;
+    readonly loadingPrevious: string;
+    readonly retryPrevious: string;
     readonly allLoaded: string;
     readonly newMessages: string;
   };

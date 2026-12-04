@@ -15,6 +15,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { OS_REGISTRY, dispatchOsTool } from "../tools/os/index.js";
 import { sharedDirtyTracker } from "../tools/os/dirty-files.js";
 import { checkEditedFileDiagnostics } from "../tools/os/code/post-edit-check.js";
+import { compactProjectChecks, isDiagnosticFindingOnly } from "../tools/os/check-outcome.js";
 import { afterEdit, matchesRevision, withEditSnapshot, type EditSnapshot } from "../tools/os/code/importer-diagnostics.js";
 import { PREVIOUS_FILE_SHA256 } from "../tools/os/files/edit-revision.js";
 import { invalidateWorkspaceGraph, touchActiveCodeFile } from "../tools/os/code/memory-graph-store.js";
@@ -79,12 +80,24 @@ function withCode(result: Record<string, unknown>) {
 function hasToolFailure(result: Record<string, unknown>) {
   return result.ok === false || (typeof result.exitCode === "number" && result.exitCode !== 0);
 }
-async function formatted(value: unknown, workspaceRoot?: string, limitBytes?: number) {
-  const result = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : { value };
-  const bounded = await boundMcpResult(result, workspaceRoot, limitBytes);
-  const error = hasToolFailure(result);
-  const coded = error ? withCode(bounded) : bounded;
-  return { isError: error, structuredContent: coded, content: [{ type: "text" as const, text: error ? "Command failed; inspect the structured result." : "OS result attached." }] };
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : { value };
+}
+function mcpSummaryText(error: boolean, findingOnly: boolean): string {
+  if (error) return "Command failed; inspect the structured result.";
+  return findingOnly ? "Check ran and reported issues; inspect structured checks and fix them." : "OS result attached.";
+}
+async function formatted(toolName: string, value: unknown, workspaceRoot?: string, limitBytes?: number) {
+  const result = asRecord(value);
+  const checks = compactProjectChecks(toolName, result);
+  const limit = limitBytes ?? resolveMcpResultLimit(toolName);
+  const reserve = checks === undefined ? 0 : Buffer.byteLength(JSON.stringify({ checks })) + 1;
+  const preserveChecks = reserve <= limit / 2;
+  const bounded = await boundMcpResult(result, workspaceRoot, preserveChecks ? limit - reserve : limit);
+  const evidence = checks !== undefined && preserveChecks && bounded !== result ? { ...bounded, checks } : bounded;
+  const findingOnly = isDiagnosticFindingOnly(toolName, result);
+  const error = !findingOnly && hasToolFailure(result);
+  return { isError: error, structuredContent: error ? withCode(evidence) : evidence, content: [{ type: "text" as const, text: mcpSummaryText(error, findingOnly) }] };
 }
 
 async function importerResults(executed: object, snapshot?: EditSnapshot) {
@@ -137,7 +150,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
         const tracked = sharedDirtyTracker.syncToolResult(tool.name, args, synced, options.workspaceRoot);
         const withClaim = await withClaims(tool.name, tracked, options.claims);
         const enriched = await withPublishedScreenshot(tool.name, withClaim, publish, options.workspaceRoot);
-        const result = await formatted(enriched, options.workspaceRoot, resolveMcpResultLimit(tool.name, args));
+        const result = await formatted(tool.name, enriched, options.workspaceRoot, resolveMcpResultLimit(tool.name, args));
         return withImage(result, await screenshotImage(tool.name, enriched, options.workspaceRoot));
       }
       catch (error) { return toolFailure(error, options.workspaceRoot); }
@@ -185,6 +198,7 @@ function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions)
   if (options.usageDb) registerUsageTool(server, options.usageDb, scope);
   registerSelfCheckTools(server, scope);
   if (options.followups) registerFollowupTools(server, options.followups, scope);
+  if (options.claims) registerClaimTools(server, options.claims);
   registerMcpReloadTool(server, options);
 }
 function registerMcpReloadTool(server: McpServer, options: OsSuiteOptions) {
@@ -198,7 +212,7 @@ function registerMcpReloadTool(server: McpServer, options: OsSuiteOptions) {
       if (options.skills) await options.skills.refresh();
       const customReload = options.onReloadMcp ? await options.onReloadMcp() : undefined;
       const skillsCount = options.skills?.loaderRef.list().length ?? 0;
-      return formatted({
+      return formatted("os_mcp_reload", {
         ok: true,
         reloaded: true,
         skillsCount,

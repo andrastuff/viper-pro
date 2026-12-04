@@ -170,3 +170,48 @@ test('rate-limit tracker persists cooldowns to disk and surfaces Antigravity ser
     await fs.rm(tmp, { recursive: true, force: true });
   }
 });
+
+test('scoped provider cache avoids duplicate external catalog calls on reload and invalidates on select()', async () => {
+  const { userModelSelection } = await import('../src/models/user-selection.ts');
+  const { getProviderCatalog } = await import('../src/models/catalog.ts');
+  const settings = new Map();
+  const mockStore = {
+    async setting(k) { return settings.get(k) || null; },
+    async settingsWithPrefix() { return []; },
+    async saveSetting(k, v) { settings.set(k, v); },
+    async deleteSetting(k) { return settings.delete(k); },
+  };
+  const mockManager = {
+    getCatalog() { return getProviderCatalog('anthropic', 'claude-opus-5-5', 'medium'); },
+    isConfigured() { return true; },
+    selectModel(prov, mod, eff) { return { ok: true, current: { provider: prov, model: mod || 'claude-opus-5-5', effort: eff || 'medium' } }; },
+    async refreshCatalog() {},
+  };
+  let quotaCalls = 0;
+  const agySvc = {
+    tokens: { async load() { return { refreshToken: 'r' }; } },
+    client: {
+      async models() { return []; },
+      async modelsWithQuota() {
+        quotaCalls += 1;
+        return {
+          ids: ['gemini-4-hydrogen-sonar'],
+          quotas: new Map(),
+        };
+      },
+    },
+  };
+  const scope = { appId: 'app', actorId: 'u-cache' };
+  const selection = userModelSelection(mockStore, mockManager, agySvc, undefined, { cacheTtlMs: 60_000 });
+
+  await selection.catalog(scope);
+  await selection.catalog(scope);
+  assert.equal(quotaCalls, 1, 'second catalog reload hits SWR provider cache');
+
+  await selection.catalog(scope, true);
+  assert.equal(quotaCalls, 2, 'explicit forceRefresh bypasses cache');
+
+  await selection.select(scope, { provider: 'anthropic', model: 'claude-sonnet-5-5' });
+  await selection.catalog(scope);
+  assert.equal(quotaCalls, 3, 'select() invalidates cache for the scope');
+});

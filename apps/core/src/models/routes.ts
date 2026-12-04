@@ -37,9 +37,9 @@ async function handlePutConfig(
   }
   try {
     await saveRawModelsConfig(parsed.data.config);
-    await manager.refreshCatalog();
+    await manager.refreshCatalog(true);
     const scope = scopeFromAuthenticatedIdentity(actor);
-    const catalog = await prefs.catalog(scope);
+    const catalog = await prefs.catalog(scope, true);
     return reply.code(200).send({ ok: true, message: "Konfigurasi model berhasil disimpan", catalog });
   } catch (error) {
     const msg = error instanceof Error ? error.message : "Gagal menyimpan konfigurasi model";
@@ -83,9 +83,9 @@ async function handleSync(
   }
   try {
     const res = await runSync(parsed.data.provider);
-    await manager.refreshCatalog();
+    await manager.refreshCatalog(true);
     const scope = scopeFromAuthenticatedIdentity(actor);
-    const catalog = await prefs.catalog(scope);
+    const catalog = await prefs.catalog(scope, true);
     const names = (res.models ?? []).map((m: { name?: string; id?: string }) => m.name || m.id).join(", ");
     const message = names ? `Berhasil menyinkronkan ${res.count} model: ${names}` : `Berhasil menyinkronkan ${res.count} model dari provider API`;
     return reply.code(200).send({

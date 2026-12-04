@@ -24,6 +24,7 @@ export type ToolStatus = "running" | "succeeded" | "failed" | "unknown";
 export interface ToolActivity {
   /** Set only from the exact native proposal name, before remote alias formatting. */
   readonly memoryProposal?: true;
+  readonly projectCheck?: true;
   readonly id: string;
   /** Tool name as the engine reports it, e.g. hris_employees_get_profile. */
   readonly name: string;
@@ -65,6 +66,12 @@ export interface QueuedInput {
   readonly text: string;
 }
 
+export interface AttachmentImagePayload {
+  readonly data: string;
+  readonly mimeType: string;
+  readonly name?: string;
+}
+
 export interface ChatMessage {
   readonly charts?: readonly import("@/lib/charts/types").ChartArtifact[];
   readonly memorySuggestions?: readonly import("@/lib/memory/types").MemorySuggestion[];
@@ -82,7 +89,8 @@ export interface ChatMessage {
   /** Real engine notice ID when the displayed bubble merges several messages. */
   readonly limitMessageId?: string;
   readonly budgetClosing?: true;
-  readonly image?: { readonly data: string; readonly mimeType: string; readonly name?: string };
+  readonly image?: AttachmentImagePayload;
+  readonly images?: readonly AttachmentImagePayload[];
 }
 
 /** A write action waiting for the user: show tool, summary and arguments, then Accept/Reject. */
@@ -117,7 +125,8 @@ export interface SendOptions {
   readonly effort?: "low" | "medium" | "high";
   readonly tokenBudget?: import("./run-token-budget").RunTokenBudget;
   readonly delegation?: "off" | "auto";
-  readonly image?: { readonly data: string; readonly mimeType: string; readonly name?: string };
+  readonly image?: AttachmentImagePayload;
+  readonly images?: readonly AttachmentImagePayload[];
 }
 
 export interface ConversationSummary {
@@ -131,6 +140,7 @@ export interface ConversationSummary {
 export interface ChatState {
   readonly conversationId: string | null;
   readonly messages: readonly ChatMessage[];
+  readonly hasOlderMessages?: boolean;
   readonly status: RunStatus;
   readonly approval: PendingApproval | null;
   readonly input: PendingInput | null;
@@ -148,6 +158,8 @@ export interface ChatState {
   readonly canSteer?: boolean;
   /** Follow-ups Viper scheduled in this conversation that are waiting or running (spinner cards under the last message). */
   readonly followups?: readonly import("@/lib/viper/types").ScheduledFollowup[];
+  /** True right after user clicks Stop until Core confirms terminal state. */
+  readonly stopping?: boolean;
 }
 
 export type ApprovalDecision = "accept" | "reject";
@@ -174,6 +186,7 @@ export interface ChatDriver {
   /** Cancels the running run; closing the panel must NOT call this. */
   stop(): Promise<void>;
   open(conversationId: string): Promise<void>;
+  loadOlderMessages?(beforeApply?: () => void): Promise<boolean>;
   /** Empty, new conversation (no request until the first send). */
   reset(): void;
   listConversations(): Promise<readonly ConversationSummary[]>;
@@ -188,6 +201,8 @@ export interface ChatDriver {
   cancelFollowup?(id: string): Promise<void>;
   /** Fetches owner-scoped limit details on demand. Older hosts may have no record. */
   limitDiagnostics?(messageId: string): Promise<import("./limit-diagnostics").LimitDiagnostics | null>;
+  /** Fetches measured token usage on demand for the selected conversation. */
+  conversationTokenUsage?(conversationId: string): Promise<import("./conversation-usage").ConversationTokenUsage | null>;
 }
 
 export const EMPTY_CHAT: ChatState = Object.freeze({

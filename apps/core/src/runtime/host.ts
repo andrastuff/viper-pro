@@ -63,7 +63,7 @@ function registerRoutes(app: FastifyInstance, options: ProEngineHostOptions, pre
   app.get("/api/v1/models", async (request, reply) => {
     const actor = await identity(request);
     if (!actor) return reply.code(401).send();
-    await modelManager.refreshCatalog();
+    void modelManager.refreshCatalog().catch(() => undefined);
     return reply.code(200).send(await preferences.catalog(scopeFromAuthenticatedIdentity(actor)));
   });
 
@@ -135,7 +135,8 @@ function createReadiness(schemaCheck: () => Promise<unknown>, workerStatus: () =
 
 export async function startProEngineHost(pool: ProPool, options: ProEngineHostOptions) {
   await assertSchemaReady(pool);
-  const preferences = userModelSelection(new AuthStore(pool), options.modelManager, options.antigravity, options.chatgpt);
+  const preferences = userModelSelection(new AuthStore(pool), options.modelManager, options.antigravity, options.chatgpt, { cacheTtlMs: 45_000 });
+  void options.modelManager.refreshCatalog().catch(() => undefined);
   const resolve = options.engine.resolveRunModel;
   const inbox = new PersistentAgentStore(pool);
   const schedules = new ScheduleStore(pool);

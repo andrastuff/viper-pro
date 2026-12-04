@@ -214,14 +214,18 @@ function summarizeOutcome(raw: unknown): string | undefined {
  */
 export async function runToolDiagnostics(db: Queryable, scope: TrustedScope, input: { runId: string; limit?: number }) {
   const limit = Math.min(50, Math.max(1, Number.isFinite(input.limit) ? Math.round(input.limit as number) : 30));
-  const createdCol = isSqlite(db as Parameters<typeof isSqlite>[0]) ? "created_at_ms" : "created_at";
-  const result = await db.query(
-    `SELECT id, step_id, tool_name, status, attempts, outcome
-     FROM viper_engine.tool_calls
-     WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND run_id = $4
-     ORDER BY ${createdCol} DESC, id DESC LIMIT ${limit}`,
-    [scope.actorId, scope.appId, scope.tenantId ?? "", input.runId],
-  );
+  const sqlite = isSqlite(db as Parameters<typeof isSqlite>[0]);
+  const sql = sqlite
+    ? `SELECT t.id, t.step_id, t.tool_name, t.status, t.attempts,
+         (SELECT m.content FROM viper_engine.messages m WHERE m.run_id = t.run_id AND m.tool_call_id = t.id AND m.role = 'tool' LIMIT 1) AS outcome
+       FROM viper_engine.tool_calls t
+       WHERE t.actor_id = $1 AND t.app_id = $2 AND t.tenant_key = $3 AND t.run_id = $4
+       ORDER BY t.created_at_ms DESC, t.id DESC LIMIT ${limit}`
+    : `SELECT id, step_id, tool_name, status, attempts, outcome
+       FROM viper_engine.tool_calls
+       WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND run_id = $4
+       ORDER BY created_at DESC, id DESC LIMIT ${limit}`;
+  const result = await db.query(sql, [scope.actorId, scope.appId, scope.tenantId ?? "", input.runId]);
   const tools: RunToolCallRow[] = [...result.rows].reverse().map((value) => {
     const row = value as Record<string, unknown>;
     const outcomeSummary = summarizeOutcome(row.outcome);

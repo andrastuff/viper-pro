@@ -14,6 +14,7 @@ import { updatePrefs } from "@/lib/prefs";
 import { Composer } from "./Composer";
 import { ContextReminderBanner } from "./ContextReminderBanner";
 import { ContextWindowBadge } from "./ContextWindowBadge";
+import { publishConversationUsage } from "@/lib/chat/conversation-usage";
 import { MessageItem } from "./MessageItem";
 
 class FakeDriver extends ChatStore implements ChatDriver {
@@ -180,6 +181,35 @@ describe("ContextWindowBadge & ContextReminderBanner", () => {
     fireEvent.click(screen.getByRole("button", { name: "Chat Baru Kosong" }));
     window.removeEventListener("viper:new-chat", onNewChat);
     expect(onNewChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("prefers real provider context metrics over UI char estimation in ContextReminderBanner", () => {
+    window.localStorage.clear();
+    const driver = new FakeDriver();
+    driver.setState({ conversationId: "conv-real-low", messages: [makeMsg("m1", "user", "w".repeat(3_400_000))] });
+    publishConversationUsage("conv-real-low", {
+      conversation: { tokens: 50000, calls: 2, reportedCalls: 2 },
+      run: {
+        id: "r1", active: false, tokens: 50000, calls: 2, reportedCalls: 2,
+        lastInput: { model: "sonnet", tokens: 45000, cacheReadTokens: 40000 },
+        context: { windowTokens: 1000000, compactAtTokens: 102000, inputMessages: 80, selectedMessages: 18, omittedMessages: 62, intraTurnCount: 0 },
+      },
+    });
+    mount(driver, <ContextReminderBanner />);
+    expect(screen.queryByRole("status")).toBeNull();
+
+    act(() => {
+      driver.setState({ conversationId: "conv-real-high", messages: [makeMsg("m2", "user", "singkat")] });
+      publishConversationUsage("conv-real-high", {
+        conversation: { tokens: 180000, calls: 2, reportedCalls: 2 },
+        run: {
+          id: "r2", active: false, tokens: 180000, calls: 2, reportedCalls: 2,
+          lastInput: { model: "deepseek-v4.1-flash", tokens: 170000, cacheReadTokens: 140000 },
+          context: { windowTokens: 200000, compactAtTokens: 140000, inputMessages: 20, selectedMessages: 20, omittedMessages: 0, intraTurnCount: 0 },
+        },
+      });
+    });
+    expect(screen.getByText("Konteks mulai penuh (170k / 200k)")).toBeTruthy();
   });
 });
 

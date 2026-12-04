@@ -93,6 +93,7 @@ export const id: Dictionary = {
   profile: {
     menu: "Menu akun",
     settings: "Pengaturan",
+    about: "About",
     logout: "Keluar",
   },
   settings: {
@@ -206,7 +207,9 @@ export const id: Dictionary = {
     delete: "Hapus",
   },
   thread: {
-    loadPrevious: (count) => `Muat riwayat sebelumnya (${count} pesan)`,
+    loadPrevious: (count) => count > 0 ? `Muat riwayat sebelumnya (${count} pesan)` : "Muat riwayat sebelumnya",
+    loadingPrevious: "Memuat riwayat sebelumnya…",
+    retryPrevious: "Coba lagi memuat riwayat",
     allLoaded: "Awal percakapan tercapai",
     newMessages: "↓ Pesan baru",
   },

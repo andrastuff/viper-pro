@@ -1,4 +1,5 @@
 import type { AutonomyLevel } from "../config/env.js";
+import { hostLocalDate, hostTimezone } from "./os-clock.js";
 
 export interface ActiveModelIdentity {
   readonly provider: string;
@@ -167,5 +168,5 @@ Untuk inspeksi PostgreSQL via psql: kolom nama tabel di pg_stat_user_tables adal
 Token, panggilan dan waktu dibatasi mode. Waktu menunggu persetujuan termasuk batas waktu.
 Sub-agent dan sub-sub-agent selalu mewarisi dan menggunakan model AI yang sama persis dengan model induk yang dipilih pengguna (misal DeepSeek, Claude, atau Qwen). Jangan mengasumsikan profil atau tier akan mengganti model ke model lain.
 Jika mendekati batas, serahkan hasil sementara. Jangan mengulang penolakan yang sama.
-Hari ini: ${new Date().toISOString().slice(0, 10)} (UTC). Jawab ringkas dalam bahasa pengguna.`;
+Hari ini: ${hostLocalDate()} (${hostTimezone()}). Jam sekarang: cek os_info. Jawab ringkas dalam bahasa pengguna.`;
 }

@@ -8,6 +8,7 @@ import { DetailedToolError } from "./tool-error.js";
 import { TOOL_TIMEOUT_MAX_MS } from "../../config/limits.js";
 import { workspacePath } from "./workspace.js";
 import { parseEslint, parsePytest, parseVitest } from "./project-check-parsers.js";
+import { findManagedPytestFallback, resolvePrimaryPython, type ResolvedPython } from "./python-resolve.js";
 
 /**
  * Structured verify step for the self-healing loop (edit -> check -> fix/rollback).
@@ -19,7 +20,9 @@ export type CheckKind = "typecheck" | "test" | "script" | "pytest" | "vitest" | 
 export interface ProjectCheckOptions {
   readonly cwd: string; readonly checks?: readonly CheckKind[] | undefined;
   readonly tests?: readonly string[] | undefined; readonly scripts?: readonly string[] | undefined;
-  readonly tsconfig?: string | undefined; readonly timeoutMs?: number | undefined; readonly signal?: AbortSignal | undefined;
+  readonly tsconfig?: string | undefined; readonly pythonProject?: string | undefined;
+  readonly workspaceRoot?: string | undefined; readonly pythonCatalogDir?: string | undefined;
+  readonly timeoutMs?: number | undefined; readonly signal?: AbortSignal | undefined;
 }
 
 const VALID_CHECKS: readonly CheckKind[] = ["typecheck", "test", "script", "pytest", "vitest", "lint"];
@@ -153,24 +156,48 @@ async function checkTests(options: ProjectCheckOptions, run: Runner) {
   return { name: "test", ...outcome(r), summary: parsed.summary, failures: parsed.failures, ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(r.stdout + "\n" + r.stderr) } : {}) };
 }
 
-async function findPython(cwd: string) {
-  const sub = process.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python");
-  // The project's own venv, else the system Python; never Viper's internal .venv for user work.
-  for (const candidate of [path.join(cwd, ".venv", sub)]) {
-    if (await fs.stat(candidate).then(s => s.isFile(), () => false)) return candidate;
+type PytestRun = Awaited<ReturnType<Runner>> & { readonly missingExe?: boolean };
+
+async function runPytestWith(run: Runner, python: string, files: readonly string[]): Promise<PytestRun> {
+  try {
+    return await run(python, ["-m", "pytest", "-q", "--tb=short", ...files]);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+      return { command: python, exitCode: 127, stdout: "", stderr: "python executable not found", durationMs: 0, timedOut: false, truncated: false, missingExe: true };
+    }
+    throw error;
   }
-  return process.platform === "win32" ? "python" : "python3";
+}
+
+function isMissingPytest(r: PytestRun, output: string): boolean {
+  return Boolean(r.missingExe) || /No module named pytest|Python was not found/i.test(output);
+}
+
+async function resolveAndRunPytest(options: ProjectCheckOptions, run: Runner, files: readonly string[]) {
+  let chosen: ResolvedPython = await resolvePrimaryPython(options);
+  if (chosen.skipped) return { skipped: chosen.skipped } as const;
+  let r = await runPytestWith(run, chosen.python, files);
+  let output = `${r.stdout}\n${r.stderr}`;
+  if (chosen.source === "system" && isMissingPytest(r, output)) {
+    const fallback = await findManagedPytestFallback(options);
+    if (fallback) {
+      chosen = fallback;
+      r = await runPytestWith(run, chosen.python, files);
+      output = `${r.stdout}\n${r.stderr}`;
+    }
+  }
+  return { chosen, r, output } as const;
 }
 
 async function checkPytest(options: ProjectCheckOptions, run: Runner) {
-  const python = await findPython(options.cwd);
   const files = await resolvePaths(options.cwd, options.tests);
-  const r = await run(python, ["-m", "pytest", "-q", "--tb=short", ...files]);
-  const output = r.stdout + "\n" + r.stderr;
-  if (/No module named pytest/i.test(output)) return { name: "pytest", ok: false, skipped: "pytest is not installed in python environment" };
-  const parsed = parsePytest(output);
-  return { name: "pytest", ...outcome(r), summary: parsed.summary, failures: parsed.failures,
-    ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(output) } : {}) };
+  const res = await resolveAndRunPytest(options, run, files);
+  if ("skipped" in res) return { name: "pytest", ok: false, skipped: res.skipped };
+  if (isMissingPytest(res.r, res.output)) return { name: "pytest", ok: false, skipped: "pytest is not installed in python environment" };
+  const parsed = parsePytest(res.output);
+  const tailOut = res.r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(res.output) } : {};
+  const envField = res.chosen.project ? { pythonEnvironment: res.chosen.project } : {};
+  return { name: "pytest", ...outcome(res.r), ...envField, summary: parsed.summary, failures: parsed.failures, ...tailOut };
 }
 
 async function checkVitest(options: ProjectCheckOptions, run: Runner) {

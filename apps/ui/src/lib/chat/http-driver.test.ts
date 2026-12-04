@@ -131,7 +131,8 @@ describe("HttpChatDriver", () => {
   it("approval: waits with a readable summary, sends the exact binding, then continues on the stream", async () => {
     const fake = fakeApi([[ev("approval.required", { approval }, "t2")], [ev("tool.completed", { outcome: "success" }, "t2"),
       ev("message.completed", { message: assistant("Jadwal dibuat.") }), ev("run.completed", { revision: 4 })]]);
-    fake.raw.run.mockResolvedValueOnce({ runId: "r1", conversationId: "c1", status: "waiting_for_approval" as never, revision: 2, eventCursor: "snap" });
+    fake.raw.run.mockResolvedValueOnce({ runId: "r1", conversationId: "c1", status: "waiting_for_approval",
+      revision: 2, eventCursor: "snap", pendingApprovals: [approval] });
     const driver = make(fake);
     await driver.send("Buatkan jadwal");
     const waiting = await settle(driver, (s) => s.status === "waiting_for_approval");
@@ -321,5 +322,62 @@ describe("HttpChatDriver", () => {
     expect(fake.raw.titleConversation).toHaveBeenCalledWith("c1");
     await driver.renameConversation("c1", "  Absensi Q4  ");
     expect(fake.raw.titleConversation).toHaveBeenLastCalledWith("c1", "Absensi Q4");
+  });
+
+  it("multi-image: appends all attached images and forwards them in startRun", async () => {
+    const fake = fakeApi([[ev("run.completed", { revision: 3 })]]);
+    const driver = make(fake);
+    const images = [
+      { data: "AQID", mimeType: "image/png", name: "one.png" },
+      { data: "BAUG", mimeType: "image/png", name: "two.png" },
+    ];
+    await driver.send("", { images });
+    const done = await settle(driver, (s) => s.status === "completed");
+    expect(done.messages[0]?.images).toHaveLength(2);
+    expect(fake.raw.startRun).toHaveBeenCalledWith("c1", "", expect.any(String), {}, expect.objectContaining({ images }));
+  });
+
+  it("stop(): sets stopping immediately during startup retries and aborts before launching run", async () => {
+    vi.useFakeTimers();
+    try {
+      const api = {
+        ...fakeApi([]).raw,
+        createConversation: vi.fn(async () => { throw new ViperApiError(0, "NETWORK", "offline"); }),
+      } as unknown as ViperClient;
+      const driver = new HttpChatDriver(api, { reconnectDelaysMs: [5_000], newId: () => "id1", streamDelayMs: 0 });
+      const sending = driver.send("Halo");
+      await vi.advanceTimersByTimeAsync(10);
+      expect(driver.getState().status).toBe("running");
+
+      await driver.stop();
+      await sending;
+      expect(driver.getState().status).toBe("cancelled");
+      expect(driver.getState().stopping).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stop(): cancels active run immediately and resyncs when cancel snapshot is already cancelled", async () => {
+    let releaseEvents!: () => void;
+    const hold = new Promise<void>((resolve) => { releaseEvents = resolve; });
+    const fake = fakeApi([], {
+      cancel: vi.fn(async () => ({ runId: "r1", conversationId: "c1", status: "cancelled" as const, revision: 8 })),
+      run: vi.fn(async () => ({ runId: "r1", conversationId: "c1", status: "cancelled" as const, revision: 8, eventCursor: "snap" })),
+      async *events() { await hold; },
+    });
+    const driver = make(fake);
+    await driver.send("Halo");
+    await settle(driver, (s) => s.status === "running");
+
+    const stoppingStates: boolean[] = [];
+    driver.subscribe(() => stoppingStates.push(Boolean(driver.getState().stopping)));
+    await driver.stop();
+    releaseEvents();
+
+    expect(stoppingStates).toContain(true);
+    expect(fake.raw.cancel).toHaveBeenCalledWith("r1");
+    expect(driver.getState().status).toBe("cancelled");
+    expect(driver.getState().stopping).toBe(false);
   });
 });

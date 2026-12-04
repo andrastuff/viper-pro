@@ -68,4 +68,21 @@ describe("viper client", () => {
     expect(durable[0]!.cursor).toBe("cur1");
     expect(fetchMock.mock.calls[0]![0]).toBe("/viper-api/api/v1/runs/r1/events?cursor=cur0");
   });
+
+  it("serializes multiple image blocks in startRun user input content", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ runId: "r2", conversationId: "c1", status: "queued", revision: 1 }, { status: 202 }));
+    const client = createViperClient({ baseUrl: "/viper-api", getToken: () => "tok", fetch: fetchMock });
+    await client.startRun("c1", "Bandingkan dua gambar ini", "key-multi", undefined, {
+      images: [
+        { data: "aGVsbG8=", mimeType: "image/png", name: "satu.png" },
+        { data: "d29ybGQ=", mimeType: "image/jpeg", name: "dua.jpg" },
+      ],
+    });
+    const body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+    expect(body.input.content).toEqual([
+      { type: "text", text: "Bandingkan dua gambar ini" },
+      { type: "image", source: { kind: "inline", mediaType: "image/png", encoding: "base64", data: "aGVsbG8=" } },
+      { type: "image", source: { kind: "inline", mediaType: "image/jpeg", encoding: "base64", data: "d29ybGQ=" } },
+    ]);
+  });
 });

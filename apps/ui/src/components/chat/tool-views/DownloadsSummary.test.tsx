@@ -90,4 +90,35 @@ describe("DownloadsSummary", () => {
     expect(screen.getByText("laporan-keuangan.xlsx")).toBeDefined();
     expect(screen.getByText("chart-analisis.png")).toBeDefined();
   });
+
+  it("opens .md downloads in ArtifactLightbox with rendered Markdown and Raw toggle", async () => {
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview-md");
+    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const mdSource = "# Laporan Audit\n\nRingkasan **penting** untuk ditinjau.";
+    download.fetchArtifact.mockResolvedValue(new Blob([mdSource], { type: "text/markdown; charset=utf-8" }));
+    const fetchSpy = vi.stubGlobal("fetch", vi.fn(async () => new Response(mdSource, { status: 200 })));
+    const withMd = message({
+      downloads: [{
+        name: "audit-report.md",
+        path: "output/audit-report.md",
+        mime: "text/markdown; charset=utf-8",
+        bytes: 64,
+        downloadUrl: "/files/ws-1/EEEEEEEEEEEEEEEEEEEEEEEEEEE/audit-report.md",
+      }],
+    });
+    try {
+      render(<I18nProvider><DownloadsSummary message={withMd} /></I18nProvider>);
+      fireEvent.click(screen.getByRole("button", { name: "Lihat audit-report.md" }));
+      expect(await screen.findByRole("dialog", { name: "Preview audit-report.md" })).toBeDefined();
+      expect(await screen.findByRole("heading", { name: "Laporan Audit" })).toBeDefined();
+      fireEvent.click(screen.getByRole("button", { name: "Raw" }));
+      expect((await screen.findByText(/# Laporan Audit/)).textContent).toContain("Ringkasan **penting**");
+      expect(download.previewBlob).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      void fetchSpy;
+      createUrlSpy.mockRestore();
+      revokeUrlSpy.mockRestore();
+    }
+  });
 });

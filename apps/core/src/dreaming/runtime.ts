@@ -4,6 +4,7 @@ import { z } from "zod";
 import { bearer } from "../auth/http.js";
 import type { AuthStore } from "../auth/store.js";
 import type { ProPool } from "../runtime/database.js";
+import { hostTimezone } from "../runtime/os-clock.js";
 import type { WorkspaceStore } from "../workspace/store.js";
 import type { WorkspaceResourcesPool } from "../workspace/resources.js";
 import type { DynamicModelManager } from "../models/dynamic.js";
@@ -191,7 +192,7 @@ export function createDreamingRuntime(deps: RuntimeDeps) {
         proposalEvidence: (owner, run, id) => readProposalEvidence(deps.pool, evidence, owner, run, id),
         accept: (owner, run, id, revision, project, title) =>
           acceptDreamingProposal(deps.pool, evidence, owner, run, id, revision, project, title, now),
-        timezone: "UTC", identify: identifyFor(deps), access: accessFor(deps),
+        timezone: hostTimezone(), identify: identifyFor(deps), access: accessFor(deps),
         consent: consentFor(deps), available: mode => mode === "installation_audit" || runner !== undefined });
     },
     start() {

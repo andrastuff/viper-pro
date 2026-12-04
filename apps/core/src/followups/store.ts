@@ -1,6 +1,14 @@
 import { engineTransactionStores, parseId, parseMessage, type TrustedScope } from "viper-engine";
 import { isSqlite, proTransaction, type ProPool, type ProQuery } from "../runtime/database.js";
-import { accountDisabled, buildFollowupRow, buildRunCreateInput, insertFollowupRow, newId, owner, scopeFromRow, stamp, view, type Row } from "./store-helpers.js";
+import { accountDisabled, ACTIVE_RUN_STATUSES as ACTIVE, buildFollowupRow, buildRunCreateInput, insertFollowupRow, lockFollowupOwner, newId, owner, scopeFromRow, stamp, view, type Row } from "./store-helpers.js";
+import { FollowupError } from "./errors.js";
+import { canDispatchFollowup, finishOnceSchedule, materializeSchedules, pauseRecurringWithoutConversation } from "./schedule-queue.js";
+import { ScheduleStore, type CreateScheduleInput } from "./schedule-store.js";
+import { checkScheduleDelivery, deliverSchedules, type ScheduleDelivery } from "./schedule-delivery.js";
+import { MAX_CHAIN, MAX_PENDING, MAX_PROMPT_CHARS, followupMessageText, resolveDueAt, type CreateFollowupInput, type FollowupView } from "./contracts.js";
+export { FollowupError } from "./errors.js";
+export { createScheduleDelivery } from "./schedule-delivery.js";
+export { MAX_CHAIN, MAX_PENDING, MAX_DELAY_MINUTES, MAX_PROMPT_CHARS, followupMessageText, resolveDueAt, type FollowupView } from "./contracts.js";
 
 /**
  * Scheduled follow-ups: the agent asks to be woken up later IN THE SAME CONVERSATION ("in 3 minutes, measure the cache", "when this run
@@ -8,68 +16,22 @@ import { accountDisabled, buildFollowupRow, buildRunCreateInput, insertFollowupR
  * with a clearly marked user-role message once they are due AND the conversation has no active run. Bounded: at most MAX_PENDING
  * pending per user, and a chain of follow-ups that schedule follow-ups stops at MAX_CHAIN until a human message starts a fresh chain.
  */
-export const MAX_PENDING = 10;
-export const MAX_CHAIN = 3;
-export const MAX_DELAY_MINUTES = 7 * 24 * 60;
-export const MAX_PROMPT_CHARS = 4000;
-
-const ACTIVE = "'queued','running','waiting_for_input','waiting_for_approval','waiting_for_agents'";
 const CALLER = "'running','waiting_for_input','waiting_for_approval'";
 
-export class FollowupError extends Error {
-  constructor(readonly code: "invalid" | "ambiguous" | "not_found" | "limit" | "chain" | "unavailable", message: string) { super(message); }
-}
-
-export interface FollowupView {
-  readonly id: string;
-  readonly conversationId: string;
-  readonly status: "pending" | "started" | "cancelled" | "failed";
-  readonly dueAt: string;
-  readonly chainDepth: number;
-  readonly prompt: string;
-  readonly runId: string | null;
-  readonly createdAt: string;
-  readonly startedAt: string | null;
-  readonly error: string | null;
-}
-
-export interface CreateFollowupInput {
-  readonly prompt: string;
-  readonly delayMinutes?: number | undefined;
-  readonly at?: string | undefined;
-  readonly conversationId?: string | undefined;
-}
-
-/** The text the scheduled run starts with: marked as the agent's own note, never as something the user said. */
-export function followupMessageText(prompt: string, createdAt: string, chainDepth: number): string {
-  return `[Lanjutan terjadwal — catatan yang ditulis Viper sendiri pada ${createdAt} (rantai ${chainDepth}/${MAX_CHAIN}), BUKAN pesan pengguna. `
-    + `Kerjakan isinya, lalu laporkan hasilnya kepada pengguna.]\n${prompt}`;
-}
-
-export function resolveDueAt(input: Pick<CreateFollowupInput, "delayMinutes" | "at">, now: number): number {
-  if (input.at !== undefined && input.delayMinutes !== undefined) throw new FollowupError("invalid", "Use either delayMinutes or at, not both.");
-  if (input.at !== undefined) {
-    const at = Date.parse(input.at);
-    if (!Number.isFinite(at)) throw new FollowupError("invalid", "at must be an ISO 8601 date-time, e.g. 2026-11-27T08:00:00Z.");
-    if (at > now + MAX_DELAY_MINUTES * 60_000) throw new FollowupError("invalid", "at is more than 7 days ahead.");
-    return Math.max(at, now);
-  }
-  const delay = input.delayMinutes ?? 0;
-  if (!Number.isFinite(delay) || delay < 0 || delay > MAX_DELAY_MINUTES) throw new FollowupError("invalid", `delayMinutes must be 0..${MAX_DELAY_MINUTES}.`);
-  return now + Math.round(delay * 60_000);
-}
-
 export class FollowupStore {
+  readonly schedules: ScheduleStore;
   private readonly dialect: "sqlite" | "postgres";
   private ready: Promise<void> | undefined;
   private unavailable: string | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
   private active: Promise<unknown> | undefined;
   private lastError = "";
+  delivery?: ScheduleDelivery;
 
   constructor(private readonly pool: ProPool, private readonly now: () => number = Date.now,
     private readonly log: (event: Record<string, unknown>) => void = event => console.log(JSON.stringify(event))) {
     this.dialect = isSqlite(pool) ? "sqlite" : "postgres";
+    this.schedules = new ScheduleStore(pool, now);
   }
 
   /**
@@ -90,6 +52,15 @@ export class FollowupStore {
   private async usable() {
     await this.ensureSchema();
     if (this.unavailable) throw new FollowupError("unavailable", `Scheduled follow-ups are unavailable: ${this.unavailable}`);
+  }
+
+  async createSchedule(scope: TrustedScope, input: CreateScheduleInput) {
+    await this.usable();
+    await checkScheduleDelivery(scope, input, this.delivery);
+    return this.schedules.create(scope, input, async tx => {
+      const caller = await this.callerRun(tx, scope, input.conversationId);
+      return { ...caller, model: await this.resolveFollowupModel(tx, caller.runId) };
+    });
   }
 
   async create(scope: TrustedScope, input: CreateFollowupInput): Promise<FollowupView> {
@@ -119,8 +90,11 @@ export class FollowupStore {
   }
 
   private async nextChainDepth(tx: ProQuery, runId: string | undefined): Promise<number> {
-    const parent = runId ? await tx.query("SELECT chain_depth FROM viper_pro.followups WHERE run_id=$1 AND status='started'", [runId]) : { rows: [] };
-    const depth = parent.rows[0] ? Number((parent.rows[0] as { chain_depth: number | string }).chain_depth) + 1 : 1;
+    if (!runId) return 1;
+    const parent = await tx.query("SELECT chain_depth, token_budget FROM viper_pro.followups WHERE run_id=$1 AND status='started'", [runId]);
+    const row = parent.rows[0] as { chain_depth: number | string; token_budget: number | null } | undefined;
+    if (row?.token_budget) throw new FollowupError("chain", "An approved schedule cannot create another follow-up.");
+    const depth = row ? Number(row.chain_depth) + 1 : 1;
     if (depth > MAX_CHAIN) {
       throw new FollowupError("chain", `This run is itself follow-up ${depth - 1} of a chain; at most ${MAX_CHAIN} follow-ups in a row. Report to the user instead.`);
     }
@@ -133,10 +107,12 @@ export class FollowupStore {
     return model;
   }
 
-  async list(scope: TrustedScope, limit = 20): Promise<FollowupView[]> {
+  async list(scope: TrustedScope, limit = 20, status?: string): Promise<FollowupView[]> {
     await this.usable();
+    const filter = status === undefined ? "" : " AND status=$4";
     const result = await this.pool.query(`SELECT * FROM viper_pro.followups WHERE actor_id=$1 AND app_id=$2 AND tenant_key=$3
-      ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END, created_at DESC LIMIT ${Math.min(50, Math.max(1, Math.round(limit)))}`, owner(scope));
+      ${filter} ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END, created_at DESC LIMIT ${Math.min(50, Math.max(1, Math.round(limit)))}`,
+    [...owner(scope), ...(status === undefined ? [] : [status])]);
     return (result.rows as Row[]).map(view);
   }
 
@@ -157,30 +133,42 @@ export class FollowupStore {
   async cancel(scope: TrustedScope, id: string): Promise<FollowupView> {
     await this.usable();
     return proTransaction(this.pool, async tx => {
-      const found = await tx.query("SELECT * FROM viper_pro.followups WHERE actor_id=$1 AND app_id=$2 AND tenant_key=$3 AND id=$4", [...owner(scope), id]);
-      const row = found.rows[0] as Row | undefined;
-      if (!row) throw new FollowupError("not_found", "Follow-up not found.");
-      if (row.status !== "pending") return view(row); // already started or cancelled: nothing to undo here
-      await tx.query("UPDATE viper_pro.followups SET status='cancelled' WHERE id=$1 AND status='pending'", [id]);
-      return view({ ...row, status: "cancelled" });
+      await this.lockOwner(tx, scope);
+      const found = await tx.query(`UPDATE viper_pro.followups SET status='cancelled'
+        WHERE actor_id=$1 AND app_id=$2 AND tenant_key=$3 AND id=$4 AND status='pending' RETURNING *`, [...owner(scope), id]);
+      if (found.rows[0]) {
+        await finishOnceSchedule(tx, id, "cancelled");
+        return view(found.rows[0] as Row);
+      }
+      return this.findOwnedFollowup(tx, scope, id);
     });
+  }
+
+  private async findOwnedFollowup(tx: ProQuery, scope: TrustedScope, id: string) {
+    const found = await tx.query("SELECT * FROM viper_pro.followups WHERE actor_id=$1 AND app_id=$2 AND tenant_key=$3 AND id=$4", [...owner(scope), id]);
+    const row = found.rows[0] as Row | undefined;
+    if (!row) throw new FollowupError("not_found", "Follow-up not found.");
+    return view(row);
   }
 
   /** Queues every due follow-up whose conversation is idle. Returns how many runs were queued. */
   async enqueueDue(maxPerTick = 4): Promise<number> {
     await this.ensureSchema();
     if (this.unavailable) return 0;
+    await materializeSchedules(this.pool, this.now(), MAX_PENDING, maxPerTick);
     let queued = 0;
     for (let index = 0; index < maxPerTick; index++) {
       const outcome = await this.enqueueOne();
       if (outcome === "none") break;
       if (outcome === "queued") queued++;
     }
+    if (this.delivery) await deliverSchedules(this.pool, this.delivery, this.now);
     return queued;
   }
 
-  start(intervalMs = 5000) {
+  start(intervalMs = 5000, delivery?: ScheduleDelivery) {
     if (this.timer) return;
+    if (delivery) this.delivery = delivery;
     const tick = () => {
       if (this.active) return;
       this.active = this.enqueueDue()
@@ -209,12 +197,14 @@ export class FollowupStore {
       if (!row) return "none";
       const scope = scopeFromRow(row);
       await this.lockOwner(tx, scope);
-      return this.dispatchDueFollowup(tx, row, scope);
+      const current = await tx.query(`SELECT f.* FROM viper_pro.followups f WHERE f.id=$1 AND f.status='pending' AND ${canDispatchFollowup}`, [row.id]);
+      const pending = current.rows[0] as Row | undefined;
+      return pending ? this.dispatchDueFollowup(tx, pending, scope) : "skipped";
     });
   }
 
   private async findDueFollowup(tx: ProQuery): Promise<Row | undefined> {
-    const due = await tx.query(`SELECT f.* FROM viper_pro.followups f WHERE f.status='pending' AND f.due_at <= $1
+    const due = await tx.query(`SELECT f.* FROM viper_pro.followups f WHERE f.status='pending' AND f.due_at <= $1 AND ${canDispatchFollowup}
       AND NOT EXISTS (SELECT 1 FROM viper_engine.runs r WHERE r.conversation_id=f.conversation_id AND r.status IN (${ACTIVE}))
       ORDER BY f.due_at, f.id LIMIT 1`, [stamp(this.now())]);
     return due.rows[0] as Row | undefined;
@@ -222,6 +212,7 @@ export class FollowupStore {
 
   private async failFollowup(tx: ProQuery, id: string, reason: string): Promise<"skipped"> {
     await tx.query("UPDATE viper_pro.followups SET status='failed', error=$2 WHERE id=$1 AND status='pending'", [id, reason.slice(0, 300)]);
+    await finishOnceSchedule(tx, id);
     this.log({ event: "followup_failed", id, reason });
     return "skipped";
   }
@@ -241,7 +232,10 @@ export class FollowupStore {
     const engine = engineTransactionStores(tx, this.dialect);
     const conversationId = parseId("conversation", row.conversation_id);
     const locked = await engine.control.lockConversation(scope, conversationId);
-    if (!locked.ok) return this.failFollowup(tx, row.id, "conversation not found or deleted");
+    if (!locked.ok) {
+      await pauseRecurringWithoutConversation(tx, row.id);
+      return this.failFollowup(tx, row.id, "conversation not found or deleted");
+    }
     if (await engine.control.hasActiveRun(conversationId)) return "skipped";
     const at = this.now();
     const runId = parseId("run", row.run_id);
@@ -257,6 +251,7 @@ export class FollowupStore {
 
   private async markStarted(tx: ProQuery, id: string) {
     await tx.query("UPDATE viper_pro.followups SET status='started', started_at=$2 WHERE id=$1 AND status='pending'", [id, stamp(this.now())]);
+    await finishOnceSchedule(tx, id);
   }
 
   /** The run that is calling the tool: the caller's single active top-level run, or the active run of the given conversation. */
@@ -293,7 +288,7 @@ export class FollowupStore {
   }
 
   private async lockOwner(tx: ProQuery, scope: TrustedScope) {
-    if (this.dialect === "postgres") await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 1))", [JSON.stringify(owner(scope))]);
+    await lockFollowupOwner(tx, scope, this.dialect);
   }
 }
 

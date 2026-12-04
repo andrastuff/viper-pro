@@ -21,9 +21,11 @@ async function keyOf(deps: Deps, request: FastifyRequest, reply: FastifyReply) {
 export function registerSelfCheckRoutes(app: FastifyInstance, deps: Deps) {
   app.get(path, async (request, reply) => {
     const key = await keyOf(deps, request, reply); if (!key) return;
-    const anomalies = [...sharedSelfCheck().ledger.list(key)].reverse()
+    const ledger = sharedSelfCheck().ledger;
+    const anomalies = [...ledger.list(key)].reverse()
       .map(({ scopeKey: _omit, ...item }) => item);
-    return { anomalies, open: anomalies.filter(item => item.resolvedAt === undefined).length };
+    return { anomalies, open: anomalies.filter(item => item.resolvedAt === undefined).length,
+      ...(ledger.appVersion ? { currentVersion: ledger.appVersion } : {}) };
   });
   app.post(`${path}/:id/resolve`, async (request, reply) => {
     const key = await keyOf(deps, request, reply); if (!key) return;

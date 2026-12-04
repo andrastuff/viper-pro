@@ -17,33 +17,25 @@ import { useThreadPagination } from "./use-thread-pagination";
  * scroll-to-load / button to load earlier history while preserving scroll anchor.
  */
 export function Thread({ compact = false, onSuggestion }: { readonly compact?: boolean; readonly onSuggestion: (prompt: string) => void }) {
-  const { state } = useChat();
+  const { state, driver } = useChat();
   const { t } = useI18n();
-  const { scrollRef, visibleMessages, hasMore, remaining, total, pageSize, loadPrevious, onScroll, isPinned, scrollToBottom } =
-    useThreadPagination(state.messages, state.conversationId);
+  const fetchOlder = React.useCallback((beforeApply: () => void) =>
+    driver.loadOlderMessages?.(beforeApply) ?? Promise.resolve(false), [driver]);
+  const { scrollRef, visibleMessages, hasMore, remaining, total, pageSize, loadPrevious, olderState, onScroll, isPinned, scrollToBottom } =
+    useThreadPagination(state.messages, state.conversationId, state.hasOlderMessages ? fetchOlder : undefined);
 
-  const isWriting = state.status === "running" || state.status === "queued" || state.messages.some((m) => m.streaming);
-  const showScrollDown = !isPinned && isWriting;
+  const showScrollDown = !isPinned && writing(state);
 
   return (
     <div className="relative flex flex-1 min-h-0 overflow-hidden">
       <div ref={scrollRef} onScroll={onScroll} className="thread-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className={cn("mx-auto flex w-full flex-col", compact ? "gap-5 px-3 py-4" : "max-w-3xl gap-7 px-4 py-8")}>
-          {state.messages.length === 0 ? (
+          {state.messages.length === 0 && !hasMore ? (
             <EmptyState compact={compact} onSuggestion={onSuggestion} />
           ) : (
             <>
               {hasMore ? (
-                <div className="flex justify-center pt-1 pb-2">
-                  <button
-                    type="button"
-                    onClick={loadPrevious}
-                    className="flex items-center gap-2 rounded-full border border-border bg-background/80 px-3.5 py-1.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur transition-colors hover:border-ring/40 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <History className="size-3.5 text-muted-foreground" />
-                    <span>{t.thread.loadPrevious(remaining)}</span>
-                  </button>
-                </div>
+                <LoadPrevious state={olderState} remaining={remaining} onClick={loadPrevious} />
               ) : total > pageSize ? (
                 <div className="py-2 text-center text-xs text-muted-foreground/60">
                   {t.thread.allLoaded}
@@ -69,6 +61,28 @@ export function Thread({ compact = false, onSuggestion }: { readonly compact?: b
           </button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function writing(state: ReturnType<typeof useChat>["state"]): boolean {
+  return state.status === "running" || state.status === "queued" || state.messages.some(message => message.streaming);
+}
+
+function LoadPrevious({ state, remaining, onClick }: {
+  readonly state: ReturnType<typeof useThreadPagination>["olderState"];
+  readonly remaining: number;
+  readonly onClick: () => void;
+}) {
+  const { t } = useI18n();
+  const label = state === "failed" ? t.thread.retryPrevious : state === "loading" ? t.thread.loadingPrevious : t.thread.loadPrevious(remaining);
+  return (
+    <div className="flex justify-center pt-1 pb-2">
+      <button type="button" onClick={onClick} disabled={state === "loading"}
+        className="flex items-center gap-2 rounded-full border border-border bg-background/80 px-3.5 py-1.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur transition-colors hover:border-ring/40 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <History aria-hidden className="size-3.5" />
+        <span>{label}</span>
+      </button>
     </div>
   );
 }

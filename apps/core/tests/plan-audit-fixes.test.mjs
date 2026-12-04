@@ -30,6 +30,13 @@ test("read loop: after a real loop, fresh sequential slices are not reported as 
   assert.ok(!out[3].includes("[READ LOOP]") && !out[4].includes("[READ LOOP]"), "new ranges are not part of it");
 });
 
+test("read loop: continuing within a long line is distinct from repeating one page", () => {
+  const read = (i, column) => step(i, "os_file_read", { path: "long.txt", startLine: 1, startColumn: column },
+    JSON.stringify({ path: "long.txt", startLine: 1, endLine: 1, content: "page", sha256: "same-revision" }));
+  assert.equal(notes([...read(0, 1), ...read(1, 100), ...read(2, 200)]).length, 0);
+  assert.equal(notes([...read(0, 100), ...read(1, 100), ...read(2, 100)]).length, 1);
+});
+
 test("dirty guard: artifact folders are ignored only at the workspace root; Viper worktrees and absolute paths stay tracked", () => {
   for (const tracked of ["src/output/render.ts", "apps/x/tmp/util.py", "src/artifacts/a.ts", ".viper/worktrees/abc123/src/a.ts", "package.json"]) {
     assert.equal(isTrackableCodeFile(tracked), true, tracked);

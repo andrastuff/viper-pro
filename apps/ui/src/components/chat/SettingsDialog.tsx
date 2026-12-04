@@ -1,11 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Activity, Bot, Brain, ChevronRight, Cpu, Database, Info, KeyRound, KeySquare, Puzzle, RefreshCw, SlidersHorizontal, UserRound, X } from "lucide-react";
+import { Activity, Bot, Brain, ChevronRight, Cpu, Database, KeyRound, KeySquare, Puzzle, RefreshCw, SlidersHorizontal, UserRound, X } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { ViperIcon } from "@/components/ui/viper-icon";
-import { AboutSection, ProfileSection, SecuritySection } from "@/components/settings/AccountSections";
+import { ProfileSection, SecuritySection } from "@/components/settings/AccountSections";
 import { DataSection, GeneralSection, HostModelSection, MemorySection } from "@/components/settings/AppSections";
 import { PluginsSection } from "@/components/plugins/PluginsSection";
 import { ModelSection } from "@/components/settings/ModelSection";
@@ -21,7 +21,7 @@ import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { Avatar } from "./ProfileMenu";
 
-type Tab = "profile" | "security" | "tokens" | "plugins" | "general" | "model" | "agents" | "data" | "memory" | "selfcheck" | "about";
+type Tab = "profile" | "security" | "tokens" | "plugins" | "general" | "model" | "agents" | "data" | "memory" | "selfcheck";
 interface NavItem { readonly id: Tab; readonly label: string; readonly icon: React.ReactNode }
 interface NavGroup { readonly label: string | null; readonly items: readonly NavItem[] }
 type AccountLoad = { readonly kind: "loading" } | { readonly kind: "failed" } | { readonly kind: "ready"; readonly view: AccountView };
@@ -91,7 +91,7 @@ function useNavGroups(standalone: boolean): readonly NavGroup[] {
       { id: "tokens", label: l.navTokens, icon: <KeySquare /> },
       { id: "plugins", label: locale === "en" ? "Plugins" : "Plugin", icon: <Puzzle /> },
     ] },
-    { label: l.groupApp, items: [...app, { id: "about", label: l.navAbout, icon: <Info /> }] },
+    { label: l.groupApp, items: app },
   ];
 }
 
@@ -156,7 +156,7 @@ function Panel({ tab, account, setAccount, reload, agentId }: {
   }
 }
 
-/** Tabs that need the account data: profile, model, about (model falls back to the .env picker without accounts). */
+/** Tabs that need the account data: profile and model (model falls back to the .env picker without accounts). */
 function AccountPanel({ tab, account, setAccount, reload }: {
   readonly tab: Tab; readonly account: AccountLoad; readonly setAccount: (view: AccountView) => void; readonly reload: () => void;
 }) {
@@ -173,6 +173,5 @@ function AccountPanel({ tab, account, setAccount, reload }: {
   }
   const { view } = account;
   if (tab === "profile") return <ProfileSection view={view} onRenamed={(displayName) => setAccount({ ...view, account: { ...view.account, displayName } })} />;
-  if (tab === "model") return <ModelSection model={view.model} onSaved={reload} canManageKeys={view.account.role === "owner"} />;
-  return <AboutSection view={view} />;
+  return <ModelSection model={view.model} onSaved={reload} canManageKeys={view.account.role === "owner"} />;
 }

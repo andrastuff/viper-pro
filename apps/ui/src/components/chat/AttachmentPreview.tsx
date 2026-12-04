@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { FileText, Video, X } from "lucide-react";
+import { isMarkdownFile } from "@/lib/chat/downloads";
 import { saveBlob } from "@/lib/viper/download";
 import { ArtifactLightbox } from "./tool-views/artifacts/ArtifactLightbox";
 import type { AttachedImage } from "./use-image-attachment";
@@ -14,10 +15,17 @@ function formatAttachmentSize(size: number): string {
 function AttachmentThumbnail({ attachment, onOpen }: { readonly attachment: AttachedImage; readonly onOpen?: () => void }) {
   const isVideo = attachment.isVideo || attachment.mimeType.startsWith("video/");
   if (attachment.isDocument) {
-    return (
+    const icon = (
       <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-background text-primary ring-1 ring-border/50">
         <FileText className="size-4" />
       </div>
+    );
+    if (!onOpen) return icon;
+    return (
+      <button type="button" onClick={onOpen} aria-label={`Lihat pratinjau ${attachment.name}`} title="Klik untuk melihat Markdown"
+        className="shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {icon}
+      </button>
     );
   }
   if (isVideo) {
@@ -51,29 +59,44 @@ function AttachmentThumbnail({ attachment, onOpen }: { readonly attachment: Atta
 export function AttachmentPreview({ attachment, onRemove }: { readonly attachment: AttachedImage; readonly onRemove: () => void }) {
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
   const isVideo = Boolean(attachment.isVideo || attachment.mimeType.startsWith("video/"));
-  const canLightbox = !isVideo && !attachment.isDocument;
+  const isMd = isMarkdownFile(attachment.mimeType, attachment.name);
+  const canLightbox = !isVideo && (!attachment.isDocument || isMd);
 
   return (
     <>
-      <div className="mb-2 flex max-w-xs items-center gap-2 rounded-xl border border-border/80 bg-muted/60 p-1.5 pr-2.5">
+      <div className="flex max-w-[220px] items-center gap-2 rounded-xl border border-border/80 bg-muted/60 p-1.5 pr-2">
         <AttachmentThumbnail attachment={attachment} onOpen={canLightbox ? () => setLightboxOpen(true) : undefined} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium text-foreground">{attachment.name}</p>
+          <p className="truncate text-xs font-medium text-foreground" title={attachment.name}>{attachment.name}</p>
           <p className="text-[11px] text-muted-foreground">{formatAttachmentSize(attachment.size)}</p>
         </div>
-        <button type="button" onClick={onRemove} aria-label="Hapus lampiran" title="Hapus lampiran"
+        <button type="button" onClick={onRemove} aria-label={`Hapus lampiran ${attachment.name}`} title="Hapus lampiran"
           className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
           <X className="size-3.5" />
         </button>
       </div>
       {lightboxOpen && canLightbox ? (
         <ArtifactLightbox
-          item={{ toolId: "composer-attachment", name: attachment.name, path: attachment.name, mime: attachment.mimeType, bytes: attachment.size, downloadUrl: attachment.previewUrl }}
+          item={{ toolId: "composer-attachment", name: attachment.name, path: attachment.name, mime: isMd ? "text/markdown" : attachment.mimeType, bytes: attachment.size, downloadUrl: attachment.previewUrl }}
           blobUrl={attachment.previewUrl}
           onClose={() => setLightboxOpen(false)}
           onDownload={() => saveBlob(attachment.file, attachment.name)}
         />
       ) : null}
     </>
+  );
+}
+
+export function AttachmentPreviewList({ attachments, onRemove }: {
+  readonly attachments: readonly AttachedImage[];
+  readonly onRemove: (id: string) => void;
+}) {
+  if (attachments.length === 0) return null;
+  return (
+    <div className="mb-2 flex flex-wrap gap-2">
+      {attachments.map((attachment) => (
+        <AttachmentPreview key={attachment.id} attachment={attachment} onRemove={() => onRemove(attachment.id)} />
+      ))}
+    </div>
   );
 }

@@ -2,11 +2,10 @@
 import { SubAgentApprovals } from "./SubAgentApprovals";
 import { SubAgentActivity } from "./SubAgentActivity"; import { AssistantMessageMeta, UserMessageShell } from "./branching";
 import * as React from "react";
-import { Bot, Check, ChevronDown, ChevronUp, Copy, FileImage, FileText, GitFork, Maximize2, Play } from "lucide-react";
+import { Bot, Check, ChevronDown, ChevronUp, Copy, GitFork, Play } from "lucide-react";
 import { splitHandoffMessage } from "@/lib/chat/context-handoff";
 import { extractUserAttachments } from "@/lib/chat/attachment-display";
-import { saveBlob } from "@/lib/viper/download";
-import { ArtifactLightbox } from "./tool-views/artifacts/ArtifactLightbox";
+import { UserAttachmentList } from "./UserAttachmentView";
 import { SendToAgentDialog } from "./SendToAgentDialog";
 import { ViperIcon } from "@/components/ui/viper-icon";
 import { useChat } from "@/lib/chat/use-chat"; import { shownAsCard } from "@/lib/chat/ask-request";
@@ -21,6 +20,7 @@ import { MarkdownRenderer } from "./MarkdownRenderer";
 import { MemorySuggestionCard } from "./MemorySuggestionCard";
 import { MessageCharts } from "@/components/charts/MessageCharts";
 import { FileChangesSummary } from "./tool-views/FileChangesSummary";
+import { ProjectCheckEvidence } from "./tool-views/ProjectCheckEvidence";
 import { DownloadsSummary } from "./tool-views/DownloadsSummary";
 import { PlanChecklist } from "./tool-views/PlanChecklist";
 import { AssistantContextNotice, isLimitNotice, QuotaLimitAlert } from "./QuotaLimitAlert";
@@ -30,7 +30,7 @@ import { BrowserHandoverCard } from "./tool-views/browser/BrowserHandoverCard";
 import { ScheduledPromptCard } from "./ScheduledFollowups";
 import { parseScheduledPrompt } from "@/lib/chat/followup-text";
 function isAutoContinueTrigger(message: ChatMessage, messages: readonly ChatMessage[]): boolean {
-  if (message.role !== "user" || message.image) return false;
+  if (message.role !== "user" || message.image || (message.images?.length ?? 0) > 0) return false;
   if (message.text.trim().toLowerCase() !== "lanjut") return false;
   const idx = messages.findIndex((m) => m.id === message.id);
   if (idx <= 0) return false;
@@ -46,79 +46,6 @@ export function MessageItem({ message, compact = false }: { readonly message: Ch
   const renderAnswer = (answer: ChatMessage) => <AssistantMessage message={answer} compact={compact} />;
   return isLive(message) || message.budgetClosing ? renderAnswer(message) : <AssistantContextNotice message={message} renderAnswer={renderAnswer} />;
 }
-function triggerAttachmentDownload(src: string, name: string) {
-  void fetch(src)
-    .then((res) => (res.ok ? res.blob() : Promise.reject(new Error("Download failed"))))
-    .then((blob) => saveBlob(blob, name))
-    .catch(() => {
-      const link = document.createElement("a");
-      link.href = src;
-      link.download = name;
-      link.rel = "noopener";
-      link.click();
-    });
-}
-
-function attachmentSrc(image: NonNullable<ChatMessage["image"]>): string {
-  const raw = image.data;
-  return /^(?:data:|blob:|https?:|\/)/.test(raw) ? raw : `data:${image.mimeType};base64,${raw}`;
-}
-
-function ImageAttachmentButton({ src, name, mime, onFail }: {
-  readonly src: string; readonly name: string; readonly mime: string; readonly onFail: () => void;
-}) {
-  const [lightboxOpen, setLightboxOpen] = React.useState(false);
-  return (
-    <>
-      <button type="button" onClick={() => setLightboxOpen(true)} aria-label={`Lihat gambar ${name}`} title={`Klik untuk perbesar ${name}`}
-        className="group/thumb relative overflow-hidden rounded-2xl border border-border/70 bg-muted shadow-xs max-w-xs max-h-72 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={name} onError={onFail} className="h-auto w-auto max-h-72 object-contain transition-transform duration-150 group-hover/thumb:scale-[1.02]" />
-        <span aria-hidden className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-full bg-black/65 px-2 py-1 text-[11px] font-medium text-white opacity-0 shadow-sm backdrop-blur-xs transition-opacity group-hover/thumb:opacity-100 group-focus-visible/thumb:opacity-100">
-          <Maximize2 className="size-3" /><span>Lihat</span>
-        </span>
-      </button>
-      {lightboxOpen ? (
-        <ArtifactLightbox item={{ toolId: "user-attachment", name, path: name, mime: mime || "image/png", bytes: 0, downloadUrl: src }}
-          blobUrl={src} onClose={() => setLightboxOpen(false)} onDownload={() => triggerAttachmentDownload(src, name)} />
-      ) : null}
-    </>
-  );
-}
-
-function UserAttachment({ image }: { readonly image: NonNullable<ChatMessage["image"]> }) {
-  const [failed, setFailed] = React.useState(false);
-  const isVideo = image.mimeType.startsWith("video/") || /\.(mp4|webm|mov|mkv|avi)$/i.test(image.name || "");
-  const src = attachmentSrc(image);
-  const name = image.name || (isVideo ? "video.mp4" : "lampiran.png");
-
-  if (failed) {
-    return (
-      <div className="inline-flex max-w-xs items-center gap-1.5 rounded-xl border border-border/70 bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground">
-        <FileImage className="size-3.5 shrink-0" />
-        <span className="truncate">{name}</span>
-      </div>
-    );
-  }
-  if (isVideo) {
-    return (
-      <div className="overflow-hidden rounded-2xl border border-border/70 bg-black shadow-xs max-w-sm max-h-80">
-        <video controls src={src} onError={() => setFailed(true)} className="h-auto w-full max-h-80 object-contain" />
-      </div>
-    );
-  }
-  if (!image.mimeType.startsWith("image/")) {
-    return (
-      <a href={src} download={name} target="_blank" rel="noopener noreferrer"
-        className="inline-flex max-w-xs items-center gap-2 rounded-2xl border border-border/70 bg-muted/60 px-3 py-2 text-xs font-medium text-foreground hover:border-[var(--brand-viper)] hover:bg-muted">
-        <FileText className="size-4 shrink-0 text-[var(--brand-viper)]" />
-        <span className="truncate">{name}</span>
-      </a>
-    );
-  }
-  return <ImageAttachmentButton src={src} name={name} mime={image.mimeType} onFail={() => setFailed(true)} />;
-}
-
 function UserHandoffBadge({ summary }: { readonly summary: string }) {
   const [expanded, setExpanded] = React.useState(false);
   const countMatch = /\((\d+)\s+pesan\b/i.exec(summary);
@@ -152,15 +79,14 @@ function UserMessage({ message }: { readonly message: ChatMessage }) {
   const { handoff, body } = React.useMemo(() => splitHandoffMessage(message.text), [message.text]);
   const { cleanText, attachments } = React.useMemo(() => extractUserAttachments(body), [body]);
   const mediaItems = React.useMemo(() => {
+    if (message.images && message.images.length > 0) return message.images;
     if (message.image) return [message.image];
     return attachments.map((att) => ({ data: att.previewUrl, mimeType: att.mimeType, name: att.name }));
-  }, [message.image, attachments]);
+  }, [message.images, message.image, attachments]);
 
   return (
     <UserMessageShell message={message}><div className="flex w-full flex-col items-end gap-1.5">
-      {mediaItems.map((item, idx) => (
-        <UserAttachment key={`${item.name ?? "att"}-${idx}`} image={item} />
-      ))}
+      <UserAttachmentList items={mediaItems} />
       {handoff ? <UserHandoffBadge summary={handoff} /> : null}
       {cleanText ? (
         <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-muted px-4 py-2.5 text-[15px] leading-6 text-foreground">
@@ -228,6 +154,7 @@ function AssistantMessage({ message, compact }: { readonly message: ChatMessage;
         <BrowserScreenshotsSection message={message} />
         <MessageCharts message={message} />
         <MessageContent message={message} compact={compact} isLimit={isLimit} />
+        <ProjectCheckEvidence tools={message.tools} />
         <FileChangesSummary message={message} />
         <DownloadsSummary message={message} />
         <MessageActions message={message} isLimit={isLimit} compact={compact} />

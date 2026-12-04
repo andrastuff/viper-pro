@@ -42,4 +42,37 @@ describe("useModelConfig shared store", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("hydrates the last selected model immediately from localStorage on reload before fetch completes", async () => {
+    localStorage.clear();
+    const fetchFirst = vi.fn<typeof fetch>(async () => Response.json({
+      current: { provider: "antigravity", model: "gemini-4-hydrogen-sonar", effort: "high", contextWindow: 1_000_000 },
+      providers: [{ id: "antigravity", name: "Antigravity", enabled: true, models: [{ id: "gemini-4-hydrogen-sonar", name: "Gemini 4 Hydrogen", description: "", contextWindow: 1_000_000 }] }],
+      efforts: [],
+    }));
+    vi.stubGlobal("fetch", fetchFirst);
+    const { unmount } = render(<Probe label="first" />);
+    await waitFor(() => expect(screen.getByTestId("first").textContent).toBe("gemini-4-hydrogen-sonar:1000000"));
+    expect(localStorage.getItem("viper:last_model_selection_v1")).toContain("gemini-4-hydrogen-sonar");
+    unmount();
+
+    resetModelConfigStore();
+    let resolveReload!: (value: Response) => void;
+    const pendingReload = new Promise<Response>((resolve) => { resolveReload = resolve; });
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(() => pendingReload));
+
+    function HintProbe() {
+      const { catalog, loading } = useModelConfig();
+      return <div data-testid="hint">{`${loading ? "loading" : "ready"}:${catalog.current.model}`}</div>;
+    }
+    render(<HintProbe />);
+    await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("loading:gemini-4-hydrogen-sonar"));
+
+    resolveReload(Response.json({
+      current: { provider: "anthropic", model: "claude-sonnet-5-5", effort: "medium" },
+      providers: [],
+      efforts: [],
+    }));
+    await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("ready:claude-sonnet-5-5"));
+  });
 });

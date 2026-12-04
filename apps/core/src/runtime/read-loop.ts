@@ -75,13 +75,15 @@ function stepKey(file: string, name: string, args: Record<string, unknown>): str
   if (name === "os_code_outline" && typeof args.query === "string" && args.query.trim()) {
     return `${file}#outline:${args.query.trim().toLowerCase()}`;
   }
+  const column = positiveInt(args.startColumn) ?? 1;
+  if (column > 1) return `${file}#column:${positiveInt(args.startLine) ?? 1}:${column}`;
   return file;
 }
 
 function clearFileKeys(reads: Map<string, ReadState>, file: string): void {
   reads.delete(file);
   for (const key of [...reads.keys()]) {
-    if (key.startsWith(`${file}#outline:`)) reads.delete(key);
+    if (key.startsWith(`${file}#outline:`) || key.startsWith(`${file}#column:`)) reads.delete(key);
   }
 }
 

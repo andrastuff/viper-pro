@@ -48,7 +48,9 @@ export async function writeFileAtomic(options: FileWriteOptions) {
   if (typeof options.content !== "string" || Buffer.byteLength(options.content) > 262144) throw new Error("File write exceeds limit");
   return locked(file, async () => {
     const old = await source(file); expected(old, options.expectedSha256);
-    if (old !== undefined && !options.overwrite) throw new Error("File already exists; overwrite requires explicit permission");
+    if (old !== undefined && !options.overwrite) {
+      throw new DetailedToolError("File already exists; overwrite requires explicit permission", "Pass overwrite: true to replace the existing file, or use os_file_edit for targeted changes.");
+    }
     assertValidSyntaxBeforeWrite(file, options.content);
     await commit(file, options.content, old !== undefined);
     const result = { path: file, bytesWritten: Buffer.byteLength(options.content), created: old === undefined, overwritten: old !== undefined,

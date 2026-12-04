@@ -67,4 +67,21 @@ describe("SelfCheckSection", () => {
     expect(container.textContent).toMatch(/Tidak perlu perubahan/);
   });
 
+  it("tags prior-version anomalies vs currentVersion when provided by the API", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      currentVersion: "1.0.1",
+      open: 2,
+      anomalies: [
+        { id: "old-1", runId: "run-1111", kind: "token_leak", severity: "warn", summary: "Lama", at: "2026-12-03T10:00:00Z" },
+        { id: "new-1", runId: "run-2222", kind: "model_error", severity: "warn", summary: "Baru", at: "2026-12-04T05:00:00Z", appVersion: "1.0.1" },
+      ],
+    }), { status: 200, headers: { "Content-Type": "application/json" } })));
+    const { container } = render(<I18nProvider><SelfCheckSection /></I18nProvider>);
+    await waitFor(() => expect(container.querySelectorAll("li")).toHaveLength(2));
+    const items = container.querySelectorAll("li");
+    expect(items[0]?.textContent).toMatch(/(versi lama|prior version)/);
+    expect(items[1]?.textContent).toContain("v1.0.1");
+    expect(items[1]?.textContent).not.toMatch(/(versi lama|prior version)/);
+  });
+
 });

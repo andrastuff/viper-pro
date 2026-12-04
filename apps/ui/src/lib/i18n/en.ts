@@ -93,6 +93,7 @@ export const en: Dictionary = {
   profile: {
     menu: "Account menu",
     settings: "Settings",
+    about: "About",
     logout: "Log out",
   },
   settings: {
@@ -206,7 +207,9 @@ export const en: Dictionary = {
     delete: "Delete",
   },
   thread: {
-    loadPrevious: (count) => `Load previous messages (${count} remaining)`,
+    loadPrevious: (count) => count > 0 ? `Load previous messages (${count} remaining)` : "Load previous messages",
+    loadingPrevious: "Loading previous messages…",
+    retryPrevious: "Retry loading previous messages",
     allLoaded: "Beginning of conversation reached",
     newMessages: "↓ New messages",
   },

@@ -47,7 +47,7 @@ jobs:
           npm run db:migrate
           npm run db:migrate
       - name: Platform parser and error tests
-        run: node --import tsx --test tests/os-darwin.test.mjs tests/os-darwin-services.test.mjs tests/artifacts.test.mjs
+        run: node --import tsx --test tests/os-darwin.test.mjs tests/os-darwin-services.test.mjs tests/artifacts.test.mjs tests/os-clock.test.mjs tests/schedule-clock.test.mjs tests/followups.test.mjs
       - name: Live OS smoke test
         run: node --import tsx scripts/os-smoke.mjs
 

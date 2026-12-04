@@ -9,8 +9,7 @@ export type SettingsTab =
   | "model"
   | "agents"
   | "data"
-  | "memory"
-  | "about";
+  | "memory";
 
 export const OPEN_SETTINGS_EVENT = "viper:open-settings";
 

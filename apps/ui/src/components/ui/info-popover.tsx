@@ -12,6 +12,11 @@ export interface InfoPopoverProps {
   readonly align?: "start" | "center" | "end";
   readonly side?: "top" | "bottom";
   readonly className?: string;
+  readonly icon?: React.ReactNode;
+  readonly triggerClassName?: string;
+  readonly panelClassName?: string;
+  readonly open?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
 }
 
 const ALIGN_CLASS = { start: "left-0", center: "left-1/2 -translate-x-1/2", end: "right-0" } as const;
@@ -35,12 +40,13 @@ function useDismissPopover(open: boolean, rootRef: React.RefObject<HTMLSpanEleme
   }, [close, open, rootRef]);
 }
 
-function PopoverPanel({ id, title, description, children, align, side, close }: {
+function PopoverPanel({ id, title, description, children, align, side, close, className }: {
   readonly id: string; readonly title?: string; readonly description?: React.ReactNode; readonly children?: React.ReactNode;
   readonly align: keyof typeof ALIGN_CLASS; readonly side: keyof typeof SIDE_CLASS; readonly close: () => void;
+  readonly className?: string;
 }) {
   return (
-    <div id={id} role="dialog" aria-label={title ?? "Info"} className={cn("absolute z-50 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 text-left text-xs leading-relaxed text-popover-foreground shadow-lg", SIDE_CLASS[side], ALIGN_CLASS[align])}>
+    <div id={id} role="dialog" aria-label={title ?? "Info"} className={cn("absolute z-50 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 text-left text-xs leading-relaxed text-popover-foreground shadow-lg", SIDE_CLASS[side], ALIGN_CLASS[align], className)}>
       <div className="flex items-start justify-between gap-2">
         {title ? <p className="font-semibold text-foreground">{title}</p> : <span />}
         <button type="button" aria-label="Close" onClick={close} className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"><X className="h-3 w-3" aria-hidden="true" /></button>
@@ -51,18 +57,28 @@ function PopoverPanel({ id, title, description, children, align, side, close }: 
   );
 }
 
-export function InfoPopover({ title, description, children, label = "Info", align = "start", side = "bottom", className }: InfoPopoverProps) {
-  const [open, setOpen] = React.useState(false);
+export function InfoPopover({ title, description, children, label = "Info", align = "start", side = "bottom",
+  className, icon, triggerClassName, panelClassName, open: controlledOpen, onOpenChange }: InfoPopoverProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = React.useCallback((next: boolean) => {
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  }, [controlledOpen, onOpenChange]);
   const rootRef = React.useRef<HTMLSpanElement>(null);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
   const panelId = React.useId();
-  const close = React.useCallback(() => setOpen(false), []);
+  const close = React.useCallback(() => {
+    if (rootRef.current?.contains(document.activeElement)) triggerRef.current?.focus();
+    setOpen(false);
+  }, [setOpen]);
   useDismissPopover(open, rootRef, close);
   return (
     <span ref={rootRef} className={cn("relative inline-flex items-center align-middle", className)}>
-      <button type="button" aria-label={label} aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen((prev) => !prev)} className={cn("inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", open && "bg-muted text-foreground")}>
-        <Info className="h-3.5 w-3.5" aria-hidden="true" />
+      <button ref={triggerRef} type="button" title={label} aria-label={label} aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)} className={cn("inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", open && "bg-muted text-foreground", triggerClassName)}>
+        {icon ?? <Info className="h-3.5 w-3.5" aria-hidden="true" />}
       </button>
-      {open ? <PopoverPanel id={panelId} title={title} description={description} align={align} side={side} close={close}>{children}</PopoverPanel> : null}
+      {open ? <PopoverPanel id={panelId} title={title} description={description} align={align} side={side} close={close} className={panelClassName}>{children}</PopoverPanel> : null}
     </span>
   );
 }

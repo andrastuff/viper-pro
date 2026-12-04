@@ -6,6 +6,12 @@
 
 Komponen tampilan berada di `src/components` dan `src/app`; logika chat dan driver berada di `src/lib/chat`. Komponen memakai `useChat()` dan kontrak di `types.ts`; driver HTTP menangani API dan event, sementara driver mock dipakai untuk skenario tanpa backend. Loader embed berada di `loader/` dan protokolnya di `src/lib/embed/`.
 
+## Riwayat dan pemeriksaan proyek
+
+Driver mulai dari 30 pesan terbaru. Halaman sebelumnya dimuat dari cursor saat pengguna menggulir atau menekan tombol riwayat. Driver menyatukan bagian dari giliran yang sama jika suatu halaman memisahkan panggilan tool dan hasilnya. Saat idle, driver mengecek revisi dan status run, lalu mengambil pesan baru hanya bila diperlukan. SSE masih menyuplai aktivitas run yang sedang berjalan.
+
+Kartu hasil pemeriksaan di jawaban membaca hasil tersimpan dari `os_project_check`. Status lulus, gagal, dilewati, dan tidak tuntas mengikuti tiap pemeriksaan. Jika ada edit file yang tercatat sesudah pemanggilan check dalam jawaban yang sama, kartu menyarankan verifikasi ulang. Hasil historis belum diikat ke fingerprint checkout.
+
 ## Autentikasi Viper Pro
 
 Konfigurasi Viper Pro menggunakan `STANDALONE_AUTH=true`: setup dan akun berada di core, dan route UI `/api/auth/*` mengelola cookie sesi HttpOnly. `src/proxy.ts` menerjemahkan cookie menjadi Bearer untuk core dan memeriksa origin pada request perubahan yang menggunakan sesi. Halaman browser tidak membaca token sesi. Token API terpisah untuk skrip dapat digunakan sebagai Bearer. Alur setup dan proteksi jaringan dijelaskan dalam README root dan kode `src/lib/auth/`.

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { BENCH_TASKS, resolvePytestPython } from "../scripts/eval/benchmark-tasks.mjs";
-import { summarize, succeeded } from "../scripts/eval/benchmark-metrics.mjs";
+import { countSameRevisionRereads, summarize, succeeded } from "../scripts/eval/benchmark-metrics.mjs";
 
 test("python fixture isolates the agent's pytest temp directory, even in a path with spaces", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "viper bench "));
@@ -45,6 +45,18 @@ test("runner errors are not counted as zero-token measurements", () => {
   assert.equal(summary.input.median, 100);
   assert.equal(summary.inputPerSuccess, null);
   assert.equal(summarize([{ status: "error", grade: { pass: false } }]).input, null);
+});
+
+test("benchmark counts repeated file ranges separately from pagination and edits", () => {
+  const first = { path: 'source.ts', sha256: 'original', startLine: 4, endLine: 5, content: 'source' };
+  const result = fields => ({ content: [{ type: 'json', data: { ...first, ...fields } }] });
+  const part = { startLine: 11, endLine: 11, truncated: true, nextRead: { startLine: 11, startColumn: 41 } };
+  assert.equal(countSameRevisionRereads([
+    result({}), result({ startLine: 6, endLine: 5 }), result({ startLine: 6, endLine: 8 }),
+    result({ sha256: 'edited' }), result({}), result(part), result(part),
+    result({ ...part, startColumn: 41, nextRead: { startLine: 11, startColumn: 81 } }),
+    result({ ...part, nextRead: undefined }), result({ path: 'other.ts' }),
+  ]), 2);
 });
 
 test("resolvePytestPython finds managed viper-bench python when global python lacks pytest", async () => {

@@ -1,13 +1,21 @@
 import type { EventStreamItem, ViperClient } from "@/lib/viper/client";
 import type { ApprovalView, ConversationSnapshot, DurableEvent, RunSnapshot } from "@/lib/viper/types";
-import { endError, isTerminalStatus, messagesFromHistory, TerminalAnswer } from "./http-mapping";
+import { chatError, endError, isTerminalStatus, messagesFromHistory, TerminalAnswer } from "./http-mapping";
 import { TOOL_OUTCOME, type ApprovalQueue } from "./pending-approvals";
 import { waitForBackendReady } from "./resilience";
 import { beforeActiveTurn } from "./timeline";
-import type { ChatError, ChatMessage, ChatState, RunStatus, SendOptions } from "./types";
+import type { AttachmentImagePayload, ChatError, ChatMessage, ChatState, RunStatus, SendOptions } from "./types";
 
 export type ActiveRun = NonNullable<ConversationSnapshot["activeRun"]>;
 export type FollowupItem = Awaited<ReturnType<ViperClient["followups"]>>["followups"][number];
+
+export async function loadLimitDiagnostics(api: ViperClient, conversationId: string | null, messageId: string) {
+  return conversationId ? await api.limitDiagnostics?.(conversationId, messageId).catch(() => null) ?? null : null;
+}
+
+export async function loadConversationTokenUsage(api: ViperClient, conversationId: string) {
+  return await api.conversationTokenUsage?.(conversationId).catch(() => null) ?? null;
+}
 
 export type FollowupsFetchResult =
   | { readonly ok: true; readonly followups: readonly FollowupItem[] }
@@ -64,6 +72,7 @@ export function buildStartRunOptions(options: SendOptions, clientTools: readonly
     ...(options.delegation ? { delegation: options.delegation } : {}),
     clientTools,
     ...(options.image ? { image: options.image } : {}),
+    ...(options.images && options.images.length > 0 ? { images: options.images } : {}),
   };
 }
 
@@ -85,6 +94,16 @@ export function createDurableEventHandlers(ctx: {
   };
 }
 
+function syncRunCursor(run: { revision: number; cursor?: string } | null, snapshot: RunSnapshot): void {
+  if (run) Object.assign(run, { revision: snapshot.revision, cursor: snapshot.eventCursor ?? run.cursor });
+}
+
+function terminalRunError(snapshot: RunSnapshot): ChatError | null {
+  if (snapshot.status !== "failed" && snapshot.status !== "partial") return null;
+  const fallback = snapshot.status === "failed" ? "MODEL_FAILURE" : undefined;
+  return endError(snapshot.finalMessage?.id, snapshot.reason ?? fallback);
+}
+
 export async function resyncRunSnapshot(
   api: ViperClient,
   runId: string,
@@ -92,16 +111,18 @@ export async function resyncRunSnapshot(
   applyPending: (snapshot: RunSnapshot) => void,
   set: (patch: Partial<ChatState>) => void,
   finish: (status: RunStatus, error?: ChatError | null) => void,
+  restore = async (id: string): Promise<Partial<ChatState>> => ({ messages: messagesFromHistory((await api.conversation(id)).messages) }),
+  stillCurrent = () => true,
 ): Promise<boolean> {
   const snapshot: RunSnapshot = await api.run(runId);
-  if (run) Object.assign(run, { revision: snapshot.revision, cursor: snapshot.eventCursor ?? run.cursor });
+  if (!stillCurrent()) return true;
+  syncRunCursor(run, snapshot);
   applyPending(snapshot);
   if (!isTerminalStatus(snapshot.status)) return false;
-  const history = await api.conversation(snapshot.conversationId);
-  set({ messages: messagesFromHistory(history.messages) });
-  const status = snapshot.status as RunStatus;
-  const fallbackReason = snapshot.reason ?? (status === "failed" ? "MODEL_FAILURE" : undefined);
-  finish(status, status === "failed" || status === "partial" ? endError(snapshot.finalMessage?.id, fallbackReason) : null);
+  const history = await restore(snapshot.conversationId);
+  if (!stillCurrent()) return true;
+  set(history);
+  finish(snapshot.status as RunStatus, terminalRunError(snapshot));
   return true;
 }
 
@@ -159,4 +180,40 @@ export function processStreamItem(item: EventStreamItem, ctx: StreamItemContext)
   }
   if (ctx.run && item.cursor) ctx.run.cursor = item.cursor;
   return acceptDurableEvent(item.event, ctx);
+}
+
+export function attachedImages(options: SendOptions): readonly AttachmentImagePayload[] {
+  if (options.images && options.images.length > 0) return options.images;
+  return options.image ? [options.image] : [];
+}
+
+interface CancelRunContext {
+  readonly api: ViperClient;
+  readonly runId: string;
+  readonly getRunId: () => string | null;
+  readonly getRevision: () => number;
+  readonly hasWatcher: () => boolean;
+  readonly isBusy: () => boolean;
+  readonly resync: (runId: string) => Promise<boolean>;
+  readonly follow: (runId: string, revision: number) => void;
+  readonly finishFailed: (error: ChatError) => void;
+}
+
+async function settlePostCancel(ctx: CancelRunContext, cancelled: boolean): Promise<void> {
+  if (ctx.getRunId() !== ctx.runId || !ctx.isBusy()) return;
+  if (!cancelled && ctx.hasWatcher()) return;
+  const settled = await ctx.resync(ctx.runId);
+  const currentId = ctx.getRunId();
+  if (!settled && currentId === ctx.runId && !ctx.hasWatcher()) ctx.follow(currentId, ctx.getRevision());
+}
+
+export async function cancelHttpRun(ctx: CancelRunContext): Promise<void> {
+  try {
+    const snap = await ctx.api.cancel(ctx.runId);
+    await settlePostCancel(ctx, snap?.status === "cancelled");
+  } catch (error) {
+    if (ctx.getRunId() !== ctx.runId || !ctx.isBusy()) return;
+    const settled = await ctx.resync(ctx.runId).catch(() => false);
+    if (!settled) ctx.finishFailed(chatError(error));
+  }
 }

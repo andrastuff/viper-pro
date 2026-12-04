@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ViperClient } from "@/lib/viper/client";
 import type { ConversationSnapshot, DurableEvent, PublicMessage } from "@/lib/viper/types";
 import { HttpChatDriver } from "./http-driver";
+import { projectCheckEvidence } from "./project-check-evidence";
 
 let seq = 0;
 const ev = (runId: string, type: string, payload: Record<string, unknown> = {}): DurableEvent =>
@@ -32,6 +33,55 @@ const drivers: HttpChatDriver[] = [];
 afterEach(() => { for (const driver of drivers.splice(0)) driver.reset(); window.sessionStorage.clear(); });
 
 describe("HttpChatDriver idle watch", () => {
+  it("opens with one recent page, polls status, then appends a run completed in another tab", async () => {
+    const first = { conversationId: "c1", revision: 2, updatedAt: 1, messages: older, historyCursor: "first" };
+    const ready = { ...first, revision: 4 };
+    let changed = false;
+    const conversationHistory = vi.fn(async (_: string, request: { mode: string }) => {
+      if (request.mode === "recent") return first;
+      if (request.mode === "status") return { ...(changed ? ready : first), messages: [] };
+      return { ...ready, messages: [followupPrompt, followupAnswer], historyCursor: "next" };
+    });
+    const conversation = vi.fn();
+    const driver = make({ conversationHistory, conversation } as unknown as ViperClient);
+    drivers.push(driver);
+    await driver.open("c1");
+    expect(conversationHistory.mock.calls.map(([, query]) => query.mode)).toEqual(["recent"]);
+    await settle(driver, () => conversationHistory.mock.calls.length >= 3);
+    expect(conversationHistory.mock.calls.map(([, query]) => query.mode)).not.toContain("after");
+    changed = true;
+    await settle(driver, state => state.messages.at(-1)?.id === "a2");
+    expect(conversationHistory).toHaveBeenCalledWith("c1", { mode: "after", cursor: "first" });
+    expect(driver.getState().messages.map(message => message.id)).toEqual(["u1", "a1", "u2", "a2"]);
+    expect(conversation).not.toHaveBeenCalled();
+  });
+
+  it("restores a check result when loading the first half of a split assistant turn", async () => {
+    const checkCall: PublicMessage = {
+      id: "call", role: "assistant", content: [],
+      toolCalls: [{ id: "check-1", name: "os__os_project_check", arguments: {} }],
+    };
+    const checkResult: PublicMessage = {
+      id: "result", role: "tool", toolCallId: "check-1", outcome: "success",
+      content: [{ type: "json", data: { checks: [{ name: "typecheck", ok: true }, { name: "test", ok: false }] } }],
+    };
+    const first = { conversationId: "c1", revision: 4, updatedAt: 1, messages: [checkResult, followupAnswer],
+      olderCursor: "older", historyCursor: "latest" };
+    const api = { conversationHistory: vi.fn(async (_: string, query: { mode: string }) =>
+      query.mode === "recent" ? first : { ...first, olderCursor: undefined, messages: [followupPrompt, checkCall] }) };
+    const driver = make(api as unknown as ViperClient, 0);
+    drivers.push(driver);
+    await driver.open("c1");
+    expect(driver.getState().messages.at(-1)?.text).toBe("Hasil jadwal: berhasil.");
+    expect(await driver.loadOlderMessages()).toBe(true);
+    const state = driver.getState();
+    expect(state.messages.map(message => message.id)).toEqual(["u2", "call"]);
+    expect(state.hasOlderMessages).toBe(false);
+    expect(projectCheckEvidence(state.messages.at(-1)!.tools)?.checks).toEqual([
+      { name: "typecheck", status: "passed" }, { name: "test", status: "failed" },
+    ]);
+  });
+
   it("a run started elsewhere (scheduled follow-up) while the chat is idle is attached and shown live", async () => {
     const idle: ConversationSnapshot = { conversationId: "c1", revision: 2, updatedAt: 1, messages: older };
     const busy: ConversationSnapshot = { conversationId: "c1", revision: 3, updatedAt: 2, messages: [...older, followupPrompt],

@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { normalizeOsPath } from "../paths.js";
-import { boundedRead, utf8Prefix } from "./read.js";
+import { boundedRead, utf8Prefix } from "./read-source.js";
 import type { GrepOptions, GrepMatch } from "../types.js";
 
 const IGNORED_DIRS = new Set([

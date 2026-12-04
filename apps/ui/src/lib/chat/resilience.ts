@@ -43,25 +43,46 @@ export function isTransient(error: unknown): boolean {
   return error.status >= 500 && error.code.startsWith("HTTP_");
 }
 
+export class ReconnectAbortedError extends Error {
+  constructor() { super("Reconnect aborted"); this.name = "ReconnectAbortedError"; }
+}
+
+function clearReconnecting(attempt: number, reconnecting: (on: boolean) => void): void {
+  if (attempt > 0) reconnecting(false);
+}
+
+async function waitBeforeRetry(
+  attempt: number,
+  error: unknown,
+  delays: readonly number[],
+  reconnecting: (on: boolean) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const delay = delays[attempt];
+  if (!isTransient(error) || delay === undefined) {
+    clearReconnecting(attempt, reconnecting);
+    throw error;
+  }
+  reconnecting(true);
+  await (signal ? abortableWait(delay, signal) : wait(delay));
+  if (signal?.aborted) { reconnecting(false); throw new ReconnectAbortedError(); }
+}
+
 /**
  * Runs `work`, retrying transient failures with backoff while `reconnecting(true)` is shown. Only for requests that are
  * safe to repeat (idempotency key reused by the caller, or read-only). Rethrows the last error when retries are spent.
  */
 export async function withReconnect<T>(work: () => Promise<T>, reconnecting: (on: boolean) => void,
-  delays: readonly number[] = SEND_RETRY_DELAYS_MS): Promise<T> {
+  delays: readonly number[] = SEND_RETRY_DELAYS_MS, signal?: AbortSignal): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {
+    if (signal?.aborted) throw new ReconnectAbortedError();
     try {
       const result = await work();
-      if (attempt > 0) reconnecting(false);
+      clearReconnecting(attempt, reconnecting);
       return result;
     } catch (error) {
-      const delay = delays[attempt];
-      if (!isTransient(error) || delay === undefined) {
-        if (attempt > 0) reconnecting(false);
-        throw error;
-      }
-      reconnecting(true);
-      await wait(delay);
+      if (signal?.aborted) { clearReconnecting(attempt, reconnecting); throw new ReconnectAbortedError(); }
+      await waitBeforeRetry(attempt, error, delays, reconnecting, signal);
     }
   }
 }

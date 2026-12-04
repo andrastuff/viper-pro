@@ -3,11 +3,13 @@
 import * as React from "react";
 import { createViperClient } from "@/lib/viper/client";
 import { readBrowserToken } from "@/lib/auth/session";
-import type { ModelCatalogResponse, SetModelRequest } from "@/lib/viper/types";
+import type { ModelCatalogResponse, ModelProviderId, SetModelRequest } from "@/lib/viper/types";
 import { updatePrefs, type Effort } from "@/lib/prefs";
 
+const STORAGE_KEY = "viper:last_model_selection_v1";
+
 export const DEFAULT_CATALOG: ModelCatalogResponse = {
-  current: { provider: "anthropic", model: "claude-opus-5-5", effort: "medium" },
+  current: { provider: "" as unknown as ModelProviderId, model: "", effort: "medium" },
   providers: [],
   efforts: [
     { id: "low", name: "Low", description: "Eksekusi cepat, CoT minimal" },
@@ -15,6 +17,45 @@ export const DEFAULT_CATALOG: ModelCatalogResponse = {
     { id: "high", name: "High", description: "Eksplorasi mendalam & penalaran komprehensif" },
   ],
 };
+
+function isValidSelection(parsed: Partial<ModelCatalogResponse["current"]> | null): parsed is ModelCatalogResponse["current"] {
+  return Boolean(parsed && typeof parsed.provider === "string" && typeof parsed.model === "string" && parsed.model);
+}
+
+function readNumberField(value: unknown): number | undefined {
+  return typeof value === "number" ? value : undefined;
+}
+
+function readPersistedSelection(): ModelCatalogResponse["current"] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) as Partial<ModelCatalogResponse["current"]> | null : null;
+    if (!isValidSelection(parsed)) return null;
+    const contextWindow = readNumberField(parsed.contextWindow);
+    const targetWindow = readNumberField(parsed.targetWindow);
+    return {
+      provider: parsed.provider as ModelProviderId,
+      model: parsed.model,
+      effort: parsed.effort ?? "medium",
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...(targetWindow !== undefined ? { targetWindow } : {}),
+    };
+  } catch { return null; }
+}
+
+function writePersistedSelection(current: ModelCatalogResponse["current"]): void {
+  if (typeof window === "undefined" || !current.model) return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      provider: current.provider,
+      model: current.model,
+      ...(current.effort ? { effort: current.effort } : {}),
+      ...(current.contextWindow !== undefined ? { contextWindow: current.contextWindow } : {}),
+      ...(current.targetWindow !== undefined ? { targetWindow: current.targetWindow } : {}),
+    }));
+  } catch { /* Ignore storage quota errors */ }
+}
 
 interface ModelConfigSnapshot {
   readonly catalog: ModelCatalogResponse;
@@ -30,6 +71,7 @@ const DEFAULT_SNAPSHOT: ModelConfigSnapshot = {
 
 let snapshot: ModelConfigSnapshot = DEFAULT_SNAPSHOT;
 let loaded = false;
+let hintApplied = false;
 let inFlight: Promise<void> | null = null;
 let eventAttached = false;
 let suppressExternalEvent = false;
@@ -69,6 +111,7 @@ export function refreshModelCatalog(): Promise<void> {
     .then((data) => {
       loaded = true;
       setSnapshot({ catalog: data, error: null, loading: false });
+      writePersistedSelection(data.current);
       syncEffortPref(data.current.effort);
     })
     .catch((err) => {
@@ -113,6 +156,7 @@ export function resetModelConfigStore() {
   }
   snapshot = DEFAULT_SNAPSHOT;
   loaded = false;
+  hintApplied = false;
   inFlight = null;
   suppressExternalEvent = false;
   lastSyncedEffort = null;
@@ -129,8 +173,10 @@ async function selectModelAction(payload: SetModelRequest) {
       if (fresh) {
         loaded = true;
         setSnapshot({ catalog: fresh, loading: false });
+        writePersistedSelection(fresh.current);
       } else {
         setSnapshot({ catalog: { ...snapshot.catalog, current: res.current } });
+        writePersistedSelection(res.current);
       }
       if (res.current.effort) {
         lastSyncedEffort = res.current.effort as Effort;
@@ -153,6 +199,7 @@ async function syncModelsAction(provider?: string) {
     if (res.ok && res.catalog) {
       loaded = true;
       setSnapshot({ catalog: res.catalog, loading: false });
+      writePersistedSelection(res.catalog.current);
       syncEffortPref(res.catalog.current.effort);
       emitModelChanged(res.catalog.current);
     }
@@ -171,6 +218,7 @@ async function saveModelConfigAction(config: string) {
     if (res.ok && res.catalog) {
       loaded = true;
       setSnapshot({ catalog: res.catalog, loading: false });
+      writePersistedSelection(res.catalog.current);
       syncEffortPref(res.catalog.current.effort);
       emitModelChanged(res.catalog.current);
     }
@@ -189,6 +237,11 @@ export function useModelConfig() {
 
   React.useEffect(() => {
     ensureSubscribed();
+    if (!loaded && !hintApplied) {
+      hintApplied = true;
+      const saved = readPersistedSelection();
+      if (saved) setSnapshot({ catalog: { ...snapshot.catalog, current: saved } });
+    }
     if (!loaded && !inFlight) void refreshModelCatalog();
   }, []);
 

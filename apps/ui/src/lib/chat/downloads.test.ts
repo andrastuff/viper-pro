@@ -47,6 +47,9 @@ describe("download helpers", () => {
     const [item] = extractMessageDownloads([tool("t", { downloads: [entry(URL_A, "memo.pdf", { expiresAt: "2000-01-01T00:00:00.000Z" })] })]);
     expect(isExpired(item!)).toBe(true);
     expect(canPreview(item!)).toBe(true);
+    const [md] = extractMessageDownloads([tool("tm", { downloads: [entry("/files/ws-1/AAAAAAAAAAAAAAAAAAAAAAAAAAA/docs/notes.md", "notes.md", { mime: "text/markdown; charset=utf-8" })] })]);
+    expect(canPreview(md!)).toBe(true);
+    expect(fileTypeLabel("notes.md")).toBe("MD");
   });
 });
 

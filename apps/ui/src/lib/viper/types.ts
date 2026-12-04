@@ -77,6 +77,8 @@ export interface ConversationSnapshot {
   readonly updatedAt: number;
   readonly messages: readonly PublicMessage[];
   readonly nextCursor?: string;
+  readonly olderCursor?: string;
+  readonly historyCursor?: string;
   /** `firstMessageId`: the run's prompt; its later history is replayed from the run's events. */
   readonly activeRun?: { readonly id: string; readonly status: RunStatus; readonly revision: number; readonly firstMessageId?: string };
 }

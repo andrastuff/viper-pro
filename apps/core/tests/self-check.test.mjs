@@ -147,3 +147,45 @@ test("Viper audits itself: self_check_list shows open anomalies, self_check_reso
   registerSelfCheckTools({ registerTool: (name, meta, handler) => none.set(name, handler) }, undefined);
   assert.equal((await none.get("self_check_list")({ includeResolved: false, limit: 5 })).isError, true, "no scope, no data");
 });
+
+test("ledger merges external disk resolutions/records without clobbering and tags appVersion from CHANGELOG.md", async () => {
+  const { default: Fastify } = await import("fastify");
+  const { registerSelfCheckRoutes } = await import("../src/runtime/self-check/routes.ts");
+  const { configureSelfCheck, resolveSelfCheckVersion, sharedSelfCheck } = await import("../src/runtime/self-check/gate.ts");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "selfcheck-merge-"));
+  try {
+    fs.writeFileSync(path.join(dir, "CHANGELOG.md"), "# Changelog\n\n## [1.0.1] - 2026-12-04 (Stable)\n");
+    assert.equal(resolveSelfCheckVersion(dir), "1.0.1");
+
+    const file = path.join(dir, ".viper", "state", "anomalies.json");
+    const ledgerA = new AnomalyLedger(file, "1.0.1");
+    const first = ledgerA.record({ scopeKey: ownerKey, runId: "merge-1", kind: "token_leak", key: "cache_rewrite", severity: "warn", summary: "first" });
+    await ledgerA.flush();
+    assert.equal(first.appVersion, "1.0.1");
+
+    // External writer resolves `first` on disk while ledgerA keeps running in memory.
+    const ledgerB = new AnomalyLedger(file, "1.0.1");
+    assert.equal(ledgerB.resolve(ownerKey, first.id, "viper", { verdict: "viper_bug", finding: "Verified externally." }), 1);
+    const second = ledgerB.record({ scopeKey: ownerKey, runId: "merge-2", kind: "loop", key: "loop:a", severity: "warn", summary: "external" });
+    await ledgerB.flush();
+
+    // Another mutation on ledgerA must merge external resolution + external record, never erase them.
+    ledgerA.record({ scopeKey: ownerKey, runId: "merge-3", kind: "model_error", key: "model_error:transport", severity: "warn", summary: "third" });
+    await ledgerA.flush();
+
+    const reloaded = new AnomalyLedger(file, "1.0.1").list(ownerKey);
+    assert.equal(reloaded.length, 3);
+    const reloadedFirst = reloaded.find((x) => x.id === first.id);
+    assert.equal(reloadedFirst.resolvedBy, "viper");
+    assert.equal(reloadedFirst.audit.verdict, "viper_bug");
+    assert.ok(reloaded.some((x) => x.id === second.id));
+
+    configureSelfCheck(dir);
+    assert.equal(sharedSelfCheck().ledger.appVersion, "1.0.1");
+    const app = Fastify();
+    registerSelfCheckRoutes(app, { authenticate: async () => ({ actorId: "owner", appId: "viper" }) });
+    const res = await app.inject({ method: "GET", url: "/api/pro/self-check", headers: { authorization: "Bearer owner" } });
+    assert.equal(res.json().currentVersion, "1.0.1");
+    await app.close();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

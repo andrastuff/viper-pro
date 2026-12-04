@@ -1,12 +1,13 @@
 import type { EventStreamItem, ViperClient } from "@/lib/viper/client";
 import type { ApprovalView, RunSnapshot } from "@/lib/viper/types";
-import { chatError, isTerminalStatus, resolveStreamDelay, TerminalAnswer } from "./http-mapping";
+import { isTerminalStatus, resolveStreamDelay, TerminalAnswer } from "./http-mapping";
 import type { HttpDriverOptions } from "./http-driver-options";
 import {
-  createDurableEventHandlers, fetchFollowupsList, processStreamItem, resyncRunSnapshot, sameFollowups, type ActiveRun,
+  attachedImages, cancelHttpRun, createDurableEventHandlers, loadConversationTokenUsage,
+  loadLimitDiagnostics, processStreamItem, resyncRunSnapshot, type ActiveRun,
 } from "./http-driver-helpers";
 import {
-  applyPendingApprovals, handleApprovalRequest, openConversationSnapshot, pollForeignRun,
+  applyPendingApprovals, handleApprovalRequest,
   runAutoResumeWatch, runStartWithFallback, settleFinishedRun, startNewRun, submitApprovalDecision, submitInputAnswer,
 } from "./http-driver-run";
 import { ClientToolRunner, withClientActivity } from "./client-tool-runner";
@@ -15,8 +16,12 @@ import { ApprovalQueue } from "./pending-approvals";
 import { AssistantStream } from "./assistant-stream";
 import { InputQueue, steerRun } from "./steering";
 import { watchRun, type RunWatchHooks } from "./run-watcher";
-import { watchIdle } from "./idle-watch"; import { loadAskRequest } from "./ask-request";
-import { BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type ChatDriver, type ChatError, type ChatState, type ConversationSummary, type RunStatus, type SendOptions } from "./types";
+import { loadAskRequest } from "./ask-request";
+import { ConversationObserver, openConversationSnapshot } from "./http-driver-history";
+import {
+  BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type AttachmentImagePayload, type ChatDriver,
+  type ChatError, type ChatState, type ConversationSummary, type RunStatus, type SendOptions,
+} from "./types";
 export type { HttpDriverOptions } from "./http-driver-options";
 /** ChatDriver over HTTP/SSE: durable replay, live deltas, client tools, queued approvals, steering and a message queue. */
 export class HttpChatDriver extends AssistantStream implements ChatDriver {
@@ -28,11 +33,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private acceptedTurn: string | null = null; // turn whose run the server accepted: reloaded after an outage, never re-sent
   private readonly readyPollMs: number;
   private readonly idlePollMs: number;
-  private idleWatcher: AbortController | null = null;
-  /** Persisted messages of the open conversation at the last idle check; undefined = take the next check as baseline. */
-  private seenMessages: number | undefined;
-  /** false once the host answered 404 for /api/pro/followups (older host): stop asking. */
-  private followupsSupported = true;
+  private readonly observer: ConversationObserver;
   private readonly approvals = new ApprovalQueue();
   private readonly answer = new TerminalAnswer();
   private readonly history: SessionHistory;
@@ -41,6 +42,8 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private readonly clientTools?: ClientToolRunner;
   private readonly queue: InputQueue;
   private lastOptions: SendOptions = {};
+  private cancelRequested = false;
+  private startAbort: AbortController | null = null;
   constructor(private readonly api: ViperClient, options: HttpDriverOptions = {}) {
     super(options.newId ?? (() => crypto.randomUUID()), resolveStreamDelay(options.streamDelayMs));
     this.delays = options.reconnectDelaysMs ?? [500, 1000, 2000, 4000, 8000];
@@ -49,6 +52,11 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.getContext = options.getContext ?? (() => ({}));
     this.history = new SessionHistory(api);
     this.queue = new InputQueue(this.newId);
+    this.observer = new ConversationObserver(api, {
+      getState: () => this.getState(), set: patch => this.set(patch), runId: () => this.run?.id,
+      isIdle: () => !BUSY_STATUSES.includes(this.getState().status) && this.recoveryWatcher === null,
+      clearNetworkError: () => this.clearNetworkError(), attach: active => this.attach(active),
+    });
     if (options.clientTools) this.clientTools = new ClientToolRunner(api, options.clientTools, (id, name, status) => this.updateAssistant((m) => withClientActivity(m, id, name, status)));
   }
 
@@ -59,18 +67,26 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     if (text === null) return;
     const current = this.getState().messages;
     if (current.at(-1)?.role === "assistant") this.set({ messages: current.slice(0, -1) });
-    this.set({ error: null, status: "running", connection: "online" });
-    await runStartWithFallback(() => this.startRun(text, this.lastOptions), () => this.attachToActiveRun(), (e) => this.finish("failed", e));
+    await this.beginAndLaunch(text, this.lastOptions);
   }
 
   async send(text: string, options: SendOptions = {}): Promise<void> {
     this.lastOptions = options;
-    if (BUSY_STATUSES.includes(this.getState().status) || (text.trim() === "" && !options.image)) return;
+    const images = attachedImages(options);
+    if (BUSY_STATUSES.includes(this.getState().status) || (text.trim() === "" && images.length === 0)) return;
     this.cancelRecovery();
     this.autoResumedKey = null;
-    this.set({ error: null, status: "running", connection: "online" });
-    this.appendUser(text, options.image);
-    await runStartWithFallback(() => this.startRun(text, options), () => this.attachToActiveRun(), (e) => this.finish("failed", e));
+    await this.beginAndLaunch(text, options, images);
+  }
+
+  private async beginAndLaunch(text: string, options: SendOptions, images?: readonly AttachmentImagePayload[]): Promise<void> {
+    this.cancelRequested = false;
+    this.set({ error: null, status: "running", connection: "online", stopping: false });
+    if (images) this.appendUser(text, images);
+    await runStartWithFallback(
+      () => this.startRun(text, options), () => this.attachToActiveRun(), (e) => this.finish("failed", e),
+      () => this.cancelRequested, () => this.finish("cancelled"),
+    );
   }
 
   /** Mid-run message: steered into the run when the host supports it, otherwise queued for after the run. */
@@ -104,73 +120,41 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   protected override set(patch: Partial<ChatState>): void { if (patch.status === "waiting_for_input") this.endAssistant(); super.set(patch); if (patch.input && !patch.input.request) void loadAskRequest(this.api, () => this.getState(), (p) => super.set(p)); } // a question ends the asking turn (spinner/clock stop; the answer starts a new turn) and loads its choice card
   async stop(): Promise<void> {
     if (this.recoveryWatcher) {
-      this.cancelRecovery();
-      this.set({ connection: "online" });
+      this.cancelRecovery(); this.startAbort?.abort(); this.cancelRequested = false;
+      this.set({ connection: "online", stopping: false });
       return;
     }
-    if (this.run === null || !BUSY_STATUSES.includes(this.getState().status)) return;
-    try {
-      await this.api.cancel(this.run.id); // run.cancelled arrives on the event stream
-    } catch (error) { this.finish("failed", chatError(error)); }
+    if (!BUSY_STATUSES.includes(this.getState().status)) return;
+    this.cancelRequested = true;
+    this.startAbort?.abort();
+    this.set({ stopping: true });
+    if (this.run === null) { if (this.startAbort === null) this.finish("cancelled"); return; }
+    await cancelHttpRun({
+      api: this.api, runId: this.run.id, getRunId: () => this.run?.id ?? null, getRevision: () => this.run?.revision ?? 0,
+      hasWatcher: () => this.watcher !== null, isBusy: () => BUSY_STATUSES.includes(this.getState().status),
+      resync: (id) => this.resync(id), follow: (id, rev) => this.follow(id, rev), finishFailed: (e) => this.finish("failed", e),
+    });
   }
 
   async open(conversationId: string): Promise<void> {
     this.detach();
     const generation = this.openGeneration;
     await openConversationSnapshot({ api: this.api, conversationId, generation, getGeneration: () => this.openGeneration,
-      history: this.history, queue: this.queue, replace: (s) => this.replace(s), set: (p) => this.set(p),
-      setSeenMessages: (c) => { this.seenMessages = c; }, attach: (a) => this.attach(a) });
-    this.ensureIdleWatch();
+      history: this.history, queue: this.queue, replace: state => this.replace(state), set: patch => this.set(patch),
+      recent: () => this.observer.window.recent(conversationId), setSeenMessages: count => { this.observer.seenMessages = count; },
+      attach: active => this.attach(active) });
+    if (generation === this.openGeneration) this.observer.start(this.idlePollMs);
   }
 
-  /** Notices runs this browser did not start (scheduled follow-ups, another tab) while the open conversation is idle. */
-  private ensureIdleWatch(): void {
-    if (this.idlePollMs <= 0 || this.idleWatcher || this.getState().conversationId === null) return;
-    const controller = new AbortController();
-    this.idleWatcher = controller;
-    watchIdle(controller.signal, this.idlePollMs, async () => {
-      await this.refreshFollowups();
-      await this.checkForeignRun(controller.signal);
-    });
-  }
-
-  /** Waiting/running follow-ups of the open conversation, for the spinner cards. Also while a run is busy (it may have just scheduled one). */
-  private async refreshFollowups(): Promise<void> {
-    const id = this.getState().conversationId;
-    if (id === null || !this.followupsSupported) return;
-    const result = await fetchFollowupsList(this.api, id);
-    if (!result.ok) {
-      if (result.unsupported) this.followupsSupported = false;
-      return;
-    }
-    if (this.getState().conversationId !== id) return;
-    this.clearNetworkError();
-    const before = this.getState().followups ?? [];
-    if (!sameFollowups(before, result.followups)) this.set({ followups: result.followups });
-  }
-
-  async cancelFollowup(id: string): Promise<void> {
-    const cancel = (this.api as Partial<Pick<ViperClient, "cancelFollowup">>).cancelFollowup;
-    if (typeof cancel !== "function") return;
-    this.set({ followups: (this.getState().followups ?? []).filter((item) => item.id !== id) });
-    await cancel(id).catch(() => undefined);
-    await this.refreshFollowups();
-  }
-  private checkForeignRun(signal: AbortSignal): Promise<void> {
-    return pollForeignRun({ api: this.api, signal, runId: this.run?.id, seenMessages: this.seenMessages, getState: () => this.getState(),
-      isIdle: () => !BUSY_STATUSES.includes(this.getState().status) && this.recoveryWatcher === null,
-      clearNetworkError: () => this.clearNetworkError(), setSeenMessages: (c) => { this.seenMessages = c; },
-      set: (p) => this.set(p), attach: (a) => this.attach(a) });
-  }
+  loadOlderMessages = (beforeApply?: () => void): Promise<boolean> => this.observer.loadOlder(beforeApply);
+  cancelFollowup = (id: string): Promise<void> => this.observer.cancelFollowup(id);
 
   reset(): void { this.detach(); this.replace({ ...EMPTY_CHAT, queued: this.queue.load(null) }); }
   /** The user's history from the engine (newest first); this session's list if the host cannot list (older engine). */
   listConversations(): Promise<readonly ConversationSummary[]> { return this.history.list(); } moreConversations() { return this.history.more(); }
   async renameConversation(id: string, title: string): Promise<void> { const error = await this.history.rename(id, title); if (error) this.set({ error }); }
-  async limitDiagnostics(messageId: string) {
-    const { conversationId } = this.getState();
-    return conversationId ? await this.api.limitDiagnostics?.(conversationId, messageId).catch(() => null) ?? null : null;
-  }
+  limitDiagnostics = (messageId: string) => loadLimitDiagnostics(this.api, this.getState().conversationId, messageId);
+  conversationTokenUsage = (conversationId: string) => loadConversationTokenUsage(this.api, conversationId);
 
   async deleteConversation(conversationId: string): Promise<void> {
     const error = await this.history.delete(conversationId); if (error) return this.set({ error });
@@ -186,13 +170,21 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   /** Rides out a backend restart/outage: retries keep one idempotency key, so a run is never started twice. */
   private startRun(text: string, options: SendOptions): Promise<void> {
-    return startNewRun({ api: this.api, text, options, key: `run-${this.newId()}`, clientTools: this.clientTools?.names ?? [],
+    this.startAbort?.abort();
+    const controller = new AbortController();
+    this.startAbort = controller;
+    return startNewRun({
+      api: this.api, text, options, key: `run-${this.newId()}`, clientTools: this.clientTools?.names ?? [],
       getState: () => this.getState(), getContext: () => this.getContext(), connectionHook: this.connectionHook,
-      queue: this.queue, history: this.history, set: (p) => this.set(p), beginAssistant: () => this.beginAssistant(), follow: (id, rev) => this.follow(id, rev) });
+      queue: this.queue, history: this.history, set: (p) => this.set(p), beginAssistant: () => this.beginAssistant(),
+      follow: (id, rev) => this.follow(id, rev), signal: controller.signal,
+      isStopped: () => this.cancelRequested, onStoppedBeforeRun: () => this.finish("cancelled"),
+    }).finally(() => { if (this.startAbort === controller) this.startAbort = null; });
   }
 
-  private appendUser(text: string, image?: { data: string; mimeType: string; name?: string }): void {
-    this.appendMessage({ id: `local-${this.newId()}`, role: "user", text, streaming: false, tools: [], createdAt: Date.now(), ...(image ? { image } : {}) });
+  private appendUser(text: string, images: readonly AttachmentImagePayload[] = []): void {
+    const media = images.length > 0 ? { image: images[0], images: [...images] } : {};
+    this.appendMessage({ id: `local-${this.newId()}`, role: "user", text, streaming: false, tools: [], createdAt: Date.now(), ...media });
   }
 
   /** Steering accepted shows as "sent" until the run reads it (AssistantStream.userTurn); refused = false (queue it). */
@@ -207,7 +199,9 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   private async attachToActiveRun(): Promise<boolean> {
     const id = this.getState().conversationId;
-    const active = id ? await this.api.conversation(id).then((snapshot) => snapshot.activeRun, () => undefined) : undefined;
+    const generation = this.openGeneration;
+    const active = id ? await this.observer.window.status(id).then(snapshot => snapshot.activeRun, () => undefined) : undefined;
+    if (generation !== this.openGeneration) return false;
     if (active) this.attach(active);
     return active !== undefined;
   }
@@ -244,20 +238,22 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     handleApprovalRequest(view, this.approvals, (p) => this.set(p), (fn) => this.updateAssistant(fn), (d) => this.decideApproval(d));
   }
   private resync(runId: string): Promise<boolean> {
-    return resyncRunSnapshot(this.api, runId, this.run, (s) => this.applyPending(s), (p) => this.set(p), (st, err) => this.finish(st, err));
+    return resyncRunSnapshot(this.api, runId, this.run, (s) => this.applyPending(s), (p) => this.set(p), (st, err) => this.finish(st, err),
+      id => this.observer.restore(id), () => this.run?.id === runId);
   }
   private applyPending(snapshot: RunSnapshot): void {
     applyPendingApprovals(snapshot, this.approvals, (v) => this.awaitApproval(v), (p) => this.set(p));
   }
   private finish(status: RunStatus, error: ChatError | null = null, at?: number): void {
+    this.cancelRequested = false;
+    this.startAbort = null;
     settleFinishedRun({ status, error, at, approvals: this.approvals, endAssistant: (t) => this.endAssistant(t),
       isRevealing: (id) => this.typewriter.isRevealing(id), getState: () => this.getState(), set: (p) => this.set(p),
       history: this.history, requeueUnread: () => this.requeueUnread(), sendQueuedAfter: (s) => this.sendQueuedAfter(s),
       scheduleAutoResumeOnReady: () => this.scheduleAutoResumeOnReady() });
-    this.seenMessages = undefined;
-    this.ensureIdleWatch();
-    const watcher = this.idleWatcher;
-    if (watcher) void this.refreshFollowups().then(() => this.checkForeignRun(watcher.signal)).catch(() => undefined);
+    this.observer.seenMessages = undefined;
+    this.observer.start(this.idlePollMs);
+    void this.observer.refresh().catch(() => undefined);
   }
   private cancelRecovery(): void { this.recoveryWatcher?.abort(); this.recoveryWatcher = null; }
   private scheduleAutoResumeOnReady(): void {
@@ -293,7 +289,8 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   }
   private detach(): void {
     this.openGeneration += 1; this.cancelRecovery();
-    this.idleWatcher?.abort(); this.idleWatcher = null; this.seenMessages = undefined; this.followupsSupported = true;
+    this.cancelRequested = false; this.startAbort?.abort(); this.startAbort = null;
+    this.observer.reset();
     this.typewriter.cancel(); this.live.reset(); this.watcher?.abort();
     this.watcher = null; this.run = null; this.assistantId = null; this.approvals.clear();
   }

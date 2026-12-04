@@ -21,19 +21,23 @@ export interface SelfCheckAnomaly {
   readonly severity: "warn" | "critical";
   readonly summary: string;
   readonly at: string;
+  readonly appVersion?: string;
   readonly notifiedAt?: string;
   readonly resolvedAt?: string;
   readonly resolvedBy?: "viper" | "owner";
   readonly audit?: { readonly verdict: string; readonly finding: string; readonly proposedFix?: string };
 }
-type Load = { readonly kind: "loading" } | { readonly kind: "failed" } | { readonly kind: "ready"; readonly anomalies: readonly SelfCheckAnomaly[] };
+type Load =
+  | { readonly kind: "loading" }
+  | { readonly kind: "failed" }
+  | { readonly kind: "ready"; readonly anomalies: readonly SelfCheckAnomaly[]; readonly currentVersion?: string };
 
 const COPY = {
   id: {
     title: "Self-check", desc: "Ketidakwajaran yang Viper deteksi pada dirinya sendiri saat bekerja. Hanya dicatat di sini, tidak pernah dimasukkan ke chat, jadi tidak memakan token. Minta Viper mengaudit, atau tandai sendiri.",
     open: "Belum diaudit", all: "Semua", resolveAll: "Tandai semua sudah diaudit", resolve: "Sudah diaudit", refresh: "Muat ulang",
     empty: "Tidak ada ketidakwajaran yang perlu diaudit.", emptyAll: "Belum ada catatan.", failed: "Gagal memuat catatan self-check.",
-    critical: "kritis", notified: "sudah diberitahukan ke run berikutnya", resolved: "diaudit",
+    critical: "kritis", stale: "versi lama", notified: "sudah diberitahukan ke run berikutnya", resolved: "diaudit",
     audit: "Audit oleh Viper", byViper: "diaudit oleh Viper", byOwner: "ditandai oleh Anda", fix: "Usulan perbaikan",
     verdicts: { expected: "disengaja / wajar", viper_bug: "bug Viper", environment: "lingkungan", provider: "provider model", user_task: "tugas pengguna" },
     kinds: { tool_error: "Error tool", token_leak: "Kebocoran token", loop: "Loop", model_error: "Error model" },
@@ -42,7 +46,7 @@ const COPY = {
     title: "Self-check", desc: "Anomalies Viper noticed about itself while working. Recorded here only, never added to the chat, so they cost no tokens. Ask Viper to audit one, or mark it yourself.",
     open: "Needs audit", all: "All", resolveAll: "Mark all audited", resolve: "Audited", refresh: "Reload",
     empty: "Nothing needs an audit.", emptyAll: "No records yet.", failed: "Could not load self-check records.",
-    critical: "critical", notified: "announced to the next run", resolved: "audited",
+    critical: "critical", stale: "prior version", notified: "announced to the next run", resolved: "audited",
     audit: "Audit by Viper", byViper: "audited by Viper", byOwner: "marked by you", fix: "Proposed fix",
     verdicts: { expected: "expected", viper_bug: "Viper bug", environment: "environment", provider: "model provider", user_task: "user task" },
     kinds: { tool_error: "Tool error", token_leak: "Token leak", loop: "Loop", model_error: "Model error" },
@@ -93,8 +97,8 @@ function useAnomalies(): [Load, () => void] {
     let live = true;
     void call("").then(async (res) => {
       if (!res.ok) throw new Error(String(res.status));
-      const body = (await res.json()) as { anomalies?: SelfCheckAnomaly[] };
-      if (live) setLoad({ kind: "ready", anomalies: body.anomalies ?? [] });
+      const body = (await res.json()) as { anomalies?: SelfCheckAnomaly[]; currentVersion?: string };
+      if (live) setLoad({ kind: "ready", anomalies: body.anomalies ?? [], currentVersion: body.currentVersion });
     }).catch(() => { if (live) setLoad({ kind: "failed" }); });
     return () => { live = false; };
   }, [version]);
@@ -106,8 +110,23 @@ function Status({ item, copy }: { readonly item: SelfCheckAnomaly; readonly copy
   return item.notifiedAt ? <span>· {copy.notified}</span> : null;
 }
 
-function AnomalyRow({ item, copy, onResolve }: {
-  readonly item: SelfCheckAnomaly; readonly copy: (typeof COPY)["id" | "en"]; readonly onResolve: (id: string) => void;
+function VersionBadge({ item, currentVersion, staleCopy }: {
+  readonly item: SelfCheckAnomaly; readonly currentVersion?: string; readonly staleCopy: string;
+}) {
+  const isStale = Boolean(currentVersion && item.appVersion !== currentVersion);
+  const label = isStale
+    ? (item.appVersion ? `v${item.appVersion} · ${staleCopy}` : staleCopy)
+    : (item.appVersion ? `v${item.appVersion}` : undefined);
+  if (!label) return null;
+  return (
+    <span className={cn("rounded px-1.5 py-0.5 text-[11px]", isStale ? "bg-amber-500/10 text-amber-700 dark:text-amber-300" : "bg-muted text-muted-foreground")}>
+      {label}
+    </span>
+  );
+}
+
+function AnomalyRow({ item, currentVersion, copy, onResolve }: {
+  readonly item: SelfCheckAnomaly; readonly currentVersion?: string; readonly copy: (typeof COPY)["id" | "en"]; readonly onResolve: (id: string) => void;
 }) {
   const when = new Date(item.at).toLocaleString();
   return (
@@ -119,6 +138,7 @@ function AnomalyRow({ item, copy, onResolve }: {
           {item.severity === "critical" ? <span className="text-destructive">{copy.critical}</span> : null}
           <span>{when}</span>
           <span className="font-mono">{item.runId.slice(-8)}</span>
+          <VersionBadge item={item} currentVersion={currentVersion} staleCopy={copy.stale} />
           <Status item={item} copy={copy} />
         </div>
         <p className="break-words text-sm">{item.summary}</p>
@@ -162,6 +182,7 @@ export function SelfCheckSection() {
   const [showAll, setShowAll] = React.useState(false);
   const act = (path: string) => { void call(path, "POST").finally(reload); };
   const anomalies = load.kind === "ready" ? load.anomalies : [];
+  const currentVersion = load.kind === "ready" ? load.currentVersion : undefined;
   const open = anomalies.filter((item) => !item.resolvedAt);
   const shown = showAll ? anomalies : open;
   return (
@@ -172,7 +193,7 @@ export function SelfCheckSection() {
         {load.kind === "failed" ? <p className="text-sm text-destructive">{copy.failed}</p> : null}
         {emptyText(load, shown.length, showAll, copy) ? <p className="text-sm text-muted-foreground">{emptyText(load, shown.length, showAll, copy)}</p> : null}
         <ul className="space-y-2">
-          {shown.map((item) => <AnomalyRow key={item.id} item={item} copy={copy} onResolve={(id) => act(`/${id}/resolve`)} />)}
+          {shown.map((item) => <AnomalyRow key={item.id} item={item} currentVersion={currentVersion} copy={copy} onResolve={(id) => act(`/${id}/resolve`)} />)}
         </ul>
       </div>
     </SettingsCard>

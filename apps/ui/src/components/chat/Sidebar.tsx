@@ -16,11 +16,12 @@ export interface SidebarProps {
   readonly onNewChat: () => void;
   readonly onSelect: (id: string) => void;
   readonly onOpenSettings: () => void;
+  readonly onOpenAbout?: () => void;
   readonly onOpenSkills?: () => void;
 }
 
 /** Full-page sidebar (/chat): brand + collapse, New chat, history, account menu. Overlay below md. */
-export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings, onOpenSkills }: SidebarProps) {
+export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings, onOpenAbout, onOpenSkills }: SidebarProps) {
   const { t } = useI18n();
   return (
     <>
@@ -67,7 +68,7 @@ export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings, on
           <HistoryList onSelect={onSelect} onActiveDeleted={onNewChat} enabled={open} />
         </div>
         <div className="border-t border-border/70 p-2">
-          <ProfileMenu onOpenSettings={onOpenSettings} />
+          <ProfileMenu onOpenSettings={onOpenSettings} onOpenAbout={onOpenAbout} />
         </div>
       </aside>
     </>

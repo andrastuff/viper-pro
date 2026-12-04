@@ -15,6 +15,7 @@ class FakeDriver extends ChatStore implements ChatDriver {
   removeQueued = vi.fn();
   stop = vi.fn(async () => undefined);
   open = vi.fn(async () => undefined);
+  loadOlderMessages = vi.fn<(beforeApply?: () => void) => Promise<boolean>>(async () => false);
   reset = vi.fn(() => this.replace(EMPTY_CHAT));
   listConversations = vi.fn(async () => []);
   renameConversation = vi.fn(async () => undefined);
@@ -131,5 +132,29 @@ describe("Thread pagination", () => {
     expect(screen.getByText("Message content 0")).toBeTruthy();
     expect(screen.getByText("Message content 4")).toBeTruthy();
     expect(screen.queryByText("Message content 5")).toBeNull();
+  });
+
+  it("anchors an older server page to the scroll position when it arrives", async () => {
+    const driver = new FakeDriver();
+    const pending = Promise.withResolvers<void>();
+    const recent = [makeMessage(20), makeMessage(21)];
+    driver.setState({ conversationId: "conv", messages: recent, hasOlderMessages: true });
+    let height = 800;
+    driver.loadOlderMessages.mockImplementationOnce(async beforeApply => {
+      await pending.promise;
+      beforeApply?.();
+      height = 1100;
+      driver.setState({ messages: [makeMessage(18), makeMessage(19), ...recent], hasOlderMessages: false });
+      return true;
+    });
+    const { container } = mount(driver, <Thread onSuggestion={() => undefined} />);
+    const scroller = container.querySelector<HTMLDivElement>(".thread-scroll")!;
+    Object.defineProperty(scroller, "scrollHeight", { get: () => height });
+    scroller.scrollTop = 20;
+    fireEvent.click(screen.getByRole("button", { name: "Muat riwayat sebelumnya" }));
+    scroller.scrollTop = 60;
+    await act(async () => pending.resolve());
+    expect(screen.getByText("Message content 18")).toBeTruthy();
+    expect(scroller.scrollTop).toBe(360);
   });
 });

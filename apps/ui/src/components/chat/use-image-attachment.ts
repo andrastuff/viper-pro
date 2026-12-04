@@ -1,13 +1,17 @@
 "use client";
 
 import * as React from "react";
+import type { AttachmentImagePayload } from "@/lib/chat/types";
 
 export const MAX_ATTACHMENT_BYTES = Number.POSITIVE_INFINITY;
+export const MAX_ATTACHMENTS = 10;
 export const ACCEPTED_MEDIA_TYPES = "*/*";
+export const DROP_FILES_EVENT = "viper:drop-files";
 const MAX_INLINE_VISION_DIM = 1568;
 const MAX_INLINE_IMAGE_B64 = 180_000;
 
 export interface AttachedImage {
+  readonly id: string;
   readonly file: File;
   readonly previewUrl: string;
   readonly base64: string;
@@ -19,51 +23,38 @@ export interface AttachedImage {
   readonly isDocument?: boolean;
 }
 
-function extractPastedMedia(event: React.ClipboardEvent): File | null {
+function nextAttachmentId(): string {
+  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID() : `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function extractPastedFiles(event: React.ClipboardEvent): File[] {
   const items = event.clipboardData?.items;
-  if (!items) return null;
+  if (!items) return [];
+  const files: File[] = [];
   for (let i = 0; i < items.length; i++) {
-    if (items[i].kind === "file") {
-      const file = items[i].getAsFile();
-      if (file) return file;
-    }
+    const file = items[i]?.kind === "file" ? items[i]?.getAsFile() : null;
+    if (file) files.push(file);
   }
-  return null;
+  return files;
 }
 
 function extractVideoThumbnail(file: File): Promise<string> {
   return new Promise((resolve) => {
     try {
-      const video = document.createElement("video");
-      video.preload = "metadata";
-      video.src = URL.createObjectURL(file);
-      video.muted = true;
-      video.playsInline = true;
-      video.currentTime = 0.5;
+      const video = Object.assign(document.createElement("video"), { preload: "metadata", src: URL.createObjectURL(file), muted: true, playsInline: true, currentTime: 0.5 });
       video.onseeked = () => {
         try {
-          const canvas = document.createElement("canvas");
           const width = Math.min(video.videoWidth || 640, 640);
           const height = Math.round((width / (video.videoWidth || 1)) * (video.videoHeight || 1)) || 360;
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext("2d");
-          ctx?.drawImage(video, 0, 0, width, height);
+          const canvas = Object.assign(document.createElement("canvas"), { width, height });
+          canvas.getContext("2d")?.drawImage(video, 0, 0, width, height);
           const thumb = canvas.toDataURL("image/jpeg", 0.8);
-          URL.revokeObjectURL(video.src);
-          resolve(thumb);
-        } catch {
-          URL.revokeObjectURL(video.src);
-          resolve("");
-        }
+          URL.revokeObjectURL(video.src); resolve(thumb);
+        } catch { URL.revokeObjectURL(video.src); resolve(""); }
       };
-      video.onerror = () => {
-        URL.revokeObjectURL(video.src);
-        resolve("");
-      };
-    } catch {
-      resolve("");
-    }
+      video.onerror = () => { URL.revokeObjectURL(video.src); resolve(""); };
+    } catch { resolve(""); }
   });
 }
 
@@ -86,9 +77,7 @@ function readAsDataUrl(file: File): Promise<string> {
 async function optimizeImageForModel(file: File): Promise<{ dataUrl: string; mimeType: string }> {
   const fallbackMime = file.type || "image/png";
   const raw = await readAsDataUrl(file);
-  if (raw.length <= MAX_INLINE_IMAGE_B64 || typeof document === "undefined") {
-    return { dataUrl: raw, mimeType: fallbackMime };
-  }
+  if (raw.length <= MAX_INLINE_IMAGE_B64 || typeof document === "undefined") return { dataUrl: raw, mimeType: fallbackMime };
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
@@ -105,9 +94,7 @@ async function optimizeImageForModel(file: File): Promise<{ dataUrl: string; mim
         const hi = canvas.toDataURL("image/jpeg", 0.85);
         const chosen = hi.length <= MAX_INLINE_IMAGE_B64 ? hi : canvas.toDataURL("image/jpeg", 0.7);
         resolve({ dataUrl: chosen, mimeType: "image/jpeg" });
-      } catch {
-        resolve({ dataUrl: raw, mimeType: fallbackMime });
-      }
+      } catch { resolve({ dataUrl: raw, mimeType: fallbackMime }); }
     };
     img.onerror = () => resolve({ dataUrl: raw, mimeType: fallbackMime });
     img.src = raw;
@@ -116,25 +103,17 @@ async function optimizeImageForModel(file: File): Promise<{ dataUrl: string; mim
 
 async function buildAttachment(file: File, kind: { isVideo: boolean; isDocument: boolean }): Promise<AttachedImage> {
   const previewUrl = URL.createObjectURL(file);
+  const id = nextAttachmentId();
   try {
     if (kind.isDocument) {
-      return {
-        file, previewUrl, base64: "", mimeType: file.type || "application/octet-stream",
-        name: file.name, size: file.size, isDocument: true,
-      };
+      return { id, file, previewUrl, base64: "", mimeType: file.type || "application/octet-stream", name: file.name, size: file.size, isDocument: true };
     }
     if (kind.isVideo) {
       const base64 = await extractVideoThumbnail(file);
-      return {
-        file, previewUrl, base64, mimeType: file.type || "video/mp4",
-        inlineMimeType: "image/jpeg", name: file.name, size: file.size, isVideo: true,
-      };
+      return { id, file, previewUrl, base64, mimeType: file.type || "video/mp4", inlineMimeType: "image/jpeg", name: file.name, size: file.size, isVideo: true };
     }
     const { dataUrl, mimeType } = await optimizeImageForModel(file);
-    return {
-      file, previewUrl, base64: dataUrl, mimeType: file.type || "image/png",
-      inlineMimeType: mimeType, name: file.name, size: file.size,
-    };
+    return { id, file, previewUrl, base64: dataUrl, mimeType: file.type || "image/png", inlineMimeType: mimeType, name: file.name, size: file.size };
   } catch (err) {
     URL.revokeObjectURL(previewUrl);
     throw err;
@@ -149,9 +128,7 @@ async function persistAttachment(attachment: AttachedImage): Promise<{ relativeP
     if (!res.ok) return undefined;
     const json = (await res.json()) as { relativePath?: string; isVideo?: boolean };
     return json.relativePath ? { relativePath: json.relativePath, isVideo: json.isVideo } : undefined;
-  } catch {
-    return undefined;
-  }
+  } catch { return undefined; }
 }
 
 function formatSizeLabel(sizeBytes: number): string {
@@ -161,12 +138,8 @@ function formatSizeLabel(sizeBytes: number): string {
 
 function formatAttachmentNote(savedPath: string, isVideo: boolean, isDocument: boolean, sizeBytes: number): string {
   const sizeLabel = formatSizeLabel(sizeBytes);
-  if (isDocument) {
-    return `\n\n[Dokumen terlampir dan tersimpan di workspace: ${savedPath} (${sizeLabel}). Gunakan tools seperti os_file_read, python_execute, atau skill_execute untuk membaca atau menganalisis isinya.]`;
-  }
-  if (isVideo) {
-    return `\n\n[Video terlampir dan tersimpan di workspace: ${savedPath} (${sizeLabel}). Thumbnail adegan video disertakan dalam konteks visual. Gunakan ffmpeg untuk mengekstrak keyframes atau audio untuk mendeskripsikan isi video secara lengkap.]`;
-  }
+  if (isDocument) return `\n\n[Dokumen terlampir dan tersimpan di workspace: ${savedPath} (${sizeLabel}). Gunakan tools seperti os_file_read, python_execute, atau skill_execute untuk membaca atau menganalisis isinya.]`;
+  if (isVideo) return `\n\n[Video terlampir dan tersimpan di workspace: ${savedPath} (${sizeLabel}). Thumbnail adegan video disertakan dalam konteks visual. Gunakan ffmpeg untuk mengekstrak keyframes atau audio untuk mendeskripsikan isi video secara lengkap.]`;
   return `\n\n[File lampiran tersimpan di workspace: ${savedPath}]`;
 }
 
@@ -176,68 +149,118 @@ export async function prepareAttachment(attachment: AttachedImage) {
   const payload = !isDocument && attachment.base64
     ? { data: attachment.base64, mimeType: attachment.inlineMimeType ?? (isVideo ? "image/jpeg" : attachment.mimeType), name: attachment.name }
     : undefined;
-
   const saved = await persistAttachment(attachment);
   const note = saved?.relativePath ? formatAttachmentNote(saved.relativePath, isVideo, isDocument, attachment.size) : undefined;
   return { payload, note };
 }
 
-function useAttachmentState() {
-  const [attachment, setAttachment] = React.useState<AttachedImage | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-  const previewUrlRef = React.useRef<string | null>(null);
-  const selectionSeqRef = React.useRef(0);
+export async function prepareAttachments(attachments: readonly AttachedImage[]): Promise<{
+  readonly images: readonly AttachmentImagePayload[];
+  readonly note: string;
+}> {
+  const settled = await Promise.all(attachments.map(prepareAttachment));
+  const images = settled.flatMap((item) => (item.payload ? [item.payload] : []));
+  const note = settled.map((item) => item.note ?? "").join("");
+  return { images, note };
+}
 
-  const replaceAttachment = React.useCallback((next: AttachedImage | null) => {
-    const prev = previewUrlRef.current;
-    if (prev && prev !== next?.previewUrl) URL.revokeObjectURL(prev);
-    previewUrlRef.current = next?.previewUrl ?? null;
-    setAttachment(next);
-  }, []);
+async function processQueuedFiles(files: readonly File[], slotsLeft: number): Promise<{ readonly built: AttachedImage[]; readonly error: string | null }> {
+  let error: string | null = files.length > slotsLeft ? `Maksimal ${MAX_ATTACHMENTS} lampiran per pesan.` : null;
+  const accepted: { file: File; kind: { isVideo: boolean; isDocument: boolean } }[] = [];
+  for (const file of files.slice(0, Math.max(0, slotsLeft))) {
+    const check = validateMediaFile(file);
+    if ("error" in check) error = check.error;
+    else accepted.push({ file, kind: check });
+  }
+  const built: AttachedImage[] = [];
+  const results = await Promise.allSettled(accepted.map((item) => buildAttachment(item.file, item.kind)));
+  for (const res of results) {
+    if (res.status === "fulfilled") built.push(res.value);
+    else error = "Gagal memproses file lampiran.";
+  }
+  return { built, error };
+}
+
+function useAttachmentList() {
+  const [attachments, setAttachments] = React.useState<AttachedImage[]>([]);
+  const [error, setError] = React.useState<string | null>(null);
+  const itemsRef = React.useRef<AttachedImage[]>([]);
+  const epochRef = React.useRef(0);
 
   React.useEffect(() => () => {
-    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    epochRef.current += 1;
+    for (const item of itemsRef.current) URL.revokeObjectURL(item.previewUrl);
+    itemsRef.current = [];
   }, []);
 
-  const loadFile = React.useCallback((file: File) => {
-    const check = validateMediaFile(file);
-    if ("error" in check) { setError(check.error); return; }
-    setError(null);
-    const seq = ++selectionSeqRef.current;
-    void buildAttachment(file, check).then((next) => {
-      if (seq !== selectionSeqRef.current) { URL.revokeObjectURL(next.previewUrl); return; }
-      replaceAttachment(next);
-    }).catch(() => {
-      if (seq === selectionSeqRef.current) setError("Gagal memproses file lampiran.");
+  const addFiles = React.useCallback((fileList: readonly File[]) => {
+    if (fileList.length === 0) return;
+    const slots = MAX_ATTACHMENTS - itemsRef.current.length;
+    if (slots <= 0) { setError(`Maksimal ${MAX_ATTACHMENTS} lampiran per pesan.`); return; }
+    const epoch = epochRef.current;
+    void processQueuedFiles(fileList, slots).then(({ built, error: nextError }) => {
+      if (epoch !== epochRef.current) {
+        for (const item of built) URL.revokeObjectURL(item.previewUrl);
+        return;
+      }
+      setError(nextError);
+      if (built.length === 0) return;
+      const room = Math.max(0, MAX_ATTACHMENTS - itemsRef.current.length);
+      const keep = built.slice(0, room);
+      for (const dropped of built.slice(room)) URL.revokeObjectURL(dropped.previewUrl);
+      if (keep.length > 0) {
+        itemsRef.current = [...itemsRef.current, ...keep];
+        setAttachments(itemsRef.current);
+      }
     });
-  }, [replaceAttachment]);
+  }, []);
 
-  const clearAttachment = React.useCallback(() => {
-    selectionSeqRef.current += 1;
+  const removeOne = React.useCallback((id: string) => {
+    const target = itemsRef.current.find((item) => item.id === id);
+    if (target) URL.revokeObjectURL(target.previewUrl);
+    itemsRef.current = itemsRef.current.filter((item) => item.id !== id);
+    setAttachments(itemsRef.current);
     setError(null);
-    replaceAttachment(null);
-  }, [replaceAttachment]);
+  }, []);
 
-  return { attachment, error, loadFile, clearAttachment };
+  const clearAll = React.useCallback(() => {
+    epochRef.current += 1;
+    for (const item of itemsRef.current) URL.revokeObjectURL(item.previewUrl);
+    itemsRef.current = [];
+    setAttachments([]);
+    setError(null);
+  }, []);
+
+  return { attachments, error, addFiles, removeOne, clearAll };
 }
 
 export function useImageAttachment(disabled = false) {
-  const { attachment, error, loadFile, clearAttachment } = useAttachmentState();
+  const { attachments, error, addFiles, removeOne, clearAll } = useAttachmentList();
   const [isDragging, setIsDragging] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
+  React.useEffect(() => {
+    const onGlobalDrop = (event: Event) => {
+      if (disabled) return;
+      const files = (event as CustomEvent<readonly File[]>).detail;
+      if (Array.isArray(files) && files.length > 0) addFiles(files);
+    };
+    window.addEventListener(DROP_FILES_EVENT, onGlobalDrop);
+    return () => window.removeEventListener(DROP_FILES_EVENT, onGlobalDrop);
+  }, [disabled, addFiles]);
+
   const handlePaste = React.useCallback((event: React.ClipboardEvent) => {
     if (disabled) return;
-    const file = extractPastedMedia(event);
-    if (file) loadFile(file);
-  }, [disabled, loadFile]);
+    const files = extractPastedFiles(event);
+    if (files.length > 0) addFiles(files);
+  }, [disabled, addFiles]);
 
   const handleDrop = React.useCallback((event: React.DragEvent) => {
     event.preventDefault();
     setIsDragging(false);
-    const file = disabled ? undefined : event.dataTransfer?.files?.[0];
-    if (file) loadFile(file);
-  }, [disabled, loadFile]);
+    const files = disabled ? [] : Array.from(event.dataTransfer?.files ?? []);
+    if (files.length > 0) addFiles(files);
+  }, [disabled, addFiles]);
 
   const handleDragOver = React.useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -249,23 +272,24 @@ export function useImageAttachment(disabled = false) {
     setIsDragging(false);
   }, []);
 
-  const removeAttachment = React.useCallback(() => {
-    clearAttachment();
+  const clearAttachments = React.useCallback(() => {
+    clearAll();
     if (fileInputRef.current) fileInputRef.current.value = "";
-  }, [clearAttachment]);
+  }, [clearAll]);
 
   const openFilePicker = React.useCallback(() => {
     if (!disabled) fileInputRef.current?.click();
   }, [disabled]);
 
   const onFileInputChange = React.useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) loadFile(file);
-  }, [loadFile]);
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    if (files.length > 0) addFiles(files);
+    e.target.value = "";
+  }, [addFiles]);
 
   return {
-    attachment, error, isDragging, fileInputRef,
+    attachments, error, isDragging, fileInputRef,
     handlePaste, handleDrop, handleDragOver, handleDragLeave,
-    removeAttachment, openFilePicker, onFileInputChange,
+    removeAttachment: removeOne, clearAttachments, openFilePicker, onFileInputChange,
   };
 }

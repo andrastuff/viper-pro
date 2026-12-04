@@ -47,7 +47,9 @@ export function registerMcpOAuthRoutes(app: FastifyInstance, deps: McpRouteDeps)
   app.post(`${MCP_BASE}/oauth/disconnect`, withOwner(deps, async (account, request, reply) => {
     const body = idBody.safeParse(request.body ?? {});
     if (!body.success) return fail(reply, 400, "INVALID_REQUEST", issues(body.error));
-    await deps.oauth?.disconnect(account.id, body.data.id);
+    const servers = await loadMcpHub(deps.workspaceRoot).catch(() => []);
+    const server = servers.find(item => item.id === body.data.id);
+    await deps.oauth?.disconnect(account.id, body.data.id, server?.url);
     await deps.onChanged?.();
     return readMcpStatus(deps, account);
   }));

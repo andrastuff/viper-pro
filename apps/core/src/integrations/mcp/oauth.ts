@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { auth, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { auth, discoverOAuthServerInfo, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { SecretBox } from "../../auth/crypto.js";
 import type { AuthStore } from "../../auth/store.js";
@@ -89,9 +89,38 @@ export class McpOAuth {
     return fresh.access_token;
   }
 
-  async disconnect(accountId: string, serverId: string): Promise<void> {
+  async disconnect(accountId: string, serverId: string, serverUrl?: string): Promise<void> {
+    const grant = await this.grant(accountId, serverId);
+    if (serverUrl && grant.tokens?.access_token) {
+      await this.revokeRemote(serverUrl, grant.client, grant.tokens);
+    }
     this.cache.delete(grantKey(accountId, serverId));
     await this.store.saveSetting(grantKey(accountId, serverId), "");
+  }
+
+  private revokeForm(client: OAuthClientInformationMixed | undefined, tokens: OAuthTokens): string {
+    const body = new URLSearchParams({ token: tokens.access_token, token_type_hint: "access_token" });
+    if (client?.client_id) body.set("client_id", client.client_id);
+    const secret = client && "client_secret" in client ? client.client_secret : undefined;
+    if (typeof secret === "string" && secret) body.set("client_secret", secret);
+    return body.toString();
+  }
+
+  private async revokeRemote(serverUrl: string, client: OAuthClientInformationMixed | undefined, tokens: OAuthTokens): Promise<void> {
+    try {
+      const info = await discoverOAuthServerInfo(serverUrl, { fetchFn: this.fetchFn });
+      const meta = info.authorizationServerMetadata as { revocation_endpoint?: unknown } | undefined;
+      const endpoint = typeof meta?.revocation_endpoint === "string" ? meta.revocation_endpoint : "";
+      if (!endpoint) return;
+      await this.fetchFn(endpoint, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: this.revokeForm(client, tokens),
+        signal: AbortSignal.timeout(4_000),
+      });
+    } catch {
+      // Best-effort remote revocation; local credentials are still cleared.
+    }
   }
 
   private expiring(grant: Grant): boolean {

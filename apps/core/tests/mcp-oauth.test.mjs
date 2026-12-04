@@ -12,7 +12,7 @@ const REDIRECT = 'http://localhost:3100/api/integrations/mcp/callback';
 
 /** A standard OAuth-protected MCP server: resource + AS metadata, dynamic registration, PKCE S256, refresh. */
 async function startProtectedServer() {
-  const issued = { codes: new Map(), tokens: new Set(), registrations: 0, refreshes: 0 };
+  const issued = { codes: new Map(), tokens: new Set(), registrations: 0, refreshes: 0, revocations: 0 };
   let base = '';
   const json = (res, status, body) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
   const read = req => new Promise(resolve => { let body = ''; req.on('data', c => { body += c; }); req.on('end', () => resolve(body)); });
@@ -21,7 +21,7 @@ async function startProtectedServer() {
     if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) return json(res, 200, { resource: `${base}/mcp`, authorization_servers: [base] });
     if (url.pathname.startsWith('/.well-known/oauth-authorization-server') || url.pathname.startsWith('/.well-known/openid-configuration')) {
       return json(res, 200, { issuer: base, authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, registration_endpoint: `${base}/register`,
-        response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], grant_types_supported: ['authorization_code', 'refresh_token'],
+        revocation_endpoint: `${base}/revoke`, response_types_supported: ['code'], code_challenge_methods_supported: ['S256'], grant_types_supported: ['authorization_code', 'refresh_token'],
         token_endpoint_auth_methods_supported: ['none'] });
     }
     if (url.pathname === '/register') { issued.registrations += 1; const meta = JSON.parse(await read(req)); return json(res, 201, { ...meta, client_id: 'client-1' }); }
@@ -48,6 +48,13 @@ async function startProtectedServer() {
         return json(res, 200, { access_token: token, token_type: 'Bearer', expires_in: 3600, refresh_token: 'rt-1' });
       }
       return json(res, 400, { error: 'invalid_grant' });
+    }
+    if (url.pathname === '/revoke') {
+      const form = new URLSearchParams(await read(req));
+      const token = form.get('token');
+      if (token) issued.tokens.delete(token);
+      issued.revocations += 1;
+      return json(res, 200, {});
     }
     if (url.pathname === '/mcp') {
       const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
@@ -119,7 +126,9 @@ test('standard MCP OAuth: discovery, dynamic registration, PKCE login, sealed to
 
     const fresh = new McpOAuth(store, new SecretBox('test-secret'), fetch, () => clock);
     assert.equal(await fresh.connected('acc-1', server), true, 'survives a restart (sealed in settings)');
-    await oauth.disconnect('acc-1', 'cf');
+    await oauth.disconnect('acc-1', 'cf', server.url);
     assert.equal(await oauth.connected('acc-1', server), false);
+    assert.equal(remote.issued.revocations, 1, 'remote revocation endpoint called on disconnect');
+    assert.equal(remote.issued.tokens.has('at-3'), false, 'access token removed remotely');
   } finally { await remote.close(); }
 });

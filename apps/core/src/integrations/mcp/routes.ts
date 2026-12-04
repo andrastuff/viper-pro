@@ -181,9 +181,11 @@ async function handleRemove(deps: McpRouteDeps, account: Account, request: Fasti
   const parsed = removeBody.safeParse(request.body ?? {});
   if (!parsed.success) return fail(reply, 400, "INVALID_REQUEST", issues(parsed.error));
   const current = await loadMcpHub(deps.workspaceRoot);
-  if (!current.some((s) => s.id === parsed.data.id)) {
+  const removed = current.find((s) => s.id === parsed.data.id);
+  if (!removed) {
     return fail(reply, 404, "MCP_SERVER_NOT_FOUND", `Server MCP '${parsed.data.id}' tidak ditemukan.`);
   }
+  await deps.oauth?.disconnect(account.id, parsed.data.id, removed.url);
   const validated = await saveMcpServers(deps.workspaceRoot, current.filter((s) => s.id !== parsed.data.id));
   deps.hub.reload(validated);
   await deps.onChanged?.();

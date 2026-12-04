@@ -29,9 +29,9 @@ function SidebarMenu({ newChatLabel, skillsLabel, onNewChat, onOpenSkills }: {
   return (
     <div className="px-2.5 pt-0.5 space-y-2">
       <button type="button" onClick={onNewChat}
-        className="group flex w-full items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/90 px-2.5 py-2 text-[13px] font-medium text-foreground shadow-2xs outline-none transition-all hover:border-[var(--brand-viper)]/35 hover:bg-accent/70 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring">
+        className="group flex w-full items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/90 px-2.5 py-2 text-[13px] font-medium text-foreground shadow-2xs outline-none transition-all hover:border-amber-500/35 hover:bg-accent/70 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring">
         <span className="flex min-w-0 items-center gap-2.5">
-          <span aria-hidden className="flex size-6.5 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-viper)]/12 text-[var(--brand-viper)] ring-1 ring-[var(--brand-viper)]/20 transition-transform group-hover:scale-105">
+          <span aria-hidden className="flex size-6.5 shrink-0 items-center justify-center rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 ring-1 ring-amber-500/20 transition-transform group-hover:scale-105">
             <SquarePen className="size-3.5" />
           </span>
           <span className="truncate">{newChatLabel}</span>

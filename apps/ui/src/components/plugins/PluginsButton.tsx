@@ -34,7 +34,7 @@ export function PluginsButton() {
         className="group flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-[13px] font-medium text-foreground/85 outline-none transition-all hover:bg-accent/80 hover:text-foreground active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex min-w-0 items-center gap-2.5">
-          <span aria-hidden className="flex size-6.5 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-viper)]/10 text-[var(--brand-viper)] ring-1 ring-[var(--brand-viper)]/15 transition-transform group-hover:scale-105">
+          <span aria-hidden className="flex size-6.5 shrink-0 items-center justify-center rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 ring-1 ring-amber-500/20 transition-transform group-hover:scale-105">
             <Puzzle className="size-3.5" />
           </span>
           <span className="truncate">{l.title}</span>

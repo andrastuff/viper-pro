@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -50,7 +51,11 @@ def render(fmt: str, doc: dict, theme: dict, root: Path, out: Path) -> dict:
     if fmt in ("pdf", "html"):
         from render_html import build_html, print_pdf
         html_text = build_html(doc, theme, root)
-        html_path = out if fmt == "html" else out.with_suffix(".html")
+        if fmt == "pdf" and not doc.get("keepHtml"):
+            with tempfile.NamedTemporaryFile(suffix=".html", dir=out.parent, delete=False) as handle:
+                html_path = Path(handle.name)
+        else:
+            html_path = out if fmt == "html" else out.with_suffix(".html")
         html_path.write_text(html_text, encoding="utf-8")
         if fmt == "pdf":
             try:

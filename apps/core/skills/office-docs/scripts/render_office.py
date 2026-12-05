@@ -45,7 +45,8 @@ def render_docx(doc: dict, theme: dict, root: Path, out: Path) -> dict:
         if kind == "heading":
             heading(block.get("text", ""), min(max(int(block.get("level", 2)) - 1, 1), 3))
         elif kind in ("paragraph", "callout"):
-            runs(document.add_paragraph(style="Intense Quote" if kind == "callout" else None), block.get("text", ""))
+            label = f"{block['label']} " if kind == "callout" and block.get("label") else ""
+            runs(document.add_paragraph(style="Intense Quote" if kind == "callout" else None), label + block.get("text", ""))
         elif kind == "quote":
             runs(document.add_paragraph(style="Quote"), block.get("text", ""))
         elif kind in ("bullets", "numbered", "sources"):
@@ -56,16 +57,30 @@ def render_docx(doc: dict, theme: dict, root: Path, out: Path) -> dict:
             for item in block.get("items", []):
                 runs(document.add_paragraph(style="List Bullet"), f"**{plain(item.get('value'))}** {plain(item.get('label'))}")
         elif kind == "table":
+            from docx.oxml import OxmlElement
+            from docx.oxml.ns import qn
             rows = block["rows"]
             table = document.add_table(rows=len(rows), cols=max(len(r) for r in rows))
             table.style = "Light Grid Accent 1"
+            header = OxmlElement("w:tblHeader")
+            header.set(qn("w:val"), "true")
+            table.rows[0]._tr.get_or_add_trPr().append(header)
             for r, row in enumerate(rows):
                 for c, cell in enumerate(row):
                     target = table.cell(r, c).paragraphs[0]
                     runs(target, f"**{plain(cell)}**" if r == 0 else cell)
+            if block.get("caption"):
+                runs(document.add_paragraph(style="Caption"), block["caption"])
         elif kind == "image":
-            from docx.shared import Cm
-            document.add_picture(str(resolve_asset(block["path"], root)), width=Cm(15))
+            from PIL import Image
+            section = document.sections[-1]
+            available_width = section.page_width - section.left_margin - section.right_margin
+            available_height = section.page_height - section.top_margin - section.bottom_margin - Pt(36)
+            image_path = resolve_asset(block["path"], root)
+            with Image.open(image_path) as image:
+                width, height = image.size
+            scale = min(available_width / width, available_height / height)
+            document.add_picture(str(image_path), width=int(width * scale), height=int(height * scale))
             if block.get("caption"):
                 runs(document.add_paragraph(style="Caption"), block["caption"])
         elif kind == "pagebreak":
@@ -76,89 +91,7 @@ def render_docx(doc: dict, theme: dict, root: Path, out: Path) -> dict:
 
 
 # ---------------- PPTX ----------------
-def render_pptx(doc: dict, theme: dict, root: Path, out: Path) -> dict:
-    """One slide per heading (level 2); blocks after it become the slide body. Tables get their own native table."""
-    from pptx import Presentation
-    from pptx.dml.color import RGBColor
-    from pptx.util import Inches, Pt
-    template = theme["office"].get("pptxTemplate")
-    deck = Presentation(str(resolve_asset(template, root))) if template else Presentation()
-    if not template:
-        deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
-    primary, accent = RGBColor(*rgb(theme["colors"]["primary"])), RGBColor(*rgb(theme["colors"]["accent"]))
-    font = theme["fonts"]["office"]
-
-    def style_title(shape):
-        for paragraph in shape.text_frame.paragraphs:
-            for run in paragraph.runs:
-                run.font.color.rgb, run.font.name, run.font.bold = primary, font, True
-
-    title_slide = deck.slides.add_slide(deck.slide_layouts[0])
-    title_slide.shapes.title.text = plain(doc["title"])
-    style_title(title_slide.shapes.title)
-    if len(title_slide.placeholders) > 1:
-        title_slide.placeholders[1].text = plain(" | ".join(x for x in (doc.get("subtitle"), doc.get("meta")) if x))
-
-    sections, current = [], None
-    for block in doc["blocks"]:
-        if block["type"] == "heading" and int(block.get("level", 2)) <= 2:
-            current = {"title": block.get("text", ""), "blocks": []}
-            sections.append(current)
-        elif block["type"] != "pagebreak":
-            if current is None:
-                current = {"title": doc["title"], "blocks": []}
-                sections.append(current)
-            current["blocks"].append(block)
-
-    width, height = deck.slide_width, deck.slide_height
-    for section in sections:
-        text_blocks = [b for b in section["blocks"] if b["type"] not in ("table", "image")]
-        visual_blocks = [b for b in section["blocks"] if b["type"] in ("table", "image")]
-        slide = deck.slides.add_slide(deck.slide_layouts[5])
-        slide.shapes.title.text = plain(section["title"])
-        style_title(slide.shapes.title)
-        top = Inches(1.5)
-        if text_blocks:
-            box = slide.shapes.add_textbox(Inches(0.6), top, width - Inches(1.2), Inches(2.6 if visual_blocks else 5.3))
-            frame = box.text_frame
-            frame.word_wrap = True
-            first = True
-            for block in text_blocks:
-                lines = block.get("items", []) if block["type"] in ("bullets", "numbered", "sources") else (
-                    [f"{plain(i.get('value'))}  {plain(i.get('label'))}" for i in block.get("items", [])] if block["type"] == "kpis"
-                    else [block.get("text", "")])
-                for line in lines:
-                    paragraph = frame.paragraphs[0] if first else frame.add_paragraph()
-                    first = False
-                    paragraph.text = ("\u2022 " if block["type"] in ("bullets", "numbered", "kpis", "sources") else "") + plain(line)
-                    for run in paragraph.runs:
-                        run.font.size, run.font.name = Pt(16 if len(lines) < 6 else 13), font
-            top = Inches(4.3) if visual_blocks else top
-        for block in visual_blocks[:1]:
-            if block["type"] == "table":
-                rows = block["rows"][:12]
-                cols = max(len(r) for r in rows)
-                shape = slide.shapes.add_table(len(rows), cols, Inches(0.6), top, width - Inches(1.2), Inches(0.4) * len(rows))
-                for r, row in enumerate(rows):
-                    for c in range(cols):
-                        cell = shape.table.cell(r, c)
-                        cell.text = plain(row[c]) if c < len(row) else ""
-                        for paragraph in cell.text_frame.paragraphs:
-                            for run in paragraph.runs:
-                                run.font.size, run.font.name = Pt(11), font
-                                if r == 0:
-                                    run.font.bold = True
-                        if r == 0:
-                            cell.fill.solid()
-                            cell.fill.fore_color.rgb = primary
-            else:
-                slide.shapes.add_picture(str(resolve_asset(block["path"], root)), Inches(0.6), top, height=height - top - Inches(0.5))
-        bar = slide.shapes.add_shape(1, 0, height - Inches(0.12), width, Inches(0.12))
-        bar.fill.solid()
-        bar.fill.fore_color.rgb = accent
-        bar.line.fill.background()
-    deck.save(str(out))
-    return {"slides": len(deck.slides)}
+from render_slides import render_pptx
 
 
 # ---------------- XLSX / CSV ----------------

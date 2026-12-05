@@ -12,7 +12,8 @@ export interface Finding { readonly kind: AnomalyKind; readonly key: string; rea
 export interface CallUsage { readonly inputTokens?: number | null; readonly cacheReadTokens?: number | null; readonly cacheWriteTokens?: number | null }
 
 export const CACHE_REWRITE_TOKENS = 50_000;
-export const RUN_INPUT_ALERT_TOKENS = 3_000_000;
+/** Cost-weighted (effective) input per run: a long, well-cached run is healthy; uncached or rewritten context is not. */
+export const RUN_INPUT_ALERT_TOKENS = 1_000_000;
 export const TOOL_FAILURE_STREAK = 4;
 export const READ_LOOP_ALERT = 6;
 
@@ -33,10 +34,19 @@ export function cacheRewrite(callIndex: number, usage: CallUsage): Finding | und
     summary: `Cache prompt ditulis ulang ${kilo(write)} token di tengah run (hanya ${kilo(read)} terbaca); lihat viper_prompt_prefix_break di core.log.` };
 }
 
-export function runBurn(totalInput: number, previousTotal: number): Finding | undefined {
-  if (totalInput < RUN_INPUT_ALERT_TOKENS || previousTotal >= RUN_INPUT_ALERT_TOKENS) return undefined;
+/**
+ * Input weighted by provider price: cache reads cost ~10%, cache writes ~125%, the rest 100%. Raw input counted cache
+ * reads in full, so every long run with a 95% hit ratio crossed 3M and was flagged as a leak (2026-12-05, 3 false alarms).
+ */
+export function effectiveInput(usage: CallUsage): number {
+  const input = usage.inputTokens ?? 0, read = usage.cacheReadTokens ?? 0, write = usage.cacheWriteTokens ?? 0;
+  return Math.max(0, input - read - write) + read * 0.1 + write * 1.25;
+}
+
+export function runBurn(totalEffective: number, previousTotal: number): Finding | undefined {
+  if (totalEffective < RUN_INPUT_ALERT_TOKENS || previousTotal >= RUN_INPUT_ALERT_TOKENS) return undefined;
   return { kind: "token_leak", key: "run_burn", severity: "warn",
-    summary: `Run ini sudah mengirim ${kilo(totalInput)} token input; periksa apakah ada pengulangan atau konteks yang terlalu besar.` };
+    summary: `Run ini sudah memakai ${kilo(totalEffective)} token input efektif (cache read 10%, tulis 125%); periksa pengulangan, cache yang sering ditulis ulang, atau konteks yang terlalu besar.` };
 }
 
 const CHECK_COMMAND = /\b(typecheck|tsc|vitest|jest|pytest|eslint|node\s+.*--test|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|check|verify|typecheck|lint|build)|cargo\s+test|go\s+test|dotnet\s+test)\b/i;

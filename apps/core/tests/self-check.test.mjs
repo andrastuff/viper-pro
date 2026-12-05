@@ -44,7 +44,11 @@ test("model errors, run token burn and read loops are detected; healthy calls an
   gate.afterCall({ runId: "r", scope }, ok(101_000, 99_000, 2_000));
   assert.equal(gate.ledger.list(ownerKey).length, 0);
   gate.afterCall({ runId: "r", scope }, { ok: false, error: { code: "authentication_required" } });
-  for (let i = 0; i < 30; i++) gate.afterCall({ runId: "r", scope }, ok(110_000, 105_000, 1_000));
+  // 40 well-cached calls (95% hit, 4.4M raw input) are a healthy long run, not a leak.
+  for (let i = 0; i < 40; i++) gate.afterCall({ runId: "r", scope }, ok(110_000, 105_000, 1_000));
+  assert.equal(gate.ledger.list(ownerKey).filter((a) => a.kind === "token_leak").length, 0, "cached long run is not a burn");
+  // Uncached context is: 10 x 110k effective pushes the run over 1M.
+  for (let i = 0; i < 10; i++) gate.afterCall({ runId: "r", scope }, ok(110_000, 0, 0));
   let loop = [prompt("p")];
   for (let i = 0; i < 6; i++) loop = [...loop, ...step(i, "os_file_read", { path: "src/store.ts", startLine: i }, "x")];
   call(gate, "r", loop);

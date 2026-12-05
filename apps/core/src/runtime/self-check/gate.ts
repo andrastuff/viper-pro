@@ -4,7 +4,7 @@ import type { Message, TrustedScope } from "viper-engine";
 import { scopeKey as keyOf } from "../../workspace/access.js";
 import type { ToolStepRecord } from "../thrashing-guard.js";
 import { AnomalyLedger } from "./ledger.js";
-import { cacheRewrite, modelFailure, readLoop, runBurn, toolFailures, type CallUsage, type Finding } from "./detectors.js";
+import { cacheRewrite, effectiveInput, modelFailure, readLoop, runBurn, toolFailures, type CallUsage, type Finding } from "./detectors.js";
 
 /**
  * Self-check gate: Viper notices when something about ITSELF is not normal (tool errors, token leaks, loops, model errors)
@@ -62,7 +62,7 @@ export class SelfCheckGate {
       if (!result.ok) findings.push(modelFailure(result.error.code));
       else {
         const previous = state.inputTotal;
-        state.inputTotal += result.usage.inputTokens ?? 0;
+        state.inputTotal += effectiveInput(result.usage);
         // A rewrite right after the tool list changed is tool discovery, not a defect (frequent tools are pinned instead).
         findings.push(state.toolsChanged ? undefined : cacheRewrite(callIndex, result.usage), runBurn(state.inputTotal, previous));
       }

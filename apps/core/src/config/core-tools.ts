@@ -38,6 +38,8 @@ export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   "web_read_document", "browser_fetch", "skill_read", "elevenlabs_synthesize", "os_git_worktree_create", "computer_use", // 1.9%
   "elevenlabs_voices", "elevenlabs_status", "conversation_read", // 1.6% / added with them
   "browser_screenshot", "os_git_worktree_verify", // 1.2%
+  // 2026-12-05 (engine.db topTools + core.log prefix-break): frequent built-in workflow/OS tools missing from pinned (email_send excluded: rare & side-effecting).
+  "work_claim", "skill_execute", "os_process_list", "skill_propose", "skill_patch", "email_status",
 ]);
 
 /** Pro default when the env does not choose its own pinned list. */

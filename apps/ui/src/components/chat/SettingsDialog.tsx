@@ -45,8 +45,8 @@ export function SettingsDialog({ open, onClose, initialTab, agentId }: {
       className="h-[min(780px,calc(100dvh-2rem))] max-w-5xl gap-0 overflow-hidden p-0 sm:flex-row">
       <aside className="flex shrink-0 flex-col gap-4 border-b border-border/70 bg-muted/40 p-3 sm:w-64 sm:border-b-0 sm:border-r sm:p-4">
         <div className="flex items-center gap-2.5 px-1">
-          <span className="flex size-8 items-center justify-center rounded-xl bg-gradient-to-tr from-[var(--brand-viper)] to-[var(--brand-viper)]/75 text-white shadow-md shadow-[var(--brand-viper)]/25">
-            <ViperIcon size={15} />
+          <span className="flex size-8 items-center justify-center">
+            <ViperIcon size={30} />
           </span>
           <span className="text-base font-semibold tracking-tight">{t.account.title}</span>
           <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label={t.nav.close} className="ml-auto size-8 text-muted-foreground sm:hidden"><X /></Button>

@@ -73,8 +73,8 @@ export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings, on
       >
         <div className="flex h-14 items-center justify-between px-3">
           <div className="flex items-center gap-2.5 px-1">
-            <span aria-hidden className="flex size-7 items-center justify-center rounded-lg bg-[var(--brand-viper)] text-white shadow-xs ring-1 ring-white/20">
-              <ViperIcon size={15} />
+            <span aria-hidden className="flex size-7 items-center justify-center">
+              <ViperIcon size={26} />
             </span>
             <div className="flex flex-col">
               <span className="text-[14px] font-bold tracking-tight text-foreground leading-none">

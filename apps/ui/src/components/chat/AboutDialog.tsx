@@ -59,8 +59,8 @@ function AboutHeader({ appName, version, status, date, closeLabel, onClose }: {
   return (
     <div className="flex items-start justify-between gap-4 border-b border-border/70 px-6 py-5">
       <div className="flex items-center gap-3.5 min-w-0">
-        <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--brand-viper)] text-white shadow-xs">
-          <ViperIcon size={18} />
+        <span aria-hidden className="flex size-10 shrink-0 items-center justify-center">
+          <ViperIcon size={38} />
         </span>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">

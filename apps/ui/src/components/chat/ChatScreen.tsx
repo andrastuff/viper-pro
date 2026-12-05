@@ -259,8 +259,8 @@ function EmbedLayout() {
       <PageFileDropOverlay disabled={BUSY_STATUSES.includes(state.status)} />
       <header className="flex h-14 shrink-0 items-center gap-0.5 border-b border-border px-2">
         <div className="flex min-w-0 flex-1 items-center gap-2 px-1.5">
-          <span aria-hidden className="flex size-6 items-center justify-center rounded-md bg-[var(--brand-viper)] text-white">
-            <ViperIcon size={13} />
+          <span aria-hidden className="flex size-6 items-center justify-center">
+            <ViperIcon size={24} />
           </span>
           <span className="truncate text-sm font-semibold">Ask Viper</span>
         </div>

@@ -141,8 +141,8 @@ function AssistantMessage({ message, compact }: { readonly message: ChatMessage;
   const isLimit = !message.budgetClosing && isLimitNotice(message.text);
   return (
     <div className="group flex gap-3">
-      <span aria-hidden className={cn("mt-0.5 flex shrink-0 items-center justify-center rounded-full bg-[var(--brand-viper)] text-white", compact ? "size-6" : "size-7")}>
-        <ViperIcon size={compact ? 13 : 15} />
+      <span aria-hidden className={cn("mt-0.5 flex shrink-0 items-center justify-center", compact ? "size-6" : "size-7")}>
+        <ViperIcon size={compact ? 22 : 26} />
       </span>
       <div className="min-w-0 flex-1 space-y-2">
         <PlanChecklist message={message} />

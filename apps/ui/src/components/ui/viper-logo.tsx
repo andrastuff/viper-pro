@@ -21,9 +21,9 @@ export interface ViperLogoProps {
 }
 
 const SIZE_STYLES: Record<ViperLogoSize, { box: string; icon: number; text: string; gap: string }> = {
-  sm: { box: "size-6 rounded-md", icon: 12, text: "text-xs font-semibold", gap: "gap-2" },
-  md: { box: "size-7 rounded-lg", icon: 14, text: "text-sm font-semibold", gap: "gap-2.5" },
-  lg: { box: "size-9 rounded-xl", icon: 18, text: "text-base font-bold", gap: "gap-3" },
+  sm: { box: "size-6", icon: 24, text: "text-xs font-semibold", gap: "gap-2" },
+  md: { box: "size-7", icon: 28, text: "text-sm font-semibold", gap: "gap-2.5" },
+  lg: { box: "size-9", icon: 36, text: "text-base font-bold", gap: "gap-3" },
 };
 
 function LogoContent({
@@ -40,7 +40,7 @@ function LogoContent({
       <span
         aria-hidden
         className={cn(
-          "flex shrink-0 items-center justify-center bg-gradient-to-tr from-[var(--brand-viper)] to-[var(--brand-viper)]/85 text-white shadow-xs shadow-[var(--brand-viper)]/20 transition-transform group-hover:scale-105",
+          "flex shrink-0 items-center justify-center transition-transform group-hover:scale-105",
           cfg.box,
         )}
       >

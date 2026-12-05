@@ -212,13 +212,28 @@ async function checkVitest(options: ProjectCheckOptions, run: Runner) {
 
 async function checkLint(options: ProjectCheckOptions, run: Runner) {
   const eslint = path.join(options.cwd, "node_modules/eslint/bin/eslint.js");
-  if (!await fs.stat(eslint).then(s => s.isFile(), () => false)) return { name: "lint", ok: false, skipped: "eslint is not installed in cwd/node_modules" };
+  if (!await fs.stat(eslint).then(s => s.isFile(), () => false)) return lintScriptFallback(options, run);
   const targets = options.tests?.length ? await resolvePaths(options.cwd, options.tests) : ["."];
   const { r, report } = await withReportFile("eslint", out => run(process.execPath, [eslint, "--format=json", "--output-file", out, ...targets]));
   const output = r.stdout + "\n" + r.stderr;
   const diagnostics = parseEslint(report ?? output);
   return { name: "lint", ...outcome(r), errorCount: diagnostics.length, diagnostics,
     ...(r.exitCode !== 0 && !diagnostics.length ? { tail: tail(output) } : {}) };
+}
+
+/**
+ * A package without eslint in its own node_modules may lint with its own script (apps/core: check-source.mjs).
+ * 2026-12-05: 9 of 16 skipped checks were "eslint is not installed", which failed os_git_worktree_verify too.
+ */
+async function lintScriptFallback(options: ProjectCheckOptions, run: Runner): Promise<Record<string, unknown>> {
+  const skipped = { name: "lint", ok: false, skipped: "eslint is not installed in cwd/node_modules and package.json has no lint script" };
+  const pkg = await fs.readFile(path.join(options.cwd, "package.json"), "utf8").then(text => JSON.parse(text) as { scripts?: Record<string, unknown> }, () => undefined);
+  if (typeof pkg?.scripts?.lint !== "string") return skipped;
+  const npm = npmPath();
+  if (!await fs.stat(npm).then(() => true, () => false)) return { ...skipped, skipped: "npm CLI not resolvable from this process" };
+  const r = await run(process.execPath, [npm, "run", "--silent", "lint"]);
+  const output = r.stdout + "\n" + r.stderr; const diagnostics = parseTsc(output);
+  return { name: "lint", via: "npm run lint", ...outcome(r), ...(diagnostics.length ? { diagnostics } : {}), ...(r.exitCode !== 0 ? { tail: tail(output) } : {}) };
 }
 
 /**

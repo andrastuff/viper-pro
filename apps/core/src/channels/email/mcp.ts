@@ -28,7 +28,7 @@ async function resolveAccountId(accounts: Pick<AuthStore, "byActorId" | "owner">
 
 export function registerEmailTools(server: McpServer, deps: EmailMcpDeps, scope?: TrustedScope) {
   server.registerTool("email_status", {
-    description: "Check whether SMTP Email delivery is configured for this account (sender address, host, and default recipient).",
+    description: "Periksa koneksi dan kesiapan pengiriman surel sebelum mengirim email. Check SMTP delivery, sender, host and default recipient for this account.",
     inputSchema: z.object({}).strict(),
     annotations: { readOnlyHint: true },
   }, async () => {
@@ -45,7 +45,7 @@ export function registerEmailTools(server: McpServer, deps: EmailMcpDeps, scope?
   });
 
   server.registerTool("email_send", {
-    description: "Send an email via the configured SMTP account. If `to` is omitted, uses the account's defaultRecipient if configured.",
+    description: "Kirim pemberitahuan lewat surel ke rekan atau tim dengan subjek dan isi. Send email via the configured SMTP account, using the default recipient when `to` is omitted.",
     inputSchema: z.object({
       to: z.string().trim().max(200).optional(),
       subject: z.string().trim().min(1).max(300),

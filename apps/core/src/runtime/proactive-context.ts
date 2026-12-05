@@ -47,10 +47,18 @@ function recentUserTexts(history: readonly HistoryTextMessage[]) {
     .filter(Boolean);
 }
 
+const STALE_TASK_MS = 7 * 24 * 3600 * 1000;
+
 async function taskLines(progress: NonNullable<ProactiveSources["progress"]>): Promise<string[]> {
-  const rows = await progress.recent(8) as readonly (Record<string, unknown> & { body: Record<string, unknown> })[];
+  const rows = await progress.recent(8) as readonly (Record<string, unknown> & { body: Record<string, unknown>; updated_at?: unknown })[];
+  const cutoff = Date.now() - STALE_TASK_MS;
   return rows
-    .filter(row => row.body?.status === "blocked" || row.body?.status === "working" || row.body?.status === "in_progress")
+    .filter(row => {
+      const status = row.body?.status;
+      if (status !== "blocked" && status !== "working" && status !== "in_progress") return false;
+      const updated = row.updated_at ? Date.parse(String(row.updated_at)) : NaN;
+      return !Number.isFinite(updated) || updated >= cutoff;
+    })
     .slice(0, 3)
     .map(row => `- [task:${String(row.body.status)}] ${String(row.project_id)}/${String(row.task_id)}: ${clip(String(row.body.goal ?? ""), 100)}`);
 }
@@ -156,7 +164,7 @@ const SECRET_TEXT = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|
 const NOT_LEARNABLE: Readonly<Record<string, RegExp>> = {
   schema: /invalid_value|do not match the advertised schema|must NOT have additional properties|must have required property|must be [<>]=?\s*\d/i,
   wrapper: /\b(?:failed|published|issues); inspect\b|EXECUTION_FAILED:\s*No successful result is confirmed/i,
-  runtime: /Call this tool separately; it was not executed|Prior call settled without further dispatch|Approval expired|"(?:state|status)"\s*:\s*"(?:failed|timed_out)"|Job result attached/i,
+  runtime: /Call this tool separately; it was not executed|Prior call settled without further dispatch|Approval expired|"(?:state|status)"\s*:\s*"(?:failed|timed_out)"|Job result attached|\[Tool output compacted/i,
   host: /no such (?:column|table)|SQLITE_|ECONNREFUSED|ETIMEDOUT|ECONNRESET|socket hang up/i,
   task: /PATH_NOT_FOUND|ENOENT/i,
 };

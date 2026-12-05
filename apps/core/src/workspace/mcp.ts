@@ -62,7 +62,8 @@ function registerProgress(server: McpServer, pool: WorkspaceResourcesPool, scope
       progress: progressBody.describe("Structured progress payload (goal, status, completed, next, blockers, evidence)."),
     }).strict(), annotations: { readOnlyHint: false } }, args => call(async () => {
       const r = await pool.resolve(scope, id, true), saved = await r.progress.save(scope, args.project, args.task, args.expectedRevision, args.progress);
-      try { return { record: saved, mirror: await mirrorProgress(root, saved), mirrorSynced: true }; }
-      catch { return { record: saved, mirrorSynced: false, warning: "Progress saved in database; markdown view was not synchronized." }; }
+      const ack = { ok: true, project: saved.project_id, task: saved.task_id, revision: saved.revision, status: saved.body.status };
+      try { return { ...ack, mirror: await mirrorProgress(root, saved), mirrorSynced: true }; }
+      catch { return { ...ack, mirrorSynced: false, warning: "Progress saved in database; markdown view was not synchronized." }; }
     }));
 }

@@ -95,6 +95,7 @@ test("proactive context skips greetings, injects tasks/memories/procedures/ledge
       recent: async () => [
         { project_id: "core", task_id: "t1", body: { status: "blocked", goal: "Fix Antigravity schema" } },
         { project_id: "core", task_id: "t2", body: { status: "working", goal: "Optimize tool schemas" } },
+        { project_id: "core", task_id: "t3", updated_at: "2020-01-01T00:00:00.000Z", body: { status: "working", goal: "Stale abandoned task" } },
       ],
     },
     memory: {
@@ -120,6 +121,7 @@ test("proactive context skips greetings, injects tasks/memories/procedures/ledge
   assert.match(block, /KONTEKS PROAKTIF/);
   assert.match(block, /blocked.*Fix Antigravity schema/);
   assert.match(block, /working.*Optimize tool schemas/);
+  assert.doesNotMatch(block, /Stale abandoned task/);
   assert.match(block, /\[memori:pitfall\] PowerShell &&/);
   assert.doesNotMatch(block, /Expired pitfall/);
   assert.match(block, /\[ledger\].*os_shell_exec/);
@@ -622,6 +624,7 @@ test("distillPitfallRule keeps actionable rules and recordRecoveredPitfall respe
     ["os__skill_read", "invalid_value: Tool arguments do not match the advertised schema: / must have required property 'skill'"],
     ["os__project_memory_search", "invalid_value/limit: /limit must be <= 20"],
     ["os__os_image_read", "PATH_NOT_FOUND: missing"],
+    ["os__skill_list", "[Tool output compacted (185 bytes omitted)]"],
   ];
   for (const [tool, error] of noise) {
     assert.equal(await recordRecoveredPitfall(fakeMem, scope, tool, error, '{"query":"ok"}'), false, `${tool}: ${error}`);

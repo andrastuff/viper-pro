@@ -609,6 +609,7 @@ test("distillPitfallRule keeps actionable rules and recordRecoveredPitfall respe
   // Noise errors must be filtered out (real rows observed in pro.db, 2026-12-05)
   const noise = [
     ["os__os_project_check", "Command failed; inspect the structured result"],
+    ["os__os_project_check", 'Check ran and reported issues; inspect structured checks and fix them. {"ok":false}'],
     ["os__viper_usage", 'Usage failed; inspect the structured result. {"error":{"message":"no such column: started_at"}}'],
     ["os__python_execute", "Python execution failed; inspect diagnostics and correct the code."],
     ["os__artifact_publish", 'No file could be published; inspect errors. {"error":"ENOENT: no such file"}'],

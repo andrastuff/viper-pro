@@ -20,6 +20,7 @@ import { afterEdit, matchesRevision, withEditSnapshot, type EditSnapshot } from 
 import { PREVIOUS_FILE_SHA256 } from "../tools/os/files/edit-revision.js";
 import { invalidateWorkspaceGraph, touchActiveCodeFile } from "../tools/os/code/memory-graph-store.js";
 import { boundMcpResult, resolveMcpResultLimit } from "./mcp-output.js";
+import { compactShellEnvelope } from "./shell-envelope.js";
 import { withPublishedScreenshot } from "../browser/publish-screenshot.js";
 import type { SkillEngine } from "../skills/index.js";
 import { registerSkillTools } from "../skills/mcp.js";
@@ -150,7 +151,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
         const tracked = sharedDirtyTracker.syncToolResult(tool.name, args, synced, options.workspaceRoot);
         const withClaim = await withClaims(tool.name, tracked, options.claims);
         const enriched = await withPublishedScreenshot(tool.name, withClaim, publish, options.workspaceRoot);
-        const result = await formatted(tool.name, enriched, options.workspaceRoot, resolveMcpResultLimit(tool.name, args));
+        const result = await formatted(tool.name, compactShellEnvelope(tool.name, args, enriched), options.workspaceRoot, resolveMcpResultLimit(tool.name, args));
         return withImage(result, await screenshotImage(tool.name, enriched, options.workspaceRoot));
       }
       catch (error) { return toolFailure(error, options.workspaceRoot); }

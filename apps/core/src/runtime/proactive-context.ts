@@ -155,7 +155,7 @@ const SECRET_TEXT = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|
  */
 const NOT_LEARNABLE: Readonly<Record<string, RegExp>> = {
   schema: /invalid_value|do not match the advertised schema|must NOT have additional properties|must have required property|must be [<>]=?\s*\d/i,
-  wrapper: /\b(?:failed|published); inspect\b|EXECUTION_FAILED:\s*No successful result is confirmed/i,
+  wrapper: /\b(?:failed|published|issues); inspect\b|EXECUTION_FAILED:\s*No successful result is confirmed/i,
   runtime: /Call this tool separately; it was not executed|Prior call settled without further dispatch|Approval expired|"(?:state|status)"\s*:\s*"(?:failed|timed_out)"|Job result attached/i,
   host: /no such (?:column|table)|SQLITE_|ECONNREFUSED|ETIMEDOUT|ECONNRESET|socket hang up/i,
   task: /PATH_NOT_FOUND|ENOENT/i,

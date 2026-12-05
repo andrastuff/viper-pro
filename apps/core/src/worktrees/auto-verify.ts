@@ -4,7 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { GitWorktrees } from "./manager.js";
 import { gitCheckpoint, gitCommand, gitDiff, gitRoot, snapshotTree } from "../tools/os/git.js";
-import { targetedProjectCheck } from "../tools/os/targeted-check.js";
+import { resolveTargetedChecks, targetedProjectCheck } from "../tools/os/targeted-check.js";
 import type { CheckKind } from "../tools/os/project-check.js";
 import { parseTreeSitterFile, supportsTreeSitter } from "../tools/os/code/tree-sitter.js";
 import { invalidateWorkspaceGraph } from "../tools/os/code/memory-graph-store.js";
@@ -47,10 +47,20 @@ async function hasNodeCheckTarget(worktreePath: string, files: readonly string[]
   return hasManifest && files.some(f => /\.(?:[cm]?[tj]sx?|json)$/i.test(f));
 }
 
+/**
+ * Explicit checks must still run in the changed package (apps/core, apps/ui): the worktree root has no
+ * tsconfig/typescript/eslint, so running there always reported "not installed in cwd/node_modules".
+ */
+async function checkCwd(options: VerifyWorktreeOptions, target: string, filesChanged: readonly string[]): Promise<string> {
+  const explicit = Boolean(options.checks?.length || options.tests?.length);
+  return explicit && filesChanged.length > 0 ? (await resolveTargetedChecks(target, filesChanged)).cwd : target;
+}
+
 async function runWorktreeChecks(options: VerifyWorktreeOptions, target: string, filesChanged: readonly string[], signal?: AbortSignal) {
   const needsNodeCheck = options.checks?.length || options.tests?.length || await hasNodeCheckTarget(target, filesChanged);
   if (!needsNodeCheck) return { ok: true, skipped: true, reason: "AST-verified (no TS/Node manifest changes)" } as Record<string, unknown>;
-  return await targetedProjectCheck({ cwd: target, checks: options.checks, tests: options.tests, signal }, filesChanged) as Record<string, unknown>;
+  const cwd = await checkCwd(options, target, filesChanged);
+  return await targetedProjectCheck({ cwd, checks: options.checks, tests: options.tests, signal }, filesChanged) as Record<string, unknown>;
 }
 
 /** Runs isolated Auto-Verifier (targeted typecheck/tests/lint + Tree-sitter AST syntax) inside a Viper worktree. */

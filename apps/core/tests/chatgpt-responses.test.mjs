@@ -289,6 +289,15 @@ test('only completed valid calls can reach Viper execution', () => {
   ], usage: { input_tokens: 20, output_tokens: 4, total_tokens: 24 } });
   assert.equal(valid.decision.kind, 'tool_calls'); assert.equal(valid.decision.calls[0].name, 'lookup');
   assert.equal(valid.usage.totalTokens, 24);
+  assert.equal('cacheReadTokens' in valid.usage, false);
+  const cached = interpretPlanResponse({ status: 'completed', output: [
+    { type: 'message', content: [{ type: 'output_text', text: 'ok' }] },
+  ], usage: { input_tokens: 1000, output_tokens: 10, total_tokens: 1010, input_tokens_details: { cached_tokens: 768 } } });
+  assert.equal(cached.usage.cacheReadTokens, 768);
+  const bogus = interpretPlanResponse({ status: 'completed', output: [
+    { type: 'message', content: [{ type: 'output_text', text: 'ok' }] },
+  ], usage: { input_tokens: 100, output_tokens: 10, total_tokens: 110, input_tokens_details: { cached_tokens: 200 } } });
+  assert.equal('cacheReadTokens' in bogus.usage, false);
   assert.throws(() => interpretPlanResponse({ status: 'incomplete', output: [] }));
   assert.throws(() => interpretPlanResponse({ status: 'completed', output: [
     { type: 'function_call', namespace: 'other', name: 'lookup', call_id: 'call-1', arguments: '{}' },
@@ -300,4 +309,15 @@ test('only completed valid calls can reach Viper execution', () => {
     { type: 'reasoning', id: 'reasoning-1', encrypted_content: 'opaque' },
     { type: 'function_call', namespace: 'viper', name: 'lookup', call_id: 'call-1', arguments: '{}' },
   ] }), /Reasoning replay/);
+});
+
+test('gateway failures record a safe diagnostic without leaking credentials', async () => {
+  const replay = { load: async () => null, capture: async (_scope, _conversation, value) => value };
+  const gateway = new ChatGptPlanGateway(async () => 'secret-token', replay, async () => new Response('sensitive', { status: 502 }));
+  const failed = await gateway.generate({ scope: { actorId: 'user-1', appId: 'app' }, model: 'model', messages: [], tools: [] });
+  assert.equal(failed.ok, false);
+  assert.equal(failed.error.code, 'transport');
+  assert.equal(failed.error.retryable, true);
+  assert.equal(failed.error.diagnostic, 'HTTP 502');
+  assert.doesNotMatch(JSON.stringify(failed), /secret-token|sensitive/);
 });

@@ -21,3 +21,23 @@ test("composition separates media, summarizes timing across scoped runs, and nev
   assert.equal(tracker.record({ ...request, scope: { actorId: "other", appId: "app" } }, "provider", 300).newRun, null);
 });
 
+test("composition shape counts compacted vs full tool outputs and assistant texts without logging content", () => {
+  const tracker = new CompositionTracker();
+  const text = value => [{ type: "text", text: value }];
+  const request = { scope: { actorId: "a", appId: "b" }, conversationId: "c", runId: "r", model: "m", modelCallId: "k", tools: [], messages: [
+    { id: "1", role: "assistant", content: text("[Assistant text compacted]") },
+    { id: "2", role: "tool", content: text("[Tool output compacted (5000 bytes omitted)]") },
+    { id: "3", role: "tool", content: text("x".repeat(900) + " SECRET") },
+    { id: "4", role: "tool", content: text("y".repeat(100)) },
+    { id: "5", role: "assistant", content: text("normal answer") },
+  ] };
+  const { shape } = tracker.record(request, "p", 1);
+  assert.equal(shape.messages, 5);
+  assert.equal(shape.toolMessages, 3);
+  assert.equal(shape.compactedTools, 1);
+  assert.equal(shape.compactedAssistants, 1);
+  assert.equal(shape.largestToolBytes.length, 2);
+  assert.ok(shape.largestToolBytes[0] > shape.largestToolBytes[1]);
+  assert.equal(shape.uncompactedToolBytes, shape.largestToolBytes[0] + shape.largestToolBytes[1]);
+  assert.doesNotMatch(JSON.stringify(shape), /SECRET|normal answer/);
+});

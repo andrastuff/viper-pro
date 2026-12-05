@@ -65,6 +65,8 @@ function monitorIdle(controller: AbortController, options: Options, timeoutMs: n
     stop: () => clearTimeout(timer),
     isIdle: () => idle,
     isStreamed: () => streamed,
+    /** The limit that was running when the call was cut off: before the first event it is the first-event budget. */
+    limitMs: () => (seen ? timeoutMs : firstEventMs),
     onEvent: async (event: Event) => {
       if (controller.signal.aborted) return;
       seen = true;
@@ -129,12 +131,15 @@ export class ResilientModelGateway implements Gateway {
     const unbind = bindAbortSignal(controller, outer);
     const monitor = monitorIdle(controller, options, this.options.idleTimeoutMs, this.options.firstEventTimeoutMs);
     monitor.arm();
+    const callOptions: Options = this.delegate.capabilities?.streaming
+      ? { signal: controller.signal, onEvent: monitor.onEvent }
+      : { signal: controller.signal };
     try {
-      const result = await abortable(controller.signal, () => this.delegate.generate(request, { signal: controller.signal, onEvent: monitor.onEvent }));
-      const finalResult = timedOut(monitor, outer) ? timeoutResult(this.options.idleTimeoutMs) : result;
+      const result = await abortable(controller.signal, () => this.delegate.generate(request, callOptions));
+      const finalResult = timedOut(monitor, outer) ? timeoutResult(monitor.limitMs()) : result;
       return { result: finalResult, streamed: monitor.isStreamed() };
     } catch (error) {
-      if (timedOut(monitor, outer)) return { result: timeoutResult(this.options.idleTimeoutMs), streamed: monitor.isStreamed() };
+      if (timedOut(monitor, outer)) return { result: timeoutResult(monitor.limitMs()), streamed: monitor.isStreamed() };
       if (outer?.aborted) return { result: cancelledResult(), streamed: monitor.isStreamed() };
       throw error;
     } finally {
@@ -159,7 +164,8 @@ function bindAbortSignal(controller: AbortController, outer?: AbortSignal): () =
   return () => outer.removeEventListener("abort", forward);
 }
 
-function timeoutResult(idleMs: number): Result {
+function timeoutResult(limitMs: number): Result {
+  const limit = limitMs >= 1000 ? `${Math.round(limitMs / 1000)} s` : `${limitMs} ms`;
   return { ok: false, usage: UNAVAILABLE, error: { code: "timeout", retryable: true,
-    message: `Model call produced no output for ${Math.round(idleMs / 1000)} s` } } as Result;
+    message: `Model call produced no output for ${limit}` } } as Result;
 }

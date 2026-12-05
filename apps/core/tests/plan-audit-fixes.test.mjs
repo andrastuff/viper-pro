@@ -37,6 +37,20 @@ test("read loop: continuing within a long line is distinct from repeating one pa
   assert.equal(notes([...read(0, 100), ...read(1, 100), ...read(2, 100)]).length, 1);
 });
 
+test("read loop: the same conversation_read message re-read 3x is flagged; paging offsets and other messages are not", () => {
+  const history = (i, args, text = "same archived message") => step(i, "os__conversation_read", { conversationId: "conv-1", ...args }, text);
+  const same = [0, 1, 2].flatMap(i => history(i, { messageId: "m1" }));
+  const flagged = notes(same);
+  assert.equal(flagged.length, 1);
+  assert.ok(flagged[0].includes("conversation_read") && !flagged[0].includes("conv-1#"), "steering text names the tool, not the internal key");
+  const paged = [0, 1, 2].flatMap(i => history(i, { messageId: "m1", offset: i * 1800 }, `part ${i}`));
+  assert.equal(notes(paged).length, 0, "nextOffset paging is new content");
+  const different = [0, 1, 2].flatMap(i => history(i, { messageId: `m${i}` }));
+  assert.equal(notes(different).length, 0);
+  const growingLatest = [0, 1, 2].flatMap(i => history(i, {}, `latest page with ${i} new messages`));
+  assert.equal(notes(growingLatest).length, 0, "a latest page that changed is not a loop");
+});
+
 test("dirty guard: artifact folders are ignored only at the workspace root; Viper worktrees and absolute paths stay tracked", () => {
   for (const tracked of ["src/output/render.ts", "apps/x/tmp/util.py", "src/artifacts/a.ts", ".viper/worktrees/abc123/src/a.ts", "package.json"]) {
     assert.equal(isTrackableCodeFile(tracked), true, tracked);

@@ -10,12 +10,26 @@ function object(value: unknown): ObjectValue {
   return value as ObjectValue;
 }
 
+function safeCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function cachedInputTokens(row: ObjectValue, input: number): number | undefined {
+  const details = row.input_tokens_details;
+  if (!details || typeof details !== "object" || Array.isArray(details)) return undefined;
+  const cached = safeCount((details as ObjectValue).cached_tokens);
+  return cached !== undefined && cached <= input ? cached : undefined;
+}
+
 function usage(value: unknown): Result["usage"] {
   if (!value) return unknownUsage;
-  const row = object(value), input = row.input_tokens, output = row.output_tokens, total = row.total_tokens;
-  if (![input, output, total].every(item => Number.isSafeInteger(item) && Number(item) >= 0)) return unknownUsage;
-  if (Number(total) < Number(input) + Number(output)) return unknownUsage;
-  return { source: "provider", inputTokens: Number(input), outputTokens: Number(output), totalTokens: Number(total) };
+  const row = object(value), input = safeCount(row.input_tokens), output = safeCount(row.output_tokens), total = safeCount(row.total_tokens);
+  if (input === undefined || output === undefined || total === undefined || total < input + output) return unknownUsage;
+  const cacheReadTokens = cachedInputTokens(row, input);
+  return {
+    source: "provider", inputTokens: input, outputTokens: output, totalTokens: total,
+    ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }),
+  };
 }
 
 function call(item: ObjectValue) {

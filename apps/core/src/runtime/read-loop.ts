@@ -11,6 +11,25 @@ const DEFAULT_READ_SPAN = 250;
 const OVERLAP_RATIO = 0.5;
 const READ_TOOLS = new Set(["os_file_read", "os_code_outline"]);
 const WRITE_TOOLS = new Set(["os_file_write", "os_file_edit"]);
+/** History reads: the same message/page re-read returns text already in context (measured: 11 calls in run 79a1840a). */
+const CONVERSATION_READ = "conversation_read";
+export const CONVERSATION_KEY_PREFIX = "conversation:";
+
+function argText(value: unknown): string | undefined {
+  if (typeof value === "string" && value.trim()) return value.trim();
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return undefined;
+}
+
+/** Identity of one conversation_read page: conversation + message/offset, or start position (or latest page). */
+export function conversationReadKey(args: Record<string, unknown>): string | undefined {
+  const conversation = argText(args.conversationId);
+  if (!conversation) return undefined;
+  const message = argText(args.messageId);
+  const page = message ? `msg:${message}@${positiveInt(args.offset) ?? 0}`
+    : `from:${argText(args.fromPosition) ?? "latest"}:${positiveInt(args.maxMessages) ?? 10}${args.includeToolIndex === true ? ":tools" : ""}`;
+  return `${CONVERSATION_KEY_PREFIX}${conversation}#${page}`;
+}
 
 type LineRange = readonly [number, number];
 interface ReadState { intervals: LineRange[]; rangeDigests: Map<string, string>; redundant: number }
@@ -42,6 +61,8 @@ function rangeFromData(data: Record<string, unknown>): LineRange | undefined {
 
 function rangeFromStep(step: ToolStepRecord, name: string): LineRange {
   if (name === "os_code_outline") return [1, DEFAULT_READ_SPAN];
+  // One page per key; its char offset/position is already part of the key, so the range is constant.
+  if (name === CONVERSATION_READ) return [1, 1];
   const data = resultJson(step);
   const fromResult = data ? rangeFromData(data) : undefined;
   if (fromResult) return fromResult;
@@ -133,9 +154,11 @@ export function overlappingReadStats(
   const stepCounts = new Map<number, { readonly file: string; readonly count: number }>();
 
   steps.forEach((step, index) => {
-    const file = normalizedPath((step.call.arguments as Record<string, unknown>).path);
+    const args = step.call.arguments as Record<string, unknown>;
     const name = base(step.call.name);
+    const file = name === CONVERSATION_READ ? conversationReadKey(args) : normalizedPath(args.path);
     if (!file || !step.logicalOk) return;
+    if (name === CONVERSATION_READ) { stepCounts.set(index, { file, count: recordReadStep(reads, step, file, name) }); return; }
     if (WRITE_TOOLS.has(name)) { clearFileKeys(reads, file); return; }
     if (!READ_TOOLS.has(name) || (!includeOutline && name === "os_code_outline")) return;
     stepCounts.set(index, { file, count: recordReadStep(reads, step, file, name) });
@@ -150,10 +173,14 @@ export function readLoopNotes(steps: readonly ToolStepRecord[]): Map<number, str
   const notes = new Map<number, string>();
   const { stepCounts } = overlappingReadStats(steps, { includeOutline: true });
   for (const [index, entry] of stepCounts) {
-    if (entry.count >= READ_LOOP_THRESHOLD && entry.count % READ_LOOP_THRESHOLD === 0) {
-      notes.set(index, `[READ LOOP] ${entry.file} bagian yang sama sudah dibaca ${entry.count}x tanpa diubah; isinya sudah ada di konteks di atas. `
-        + "Berhenti membaca ulang: putuskan perubahannya lalu edit atau jalankan, atau tanyakan ke pengguna jika informasinya kurang.");
+    if (entry.count < READ_LOOP_THRESHOLD || entry.count % READ_LOOP_THRESHOLD !== 0) continue;
+    if (entry.file.startsWith(CONVERSATION_KEY_PREFIX)) {
+      notes.set(index, `[READ LOOP] conversation_read halaman/pesan yang sama sudah dibaca ${entry.count}x; isinya sudah ada di konteks di atas. `
+        + "Jangan pakai conversation_read untuk mengambil ulang hasil tool run ini: pakai hasil yang ada, atau jalankan ulang perintah kecilnya bila butuh angka terbaru.");
+      continue;
     }
+    notes.set(index, `[READ LOOP] ${entry.file} bagian yang sama sudah dibaca ${entry.count}x tanpa diubah; isinya sudah ada di konteks di atas. `
+      + "Berhenti membaca ulang: putuskan perubahannya lalu edit atau jalankan, atau tanyakan ke pengguna jika informasinya kurang.");
   }
   return notes;
 }

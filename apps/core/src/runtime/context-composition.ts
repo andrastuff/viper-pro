@@ -31,6 +31,27 @@ export function contextComposition(request: Request): Sizes {
   return sizes;
 }
 
+const TOOL_COMPACTED = /^\[Tool output compacted \(\d+ bytes omitted\)\]/;
+const ASSISTANT_COMPACTED = "[Assistant text compacted]";
+
+/** Counts only (no content): shows whether earlier compaction survived from one call to the next. */
+export function compactionShape(request: Request) {
+  let toolMessages = 0, compactedTools = 0, compactedAssistants = 0, uncompactedToolBytes = 0;
+  const largest: number[] = [];
+  for (const message of request.messages) {
+    const texts = message.content.map(block => (block.type === "text" ? block.text : ""));
+    if (message.role === "tool") {
+      toolMessages++;
+      if (texts.some(text => TOOL_COMPACTED.test(text))) { compactedTools++; continue; }
+      const bytes = JSON.stringify(message.content).length;
+      uncompactedToolBytes += bytes;
+      largest.push(bytes);
+    } else if (message.role === "assistant" && texts.includes(ASSISTANT_COMPACTED)) compactedAssistants++;
+  }
+  largest.sort((a, b) => b - a);
+  return { messages: request.messages.length, toolMessages, compactedTools, compactedAssistants, uncompactedToolBytes, largestToolBytes: largest.slice(0, 3) };
+}
+
 /** Records timing facts, not the provider's unobservable cache-expiry decision. */
 export class CompositionTracker {
   private readonly previous = new Map<string, Previous>();
@@ -52,7 +73,7 @@ export class CompositionTracker {
     const ttl = assumedCacheTtl(provider);
     return { event: "viper_context_composition", runId: request.runId, modelCallId: request.modelCallId,
       provider, model: request.model, estimatedTokens, mediaBlocks: media, approximation: "characters/4",
-      boundaryMessageId: boundary ?? null,
+      boundaryMessageId: boundary ?? null, shape: compactionShape(request),
       previousCallAgeMs: previous ? Math.max(0, now - previous.at) : null,
       newRun: previous ? previous.runId !== String(request.runId) : null,
       assumedTtlMs: ttl, gapExceedsTtl: previous && ttl ? now - previous.at > ttl : null };

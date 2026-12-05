@@ -20,7 +20,6 @@ import { MarkdownRenderer } from "./MarkdownRenderer";
 import { MemorySuggestionCard } from "./MemorySuggestionCard";
 import { MessageCharts } from "@/components/charts/MessageCharts";
 import { FileChangesSummary } from "./tool-views/FileChangesSummary";
-import { ProjectCheckEvidence } from "./tool-views/ProjectCheckEvidence";
 import { DownloadsSummary } from "./tool-views/DownloadsSummary";
 import { PlanChecklist } from "./tool-views/PlanChecklist";
 import { AssistantContextNotice, isLimitNotice, QuotaLimitAlert } from "./QuotaLimitAlert";
@@ -104,7 +103,11 @@ function MessageContent({ message, compact, isLimit }: { readonly message: ChatM
   if (!message.text || shownAsCard(state, message.id)) return null; // the choice card below shows this question
   return (
     <div className={cn("break-words text-foreground", compact ? "text-sm leading-6" : "text-[15px] leading-7")}>
-      {message.budgetClosing && <p className="mb-2 text-xs font-medium text-muted-foreground">{locale === "en" ? "Partial result · Token budget" : "Hasil sementara · Anggaran token"}</p>}
+      {message.budgetClosing && <p className="mb-2 text-xs font-medium text-muted-foreground">
+        {message.budgetClosing === "step_limit"
+          ? (locale === "en" ? "Partial result · Step limit" : "Hasil sementara · Batas langkah")
+          : (locale === "en" ? "Partial result · Token budget" : "Hasil sementara · Anggaran token")}
+      </p>}
       <MarkdownRenderer content={message.text} />
       {message.streaming ? <span aria-hidden className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-foreground/60" /> : null}
     </div>
@@ -141,8 +144,8 @@ function AssistantMessage({ message, compact }: { readonly message: ChatMessage;
   const isLimit = !message.budgetClosing && isLimitNotice(message.text);
   return (
     <div className="group flex gap-3">
-      <span aria-hidden className={cn("mt-0.5 flex shrink-0 items-center justify-center", compact ? "size-6" : "size-7")}>
-        <ViperIcon size={compact ? 22 : 26} />
+      <span aria-hidden className={cn("mt-0.5 flex shrink-0 items-center justify-center", compact ? "size-7" : "size-8")}>
+        <ViperIcon size={compact ? 26 : 30} />
       </span>
       <div className="min-w-0 flex-1 space-y-2">
         <PlanChecklist message={message} />
@@ -154,7 +157,6 @@ function AssistantMessage({ message, compact }: { readonly message: ChatMessage;
         <BrowserScreenshotsSection message={message} />
         <MessageCharts message={message} />
         <MessageContent message={message} compact={compact} isLimit={isLimit} />
-        <ProjectCheckEvidence tools={message.tools} />
         <FileChangesSummary message={message} />
         <DownloadsSummary message={message} />
         <MessageActions message={message} isLimit={isLimit} compact={compact} />

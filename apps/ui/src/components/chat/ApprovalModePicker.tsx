@@ -32,10 +32,10 @@ export function ApprovalModePicker({ disabled }: { readonly disabled?: boolean }
           title={isAlways ? t.approval.modeAlwaysAllowDesc : t.approval.modeAskDesc}
           {...aria}
           className={cn(
-            "flex h-8 items-center gap-1.5 rounded-full px-2.5 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&_svg]:size-4",
+            "flex h-8 items-center gap-1.5 rounded-full px-2.5 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-75 [&_svg]:size-4",
             isAlways
               ? "bg-[var(--brand-viper)]/10 font-medium text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/15"
-              : "text-muted-foreground hover:text-foreground",
+              : "font-medium text-foreground/80 hover:text-foreground",
           )}
         >
           <span>{isAlways ? t.approval.modeAlwaysAllow : t.approval.modeAsk}</span>

@@ -31,7 +31,7 @@ export function EffortPicker({ disabled }: { readonly disabled?: boolean }) {
           disabled={disabled}
           aria-label={`${t.effort.label}: ${t.effort[effort].title}`}
           {...aria}
-          className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&_svg]:size-4"
+          className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-sm font-medium text-foreground/80 outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-75 [&_svg]:size-4"
         >
           <span>{t.effort[effort].title}</span>
         </button>

@@ -65,7 +65,7 @@ describe("TokenUsageMenu", () => {
     const trigger = screen.getByRole("button", { name: "Penggunaan token" });
     expect(trigger.textContent).toContain("18k / 1.0M");
     expect(trigger.textContent).toContain("90% cache");
-    expect(trigger.textContent).toContain("Ringkas");
+    expect(trigger.textContent).not.toContain("Ringkas");
 
     fireEvent.click(trigger);
     const panel = screen.getByRole("dialog", { name: "Penggunaan token" });

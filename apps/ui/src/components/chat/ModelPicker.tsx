@@ -59,7 +59,7 @@ function PickerTrigger({ disabled, loading, open, onToggle, name, provider, rese
 }) {
   const limited = reset?.tone === "limit";
   return <button type="button" disabled={disabled} onClick={onToggle} aria-expanded={open} aria-haspopup="true" aria-busy={loading}
-    className={cn("flex h-8 items-center gap-1.5 rounded-full border border-border/80 bg-background/80 px-2.5 text-xs font-medium text-foreground transition outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+    className={cn("flex h-8 items-center gap-1.5 rounded-full border border-border/80 bg-background/80 px-2.5 text-xs font-medium text-foreground transition outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-75",
       limited && "border-amber-500/60 bg-amber-500/5", open && "border-ring ring-1 ring-ring")}>
     {loading ? <Loader2 aria-hidden className="size-3 shrink-0 animate-spin text-muted-foreground" /> : null}
     <span className="max-w-[140px] truncate" title={`${provider} · ${name}${reset ? ` (${reset.title})` : ""}`}>{name}</span>

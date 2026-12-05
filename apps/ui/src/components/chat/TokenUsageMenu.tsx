@@ -111,15 +111,14 @@ function PendingHeaderPill({ busy, windowTokens }: { readonly busy: boolean; rea
   );
 }
 
-function HeaderTrigger({ usage, labels, busy, fallbackWindow }: {
+function HeaderTrigger({ usage, busy, fallbackWindow }: {
   readonly usage: ConversationTokenUsage | null | undefined;
-  readonly labels: UsageCopy;
   readonly busy: boolean;
   readonly fallbackWindow: number;
 }) {
   const metrics = deriveHeaderMetrics(usage);
   if (!metrics) return <PendingHeaderPill busy={busy} windowTokens={fallbackWindow} />;
-  const { lastTokens, windowTokens, pct, cachePct, compacted } = metrics;
+  const { lastTokens, windowTokens, pct, cachePct } = metrics;
   const text = windowTokens != null ? `${formatCompactTokens(lastTokens)} / ${formatCompactTokens(windowTokens)}` : formatCompactTokens(lastTokens);
   return (
     <>
@@ -130,7 +129,6 @@ function HeaderTrigger({ usage, labels, busy, fallbackWindow }: {
       ) : null}
       <span className="tabular-nums">{text}</span>
       {cachePct != null ? <span className={cn("hidden sm:inline tabular-nums", cacheToneClass(cachePct))}>· {Math.round(cachePct)}% cache</span> : null}
-      {compacted ? <span className="hidden md:inline rounded bg-background/80 px-1 py-0.5 text-[10px] text-foreground/80 ring-1 ring-border/50">{labels.compactedPill}</span> : null}
     </>
   );
 }
@@ -219,7 +217,7 @@ export function TokenUsageMenu() {
       label={labels.title}
       align="end"
       panelClassName="w-80 max-w-[calc(100vw-2rem)]"
-      icon={<HeaderTrigger usage={usage} labels={labels} busy={busy} fallbackWindow={fallbackWindow} />}
+      icon={<HeaderTrigger usage={usage} busy={busy} fallbackWindow={fallbackWindow} />}
       triggerClassName={triggerClass}
     >
       <div aria-live="polite">

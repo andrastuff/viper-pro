@@ -1,5 +1,7 @@
 import * as React from "react";
-import { HtmlPreviewBlock, isHtmlCode, markdownImage } from "./MarkdownArtifacts";
+import { Check } from "lucide-react";
+import { markdownImage } from "./MarkdownArtifacts";
+import { CalloutBlock, CollapsibleDetails, InlineCodePill, renderCodeFence, type CalloutKind } from "./MarkdownBlocks";
 
 interface MarkdownRendererProps {
   readonly content: string;
@@ -25,19 +27,29 @@ function parseBlocks(markdown: string): React.ReactNode[] {
   return nodes;
 }
 
-/** One block starting at `i`: rule, code, table, heading, lists or a paragraph. */
+const BLOCK_MATCHERS: readonly {
+  readonly test: (line: string, trimmed: string) => boolean;
+  readonly run: (lines: string[], i: number, line: string, trimmed: string) => Parsed;
+}[] = [
+  { test: (_l, t) => /^(-{3,}|\*{3,}|_{3,})$/.test(t), run: (_ls, i) => ({ node: <hr key={`hr-${i}`} className="my-4 border-border" />, nextIndex: i + 1 }) },
+  { test: (l) => l.startsWith("```"), run: (ls, i) => parseCodeBlock(ls, i) },
+  { test: (_l, t) => /^<details\b/i.test(t), run: (ls, i) => parseDetailsBlock(ls, i) },
+  { test: (_l, t) => /^>\s?/.test(t), run: (ls, i) => parseQuoteOrCallout(ls, i) },
+  { test: (_l, t) => t.startsWith("|") && t.endsWith("|"), run: (ls, i) => parseTable(ls, i) },
+  { test: (l) => /^#{1,3}\s/.test(l), run: (_ls, i, l) => ({ node: parseHeading(l, i), nextIndex: i + 1 }) },
+  { test: (_l, t) => /^[-*]\s+\[[ xX]\]\s/.test(t), run: (ls, i) => parseTaskList(ls, i) },
+  { test: (_l, t) => /^\d+\.\s/.test(t), run: (ls, i) => parseOrderedList(ls, i) },
+  { test: (_l, t) => /^[-*]\s/.test(t), run: (ls, i) => parseUnorderedList(ls, i) },
+];
+
+/** One block starting at `i`: rule, code, details, quote/callout, table, heading, lists or a paragraph. */
 function parseBlock(lines: string[], i: number): Parsed {
   const line = lines[i] ?? "";
   const trimmed = line.trim();
-  if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) return { node: <hr key={`hr-${i}`} className="my-4 border-border" />, nextIndex: i + 1 };
-  if (line.startsWith("```")) return parseCodeBlock(lines, i);
   const image = markdownImage(trimmed, `img-${i}`);
   if (image) return { node: image, nextIndex: i + 1 };
-  if (trimmed.startsWith("|") && trimmed.endsWith("|")) return parseTable(lines, i);
-  if (/^#{1,3}\s/.test(line)) return { node: parseHeading(line, i), nextIndex: i + 1 };
-  if (/^\d+\.\s/.test(trimmed)) return parseOrderedList(lines, i);
-  if (/^[-*]\s/.test(trimmed)) return parseUnorderedList(lines, i);
-  return { node: <p key={`p-${i}`}>{renderInline(line)}</p>, nextIndex: i + 1 };
+  const hit = BLOCK_MATCHERS.find((m) => m.test(line, trimmed));
+  return hit ? hit.run(lines, i, line, trimmed) : { node: <p key={`p-${i}`}>{renderInline(line)}</p>, nextIndex: i + 1 };
 }
 
 function parseHeading(line: string, index: number): React.ReactNode {
@@ -52,30 +64,86 @@ function parseHeading(line: string, index: number): React.ReactNode {
 
 function parseCodeBlock(lines: string[], start: number): { node: React.ReactNode; nextIndex: number } {
   let end = start + 1;
-  const firstLine = lines[start] ?? "";
-  const lang = firstLine.slice(3).trim().toLowerCase();
+  const lang = (lines[start] ?? "").slice(3).trim().toLowerCase();
   const codeLines: string[] = [];
   while (end < lines.length && !lines[end]?.startsWith("```")) {
     codeLines.push(lines[end] ?? "");
     end++;
   }
   const nextIndex = end < lines.length ? end + 1 : end;
-  const rawCode = codeLines.join("\n");
+  return { node: renderCodeFence(codeLines.join("\n"), lang, start), nextIndex };
+}
 
-  const isHtml = isHtmlCode(rawCode, lang);
-  if (isHtml) {
+function parseQuoteOrCallout(lines: string[], start: number): Parsed {
+  const inner: string[] = [];
+  let end = start;
+  while (end < lines.length && /^>\s?/.test((lines[end] ?? "").trim())) {
+    inner.push((lines[end] ?? "").trim().replace(/^>\s?/, ""));
+    end++;
+  }
+  const tag = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/i.exec(inner[0]?.trim() ?? "");
+  if (tag) {
+    const kind = tag[1]!.toLowerCase() as CalloutKind;
+    const rest = [tag[2] ?? "", ...inner.slice(1)].filter((v, idx) => idx > 0 || v.length > 0).join("\n");
     return {
-      node: <HtmlPreviewBlock key={`html-${start}`} code={rawCode} language={lang || "html"} />,
-      nextIndex,
+      node: <CalloutBlock key={`callout-${start}`} kind={kind}>{parseBlocks(rest)}</CalloutBlock>,
+      nextIndex: end,
     };
   }
+  return {
+    node: (
+      <blockquote key={`quote-${start}`} className="my-2 rounded-r-lg border-l-2 border-[var(--brand-viper)]/60 bg-muted/35 px-3.5 py-2 text-foreground/85">
+        <div className="space-y-1.5">{parseBlocks(inner.join("\n"))}</div>
+      </blockquote>
+    ),
+    nextIndex: end,
+  };
+}
 
+function parseDetailsBlock(lines: string[], start: number): Parsed {
+  let end = start + 1;
+  const body: string[] = [];
+  let summary = "Detail";
+  while (end < lines.length && !/^<\/details>/i.test((lines[end] ?? "").trim())) {
+    const raw = lines[end] ?? "";
+    const sumMatch = /^<summary\b[^>]*>(.*?)<\/summary>$/i.exec(raw.trim());
+    if (sumMatch?.[1]) summary = sumMatch[1].trim();
+    else body.push(raw);
+    end++;
+  }
+  const nextIndex = end < lines.length ? end + 1 : end;
+  return {
+    node: <CollapsibleDetails key={`details-${start}`} summary={summary}>{parseBlocks(body.join("\n"))}</CollapsibleDetails>,
+    nextIndex,
+  };
+}
+
+function parseTaskList(lines: string[], start: number): Parsed {
+  const items: { readonly checked: boolean; readonly text: string }[] = [];
+  let end = start;
+  while (end < lines.length) {
+    const m = /^[-*]\s+\[([ xX])\]\s+(.*)$/.exec((lines[end] ?? "").trim());
+    if (!m) break;
+    items.push({ checked: m[1]!.toLowerCase() === "x", text: m[2] ?? "" });
+    end++;
+  }
   const node = (
-    <pre key={`code-${start}`} className="max-w-full overflow-x-auto rounded-lg border border-border bg-muted/60 p-3 font-mono text-[13px]">
-      <code className="block w-full">{rawCode}</code>
-    </pre>
+    <ul key={`task-${start}`} className="space-y-1.5 pl-1">
+      {items.map((item, idx) => (
+        <li key={idx} className="flex items-start gap-2">
+          {item.checked ? (
+            <span aria-label="Selesai" className="mt-1 flex size-4 shrink-0 items-center justify-center rounded-[5px] bg-emerald-600 text-white shadow-2xs dark:bg-emerald-500">
+              <Check className="size-2.5" strokeWidth={3} />
+            </span>
+          ) : (
+            <span aria-label="Belum selesai" className="mt-1 size-4 shrink-0 rounded-[5px] border border-border/90 bg-background/70" />
+          )}
+          <span className={item.checked ? "text-foreground/85" : "text-foreground"}>{renderInline(item.text)}</span>
+        </li>
+      ))}
+    </ul>
   );
-  return { node, nextIndex };
+  return { node, nextIndex: end };
 }
 
 function parseTable(lines: string[], start: number): { node: React.ReactNode; nextIndex: number } {
@@ -180,11 +248,7 @@ export function renderInline(text: string): React.ReactNode[] {
       return <strong key={index} className="font-semibold text-foreground">{part.slice(2, -2)}</strong>;
     }
     if (part.startsWith("`") && part.endsWith("`")) {
-      return (
-        <code key={index} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.85em] border border-border/60">
-          {part.slice(1, -1)}
-        </code>
-      );
+      return <InlineCodePill key={index} text={part.slice(1, -1)} />;
     }
     const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(part);
     if (link?.[1] && link[2]) return renderLink(link[1], link[2], index);

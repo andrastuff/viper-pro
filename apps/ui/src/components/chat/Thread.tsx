@@ -29,7 +29,7 @@ export function Thread({ compact = false, onSuggestion }: { readonly compact?: b
   return (
     <div className="relative flex flex-1 min-h-0 overflow-hidden">
       <div ref={scrollRef} onScroll={onScroll} className="thread-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className={cn("mx-auto flex w-full flex-col", compact ? "gap-5 px-3 py-4" : "max-w-3xl gap-7 px-4 py-8")}>
+        <div className={cn("mx-auto flex w-full flex-col", compact ? "gap-5 px-3 py-4 pb-10" : "max-w-3xl gap-7 px-4 py-8 pb-12")}>
           {state.messages.length === 0 && !hasMore ? (
             <EmptyState compact={compact} onSuggestion={onSuggestion} />
           ) : (
@@ -51,11 +51,11 @@ export function Thread({ compact = false, onSuggestion }: { readonly compact?: b
         </div>
       </div>
       {showScrollDown ? (
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+        <div className="pointer-events-none absolute bottom-5 left-1/2 z-20 -translate-x-1/2">
           <button
             type="button"
             onClick={scrollToBottom}
-            className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-border bg-background/95 px-3.5 py-1.5 text-xs font-semibold text-foreground shadow-lg backdrop-blur transition hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-border/90 bg-background/95 px-3.5 py-1.5 text-xs font-semibold text-foreground shadow-md ring-1 ring-black/5 backdrop-blur transition hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring dark:ring-white/10"
           >
             <span>{t.thread.newMessages}</span>
           </button>

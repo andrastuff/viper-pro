@@ -12,6 +12,48 @@ import { cn } from "@/lib/utils";
 import { StepNode, ToolStep } from "./ToolStep";
 import { useNow } from "./use-now";
 
+function usePinActivityBottom(
+  listRef: React.RefObject<HTMLOListElement | null>,
+  live: boolean,
+  entryCount: number,
+  message: ChatMessage,
+) {
+  const pinnedRef = React.useRef(true);
+  const trigger = `${entryCount}:${message.tools.length}:${message.activity?.steps ?? 0}`;
+
+  React.useEffect(() => {
+    const el = listRef.current;
+    if (!live || !el) return;
+    let raf = 0;
+    const pin = () => {
+      if (!pinnedRef.current) return;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        if (pinnedRef.current) el.scrollTop = el.scrollHeight;
+      });
+    };
+    const onScroll = () => {
+      pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 24;
+    };
+    pin();
+    el.addEventListener("scroll", onScroll, { passive: true });
+    const observer = typeof MutationObserver !== "undefined" ? new MutationObserver(pin) : null;
+    observer?.observe(el, { childList: true, subtree: true });
+    return () => {
+      cancelAnimationFrame(raf);
+      el.removeEventListener("scroll", onScroll);
+      observer?.disconnect();
+    };
+  }, [live, listRef]);
+
+  React.useEffect(() => {
+    const el = listRef.current;
+    if (live && el && pinnedRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [live, listRef, trigger]);
+}
+
 /**
  * The answer's process as a card, top to bottom like a coding agent: a header with the run clock, then narration
  * and tools on a rail in the order they happened. Open while working, folded to its header when done.
@@ -20,6 +62,7 @@ export function ActivityTimeline({ message, compact = false }: { readonly messag
   const live = isLive(message);
   const entries = timelineOf(message);
   const [open, setOpen] = React.useState<boolean | null>(null);
+  const listRef = React.useRef<HTMLOListElement>(null);
   const now = useNow(live);
 
   React.useEffect(() => {
@@ -33,6 +76,8 @@ export function ActivityTimeline({ message, compact = false }: { readonly messag
     return () => window.removeEventListener("viper:open-timeline", handler);
   }, [message.id]);
 
+  usePinActivityBottom(listRef, live, entries.length, message);
+
   if (!live && entries.length === 0) return null;
   const expanded = open ?? live;
   const tools = new Map(message.tools.map((tool) => [tool.id, tool]));
@@ -40,7 +85,13 @@ export function ActivityTimeline({ message, compact = false }: { readonly messag
     <section className={cn("overflow-hidden rounded-xl border border-border bg-card text-muted-foreground shadow-xs", compact ? "text-xs" : "text-[13px]")}>
       <Header message={message} live={live} now={now} expanded={expanded} onToggle={() => setOpen(!expanded)} />
       {expanded ? (
-        <ol className="relative space-y-1.5 border-t border-border px-3 py-2.5">
+        <ol
+          ref={listRef}
+          className={cn(
+            "relative space-y-1.5 border-t border-border px-3 py-2.5",
+            live && (compact ? "max-h-56" : "max-h-72") + " overflow-y-auto overscroll-contain",
+          )}
+        >
           <span aria-hidden className="absolute bottom-4 left-[20px] top-4 w-px bg-border" />
           {entries.map((entry) => entry.kind === "note"
             ? <Note key={`note-${entry.id}`} text={entry.text} />
@@ -88,7 +139,7 @@ function Header({ message, live, now, expanded, onToggle }: {
   const plan = extractPlan(message.tools);
   const planLabel = plan && plan.totalSteps > 0 ? t.plan.stepProgress(plan.currentStep, plan.totalSteps) : null;
   const { label, meta, paused } = headerText(message, live, now, t.activity, planLabel);
-  const budgetClosed = !live && message.budgetClosing === true;
+  const budgetClosed = !live && Boolean(message.budgetClosing);
   return (
     <button type="button" onClick={onToggle} aria-expanded={expanded} aria-label={t.activity.toggle}
       className="flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">

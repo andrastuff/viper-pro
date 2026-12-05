@@ -47,7 +47,7 @@ jobs:
           npm run db:migrate
           npm run db:migrate
       - name: Platform parser and error tests
-        run: node --import tsx --test tests/os-darwin.test.mjs tests/os-darwin-services.test.mjs tests/artifacts.test.mjs
+        run: node --import tsx --test tests/os-darwin.test.mjs tests/os-darwin-services.test.mjs tests/artifacts.test.mjs tests/os-clock.test.mjs tests/schedule-clock.test.mjs tests/followups.test.mjs
       - name: Live OS smoke test
         run: node --import tsx scripts/os-smoke.mjs
 
@@ -92,6 +92,22 @@ jobs:
         run: npm run db:migrate
       - name: Core test suite
         run: npm test
+
+  ui-windows-dependencies:
+    name: UI clean install (windows-latest)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ui/package-lock.json
+      - run: npm ci
+      - run: npm ls picomatch --all
 
   ui:
     name: ui (ubuntu-latest)

@@ -1,5 +1,6 @@
 import type { TrustedScope } from "viper-engine";
 import type { ChatGptCredentialStore, PlanCredential } from "./token-store.js";
+import { rejectedRefresh } from "../oauth-refresh-error.js";
 
 type Store = Pick<ChatGptCredentialStore, "load" | "save" | "remove">;
 const scopeKey = (scope: TrustedScope) => JSON.stringify([scope.actorId, scope.appId, scope.tenantId ?? null]);
@@ -20,15 +21,21 @@ export class ChatGptTokens {
   }
 
   async disconnect(scope: TrustedScope): Promise<boolean> {
-    const key = scopeKey(scope);
-    if (this.disconnecting.has(key)) return false;
-    this.disconnecting.add(key);
-    try {
-      await this.pending.get(key)?.catch(() => undefined);
+    return this.exclusive(scope, async () => {
       const credential = await this.store.load(scope);
       const revoked = credential ? await revoke(credential, this.fetcher) : true;
       await this.store.remove(scope);
       return revoked;
+    });
+  }
+
+  async exclusive<T>(scope: TrustedScope, action: () => Promise<T>): Promise<T> {
+    const key = scopeKey(scope);
+    if (this.disconnecting.has(key)) throw new Error("ChatGPT connection change in progress");
+    this.disconnecting.add(key);
+    try {
+      await this.pending.get(key)?.catch(() => undefined);
+      return await action();
     } finally { this.disconnecting.delete(key); }
   }
 
@@ -56,7 +63,10 @@ async function refresh(credential: PlanCredential, fetcher: typeof fetch): Promi
     refresh_token: credential.refreshToken, resource: "https://api.openai.com/v1" });
   const response = await fetcher("https://auth.openai.com/api/accounts/oauth/token", { method: "POST", body,
     redirect: "error", signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error(`ChatGPT refresh failed (HTTP ${response.status})`);
+  if (!response.ok) {
+    if (await rejectedRefresh(response)) throw new Error("ChatGPT plan not connected: refresh rejected");
+    throw new Error(`ChatGPT refresh failed (HTTP ${response.status})`);
+  }
   const value: unknown = await response.json();
   if (!value || typeof value !== "object") throw new Error("Invalid ChatGPT refresh response");
   const data = value as Record<string, unknown>;

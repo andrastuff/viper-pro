@@ -5,6 +5,104 @@ import { commandLine, inContainer, parseLsof, parseNetstat, parseSs, unixParentP
 import { appMatches, verifiedListener } from "./lib/process-match.mjs";
 import { devCommand } from "./lib/dev-command.mjs";
 import { ROOT as repoRoot } from "./lib/launch.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseEnv } from "node:util";
+import { startPage } from "./lib/first-start.mjs";
+import { ENV_FILE_KEYS, mergeServiceEnv } from "./lib/service-env.mjs";
+
+test("a restart re-reads .env: values core inherited from an earlier .env no longer shadow edits, operator overrides still win", () => {
+  // First start: nothing inherited, everything comes from the file and is remembered.
+  const first = mergeServiceEnv({ VIPER_CONTEXT_TARGET_TOKENS: "250000", VIPER_MODE: "production" }, { PATH: "p", VIPER_MODE: "development" });
+  assert.equal(first.VIPER_CONTEXT_TARGET_TOKENS, "250000");
+  assert.equal(first.VIPER_MODE, "development", "a real process override beats the file");
+  assert.equal(first[ENV_FILE_KEYS], "VIPER_CONTEXT_TARGET_TOKENS");
+  // core runs with `first`; .env is edited; the restart worker inherits core's environment.
+  const second = mergeServiceEnv({ VIPER_CONTEXT_TARGET_TOKENS: "32768", VIPER_MODE: "production" }, first);
+  assert.equal(second.VIPER_CONTEXT_TARGET_TOKENS, "32768", "the edit is applied");
+  assert.equal(second.VIPER_MODE, "development", "the override is still not shadowed by the file");
+  assert.equal(second.PATH, "p");
+  // A key removed from the file disappears instead of lingering.
+  assert.equal(mergeServiceEnv({}, second).VIPER_CONTEXT_TARGET_TOKENS, undefined);
+  assert.equal(mergeServiceEnv({}, { PATH: "p" })[ENV_FILE_KEYS], undefined);
+});
+
+test("OS launchers use production and the default environment selects production services", () => {
+  const windows = fs.readFileSync(path.join(repoRoot, "launch-windows.ps1"), "utf8");
+  const unix = fs.readFileSync(path.join(repoRoot, "launch.sh"), "utf8");
+  for (const source of [windows, unix]) {
+    assert.match(source, /node scripts\/start\.mjs --open/);
+    assert.doesNotMatch(source, /node scripts\/dev\.mjs/);
+  }
+  const example = fs.readFileSync(path.join(repoRoot, ".env.example"), "utf8");
+  assert.equal(parseEnv(example).VIPER_MODE, "production");
+  assert.doesNotMatch(example, /VIPER_CONTEXT_TARGET_TOKENS|VIPER_RUN_(?:LOW|MEDIUM|HIGH|HARD)_MAX_TOTAL_TOKENS/);
+});
+
+test("first-run production and development share the setup redirect", async () => {
+  const root = fs.mkdtempSync(path.join(repoRoot, "artifacts", "onboarding-test-"));
+  const previous = globalThis.fetch;
+  try {
+    fs.mkdirSync(path.join(root, ".viper", "state"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".viper", "state", "setup-code.json"), JSON.stringify({ code: "TEST-CODE" }));
+    globalThis.fetch = async () => Response.json({ needsSetup: true, phase: "account" });
+    assert.deepEqual(await startPage("http://localhost:4400", "http://localhost:3100", { VIPER_PRO_WORKSPACE_ROOT: root }),
+      { url: "http://localhost:3100/setup#code=TEST-CODE", code: "TEST-CODE" });
+    globalThis.fetch = async () => Response.json({ needsSetup: false });
+    assert.deepEqual(await startPage("http://localhost:4400", "http://localhost:3100", {}), { url: "http://localhost:3100/chat" });
+  } finally {
+    globalThis.fetch = previous;
+    if (path.dirname(root) === path.join(repoRoot, "artifacts") && path.basename(root).startsWith("onboarding-test-"))
+      fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("UI fingerprint detects deleted and backdated files without tracking generated embed output", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "viper-build-test-"));
+  try {
+    for (const dir of ["scripts/lib", "apps/ui/src", "apps/ui/public/embed", ".viper/releases/ui-1"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
+    for (const file of ["launch.mjs", "production.mjs"]) fs.copyFileSync(path.join(repoRoot, "scripts/lib", file), path.join(root, "scripts/lib", file));
+    const ui = path.join(root, "apps/ui/src"), one = path.join(ui, "one.ts"), two = path.join(ui, "two.ts");
+    fs.writeFileSync(one, "one"); fs.writeFileSync(two, "two");
+    fs.utimesSync(one, new Date('2020-01-01'), new Date('2020-01-01'));
+    fs.utimesSync(two, new Date('2021-01-01'), new Date('2021-01-01'));
+    fs.writeFileSync(path.join(root, ".viper/releases/ui-1/server.js"), "fixture");
+    const production = await import(pathToFileURL(path.join(root, "scripts/lib/production.mjs")).href);
+    const before = production.buildFingerprint({});
+    const stamp = { sources: before.sources, env: before.env, ui: before.ui, uiRelease: 'ui-1' };
+    fs.writeFileSync(path.join(root, 'apps/ui/public/embed/v1.js'), 'generated');
+    assert.equal(production.staleApps({}, ['ui'], stamp).ui, undefined);
+    fs.unlinkSync(two);
+    assert.ok(production.staleApps({}, ['ui'], stamp).ui);
+    fs.writeFileSync(one, 'changed'); fs.utimesSync(one, new Date('2019-01-01'), new Date('2019-01-01'));
+    assert.ok(production.staleApps({}, ['ui'], stamp).ui);
+    assert.ok(production.staleApps({}, ['ui'], { ...stamp, ui: undefined }).ui);
+  } finally {
+    if (path.dirname(root) === os.tmpdir() && path.basename(root).startsWith('viper-build-test-')) fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("model CLI validates provider and model before writing and stores bridge models under their own keys", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "viper-cli-test-"));
+  try {
+    fs.mkdirSync(path.join(root, 'scripts/lib'), { recursive: true });
+    for (const file of ['launch.mjs', 'model-cli.mjs']) fs.copyFileSync(path.join(repoRoot, 'scripts/lib', file), path.join(root, 'scripts/lib', file));
+    const envFile = path.join(root, '.env'), original = 'VIPER_MODEL_PROVIDER=anthropic\n';
+    fs.writeFileSync(envFile, original);
+    const cli = await import(pathToFileURL(path.join(root, 'scripts/lib/model-cli.mjs')).href);
+    assert.throws(() => cli.setModelCli(['unknown', 'model'], {}), /Unsupported provider/);
+    assert.throws(() => cli.setModelCli(['antigravity', 'bad\nmodel'], {}), /Invalid model/);
+    assert.equal(fs.readFileSync(envFile, 'utf8'), original);
+    cli.setModelCli(['antigravity', 'gemini-test'], {});
+    const saved = fs.readFileSync(envFile, 'utf8');
+    assert.match(saved, /VIPER_MODEL_PROVIDER=antigravity/);
+    assert.match(saved, /VIPER_ANTIGRAVITY_MODEL=gemini-test/);
+  } finally {
+    if (path.dirname(root) === os.tmpdir() && path.basename(root).startsWith('viper-cli-test-')) fs.rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test("development launcher and restart use verifiable app entry points", () => {
   for (const app of ["core", "ui"]) {

@@ -142,11 +142,12 @@ def find_browser(explicit=None) -> str:
 
 def print_pdf(html_path: Path, pdf_path: Path, browser=None, timeout=120) -> None:
     exe = find_browser(browser)
-    command = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-               "--disable-extensions", "--no-pdf-header-footer", "--print-to-pdf-no-header",
-               f"--print-to-pdf={pdf_path.resolve()}", html_path.resolve().as_uri()]
     if pdf_path.exists():
         pdf_path.unlink()
-    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    with tempfile.TemporaryDirectory(prefix="office-docs-browser-") as profile:
+        command = [exe, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+                   "--disable-extensions", "--no-pdf-header-footer", "--print-to-pdf-no-header",
+                   f"--user-data-dir={profile}", f"--print-to-pdf={pdf_path.resolve()}", html_path.resolve().as_uri()]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
     if not pdf_path.is_file() or pdf_path.stat().st_size == 0:
         raise RuntimeError(f"Browser did not produce a PDF (exit {result.returncode}): {(result.stderr or '')[-300:]}")

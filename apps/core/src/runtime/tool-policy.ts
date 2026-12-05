@@ -2,19 +2,17 @@ import type { AppConfig } from "../config/env.js";
 import { NATIVE_EXECUTION_TOOLS } from "../sandbox/policy.js";
 import { GOOGLE_WRITE_TOOLS } from "../integrations/google/tools.js";
 import { workspaceReadOnly, workspaceTarget } from "../workspace/mcp.js";
+import { FOLLOWUP_APPROVAL_TOOLS, FOLLOWUP_AUTO_TOOLS } from "../followups/mcp.js";
 /** Decide who may command the bot or whether it runs: reviewed even when VIPER_SAFE_MODE is off. */
 const TELEGRAM_ADMIN_TOOLS = ["telegram_channel_setup", "telegram_channel_allow_user", "telegram_channel_remove_user", "telegram_channel_pause", "telegram_channel_disconnect"] as const;
 const REVIEW = new Set(["workspace_member_set", "procedure_feedback", "procedure_review", "skill_propose", "project_memory_save", "project_memory_forget", "email_send", "self_restart", ...TELEGRAM_ADMIN_TOOLS, ...GOOGLE_WRITE_TOOLS]);
 const EXECUTION = new Set(["python_execute", "job_start", "sandbox_exec", "skill_execute", "skill_dryrun"]);
-/**
- * Notice boards, not actions (procedure_propose, progress_update, work_claim), and follow-ups: a follow-up only queues an
- * ordinary run in the caller's own conversation, and that run obeys every normal policy and approval.
- */
-const FREE_TOOLS: ReadonlySet<string> = new Set(["procedure_propose", "progress_update", "work_claim", "schedule_followup", "schedule_list", "schedule_cancel"]);
+/** Notice boards, not actions: they only record, so they run without approval. */
+const ALWAYS_EXECUTE = new Set(["procedure_propose", "progress_update", "work_claim"]);
 export function decideProTool(config: AppConfig, readOnly: ReadonlySet<string>, name: string, inner?: unknown, rendered = false) {
   const privileged = privilegedPolicy(config, readOnly, name, rendered); if (privileged) return privileged;
   if (name === "workspace_tool") return wrappedPolicy(config, inner);
-  if (FREE_TOOLS.has(name)) return "execute";
+  if (ALWAYS_EXECUTE.has(name) || FOLLOWUP_AUTO_TOOLS.has(name)) return "execute";
   if (autoPrepare(config, name)) return "execute";
   return ordinaryPolicy(config.safeMode, readOnly.has(name));
 }
@@ -31,7 +29,7 @@ export function requestsRendering(args: Record<string, unknown> | undefined) {
   const input = args?.['input'];
   return input !== null && typeof input === "object" && 'renderJs' in input && input.renderJs === true;
 }
-function alwaysReview(name: string) { return REVIEW.has(name) || EXECUTION.has(name); }
+function alwaysReview(name: string) { return REVIEW.has(name) || EXECUTION.has(name) || FOLLOWUP_APPROVAL_TOOLS.has(name); }
 function ordinaryPolicy(safe: boolean, read: boolean) { return !safe || read ? "execute" : "requires_approval"; }
 function autoPrepare(config: AppConfig, name: string) { return name === "python_environment_prepare" && config.workspacePython.installPolicy === "auto"; }
 function wrappedPolicy(config: AppConfig, inner: unknown) {

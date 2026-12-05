@@ -25,7 +25,19 @@ export interface ProAgentProfile {
 const READ = ["os_file_read", "os_directory_list", "os_grep", "os_code_outline", "os_info", "os_repo_map", "os_code_navigate"];
 const WEB = ["web_search", "web_read_document", "browser_fetch", "browser_extract"];
 
-export const AGENT_PROFILES: readonly ProAgentProfile[] = Object.freeze([
+/**
+ * Shared report contract. An agent_wait report stays in the parent's context for every later call (measured on
+ * engine.db 2026-12-05: p95 6k, max 14k chars, carried ~180 calls), so reports lead with the verdict and stay short.
+ * Soft limit only: evidence a verifier or reviewer needs is never cut; the parent can read the full sub-run through
+ * conversation_read when it needs raw output.
+ */
+export const REPORT_CONTRACT = "Report format: start with a one-line verdict or answer, then at most 10 findings as short bullets with "
+  + "evidence (file:line, command + exit code, URL). Keep the whole report under about 4000 characters; never paste whole files, "
+  + "full logs or long command output: quote only the decisive lines and name where the rest is. List anything you could not verify.";
+
+const withContract = (profile: ProAgentProfile): ProAgentProfile => ({ ...profile, instructions: `${profile.instructions} ${REPORT_CONTRACT}` });
+
+export const AGENT_PROFILES: readonly ProAgentProfile[] = Object.freeze(([] as ProAgentProfile[]).concat([
   { name: "explorer", tier: "fast", tools: [...READ, ...WEB],
     description: "reads code, files and the web to find facts; never changes anything",
     instructions: "You are a read-only explorer. Find the facts the task asks for and cite them (file:line, URL). Never modify files." },
@@ -53,4 +65,4 @@ export const AGENT_PROFILES: readonly ProAgentProfile[] = Object.freeze([
   { name: "general", tier: "parent", tools: READ,
     description: "handles independent read-only tasks that do not fit a specialist profile",
     instructions: "Investigate independently and report your findings. Do not modify files or execute commands." },
-]);
+]).map(withContract));

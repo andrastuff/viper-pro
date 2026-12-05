@@ -11,6 +11,7 @@ import readline from "node:readline";
 import { LaunchError, ROOT, WINDOWS, ok, openBrowser, paint, readEnv, run, setupDone, step, waitFor, warn } from "./lib/launch.mjs";
 import { ensureBuild, productionCommand } from "./lib/production.mjs";
 import { registerSupervisor, runningSupervisor, takeRestartRequest } from "./lib/supervisor-control.mjs";
+import { prepareLaunch, startPage } from "./lib/first-start.mjs";
 
 const LOGS = path.join(ROOT, ".viper", "logs");
 const MAX_CRASHES = 5;            // within CRASH_WINDOW_MS: give up instead of a restart loop
@@ -240,12 +241,14 @@ process.on("SIGINT", () => stopAll(0));
 process.on("SIGTERM", () => stopAll(0));
 
 async function main() {
-  if (!setupDone()) {
+  if (args.includes("--build-only") && !setupDone()) {
     // Also after a git pull or engine repack: the lockfile changed, so installed dependencies no longer match it.
     throw new LaunchError(fs.existsSync(path.join(ROOT, "apps", "core", "node_modules"))
       ? "Dependencies are out of date (package-lock changed, e.g. after git pull). Run `npm run setup`, then start again."
       : "Viper Pro is not set up yet. Run the launcher once (npm run dev), finish onboarding, then use npm start.");
   }
+  const open = args.includes("--open") && !args.includes("--no-open") && !env().VIPER_NO_BROWSER;
+  const startup = args.includes("--build-only") ? undefined : await prepareLaunch(open);
   const values = env();
   console.log(paint.bold("\nViper Pro (production)\n"));
   if (args.includes("--build-only")) {
@@ -274,9 +277,12 @@ async function main() {
   if (!(await waitFor(HEALTH.ui, 60_000))) throw new LaunchError(`UI did not start on :${uiPort()}; see .viper/logs/ui.log`);
   registerSupervisor("production");
   watchRestartRequests();
-  const url = values.VIPER_PUBLIC_URL?.trim() || `http://localhost:${uiPort()}`;
-  console.log(`\n${paint.green("Viper Pro is running:")} ${paint.bold(url)}  ${paint.dim("(Ctrl+C to stop; `viper restart` restarts it)")}\n`);
-  if (args.includes("--open")) openBrowser(url);
+  const uiUrl = (values.VIPER_PUBLIC_URL?.trim() || `http://localhost:${uiPort()}`).replace(/\/$/, "");
+  const target = await startPage(`http://127.0.0.1:${corePort()}`, uiUrl, values);
+  console.log(`\n${paint.green("Viper Pro is running:")} ${paint.bold(target.url)}  ${paint.dim("(Ctrl+C to stop; `viper restart` restarts it)")}\n`);
+  if (target.code) console.log(`${paint.yellow("First start:")} create the owner account in the browser. Setup code: ${paint.bold(target.code)}`);
+  if (startup?.wizard) startup.wizard.finish(target.url);
+  else if (startup?.open) openBrowser(target.url);
 }
 
 main().catch((error) => {

@@ -18,13 +18,13 @@ async function tmp(t) {
 
 test("tokens are not stored in clear text and survive a restart", async (t) => {
   const dir = await tmp(t);
-  const manager = new ClaudeCredentialsManager(dir, { secret: SECRET });
+  const manager = new ClaudeCredentialsManager(dir, { secret: SECRET, systemFile: path.join(dir, "no-system-login.json") });
   await manager.connectManual("sk-ant-oat01-SECRET-ACCESS-TOKEN");
   const onDisk = await fs.readFile(file(dir), "utf8");
   assert.equal(onDisk.includes("SECRET-ACCESS-TOKEN"), false, "the access token must not be readable from the file");
   assert.match(onDisk, /"sealed"/);
 
-  const restarted = new ClaudeCredentialsManager(dir, { secret: SECRET });
+  const restarted = new ClaudeCredentialsManager(dir, { secret: SECRET, systemFile: path.join(dir, "no-system-login.json") });
   assert.equal((await restarted.init())?.accessToken, "sk-ant-oat01-SECRET-ACCESS-TOKEN");
 });
 
@@ -32,7 +32,7 @@ test("a file written before encryption is read, then sealed on the next save", a
   const dir = await tmp(t);
   await fs.mkdir(path.dirname(file(dir)), { recursive: true });
   await fs.writeFile(file(dir), JSON.stringify({ accessToken: "legacy-plain-token", authMode: "claude_pro" }));
-  const manager = new ClaudeCredentialsManager(dir, { secret: SECRET });
+  const manager = new ClaudeCredentialsManager(dir, { secret: SECRET, systemFile: path.join(dir, "no-system-login.json") });
   assert.equal((await manager.init())?.accessToken, "legacy-plain-token");
   // init alone upgrades the file, so the clear-text copy does not linger until the next login
   assert.equal((await fs.readFile(file(dir), "utf8")).includes("legacy-plain-token"), false);
@@ -40,13 +40,13 @@ test("a file written before encryption is read, then sealed on the next save", a
 
 test("a changed deployment secret does not crash: the integration reports disconnected and keeps the file", async (t) => {
   const dir = await tmp(t);
-  await new ClaudeCredentialsManager(dir, { secret: SECRET }).connectManual("token-under-old-secret");
+  await new ClaudeCredentialsManager(dir, { secret: SECRET, systemFile: path.join(dir, "no-system-login.json") }).connectManual("token-under-old-secret");
   const errors = [];
   const original = console.error;
   console.error = (line) => errors.push(String(line));
   t.after(() => { console.error = original; });
 
-  const manager = new ClaudeCredentialsManager(dir, { secret: OTHER });
+  const manager = new ClaudeCredentialsManager(dir, { secret: OTHER, systemFile: path.join(dir, "no-system-login.json") });
   assert.equal(await manager.init(), null);
   assert.equal(await manager.getToken(), null);
   assert.ok(errors.some((line) => line.includes("claude_pro_credentials_unreadable")), "the reason is logged, without the token");
@@ -61,12 +61,12 @@ test("a corrupted sealed file is treated as no login", async (t) => {
   const original = console.error;
   console.error = () => {};
   t.after(() => { console.error = original; });
-  assert.equal(await new ClaudeCredentialsManager(dir, { secret: SECRET }).init(), null);
+  assert.equal(await new ClaudeCredentialsManager(dir, { secret: SECRET, systemFile: path.join(dir, "no-system-login.json") }).init(), null);
 });
 
 test("without a deployment secret (tests, scripts) it still works", async (t) => {
   const dir = await tmp(t);
-  const manager = new ClaudeCredentialsManager(dir, { secret: null });
+  const manager = new ClaudeCredentialsManager(dir, { secret: null, systemFile: path.join(dir, "no-system-login.json") });
   await manager.connectManual("no-secret-token");
-  assert.equal((await new ClaudeCredentialsManager(dir, { secret: null }).init())?.accessToken, "no-secret-token");
+  assert.equal((await new ClaudeCredentialsManager(dir, { secret: null, systemFile: path.join(dir, "no-system-login.json") }).init())?.accessToken, "no-secret-token");
 });

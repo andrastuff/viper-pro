@@ -1,4 +1,5 @@
 import http from "node:http";
+import { registerSelfCheckTools } from "../runtime/self-check/tools.js";
 import path from "node:path";
 import { z } from "zod";
 import { scopedAccess } from "./scoped-access.js";
@@ -14,8 +15,12 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { OS_REGISTRY, dispatchOsTool } from "../tools/os/index.js";
 import { sharedDirtyTracker } from "../tools/os/dirty-files.js";
 import { checkEditedFileDiagnostics } from "../tools/os/code/post-edit-check.js";
+import { compactProjectChecks, isDiagnosticFindingOnly } from "../tools/os/check-outcome.js";
+import { afterEdit, matchesRevision, withEditSnapshot, type EditSnapshot } from "../tools/os/code/importer-diagnostics.js";
+import { PREVIOUS_FILE_SHA256 } from "../tools/os/files/edit-revision.js";
 import { invalidateWorkspaceGraph, touchActiveCodeFile } from "../tools/os/code/memory-graph-store.js";
-import { boundMcpResult } from "./mcp-output.js";
+import { boundMcpResult, resolveMcpResultLimit } from "./mcp-output.js";
+import { compactShellEnvelope } from "./shell-envelope.js";
 import { withPublishedScreenshot } from "../browser/publish-screenshot.js";
 import type { SkillEngine } from "../skills/index.js";
 import { registerSkillTools } from "../skills/mcp.js";
@@ -43,9 +48,9 @@ import type { FollowupStore } from "../followups/store.js";
 import { publishArtifact, type ArtifactSigner } from "../artifacts/links.js";
 import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.js";
 import type { AwarenessOptions } from "../memory/mcp.js";
-import { ToolCatalogIndex, registerToolSearchTool } from "../tools/tool-search.js";
-import { registerCodeModeTools } from "../tools/code-mode.js";
-import { osCodeModeHandlers } from "./code-mode-handlers.js";
+
+import { registerToolSearchAndCodeMode } from "./tool-surface.js";
+import { registerMcpReloadTool } from "./mcp-reload-tool.js";
 
 export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly history?: ConversationHistoryReader;
@@ -61,6 +66,7 @@ export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoo
   readonly email?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   /** Google Sheets/Docs tools of the signed-in account (needs its Google connection). */
   readonly google?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
+  readonly elevenlabs?: { registerMcp(server: McpServer, scope?: TrustedScope, opts?: { workspaceRoot?: string }): void };
   readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
 function withImage(result: Awaited<ReturnType<typeof formatted>>, image: AttachedImage) {
   if (!image.blocks.length && !image.note) return result;
@@ -80,21 +86,45 @@ function withCode(result: Record<string, unknown>) {
 function hasToolFailure(result: Record<string, unknown>) {
   return result.ok === false || (typeof result.exitCode === "number" && result.exitCode !== 0);
 }
-async function formatted(value: unknown, workspaceRoot?: string) {
-  const result = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : { value };
-  const bounded = await boundMcpResult(result, workspaceRoot);
-  const error = hasToolFailure(result);
-  const coded = error ? withCode(bounded) : bounded;
-  return { isError: error, structuredContent: coded, content: [{ type: "text" as const, text: error ? "Command failed; inspect the structured result." : "OS result attached." }] };
+function asRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : { value };
+}
+function mcpSummaryText(error: boolean, findingOnly: boolean): string {
+  if (error) return "Command failed; inspect the structured result.";
+  return findingOnly ? "Check ran and reported issues; inspect structured checks and fix them." : "OS result attached.";
+}
+async function formatted(toolName: string, value: unknown, workspaceRoot?: string, limitBytes?: number) {
+  const result = asRecord(value);
+  const checks = compactProjectChecks(toolName, result);
+  const limit = limitBytes ?? resolveMcpResultLimit(toolName);
+  const reserve = checks === undefined ? 0 : Buffer.byteLength(JSON.stringify({ checks })) + 1;
+  const preserveChecks = reserve <= limit / 2;
+  const bounded = await boundMcpResult(result, workspaceRoot, preserveChecks ? limit - reserve : limit);
+  const evidence = checks !== undefined && preserveChecks && bounded !== result ? { ...bounded, checks } : bounded;
+  const findingOnly = isDiagnosticFindingOnly(toolName, result);
+  const error = !findingOnly && hasToolFailure(result);
+  return { isError: error, structuredContent: error ? withCode(evidence) : evidence, content: [{ type: "text" as const, text: mcpSummaryText(error, findingOnly) }] };
 }
 
-async function attachPostEditDiagnostics(workspaceRoot: string | undefined, filePath: string, executed: unknown, mutated: boolean): Promise<unknown> {
+async function importerResults(executed: object, snapshot?: EditSnapshot) {
+  const result = executed as Record<string, unknown>;
+  const previousHash = (executed as Record<symbol, unknown>)[PREVIOUS_FILE_SHA256];
+  if (!snapshot || previousHash !== snapshot.beforeSha256 || typeof result.sha256 !== "string") return [];
+  return afterEdit(snapshot, result.sha256).catch(() => []);
+}
+
+async function attachPostEditDiagnostics(workspaceRoot: string | undefined, filePath: string, executed: unknown, mutated: boolean, unrestricted: boolean, snapshot?: EditSnapshot): Promise<unknown> {
   if (!mutated || typeof executed !== "object" || executed === null) return executed;
-  const diags = await checkEditedFileDiagnostics(workspaceRoot, filePath).catch(() => undefined);
-  return diags?.length ? { ...(executed as Record<string, unknown>), semanticDiagnostics: diags } : executed;
+  const result = executed as Record<string, unknown>;
+  const diags = await checkEditedFileDiagnostics(workspaceRoot, filePath, false, unrestricted).catch(() => undefined);
+  const importers = await importerResults(executed, snapshot);
+  const combined = [...(diags ?? []), ...importers].slice(0, 5);
+  if (combined.length && typeof result.path === "string" && typeof result.sha256 === "string"
+    && !await matchesRevision(result.path, result.sha256)) return executed;
+  return combined.length ? { ...result, semanticDiagnostics: combined } : executed;
 }
 
-async function syncCodeGraphAfterTool(toolName: string, args: Record<string, unknown>, executed: unknown, workspaceRoot?: string): Promise<unknown> {
+async function syncCodeGraphAfterTool(toolName: string, args: Record<string, unknown>, executed: unknown, unrestricted: boolean, workspaceRoot?: string, snapshot?: EditSnapshot): Promise<unknown> {
   if (/^os_(?:project_check|git_rollback|shell_exec)$/.test(toolName)) {
     invalidateWorkspaceGraph(workspaceRoot);
     return executed;
@@ -104,8 +134,8 @@ async function syncCodeGraphAfterTool(toolName: string, args: Record<string, unk
   }
   const failed = typeof executed === "object" && executed !== null && hasToolFailure(executed as Record<string, unknown>);
   const mutated = (toolName === "os_file_write" || toolName === "os_file_edit") && !failed;
-  await touchActiveCodeFile(workspaceRoot, args.path, mutated, toolName === "os_repo_map").catch(() => undefined);
-  return attachPostEditDiagnostics(workspaceRoot, args.path, executed, mutated);
+  await touchActiveCodeFile(workspaceRoot, args.path, false, toolName === "os_repo_map").catch(() => undefined);
+  return attachPostEditDiagnostics(workspaceRoot, args.path, executed, mutated, unrestricted, snapshot);
 }
 
 export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
@@ -118,12 +148,15 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
     server.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema,
       annotations: { readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly, openWorldHint: !tool.readOnly } }, async (args, extra) => {
       try {
-        const executed = await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted: options.workspaceContext?.operator === true });
-        const synced = await syncCodeGraphAfterTool(tool.name, args, executed, options.workspaceRoot);
+        const unrestricted = options.workspaceContext?.operator === true;
+        const synced = await withEditSnapshot(tool.name, args, options.workspaceRoot, unrestricted, async snapshot => {
+          const executed = await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted });
+          return syncCodeGraphAfterTool(tool.name, args, executed, unrestricted, options.workspaceRoot, snapshot);
+        });
         const tracked = sharedDirtyTracker.syncToolResult(tool.name, args, synced, options.workspaceRoot);
         const withClaim = await withClaims(tool.name, tracked, options.claims);
         const enriched = await withPublishedScreenshot(tool.name, withClaim, publish, options.workspaceRoot);
-        const result = await formatted(enriched, options.workspaceRoot);
+        const result = await formatted(tool.name, compactShellEnvelope(tool.name, args, enriched), options.workspaceRoot, resolveMcpResultLimit(tool.name, args));
         return withImage(result, await screenshotImage(tool.name, enriched, options.workspaceRoot));
       }
       catch (error) { return toolFailure(error, options.workspaceRoot); }
@@ -152,77 +185,35 @@ function registerCoreExtensions(server: McpServer, options: OsSuiteOptions, publ
   if (options.python?.runtime.config.enabled) registerPythonTools(server, options.python);
   if (options.jobs) registerJobTools(server, options.jobs);
 }
-function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions) {
+function registerWorkspaceScopedTools(server: McpServer, options: OsSuiteOptions, scope: OsSuiteOptions["scope"]) {
   if (options.procedures) registerProcedureTools(server, options.procedures, options.scope);
   if (options.workspaces && options.workspaceContext) registerWorkspaceTools(server, options.workspaces, options.workspaceContext.scope,
     options.workspaceContext.workspace.id, options.workspaceContext.workspaceRoot, options);
-  const scope = options.workspaceContext?.scope ?? options.scope;
   registerOperatorIntegrations(server, options, scope);
+}
+function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions) {
+  const scope = options.workspaceContext?.scope ?? options.scope;
+  registerWorkspaceScopedTools(server, options, scope);
   registerEvolution(server, options);
   registerStatus(server, options);
   registerHistory(server, options);
   if (options.usageDb) registerUsageTool(server, options.usageDb, scope);
+  registerSelfCheckTools(server, scope);
   if (options.followups) registerFollowupTools(server, options.followups, scope);
   registerToolSearchAndCodeMode(server, options, scope);
-  registerMcpReloadTool(server, options);
+  if (options.claims) registerClaimTools(server, options.claims);
+  registerMcpReloadTool(server, options, formatted);
 }
 
-/** Telegram, email and Google tools act for the account owner, so a non-operator workspace never gets them. */
+/** Telegram, email, Google and ElevenLabs tools act for the account owner, so a non-operator workspace never gets them. */
 function registerOperatorIntegrations(server: McpServer, options: OsSuiteOptions, scope: TrustedScope | undefined) {
   if (options.workspaceContext?.operator === false) return;
   options.telegram?.registerMcp(server, scope);
   options.email?.registerMcp(server, scope);
   options.google?.registerMcp(server, scope);
+  options.elevenlabs?.registerMcp(server, scope, options.workspaceRoot ? { workspaceRoot: options.workspaceRoot } : undefined);
 }
 
-function registerToolSearchAndCodeMode(server: McpServer, options: OsSuiteOptions, scope: TrustedScope | undefined) {
-  const catalog = new ToolCatalogIndex(
-    OS_REGISTRY.map((entry) => ({
-      name: entry.name,
-      description: entry.description,
-      source: "os",
-    })),
-  );
-  registerToolSearchTool(server, () => catalog);
-
-  const allowed = (name: string) => !options.workspaceContext || permittedOsTool(name, options.workspaceContext.operator);
-  registerCodeModeTools(server, osCodeModeHandlers(codeModeDispatchOptions(options, scope), scope, allowed));
-}
-
-function codeModeDispatchOptions(options: OsSuiteOptions, scope: TrustedScope | undefined) {
-  const ctx = options.workspaceContext;
-  return {
-    workspaceRoot: ctx?.workspaceRoot ?? options.workspaceRoot ?? process.cwd(),
-    ...(scope ? { scope } : {}),
-    ...(ctx?.isolation ? { isolation: ctx.isolation } : {}),
-    ...(ctx?.operator ? { operator: ctx.operator } : {}),
-  };
-}
-function registerMcpReloadTool(server: McpServer, options: OsSuiteOptions) {
-  server.registerTool("os_mcp_reload", {
-    description: "Hot-reload all MCP tools, installed skills, and workspace extensions without restarting the conversation or server. Call when skills, scripts, or plugins have been added or updated.",
-    inputSchema: z.object({ reason: z.string().max(128).optional().describe("Optional short reason for reloading MCP tools/skills (max 128 chars).") }).strict(),
-    annotations: { readOnlyHint: true },
-  }, async () => {
-    try {
-      const refreshedSkills = options.workspaces ? await options.workspaces.refreshAllSkills() : 0;
-      if (options.skills) await options.skills.refresh();
-      const customReload = options.onReloadMcp ? await options.onReloadMcp() : undefined;
-      const skillsCount = options.skills?.loaderRef.list().length ?? 0;
-      return formatted({
-        ok: true,
-        reloaded: true,
-        skillsCount,
-        refreshedWorkspaces: refreshedSkills,
-        ...(customReload ? { details: customReload } : {}),
-        timestamp: Date.now(),
-        message: "MCP tools and skills hot-reloaded successfully. Newly installed capabilities are live.",
-      });
-    } catch (error) {
-      return toolFailure(error, options.workspaceRoot);
-    }
-  });
-}
 /** Chat history is always the caller's own: scope comes from the verified credential, not from tool arguments. */
 function registerHistory(server: McpServer, options: OsSuiteOptions) {
   if (options.history) registerConversationTools(server, options.history, options.workspaceContext?.scope ?? options.scope);

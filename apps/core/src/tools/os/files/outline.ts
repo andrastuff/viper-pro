@@ -2,8 +2,9 @@ import ts from "typescript";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { isUtf8 } from "node:buffer";
-import { boundedRead } from "./read.js";
+import { boundedRead } from "./read-source.js";
 import { normalizeOsPath } from "../paths.js";
+import { DetailedToolError } from "../tool-error.js";
 import { parseTreeSitterFile, supportsTreeSitter } from "../code/tree-sitter.js";
 
 interface SymbolRow { name: string; kind: string; startLine: number; endLine: number; exported: boolean }
@@ -137,9 +138,9 @@ async function parseOutline(file: string, ext: string, text: string) {
 }
 
 export async function codeOutline(input: { path: string; query?: string | undefined; limit?: number | undefined }) {
-  const file = normalizeOsPath(input.path), ext = path.extname(file).toLowerCase();
-  const data = await boundedRead(file); validateSource(data);
-  const parsed = await parseOutline(file, ext, data.bytes.toString("utf8"));
+  const file = normalizeOsPath(input.path);
+  const data = await boundedRead(file);
+  const parsed = await parseSourceOutline(file, data);
   const query = input.query?.toLowerCase() ?? "";
   const filtered = parsed.rows.filter(row => row.name.toLowerCase().includes(query));
   const limit = Math.min(input.limit ?? 100, 200);
@@ -150,8 +151,19 @@ export async function codeOutline(input: { path: string; query?: string | undefi
   };
 }
 
-function validateSource(data: Awaited<ReturnType<typeof boundedRead>>) {
+async function parseSourceOutline(file: string, data: Awaited<ReturnType<typeof boundedRead>>) {
   if (data.partial || !isUtf8(data.bytes) || data.bytes.includes(0)) throw new Error("Code outline requires a complete UTF-8 source file within 2 MiB");
+  return parseOutline(file, path.extname(file).toLowerCase(), data.bytes.toString("utf8"));
+}
+
+export async function outlineSymbolRange(file: string, data: Awaited<ReturnType<typeof boundedRead>>, symbol: string) {
+  const { rows, capped } = await parseSourceOutline(file, data);
+  const matches = rows.filter(row => row.name === symbol);
+  if (matches.length === 1 && !capped) return matches[0]!;
+  const locations = matches.slice(0, 8).map(row => `${row.startLine}..${row.endLine}`).join(", ");
+  const detail = locations ? `Candidate ranges: ${locations}. ` : "";
+  throw new DetailedToolError("Invalid symbol selection",
+    `Cannot locate a unique declaration. ${detail}Use os_grep or an explicit line range.`);
 }
 
 function tsSymbol(source: ts.SourceFile, node: ts.Node): SymbolRow | undefined {

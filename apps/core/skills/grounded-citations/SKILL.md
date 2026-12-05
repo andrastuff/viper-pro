@@ -49,3 +49,7 @@ python3 "$S" verify draft.md
 2. Multiple sources for a single sentence: `[1][2]`.
 3. At the end of the response or artifact, output the rendered `## Sources` block.
 4. For different target formats (e.g. Markdown, Docx, LaTeX, PPTX), refer to `references/citation-formats.md`.
+
+
+## Pitfalls
+- Di Windows PowerShell (win32), jangan gunakan sintaks bash (`S="..."` atau `python3 "$S"`). Gunakan `$S = "apps/core/skills/grounded-citations/scripts/sources.py"; python $S ...` atau `py $S ...`.

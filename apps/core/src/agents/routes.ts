@@ -4,12 +4,14 @@ import { AGENT_PROFILES } from "./profiles.js";
 import { checkProfiles, KNOWN_TOOLS, loadCustomProfiles, saveCustomProfiles } from "./custom-profiles.js";
 import { skillProfiles } from "./skill-profiles.js";
 import { usageByRun, usageSummary } from "../usage/summary.js";
+import { registerWaitingRoute } from "../conversations/waiting.js";
 
 interface Queryable { query(sql: string, values?: readonly unknown[]): Promise<{ rows: readonly unknown[] }> }
 type Identify = (request: FastifyRequest) => Promise<Parameters<typeof scopeFromAuthenticatedIdentity>[0] | undefined>;
 
 /** Settings → Tim agen (PLAN-SUBAGENTS P3): profiles, custom profile edits and per-profile metrics. */
 export function registerAgentRoutes(app: FastifyInstance, db: Queryable, identify: Identify, enabled: () => boolean) {
+  registerWaitingRoute(app, db, identify); // sidebar "Menunggu jawaban" (PLAN-ASK-USER P3), same owner scope
   const actor = async (request: FastifyRequest, reply: FastifyReply) => {
     const identity = await identify(request);
     if (!identity) { await reply.code(401).send(); return undefined; }

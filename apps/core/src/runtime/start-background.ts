@@ -1,6 +1,7 @@
 import { runThreePhaseDreaming } from "../dreaming/consolidation.js";
 import type { createProDreaming } from "../dreaming/runtime.js";
-import type { FollowupStore } from "../followups/store.js";
+import { createScheduleDelivery, type FollowupStore } from "../followups/store.js";
+import type { AuthStore } from "../auth/store.js";
 import { HeartbeatRunner } from "../jobs/heartbeat.js";
 import { readRecentLedger } from "../learning/ledger.js";
 import { synthesizeSkillsFromDb } from "../learning/synthesizer.js";
@@ -12,10 +13,11 @@ import type { openProDatabase } from "./database.js";
 export function startBackground(
   followups: FollowupStore,
   dreaming: ReturnType<typeof createProDreaming>,
-  channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"],
+  accounts: AuthStore,
+  { telegram, email }: Awaited<ReturnType<typeof prepareAccounts>>,
   synthesizer?: { readonly pool: Awaited<ReturnType<typeof openProDatabase>>; readonly skillsDir: string },
 ) {
-  followups.start();
+  followups.start(undefined, createScheduleDelivery({ accounts, telegram, email }));
   dreaming.start();
   startFolderWatcher();
   const heartbeat = new HeartbeatRunner((probe, res) => {
@@ -45,7 +47,7 @@ export function startBackground(
     }, 6 * 60 * 60_000);
     dreamTimer.unref();
   }
-  void channels.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));
+  void telegram.supervisor.startAll().catch(error => console.log(JSON.stringify({ event: "telegram_start_failed", error: String(error).slice(0, 200) })));
   if (synthesizer) {
     const db = { query: (sql: string, values?: readonly unknown[]) => synthesizer.pool.query(sql, values ? [...values] : undefined),
       ...("dialect" in synthesizer.pool ? { dialect: synthesizer.pool.dialect } : {}) };

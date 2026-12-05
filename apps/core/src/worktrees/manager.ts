@@ -6,10 +6,19 @@ import { workspacePath } from "../tools/os/workspace.js";
 import { WorktreeStorage, type WorktreeRecord } from "./storage.js";
 const locks = new Set<string>();
 const createQueues = new Map<string, Promise<unknown>>();
+/**
+ * Root of the main checkout, also when cwd is inside a managed worktree: the records live in
+ * <main>/.viper/worktrees, so resolving to the worktree's own root looked for <wt>/.viper/worktrees/<id>.json.
+ */
+async function mainRepoRoot(cwd: string): Promise<string> {
+  const root = await gitRoot(cwd);
+  const common = path.resolve(root, (await gitCommand(root, ["rev-parse", "--git-common-dir"])).stdout.trim());
+  return path.basename(common).toLowerCase() === ".git" ? path.dirname(common) : root;
+}
 /** Managed worktrees only: no switch/reset/clean of the source working tree, no auto merge. */
 export class GitWorktrees {
   private constructor(private readonly store: WorktreeStorage) {}
-  static async at(cwd: string) { return new GitWorktrees(new WorktreeStorage(await gitRoot(cwd))); }
+  static async at(cwd: string) { return new GitWorktrees(new WorktreeStorage(await mainRepoRoot(cwd))); }
   async create(options: CreateOptions) {
     const root = this.store.root;
     const prev = createQueues.get(root) ?? Promise.resolve();

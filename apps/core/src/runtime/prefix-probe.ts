@@ -21,10 +21,14 @@ export interface PrefixChange {
   readonly toolsAdded: readonly string[];
   readonly toolsRemoved: readonly string[];
   readonly toolsReordered: boolean;
+  /** Tools present before and after whose definition (description/schema) changed, max 8: names alone cannot explain a tools break. */
+  readonly toolsModified: readonly string[];
+  /** Serialized size of the first changed message before and after: tells a note appended to it from a full rewrite. */
+  readonly changedSize: { readonly before: number; readonly after: number } | null;
 }
 
-interface RunState { hashes: string[]; ids: string[]; sizes: number[]; toolsHash: string; toolNames: string[]; changes: PrefixChange[] }
-interface Snapshot { hashes: string[]; ids: string[]; sizes: number[]; toolsHash: string; toolNames: string[] }
+interface Snapshot { hashes: string[]; ids: string[]; sizes: number[]; toolsHash: string; toolNames: string[]; toolHashes: Map<string, string> }
+interface RunState extends Snapshot { changes: PrefixChange[] }
 interface ProbeMessage { readonly id: string; readonly role: string }
 
 const MAX_RUNS = 40;
@@ -40,10 +44,14 @@ export class PrefixProbe {
     const ids = messages.map(message => String(message.id));
     const sizes = serialized.map(text => text.length);
     const toolsHash = digest(JSON.stringify(tools ?? []));
-    const toolNames = Array.isArray(tools) ? tools.map(tool => String((tool as { name?: unknown } | null)?.name ?? "")) : [];
+    const list: readonly unknown[] = Array.isArray(tools) ? tools : [];
+    const toolNames = list.map(tool => String((tool as { name?: unknown } | null)?.name ?? ""));
+    const toolHashes = new Map(list.map((tool, index) => [toolNames[index]!, digest(JSON.stringify(tool))]));
+    const snapshot: Snapshot = { hashes, ids, sizes, toolsHash, toolNames, toolHashes };
     const previous = this.runs.get(runId);
-    const change = previous ? compare(previous, { hashes, ids, sizes, toolsHash, toolNames }, messages, modelCallId) : first(modelCallId, messages.length);
-    const state: RunState = { hashes, ids, sizes, toolsHash, toolNames, changes: [...(previous?.changes ?? []), change].slice(-MAX_CHANGES) };
+    const change = previous ? compare(previous, snapshot, messages, modelCallId) : first(modelCallId, messages.length);
+    const state: RunState = { ...snapshot, changes: [...(previous?.changes ?? []), change].slice(-MAX_CHANGES) };
+    logBreak(runId, change);
     this.runs.delete(runId); // re-insert: Map order = recency
     this.runs.set(runId, state);
     while (this.runs.size > MAX_RUNS) this.runs.delete(this.runs.keys().next().value as string);
@@ -53,31 +61,47 @@ export class PrefixProbe {
   clear(): void { this.runs.clear(); }
 }
 
-function first(modelCallId: string, count: number): PrefixChange {
-  return { modelCallId, messages: count, change: "first", firstChangedIndex: null, firstChangedId: null, firstChangedRole: null, prefixShare: null, toolsChanged: false, toolsAdded: [], toolsRemoved: [], toolsReordered: false };
+/**
+ * A prefix break costs a full cache rewrite of everything after it, so it is logged (core.log) instead of living only in memory:
+ * the in-memory history is gone after a restart, which made the 2026-11-30 Anthropic rewrite (~50k tokens per call) undiagnosable.
+ */
+function logBreak(runId: string, change: PrefixChange) {
+  if (change.change === "first" || (change.change === "append" && !change.toolsChanged)) return;
+  console.warn(JSON.stringify({ event: "viper_prompt_prefix_break", runId, ...change }));
 }
 
-function toolDiff(before: readonly string[], after: readonly string[]) {
-  const had = new Set(before), has = new Set(after);
-  const added = after.filter(name => !had.has(name)).slice(0, 8);
-  const removed = before.filter(name => !has.has(name)).slice(0, 8);
-  return { added, removed, reordered: added.length === 0 && removed.length === 0 && before.join("\n") !== after.join("\n") };
+function first(modelCallId: string, count: number): PrefixChange {
+  return { modelCallId, messages: count, change: "first", firstChangedIndex: null, firstChangedId: null, firstChangedRole: null, prefixShare: null, toolsChanged: false, toolsAdded: [], toolsRemoved: [], toolsReordered: false, toolsModified: [], changedSize: null };
+}
+
+function toolDiff(before: Snapshot, after: Snapshot) {
+  const had = new Set(before.toolNames), has = new Set(after.toolNames);
+  const added = after.toolNames.filter(name => !had.has(name)).slice(0, 8);
+  const removed = before.toolNames.filter(name => !has.has(name)).slice(0, 8);
+  const modified = after.toolNames.filter(name => had.has(name) && before.toolHashes.get(name) !== after.toolHashes.get(name)).slice(0, 8);
+  const reordered = added.length === 0 && removed.length === 0 && before.toolNames.join("\n") !== after.toolNames.join("\n");
+  return { added, removed, modified, reordered };
+}
+
+function toolChangeFields(previous: Snapshot, next: Snapshot) {
+  const toolsChanged = previous.toolsHash !== next.toolsHash;
+  const diff = toolsChanged ? toolDiff(previous, next) : { added: [], removed: [], modified: [], reordered: false };
+  return { toolsChanged, toolsAdded: diff.added, toolsRemoved: diff.removed, toolsReordered: diff.reordered, toolsModified: diff.modified };
 }
 
 function compare(previous: RunState, next: Snapshot, messages: readonly ProbeMessage[], modelCallId: string): PrefixChange {
   const limit = Math.min(previous.hashes.length, next.hashes.length);
   let index = 0;
   while (index < limit && previous.hashes[index] === next.hashes[index]) index++;
-  const toolsChanged = previous.toolsHash !== next.toolsHash;
-  const diff = toolsChanged ? toolDiff(previous.toolNames, next.toolNames) : { added: [], removed: [], reordered: false };
-  const toolFields = { toolsChanged, toolsAdded: diff.added, toolsRemoved: diff.removed, toolsReordered: diff.reordered };
+  const toolFields = toolChangeFields(previous, next);
   if (index === previous.hashes.length) {
     return { modelCallId, messages: messages.length, change: "append", firstChangedIndex: null, firstChangedId: null, firstChangedRole: null,
-      prefixShare: next.hashes.length === index ? 1 : share(next.sizes, index), ...toolFields };
+      prefixShare: next.hashes.length === index ? 1 : share(next.sizes, index), ...toolFields, changedSize: null };
   }
   const message = messages[index];
   return { modelCallId, messages: messages.length, change: previous.ids[index] === next.ids[index] ? "rewritten" : "replaced", firstChangedIndex: index,
-    firstChangedId: message ? String(message.id) : null, firstChangedRole: message ? String(message.role) : null, prefixShare: share(next.sizes, index), ...toolFields };
+    firstChangedId: message ? String(message.id) : null, firstChangedRole: message ? String(message.role) : null, prefixShare: share(next.sizes, index), ...toolFields,
+    changedSize: { before: previous.sizes[index] ?? 0, after: next.sizes[index] ?? 0 } };
 }
 
 function share(sizes: readonly number[], index: number): number {

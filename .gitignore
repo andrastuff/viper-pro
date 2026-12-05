@@ -2,6 +2,9 @@
 
 # dependencies and builds
 node_modules/
+apps/core/skills/news-short-video/template/out/
+apps/core/skills/news-short-video/template/node_modules/
+
 dist/
 *.tsbuildinfo
 .DS_Store
@@ -38,3 +41,5 @@ __pycache__/
 **/docs/handoffs/
 **/docs/progress*.md
 **/docs/production-audit-*.md
+/PLAN-PENINGKATAN-VIPER.md
+/PLAN-PENINGKATAN-VIPER-V2.md

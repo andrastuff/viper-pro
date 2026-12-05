@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { readFileChunk,writeFileAtomic,editFilePrecision,grepFiles } from '../src/tools/os/filesystem.ts';
 import { workspacePath } from '../src/tools/os/workspace.ts';
+import { createOsMcpServerInstance } from '../src/server/os-mcp-server.ts';
 test('atomic writes, literal edits, hash guards, ambiguous targets and bounded search',async()=>{
   const root=await fs.mkdtemp(path.resolve('artifacts/files-')); const file=path.join(root,'one.txt');
   try{
@@ -62,4 +65,80 @@ test('readFileChunk formats line numbers by default and grepFiles skips heavy di
     const direct=await grepFiles({path:path.join(root,'tsconfig.tsbuildinfo'),pattern:'NEEDLE_TOKEN'});
     assert.equal(direct.totalMatches,1,'a generated file given by path is still searched');
   }finally{await fs.rm(root,{recursive:true,force:true});}
+});
+
+test('file reads resume on the same long UTF-8 line and reject a changed revision', async (t) => {
+  const root = await fs.mkdtemp(path.resolve('artifacts/files-pagination-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'source.txt');
+  const line = '🙂'.repeat(91) + 'MARKER_AT_END';
+  await fs.writeFile(file, `before\r\n${line}\r\nafter`);
+
+  const first = await readFileChunk({ path: file, startLine: 2, endLine: 2, maxBytes: 129, lineNumbers: false });
+  assert.deepEqual(first.nextRead, { startLine: 2, endLine: 2, startColumn: 65, lineNumbers: false, expectedSha256: first.sha256 });
+  let combined = first.content;
+  let page = first;
+  for (let remaining = 4; page.nextRead && remaining > 0; remaining--) {
+    page = await readFileChunk({ path: file, maxBytes: 129, ...page.nextRead });
+    assert.doesNotMatch(page.content, /\ufffd/);
+    assert.equal(page.sha256, first.sha256);
+    combined += page.content;
+  }
+  assert.equal(page.truncated, false);
+  assert.equal(combined, line);
+
+  await fs.writeFile(file, `edited\r\n${line}\r\nafter`);
+  await assert.rejects(readFileChunk({ path: file, ...first.nextRead }), /expectedSha256/);
+});
+
+test('MCP os_file_read finds exact symbols and pages long JSON-escaped lines within the requested window', async (t) => {
+  const root = await fs.mkdtemp(path.resolve('artifacts/files-mcp-pagination-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const longLine = '“🙂"\\'.repeat(8_000) + 'MARKER';
+  const source = [
+    'export function wantedCopy() { return 0; }',
+    'export function wanted() {',
+    `  return ${JSON.stringify(longLine)};`,
+    '}',
+    'export const unrelated = 1;',
+    'namespace A { export const duplicate = 0; }',
+    'namespace B { export const duplicate = 1; }',
+  ];
+  await fs.writeFile(path.join(root, 'source.ts'), source.join('\n'));
+  const server = createOsMcpServerInstance({ workspaceRoot: root });
+  const client = new Client({ name: 'file-read-test', version: '1' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  t.after(async () => { await client.close(); await server.close(); });
+  const read = (args) => client.callTool({ name: 'os_file_read', arguments: { path: 'source.ts', ...args } });
+
+  const symbol = await read({ symbol: 'wantedCopy' });
+  assert.equal(symbol.isError, false);
+  assert.equal(symbol.structuredContent.content, `1| ${source[0]}`);
+  assert.match(symbol.structuredContent.sha256, /^[a-f0-9]{64}$/);
+  const ambiguous = await read({ symbol: 'duplicate' });
+  assert.equal(ambiguous.isError, true);
+  assert.match(JSON.stringify(ambiguous), /Candidate ranges: 6\.\.6, 7\.\.7/);
+
+  const first = (await read({ symbol: 'wanted', maxBytes: 65536, lineNumbers: false })).structuredContent;
+  assert.equal(first.content, source[1]);
+  assert.equal(first.nextRead.startLine, 3);
+  assert.equal(first.nextRead.endLine, 4);
+  assert.equal(first.nextRead.expectedSha256, symbol.structuredContent.sha256);
+
+  const second = (await read({ ...first.nextRead, maxBytes: 65536 })).structuredContent;
+  assert.equal(second.nextRead.startLine, 3);
+  assert.ok(second.nextRead.startColumn > 1);
+  assert.ok(Buffer.byteLength(JSON.stringify(second)) <= 32_768);
+  const fragments = [second.content];
+  let page = second;
+  for (let remaining = 10; page.nextRead && remaining > 0; remaining--) {
+    const previousEnd = page.endLine;
+    page = (await read({ ...page.nextRead, maxBytes: 65536 })).structuredContent;
+    if (page.startLine > previousEnd) fragments.push('\n');
+    fragments.push(page.content);
+  }
+  assert.equal(page.truncated, false);
+  assert.equal(fragments.join(''), source.slice(2, 4).join('\n'));
 });

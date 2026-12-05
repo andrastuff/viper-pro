@@ -1,6 +1,10 @@
 // viper_usage: the agent reads its own token ledger; scope comes from the credential, never from arguments.
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
+import { migrateDatabase, openSqliteDatabase } from "viper-engine";
 import { isPinned, pinnedTools, registerUsageTool } from "../src/usage/mcp.ts";
 
 const scope = { actorId: "actor-1", appId: "viper-pro", tenantId: undefined };
@@ -192,4 +196,39 @@ test("runId with includeTools=true returns chronological tool_calls with bounded
   assert.equal(tools[1].status, "failed");
   assert.ok(tools[1].outcomeSummary.length <= 300);
   assert.ok(database.queries.every(({ values }) => values[0] === "actor-1"));
+});
+
+test("SQLite runId with includeTools=true queries tool_calls cleanly and extracts outcomeSummary from messages", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "viper-usage-sqlite-"));
+  const sqliteDb = await openSqliteDatabase({ engine: path.join(dir, "engine.db"), pro: path.join(dir, "pro.db") });
+  t.after(async () => { await sqliteDb.end(); await rm(dir, { recursive: true, force: true }); });
+  await migrateDatabase(sqliteDb);
+  await sqliteDb.query(`INSERT INTO viper_engine.conversations (id, actor_id, app_id, tenant_key, created_at_ms, updated_at_ms)
+    VALUES ('conv-1','actor-1','viper-pro','',1,1)`);
+  await sqliteDb.query(`INSERT INTO viper_engine.runs (id, actor_id, app_id, tenant_key, conversation_id, status, created_at_ms, updated_at_ms)
+    VALUES ('run-sq-1','actor-1','viper-pro','','conv-1','completed',1,10)`);
+  await sqliteDb.query(`INSERT INTO viper_engine.run_steps (run_id, step_index, id, actor_id, app_id, tenant_key, started_at_ms)
+    VALUES ('run-sq-1',1,'step-1','actor-1','viper-pro','',2)`);
+  await sqliteDb.query(`INSERT INTO viper_engine.mcp_servers (id, app_id, tenant_key, transport, endpoint_ref, created_at_ms, updated_at_ms)
+    VALUES ('srv-os','viper-pro','','streamable_http','http://127.0.0.1:4401/mcp',1,1)`);
+  await sqliteDb.query(`INSERT INTO viper_engine.mcp_connections (id, server_id, actor_id, app_id, tenant_key, auth_state, created_at_ms, updated_at_ms)
+    VALUES ('conn-1','srv-os','actor-1','viper-pro','','ready',1,1)`);
+  const digest = "a".repeat(64);
+  await sqliteDb.query(`INSERT INTO viper_engine.tool_calls
+    (run_id, id, actor_id, app_id, tenant_key, step_id, status, attempts, connection_id, server_id, tool_name, definition_version, arguments_digest, requires_approval, created_at_ms, updated_at_ms)
+    VALUES ('run-sq-1','tc-sq-1','actor-1','viper-pro','','step-1','succeeded',1,'conn-1','srv-os','web_search','v1',?,0,3,4)`, [digest]);
+  await sqliteDb.query(`INSERT INTO viper_engine.messages
+    (id, actor_id, app_id, tenant_key, conversation_id, run_id, position, role, content, tool_call_id, outcome, created_at_ms)
+    VALUES ('msg-1','actor-1','viper-pro','','conv-1','run-sq-1',1,'tool',?,'tc-sq-1','success',4)`,
+  [JSON.stringify([{ type: "text", text: "Search completed cleanly" }])]);
+
+  const server = fakeServer();
+  registerUsageTool(server, sqliteDb, scope);
+  const result = await server.tools.get("viper_usage").handler({ days: 3, topRuns: 8, runId: "run-sq-1", includeTools: true });
+  assert.equal(result.isError, undefined);
+  assert.equal(result.structuredContent.tools.length, 1);
+  assert.equal(result.structuredContent.tools[0].id, "tc-sq-1");
+  assert.equal(result.structuredContent.tools[0].toolName, "web_search");
+  assert.equal(result.structuredContent.tools[0].status, "succeeded");
+  assert.match(result.structuredContent.tools[0].outcomeSummary, /Search completed cleanly/);
 });

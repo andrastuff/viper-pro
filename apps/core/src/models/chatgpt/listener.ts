@@ -30,12 +30,17 @@ export async function startChatGptLogin(hostId: string, onConnected: (result: Co
     try { validateCallback(pending, url.searchParams); }
     catch { return send(reply, 400, "Authorization failed or expired. Return to Viper and retry."); }
     processing = true;
+    let stage = "token_exchange";
     try {
       const connected = await exchangeAuthorization(pending, url.searchParams);
+      stage = "save_connection";
       await onConnected(connected);
       state = "connected";
       send(reply, 200, "ChatGPT connected. You may close this window and return to Viper.");
-    } catch { state = "failed"; send(reply, 400, "Authorization could not be completed. Return to Viper and retry."); }
+    } catch {
+      console.error(JSON.stringify({ event: "chatgpt_authorization_failed", stage }));
+      state = "failed"; send(reply, 400, "Authorization could not be completed. Return to Viper and retry.");
+    }
     finally { clearTimeout(timer); server.close(); }
   }
 

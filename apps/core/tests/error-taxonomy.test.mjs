@@ -14,6 +14,7 @@ const TABLE = [
   ['Path is outside the configured workspace', 'WORKSPACE_DENIED', false],
   ['Skill changed since approval', 'SKILL_REVISION_CHANGED', false],
   ['File changed; read it again', 'FILE_CONFLICT', true],
+  ['Progress revision conflict; read current progress before updating', 'REVISION_CONFLICT', true],
   ['Invalid path argument', 'INVALID_ARGUMENTS', true],
   ['Docker sandbox requested but unavailable', 'SANDBOX_UNAVAILABLE', false],
   ['Output too large', 'RESOURCE_LIMIT', true],

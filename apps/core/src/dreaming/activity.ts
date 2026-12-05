@@ -25,3 +25,14 @@ export async function foregroundActivity(pool: ProPool, scope: TrustedScope, rec
   [scope.actorId, scope.appId, scope.tenantId ?? "", cutoff]);
   return decodeActivity(rows[0] as ActivityRow | undefined, sqlite);
 }
+
+export async function installationActivity(pool: ProPool, appId: string, recentAfter: number): Promise<DreamingActivity> {
+  const sqlite = isSqlite(pool);
+  const updated = sqlite ? "updated_at_ms" : "updated_at";
+  const { rows } = await pool.query(`SELECT
+    MAX(CASE WHEN status IN ('queued', 'running', 'waiting_for_agents') THEN 1 ELSE 0 END) AS active,
+    MAX(${updated}) AS latest FROM viper_engine.runs
+    WHERE app_id = $1 AND (status IN ('queued', 'running', 'waiting_for_agents') OR ${updated} >= $2)`,
+  [appId, sqlite ? recentAfter : new Date(recentAfter)]);
+  return decodeActivity(rows[0] as ActivityRow | undefined, sqlite);
+}

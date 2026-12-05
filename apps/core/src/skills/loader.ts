@@ -3,16 +3,40 @@ import path from "node:path";
 import type { SkillDefinition, SkillSummary } from "./types.js";
 import { sanitizeSkillName } from "./frontmatter.js";
 import { loadSkill } from "./catalog.js";
+import { SkillDiscovery } from "./discovery.js";
 export class SkillLoader {
   private cache = new Map<string, SkillDefinition>();
   private currentDir: string;
+  private discovery: SkillDiscovery;
   private issues: string[] = [];
-  constructor(directory = path.resolve("skills")) { this.currentDir = path.resolve(directory); }
+  constructor(directory = path.resolve("skills")) {
+    this.currentDir = path.resolve(directory);
+    this.discovery = new SkillDiscovery(this.currentDir);
+  }
   get skillsDir() { return this.currentDir; }
   get diagnostics() { return [...this.issues]; }
-  setSkillsDir(directory: string) { this.currentDir = path.resolve(directory); this.cache.clear(); }
+  setSkillsDir(directory: string) {
+    this.currentDir = path.resolve(directory);
+    this.discovery = new SkillDiscovery(this.currentDir);
+    this.cache.clear();
+  }
+  catalog() { return this.discovery.get(); }
+  invalidateDiscovery() { this.discovery.invalidate(); }
+  async loadSelected(name: string) {
+    const slug = sanitizeSkillName(name);
+    let entry = (await this.catalog()).get(slug);
+    if (!entry) {
+      this.invalidateDiscovery();
+      entry = (await this.catalog()).get(slug);
+    }
+    if (!entry) return undefined;
+    const skill = await loadSkill(entry.directory, slug);
+    if (skill.metadata.name !== slug) throw new Error("Skill metadata changed; refresh and review again");
+    return skill;
+  }
   async loadAll(directory?: string) {
-    if (directory) this.currentDir = path.resolve(directory);
+    if (directory && path.resolve(directory) !== this.currentDir) this.setSkillsDir(directory);
+    this.invalidateDiscovery();
     const found = new Map<string, SkillDefinition>(); this.issues = [];
     const entries = await fs.readdir(this.currentDir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {

@@ -39,9 +39,20 @@ export interface ShellExecResult {
 export interface FileReadOptions {
   readonly path: string;
   readonly startLine?: number | undefined;
+  readonly startColumn?: number | undefined;
   readonly endLine?: number | undefined;
   readonly maxBytes?: number | undefined;
   readonly lineNumbers?: boolean | undefined;
+  readonly symbol?: string | undefined;
+  readonly expectedSha256?: string | undefined;
+}
+
+export interface FileReadWindow {
+  readonly startLine: number;
+  readonly endLine: number;
+  readonly startColumn?: number;
+  readonly lineNumbers?: false;
+  readonly expectedSha256?: string;
 }
 
 export interface FileReadResult {
@@ -51,6 +62,11 @@ export interface FileReadResult {
   readonly sha256?: string;
   readonly startLine: number;
   readonly endLine: number;
+  readonly startColumn?: number;
+  readonly lineNumbers?: false;
+  readonly nextStartLine?: number;
+  readonly nextRead?: FileReadWindow;
+  readonly warning?: string;
   readonly truncated: boolean;
   readonly sizeBytes: number;
 }

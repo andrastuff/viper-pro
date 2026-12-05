@@ -15,7 +15,7 @@ import type { ProcedureBank } from "../procedures/bank.js";
 import { artifactSigner } from "../artifacts/links.js";
 import type { startOsMcpHttpServer } from "../server/os-mcp-server.js";
 import type { WorkspaceResourcesPool } from "../workspace/resources.js";
-import type { openProDatabase } from "./database.js";
+import { isSqlite, type openProDatabase } from "./database.js";
 import type { startupFingerprint } from "./fingerprint.js";
 import { touchConnectionRevision } from "./provisioning.js";
 
@@ -58,12 +58,12 @@ export function osServerOptions(ctx: OsServerContext): OsOptions {
   return { workspaceRoot: config.workspaceRoot, workspaces: ctx.workspaces,
     artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs),
     activeModel: createActiveModelReader(accounts, config.workspaceRoot, ctx.activeModelManager),
-    telegram: ctx.accountRuntime.telegram, email: ctx.accountRuntime.email, google: ctx.accountRuntime.googleTools, ...(ctx.fingerprint ? { fingerprint: ctx.fingerprint } : {}),
+    telegram: ctx.accountRuntime.telegram, email: ctx.accountRuntime.email, elevenlabs: ctx.accountRuntime.elevenlabs, google: ctx.accountRuntime.googleTools, ...(ctx.fingerprint ? { fingerprint: ctx.fingerprint } : {}),
     claims: new WorkClaims(claimsFile(config.workspaceRoot)),
     ...(ctx.procedures ? { procedures: ctx.procedures } : {}), ...(ctx.evolution ? { evolution: ctx.evolution } : {}),
     hub: ctx.hub, github: ctx.github, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,
     loginHealth: async scope => scope.tenantId ? undefined : accounts.expiringSessions(scope.actorId),
     onReloadMcp: async () => ({ reloaded: true, count: await touchConnectionRevision(pool, undefined, config.appId) }),
-    usageDb: { query: (sql, values) => pool.query(sql, values ? [...values] : undefined), ...("dialect" in pool ? { dialect: pool.dialect } : {}) },
+    usageDb: { query: (sql, values) => pool.query(sql, values ? [...values] : undefined), ...(isSqlite(pool) ? { dialect: "sqlite" } : {}) },
     followups: ctx.followups, ...historyOption(config, pool) };
 }

@@ -136,3 +136,95 @@ test("memory-graph-store and /api/pro/code-graph stay idle until a code file is 
     await fs.rm(workspace, { recursive: true, force: true });
   }
 });
+
+test("symbol lookup skips comments and prefixes and reports distinct bindings with the same name", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "viper-symbol-offset-"));
+  try {
+    await fs.writeFile(path.join(root, "tsconfig.json"), JSON.stringify({ include: ["*.ts"] }));
+    const address = path.join(root, "module.ts");
+    await fs.writeFile(address, [
+      "// prepareWidget appears here before its declaration",
+      "function prepareWidgets() { return 0; }",
+      "export function prepareWidget() { return 1; }",
+      "export const result = prepareWidget();",
+    ].join("\n"));
+    const references = await navigateCode({ path: address, boundaryRoot: root, mode: "references", symbol: "prepareWidget" });
+    assert.deepEqual(references.references.map(ref => ref.line).sort((a, b) => a - b), [3, 4]);
+
+    const ambiguous = path.join(root, "shadowed.ts");
+    await fs.writeFile(ambiguous, [
+      "export function left() {",
+      "  const selected = 1; return selected;",
+      "}",
+      "export function right() {",
+      "  const selected = 2; return selected;",
+      "}",
+    ].join("\n"));
+    sharedTsPool.invalidateFile(ambiguous);
+    await assert.rejects(navigateCode({ path: ambiguous, boundaryRoot: root, mode: "references", symbol: "selected" }),
+      /ambiguous.*line and column.*2:9, 5:9/);
+    const exact = await navigateCode({ path: ambiguous, boundaryRoot: root, mode: "references", line: 2, column: 9 });
+    assert.deepEqual(exact.references.map(ref => ref.line), [2, 2]);
+  } finally {
+    sharedTsPool.clear();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Repo Map refreshes same-size graph edits and keeps an explicit focus separate from the workspace view", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "viper-graph-revision-"));
+  try {
+    await fs.writeFile(path.join(root, "pyproject.toml"), "[project]\nname = 'graph-fixture'\nversion = '1.0.0'\n");
+    const file = path.join(root, "alpha.py");
+    await fs.writeFile(file, "from beta import value\ndef first_name():\n    return value\n");
+    await fs.writeFile(path.join(root, "beta.py"), "value = 1\n");
+    await fs.writeFile(path.join(root, "zeta.py"), "value = 2\n");
+    await touchActiveCodeFile(root, "beta.py");
+
+    const initial = (await getActiveWorkspaceGraph(root)).graph;
+    assert.equal(initial.focusFile, "beta.py");
+    assert.deepEqual(initial.nodes.find(node => node.id === "alpha.py").exports, ["first_name"]);
+    assert.ok(initial.edges.some(edge => edge.from === "alpha.py" && edge.to === "beta.py"));
+
+    await fs.writeFile(file, "from zeta import value\ndef fixed_name():\n    return value\n");
+    const changed = (await getActiveWorkspaceGraph(root)).graph;
+    assert.equal(changed.totalFiles, initial.totalFiles);
+    assert.equal(changed.edges.length, initial.edges.length);
+    assert.deepEqual(changed.nodes.find(node => node.id === "alpha.py").exports, ["fixed_name"]);
+    assert.ok(changed.edges.some(edge => edge.from === "alpha.py" && edge.to === "zeta.py"));
+
+    const focused = (await getActiveWorkspaceGraph(root, { focusFile: "alpha.py" })).graph;
+    assert.equal(focused.focusFile, "alpha.py");
+    assert.equal((await getActiveWorkspaceGraph(root)).graph.focusFile, "beta.py");
+  } finally {
+    invalidateWorkspaceGraph(root);
+    sharedTsPool.clear();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("TypeScript graph refreshes a change that preserves mtime and detects deleted files", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "viper-graph-ts-revision-"));
+  try {
+    await fs.writeFile(path.join(root, "tsconfig.json"), JSON.stringify({ include: ["*.ts"] }));
+    await fs.writeFile(path.join(root, "retained.ts"), "export const retained = 1;\n");
+    const file = path.join(root, "change.ts");
+    const fixedMtime = new Date("2026-01-01T00:00:00Z");
+    await fs.writeFile(file, "export const beforeName = 1;\n");
+    await fs.utimes(file, fixedMtime, fixedMtime);
+    const before = await buildRepoMap({ path: root, boundaryRoot: root });
+    assert.deepEqual(before.graph.nodes.find(node => node.id === "change.ts").exports, ["beforeName"]);
+
+    await fs.writeFile(file, "export const after_Name = 1;\n");
+    await fs.utimes(file, fixedMtime, fixedMtime);
+    const after = await buildRepoMap({ path: root, boundaryRoot: root });
+    assert.deepEqual(after.graph.nodes.find(node => node.id === "change.ts").exports, ["after_Name"]);
+
+    await fs.unlink(file);
+    const deleted = await buildRepoMap({ path: root, boundaryRoot: root });
+    assert.deepEqual(deleted.graph.nodes.map(node => node.id), ["retained.ts"]);
+  } finally {
+    sharedTsPool.clear();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

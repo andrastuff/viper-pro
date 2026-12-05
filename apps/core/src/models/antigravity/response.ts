@@ -71,12 +71,9 @@ function responseParts(raw: unknown) {
   return { response, parts };
 }
 
-type ToolCall = Awaited<ReturnType<typeof toolCall>>["call"];
-
-/** Visible text and tool calls of the response's parts. A thought-signature belongs to exactly one call (see toolCall()). */
-async function collectParts(parts: readonly unknown[], scope: TrustedScope, conversationId: string,
-  signatures: Pick<AntigravitySignatureStore, "save">): Promise<{ text: string[]; calls: ToolCall[] }> {
-  const text: string[] = [], calls: ToolCall[] = [];
+async function collectResponseParts(parts: unknown[], scope: TrustedScope, conversationId: string,
+  signatures: Pick<AntigravitySignatureStore, "save">) {
+  const text: string[] = [], calls = [];
   let hasSignedCall = false, pending: string | null = null;
   for (const rawPart of parts) {
     const part = object(rawPart);
@@ -97,7 +94,7 @@ async function collectParts(parts: readonly unknown[], scope: TrustedScope, conv
 export async function interpretAntigravityResponse(raw: unknown, scope: TrustedScope, conversationId: string,
   signatures: Pick<AntigravitySignatureStore, "save">): Promise<Result> {
   const { response, parts } = responseParts(raw);
-  const { text, calls } = await collectParts(parts, scope, conversationId, signatures);
+  const { text, calls } = await collectResponseParts(parts, scope, conversationId, signatures);
   const content = parseContent(text.map(value => ({ type: "text", text: value })));
   if (!calls.length && !content.length) throw new Error("Antigravity response has no usable content");
   return { ok: true, decision: calls.length ? { kind: "tool_calls", calls, content } : { kind: "final", content }, usage: usage(response.usageMetadata) };

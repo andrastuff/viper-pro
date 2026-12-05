@@ -14,7 +14,7 @@ export const workspaceCall = z.object({
   tool: z.string().min(1).max(100).describe("Tool name to run inside the selected workspace (e.g. 'os_file_read')."),
   input: z.record(z.string(), z.unknown()).describe("Arguments object for the target tool."),
 }).strict();
-const READ = new Set(["os_file_read", "os_code_outline", "os_directory_list", "os_grep", "sandbox_info", "python_environment_info", "job_status", "job_list", "skill_list", "skill_read", "progress_read", "progress_list",
+const READ = new Set(["os_file_read", "os_image_read", "os_code_outline", "os_directory_list", "os_grep", "sandbox_info", "python_environment_info", "job_status", "job_list", "skill_list", "skill_read", "progress_read", "progress_list",
   "web_search", "browser_fetch", "browser_extract", "web_read_document", ...MEMORY_READ_TOOLS]);
 const WRITE = new Set(["os_file_write", "os_file_edit", "sandbox_exec", "python_environment_prepare", "python_execute", "python_kernel_close", "job_start", "job_cancel", "progress_update",
   "project_memory_save", "project_memory_forget"]);
@@ -47,7 +47,7 @@ async function workspaceResult(work: () => Promise<unknown>) {
 type Call = typeof workspaceResult;
 function registerProgress(server: McpServer, pool: WorkspaceResourcesPool, scope: TrustedScope, id: string, root: string, call: Call) {
   const project = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).describe("Short lowercase project slug matching ^[a-z0-9][a-z0-9_-]{0,47}$ (e.g. 'viper-pro').");
-  const task = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).default("main").describe("Short lowercase task slug matching ^[a-z0-9][a-z0-9_-]{0,47}$ (default: 'main').");
+  const task = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).default("main").describe("Short lowercase task slug matching ^[a-z0-9][a-z0-9_-]{0,47}$ (default: 'main'). Pick a distinct suffix for new work (avoid reusing generic slugs like 'main'); call progress_read first before reusing an existing project/task.");
   server.registerTool("progress_read", { description: "Read authoritative database progress/revision for this workspace project/task. PROGRESS.md is only a generated view. Do not assume yesterday's validation is still current.",
     inputSchema: z.object({ project, task }).strict(), annotations: { readOnlyHint: true } }, args => call(async () => (await pool.resolve(scope, id)).progress.read(args.project, args.task)));
   server.registerTool("progress_list", { description: "List recent task progress in the selected authorized workspace; no other user's or system evolution notes are included.",
@@ -56,7 +56,7 @@ function registerProgress(server: McpServer, pool: WorkspaceResourcesPool, scope
       return rows.map(row => ({ project: row.project_id, task: row.task_id, revision: row.revision, updatedAt: row.updated_at,
         goal: row.body.goal, status: row.body.status }));
     }));
-  server.registerTool("progress_update", { description: "The visible plan: call before the first step of multi-step work (goal, status working, next[] = planned steps), after each major step (move items to completed[], add evidence[]) and at the end (status done/blocked). The UI renders it as the user's checklist. Save structured project/task progress with expectedRevision (0 for new). Conflicts require reading current state; never overwrite blindly. Writes an audit revision and a generated markdown view. Database remains authoritative if the view cannot be written.",
+  server.registerTool("progress_update", { description: "The visible plan: call before the first step of multi-step work (goal, status working, next[] = planned steps), after each major step (move items to completed[], add evidence[]) and at the end (status done/blocked). The UI renders it as the user's checklist. Save structured project/task progress with expectedRevision (0 ONLY when this project+task pair is brand new; otherwise call progress_read first or choose a distinct task slug). Conflicts require reading current state; never overwrite blindly. Writes an audit revision and a generated markdown view. Database remains authoritative if the view cannot be written.",
     inputSchema: z.object({
       project,
       task,
@@ -64,7 +64,8 @@ function registerProgress(server: McpServer, pool: WorkspaceResourcesPool, scope
       progress: progressBody.describe("Structured progress payload (goal, status, completed, next, blockers, evidence)."),
     }).strict(), annotations: { readOnlyHint: false } }, args => call(async () => {
       const r = await pool.resolve(scope, id, true), saved = await r.progress.save(scope, args.project, args.task, args.expectedRevision, args.progress);
-      try { return { record: saved, mirror: await mirrorProgress(root, saved), mirrorSynced: true }; }
-      catch { return { record: saved, mirrorSynced: false, warning: "Progress saved in database; markdown view was not synchronized." }; }
+      const ack = { ok: true, project: saved.project_id, task: saved.task_id, revision: saved.revision, status: saved.body.status };
+      try { return { ...ack, mirror: await mirrorProgress(root, saved), mirrorSynced: true }; }
+      catch { return { ...ack, mirrorSynced: false, warning: "Progress saved in database; markdown view was not synchronized." }; }
     }));
 }

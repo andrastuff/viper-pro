@@ -10,6 +10,7 @@ import { curateAntigravityModels } from "./antigravity/catalog.js";
 import type { ChatGptService } from "./chatgpt/service.js";
 import { sharedRateLimitTracker, type ModelRateLimitTracker, type QuotaStatus } from "./rate-limit-tracker.js";
 import { resolveModelContextBudget, resolveModelContextWindow } from "./context-window.js";
+import { scopedProviderCache } from "./provider-cache.js";
 
 type AntigravityClientWithQuota = Pick<AntigravityClient, "models"> & Partial<Pick<AntigravityClient, "modelsWithQuota">>;
 type AntigravitySelection = { readonly tokens: Pick<AntigravityTokenStore, "load">; readonly client: AntigravityClientWithQuota };
@@ -214,13 +215,21 @@ function chooseModel(provider: string, previous: { provider: string; model: stri
   return resolveModelChoice(input.model, previous.model, provider === previous.provider, toRemove, provider, manager);
 }
 
+export interface UserSelectionOptions {
+  readonly cacheTtlMs?: number;
+  readonly tracker?: ModelRateLimitTracker;
+}
+
 export function userModelSelection(
   store: AuthStore,
   manager: DynamicModelManager,
   antigravity?: AntigravitySelection,
   chatgpt?: ChatGptService,
-  tracker: ModelRateLimitTracker = sharedRateLimitTracker,
+  options: UserSelectionOptions = {},
 ) {
+  const tracker = options.tracker ?? sharedRateLimitTracker;
+  const providerCache = scopedProviderCache(options.cacheTtlMs ?? 0);
+
   async function current(scope: TrustedScope) {
     const defaults = manager.getCatalog().current;
     const raw = await store.setting(key(scope));
@@ -236,12 +245,20 @@ export function userModelSelection(
       if (provider === "chatgpt") return Boolean(chatgpt && (await chatgpt.status(scope)).connected);
       return manager.isConfigured(provider, model);
     },
-    async catalog(scope: TrustedScope) {
+    invalidate(scope: TrustedScope) { providerCache.invalidate(key(scope)); },
+    async catalog(scope: TrustedScope, forceRefresh = false) {
       const base = manager.getCatalog();
-      const savedSelection = await current(scope);
-      const saved = (await store.settingsWithPrefix(modelPrefix(scope))).map(modelIdentity);
-      const agyModels = await antigravityModels(scope, antigravity, tracker);
-      const chatgptCatalog = await chatGptModels(scope, chatgpt);
+      const [savedSelection, savedRows, scoped] = await Promise.all([
+        current(scope),
+        store.settingsWithPrefix(modelPrefix(scope)),
+        providerCache.read(key(scope), async () => {
+          const [agy, gpt] = await Promise.all([antigravityModels(scope, antigravity, tracker), chatGptModels(scope, chatgpt)]);
+          return { agy, chatgpt: gpt };
+        }, forceRefresh),
+      ]);
+      const saved = savedRows.map(modelIdentity);
+      const agyModels = scoped.agy;
+      const chatgptCatalog = scoped.chatgpt;
       const selected = savedSelection.provider === "antigravity" && agyModels.length > 0 && !agyModels.some(m => m.id === savedSelection.model)
         ? { ...savedSelection, model: agyModels[0]!.id }
         : savedSelection;
@@ -254,6 +271,7 @@ export function userModelSelection(
         provider.id === "chatgpt" ? chatgptCatalog : agyModels, tracker)) };
     },
     async select(scope: TrustedScope, input: SelectionInput) {
+      providerCache.invalidate(key(scope));
       return selectForUser(store, manager, scope, input, await current(scope), antigravity, chatgpt);
     },
   };

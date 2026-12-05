@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { TrustedScope } from "viper-engine";
-import { isSqlite, proTransaction, type ProPool } from "../runtime/database.js";
+import { isSqlite, proTransaction, type ProPool, type ProQuery } from "../runtime/database.js";
 import { projectId } from "../python/paths.js";
 import { MEMORY_KINDS } from "./schema.js";
 import { buildDocs, normalize, rankIndexed, type IndexedDoc, type MemoryCandidate } from "./search.js";
@@ -84,6 +84,31 @@ function invalidateIndex(pool: ProPool, workspaceId: string) {
   poolIndexCache.get(pool)?.delete(workspaceId);
 }
 
+/** Shared transactional write path for reviewed proposals and normal project-memory saves. */
+export async function saveProjectMemoryInTransaction(pool: ProPool, tx: ProQuery, workspaceId: string,
+  scope: TrustedScope, input: MemoryInput) {
+  const value = memoryInput.parse(input); projectId(value.project);
+  const combined = [value.title, value.body, ...value.tags].join("\n");
+  if (SECRET.test(combined)) throw new Error("Project memory must not contain secrets or credentials");
+  const poisoning = detectMemoryPoisoning(combined);
+  if (!poisoning.safe) throw new Error(`Project memory rejected by anti-poisoning guard: ${poisoning.reason}`);
+  const tags = mergeProvenanceTags(value.tags, value.provenance), now = new Date().toISOString(), key = titleKey(value.title);
+  const expiry = checkedExpiry(value.expiresAt, now);
+  if (!isSqlite(pool)) await tx.query("SELECT id FROM viper_pro.workspaces WHERE id=$1 FOR UPDATE", [workspaceId]);
+  const matches = await tx.query("SELECT id,revision,expires_at FROM viper_pro.project_memory WHERE workspace_id=$1 AND project_id=$2 AND title_key=$3",
+    [workspaceId, value.project, key]);
+  const existing = matches.rows[0] as Record<string, unknown> | undefined;
+  const revision = Number(existing?.revision ?? 0), id = existing ? String(existing.id) : randomUUID();
+  if (revision !== (value.expectedRevision ?? 0)) throw new Error("Project memory revision conflict");
+  const fields = [value.kind, value.title, value.body, JSON.stringify(tags), scope.actorId, now];
+  await updateOrInsert(tx, workspaceId, existing, id, fields, expiry, value.project, key);
+  return { id, revision: revision + 1, updated: Boolean(existing), project: value.project, kind: value.kind, title: value.title };
+}
+
+export function invalidateProjectMemory(pool: ProPool, workspaceId: string) {
+  invalidateIndex(pool, workspaceId);
+}
+
 function cacheWorkspaceIndex(pool: ProPool, workspaceId: string, sig: string, docs: readonly IndexedDoc[]) {
   let map = poolIndexCache.get(pool);
   if (!map) { map = new Map(); poolIndexCache.set(pool, map); }
@@ -99,23 +124,7 @@ export class ProjectMemoryStore {
 
   /** Upsert by (project, normalized title): saving the same lesson twice refines it instead of duplicating it. */
   async save(scope: TrustedScope, input: MemoryInput) {
-    const value = memoryInput.parse(input); projectId(value.project);
-    const combined = [value.title, value.body, ...value.tags].join("\n");
-    if (SECRET.test(combined)) throw new Error("Project memory must not contain secrets or credentials");
-    const poisoning = detectMemoryPoisoning(combined);
-    if (!poisoning.safe) throw new Error(`Project memory rejected by anti-poisoning guard: ${poisoning.reason}`);
-    const tags = mergeProvenanceTags(value.tags, value.provenance), now = new Date().toISOString(), key = titleKey(value.title);
-    const expiry = checkedExpiry(value.expiresAt, now);
-    const saved = await proTransaction(this.pool, async tx => {
-      if (!isSqlite(this.pool)) await tx.query("SELECT id FROM viper_pro.workspaces WHERE id=$1 FOR UPDATE", [this.workspaceId]);
-      const matches = await tx.query("SELECT id,revision,expires_at FROM viper_pro.project_memory WHERE workspace_id=$1 AND project_id=$2 AND title_key=$3", [this.workspaceId, value.project, key]);
-      const existing = matches.rows[0] as Record<string, unknown> | undefined;
-      const revision = Number(existing?.revision ?? 0), id = existing ? String(existing.id) : randomUUID();
-      if (revision !== (value.expectedRevision ?? 0)) throw new Error("Project memory revision conflict");
-      const fields = [value.kind, value.title, value.body, JSON.stringify(tags), scope.actorId, now];
-      await updateOrInsert(tx, this.workspaceId, existing, id, fields, expiry, value.project, key);
-      return { id, revision: revision + 1, updated: Boolean(existing), project: value.project, kind: value.kind, title: value.title };
-    });
+    const saved = await proTransaction(this.pool, tx => saveProjectMemoryInTransaction(this.pool, tx, this.workspaceId, scope, input));
     invalidateIndex(this.pool, this.workspaceId);
     return saved;
   }

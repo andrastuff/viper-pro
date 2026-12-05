@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { normalizeOsPath } from "../paths.js";
-import { boundedRead, utf8Prefix } from "./read.js";
+import { boundedRead, utf8Prefix } from "./read-source.js";
 import type { GrepOptions, GrepMatch } from "../types.js";
 
 const IGNORED_DIRS = new Set([
@@ -158,21 +158,34 @@ export function regexHint(pattern: string, isRegex: boolean | undefined, totalMa
     : undefined;
 }
 
+/** Adds one batch of per-file results to `matches` (up to `limit`); counts the files whose results were taken. */
+function absorb(matches: GrepMatch[], results: readonly { matches: GrepMatch[]; truncated: boolean }[], limit: number) {
+  let truncated = false, examined = 0;
+  for (const res of results) {
+    const remaining = limit - matches.length;
+    if (remaining <= 0) return { truncated: true, examined };
+    matches.push(...res.matches.slice(0, remaining));
+    truncated ||= res.truncated || res.matches.length > remaining;
+    examined++;
+  }
+  return { truncated, examined };
+}
+
 async function scanMatches(files: readonly string[], options: GrepOptions, limit: number, runner: RegexRunner | undefined, initialTruncated: boolean, signal?: AbortSignal) {
   const matches: GrepMatch[] = [];
   let truncated = initialTruncated;
   const step = runner ? 1 : FILE_BATCH;
+  let examined = 0;
   for (let i = 0; i < files.length && matches.length < limit; i += step) {
     signal?.throwIfAborted();
     const chunk = files.slice(i, i + step);
-    const results = await Promise.all(chunk.map(file => searchOne(file, options, limit, runner, signal)));
-    for (const res of results) {
-      const remaining = limit - matches.length;
-      if (remaining <= 0) { truncated = true; break; }
-      matches.push(...res.matches.slice(0, remaining));
-      truncated ||= res.truncated || res.matches.length > remaining;
-    }
+    const batch = absorb(matches, await Promise.all(chunk.map(file => searchOne(file, options, limit, runner, signal))), limit);
+    truncated ||= batch.truncated;
+    examined += batch.examined;
   }
+  // Review 2026-11-30: reaching the limit exactly ended the loop with truncated=false although later files were never
+  // searched, so "no other matches" was a wrong conclusion.
+  if (matches.length >= limit && examined < files.length) truncated = true;
   return { matches, truncated };
 }
 

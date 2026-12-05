@@ -98,3 +98,30 @@ test("EmailStore seals credentials at rest, hides password in status, and suppor
   const cleared = await emails.disconnect("acc-1");
   assert.equal(cleared.connected, false);
 });
+
+test("credentials are never sent in clear text: a stripped STARTTLS to a remote server is refused, a loopback relay is allowed", async () => {
+  const run = async (host) => {
+    const commands = [];
+    const responder = (chunk, sock) => {
+      const line = chunk.trimEnd();
+      commands.push(line);
+      if (line.startsWith("EHLO")) sock.emit("data", Buffer.from("250-relay\r\n250 AUTH PLAIN LOGIN\r\n")); // no STARTTLS
+      else if (line.startsWith("AUTH PLAIN")) sock.emit("data", Buffer.from("235 OK\r\n"));
+      else if (line.startsWith("MAIL FROM") || line.startsWith("RCPT TO")) sock.emit("data", Buffer.from("250 OK\r\n"));
+      else if (line === "DATA") sock.emit("data", Buffer.from("354 Go\r\n"));
+      else if (chunk.includes("\r\n.\r\n")) sock.emit("data", Buffer.from("250 Queued\r\n"));
+      else if (line === "QUIT") sock.emit("data", Buffer.from("221 Bye\r\n"));
+    };
+    const deps = { connectPlain: async () => { const s = new FakeSocket(responder); setTimeout(() => s.emit("data", Buffer.from("220 ready\r\n")), 2); return s; },
+      connectTls: async () => { throw new Error("no TLS in this test"); } };
+    const config = { host, port: 587, secure: false, user: "u@example.com", pass: "secret", from: "u@example.com" };
+    const result = await sendSmtpEmail(config, { to: "dest@example.com", subject: "s", body: "b" }, deps).catch((error) => error);
+    return { result, auth: commands.some((c) => c.startsWith("AUTH")) };
+  };
+  const remote = await run("smtp.example.com");
+  assert.match(String(remote.result.message), /refusing to send credentials unencrypted/);
+  assert.equal(remote.auth, false, "no AUTH line ever went out");
+  const local = await run("127.0.0.1");
+  assert.deepEqual(local.result, { ok: true, to: "dest@example.com" });
+  assert.equal(local.auth, true);
+});

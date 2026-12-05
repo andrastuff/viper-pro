@@ -1,0 +1,38 @@
+{
+  "title": "Laporan Audit Keamanan Server",
+  "subtitle": "Server CONTOH (203.0.113.10)",
+  "subtitle2": "Audit postur keamanan",
+  "accent": "green",
+  "header": "Laporan Audit Keamanan - CONTOH - 1 Januari 2030",
+  "classification": "INTERNAL",
+  "author": "Viper Pro",
+  "meta": [["Tanggal", "1 Januari 2030"], ["Sistem", "contoh.local, Ubuntu 24.04, Docker"], ["Metode", "SSH; skill server-security-audit (read-only)"], ["Disusun oleh", "Viper Pro"], ["Klasifikasi", "INTERNAL"]],
+  "sections": [
+    {"title": "1. Ringkasan Eksekutif", "blocks": [
+      {"type": "p", "text": "Ringkasan satu paragraf: apa yang diperiksa dan kesimpulan utama. Pisahkan <b>terbukti</b> dari <b>dugaan</b>."},
+      {"type": "h2", "text": "Hasil utama"},
+      {"type": "bullets", "items": ["Temuan pertama dengan bukti.", "Temuan kedua dengan bukti."]},
+      {"type": "box", "tone": "red", "text": "<b>Tindakan wajib (belum dikerjakan):</b> (1) ...; (2) ..."},
+      {"type": "severity_summary", "rows": [["KRITIS", "1", "Contoh temuan kritis"], ["TINGGI", "1", "Contoh"], ["SEDANG", "0", "-"], ["RENDAH", "1", "Kontrol yang sudah baik"]]}
+    ]},
+    {"title": "2. Ruang Lingkup dan Metode", "blocks": [
+      {"type": "bullets", "items": ["Akses dan izin pemilik.", "Skrip audit dan batasnya (read-only, secret disamarkan)."]}
+    ]},
+    {"title": "3. Hasil Audit", "blocks": [
+      {"type": "h2", "text": "3.1 Contoh tabel"},
+      {"type": "table", "head": ["Pemeriksaan", "Hasil"], "widths": [4, 13], "rows": [["sshd", "PermitRootLogin yes"], ["Firewall", "UFW inactive"]]},
+      {"type": "code", "text": "contoh perintah\nbaris kedua"}
+    ]},
+    {"title": "4. Daftar Temuan", "blocks": [
+      {"type": "findings", "items": [
+        {"id": "1", "severity": "KRITIS", "evidence": "Bukti tanpa nilai secret.", "impact": "Dampak dan prasyarat.", "fix": "Saran tindakan."},
+        {"id": "2", "severity": "RENDAH", "evidence": "Kontrol baik.", "impact": "-", "fix": "Pertahankan."}]}
+    ]},
+    {"title": "5. Rencana Tindakan", "blocks": [
+      {"type": "table", "head": ["Prioritas", "Tindakan", "Target"], "widths": [2.2, 12.6, 2.2], "rows": [["P0", "Tindakan mendesak", "24 jam"], ["P1", "Tindakan lanjutan", "7 hari"]]}
+    ]},
+    {"title": "6. Cakupan dan Keterbatasan", "blocks": [
+      {"type": "bullets", "items": ["Apa yang <b>belum</b> diperiksa.", "Output yang terpotong / PARTIAL (jika ada).", "Snapshot satu waktu; tidak membuktikan server aman."]}
+    ]}
+  ]
+}

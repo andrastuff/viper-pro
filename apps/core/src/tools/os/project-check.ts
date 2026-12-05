@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -7,6 +8,7 @@ import { DetailedToolError } from "./tool-error.js";
 import { TOOL_TIMEOUT_MAX_MS } from "../../config/limits.js";
 import { workspacePath } from "./workspace.js";
 import { parseEslint, parsePytest, parseVitest } from "./project-check-parsers.js";
+import { findManagedPytestFallback, resolvePrimaryPython, type ResolvedPython } from "./python-resolve.js";
 
 /**
  * Structured verify step for the self-healing loop (edit -> check -> fix/rollback).
@@ -18,7 +20,9 @@ export type CheckKind = "typecheck" | "test" | "script" | "pytest" | "vitest" | 
 export interface ProjectCheckOptions {
   readonly cwd: string; readonly checks?: readonly CheckKind[] | undefined;
   readonly tests?: readonly string[] | undefined; readonly scripts?: readonly string[] | undefined;
-  readonly tsconfig?: string | undefined; readonly timeoutMs?: number | undefined; readonly signal?: AbortSignal | undefined;
+  readonly tsconfig?: string | undefined; readonly pythonProject?: string | undefined;
+  readonly workspaceRoot?: string | undefined; readonly pythonCatalogDir?: string | undefined;
+  readonly timeoutMs?: number | undefined; readonly signal?: AbortSignal | undefined;
 }
 
 const VALID_CHECKS: readonly CheckKind[] = ["typecheck", "test", "script", "pytest", "vitest", "lint"];
@@ -105,10 +109,31 @@ async function runCheck(check: CheckKind, options: ProjectCheckOptions, run: Run
   return checkScripts(options, run);
 }
 
+const require = createRequire(import.meta.url);
+
+async function resolveTscPath(cwd: string): Promise<string | undefined> {
+  let dir = path.resolve(cwd);
+  for (;;) {
+    const candidate = path.join(dir, "node_modules", "typescript", "bin", "tsc");
+    if (await fs.stat(candidate).then(s => s.isFile(), () => false)) return candidate;
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  try {
+    const bundled = require.resolve("typescript/bin/tsc");
+    return await fs.stat(bundled).then(s => s.isFile(), () => false) ? bundled : undefined;
+  } catch { return undefined; }
+}
+
 async function checkTypes(options: ProjectCheckOptions, run: Runner) {
-  const cwd = options.cwd; const tsc = path.join(cwd, "node_modules/typescript/bin/tsc");
-  if (!await fs.stat(tsc).then(s => s.isFile(), () => false)) return { name: "typecheck", ok: false, skipped: "typescript is not installed in cwd/node_modules" };
+  const cwd = options.cwd;
   const project = await inside(cwd, options.tsconfig ?? "tsconfig.json");
+  if (!await fs.stat(project).then(s => s.isFile(), () => false)) {
+    return { name: "typecheck", ok: false, skipped: `${path.relative(cwd, project)} not found in cwd` };
+  }
+  const tsc = await resolveTscPath(cwd);
+  if (!tsc) return { name: "typecheck", ok: false, skipped: "typescript is not installed" };
   const r = await run(process.execPath, [tsc, "--noEmit", "--pretty", "false", "-p", project]);
   const output = r.stdout + "\n" + r.stderr; const diagnostics = parseTsc(output);
   return { name: "typecheck", ...outcome(r), errorCount: (output.match(/\): error TS\d+/g) ?? []).length, diagnostics,
@@ -131,24 +156,48 @@ async function checkTests(options: ProjectCheckOptions, run: Runner) {
   return { name: "test", ...outcome(r), summary: parsed.summary, failures: parsed.failures, ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(r.stdout + "\n" + r.stderr) } : {}) };
 }
 
-async function findPython(cwd: string) {
-  const sub = process.platform === "win32" ? path.join("Scripts", "python.exe") : path.join("bin", "python");
-  // The project's own venv, else the system Python; never Viper's internal .venv for user work.
-  for (const candidate of [path.join(cwd, ".venv", sub)]) {
-    if (await fs.stat(candidate).then(s => s.isFile(), () => false)) return candidate;
+type PytestRun = Awaited<ReturnType<Runner>> & { readonly missingExe?: boolean };
+
+async function runPytestWith(run: Runner, python: string, files: readonly string[]): Promise<PytestRun> {
+  try {
+    return await run(python, ["-m", "pytest", "-q", "--tb=short", ...files]);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+      return { command: python, exitCode: 127, stdout: "", stderr: "python executable not found", durationMs: 0, timedOut: false, truncated: false, missingExe: true };
+    }
+    throw error;
   }
-  return process.platform === "win32" ? "python" : "python3";
+}
+
+function isMissingPytest(r: PytestRun, output: string): boolean {
+  return Boolean(r.missingExe) || /No module named pytest|Python was not found/i.test(output);
+}
+
+async function resolveAndRunPytest(options: ProjectCheckOptions, run: Runner, files: readonly string[]) {
+  let chosen: ResolvedPython = await resolvePrimaryPython(options);
+  if (chosen.skipped) return { skipped: chosen.skipped } as const;
+  let r = await runPytestWith(run, chosen.python, files);
+  let output = `${r.stdout}\n${r.stderr}`;
+  if (chosen.source === "system" && isMissingPytest(r, output)) {
+    const fallback = await findManagedPytestFallback(options);
+    if (fallback) {
+      chosen = fallback;
+      r = await runPytestWith(run, chosen.python, files);
+      output = `${r.stdout}\n${r.stderr}`;
+    }
+  }
+  return { chosen, r, output } as const;
 }
 
 async function checkPytest(options: ProjectCheckOptions, run: Runner) {
-  const python = await findPython(options.cwd);
   const files = await resolvePaths(options.cwd, options.tests);
-  const r = await run(python, ["-m", "pytest", "-q", "--tb=short", ...files]);
-  const output = r.stdout + "\n" + r.stderr;
-  if (/No module named pytest/i.test(output)) return { name: "pytest", ok: false, skipped: "pytest is not installed in python environment" };
-  const parsed = parsePytest(output);
-  return { name: "pytest", ...outcome(r), summary: parsed.summary, failures: parsed.failures,
-    ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(output) } : {}) };
+  const res = await resolveAndRunPytest(options, run, files);
+  if ("skipped" in res) return { name: "pytest", ok: false, skipped: res.skipped };
+  if (isMissingPytest(res.r, res.output)) return { name: "pytest", ok: false, skipped: "pytest is not installed in python environment" };
+  const parsed = parsePytest(res.output);
+  const tailOut = res.r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(res.output) } : {};
+  const envField = res.chosen.project ? { pythonEnvironment: res.chosen.project } : {};
+  return { name: "pytest", ...outcome(res.r), ...envField, summary: parsed.summary, failures: parsed.failures, ...tailOut };
 }
 
 async function checkVitest(options: ProjectCheckOptions, run: Runner) {
@@ -163,13 +212,28 @@ async function checkVitest(options: ProjectCheckOptions, run: Runner) {
 
 async function checkLint(options: ProjectCheckOptions, run: Runner) {
   const eslint = path.join(options.cwd, "node_modules/eslint/bin/eslint.js");
-  if (!await fs.stat(eslint).then(s => s.isFile(), () => false)) return { name: "lint", ok: false, skipped: "eslint is not installed in cwd/node_modules" };
+  if (!await fs.stat(eslint).then(s => s.isFile(), () => false)) return lintScriptFallback(options, run);
   const targets = options.tests?.length ? await resolvePaths(options.cwd, options.tests) : ["."];
   const { r, report } = await withReportFile("eslint", out => run(process.execPath, [eslint, "--format=json", "--output-file", out, ...targets]));
   const output = r.stdout + "\n" + r.stderr;
   const diagnostics = parseEslint(report ?? output);
   return { name: "lint", ...outcome(r), errorCount: diagnostics.length, diagnostics,
     ...(r.exitCode !== 0 && !diagnostics.length ? { tail: tail(output) } : {}) };
+}
+
+/**
+ * A package without eslint in its own node_modules may lint with its own script (apps/core: check-source.mjs).
+ * 2026-12-05: 9 of 16 skipped checks were "eslint is not installed", which failed os_git_worktree_verify too.
+ */
+async function lintScriptFallback(options: ProjectCheckOptions, run: Runner): Promise<Record<string, unknown>> {
+  const skipped = { name: "lint", ok: false, skipped: "eslint is not installed in cwd/node_modules and package.json has no lint script" };
+  const pkg = await fs.readFile(path.join(options.cwd, "package.json"), "utf8").then(text => JSON.parse(text) as { scripts?: Record<string, unknown> }, () => undefined);
+  if (typeof pkg?.scripts?.lint !== "string") return skipped;
+  const npm = npmPath();
+  if (!await fs.stat(npm).then(() => true, () => false)) return { ...skipped, skipped: "npm CLI not resolvable from this process" };
+  const r = await run(process.execPath, [npm, "run", "--silent", "lint"]);
+  const output = r.stdout + "\n" + r.stderr; const diagnostics = parseTsc(output);
+  return { name: "lint", via: "npm run lint", ...outcome(r), ...(diagnostics.length ? { diagnostics } : {}), ...(r.exitCode !== 0 ? { tail: tail(output) } : {}) };
 }
 
 /**

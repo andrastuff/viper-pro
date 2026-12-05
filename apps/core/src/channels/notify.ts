@@ -59,11 +59,14 @@ export async function notifyUserChannel(
 
 export function createScheduleNotifier(deps: NotificationRouterDeps) {
   return async (payload: DeliveryPayload) => {
-    const heading = `[${payload.scheduleName}] (${payload.status})`;
+    const waiting = payload.status === "waiting_for_input";
+    const heading = waiting ? `[${payload.scheduleName}] ❓ menunggu jawaban` : `[${payload.scheduleName}] (${payload.status})`;
     await notifyUserChannel(deps, payload.scope.actorId, {
       channel: payload.channel,
       title: heading,
-      message: `Jadwal otomatis "${payload.scheduleName}" selesai (status: ${payload.status}).\n\n${payload.text}`,
+      message: waiting
+        ? `Jadwal otomatis "${payload.scheduleName}" berhenti untuk bertanya. Jawab di Viper (daftar "Menunggu jawaban" di sidebar).\n\n${payload.text}`
+        : `Jadwal otomatis "${payload.scheduleName}" selesai (status: ${payload.status}).\n\n${payload.text}`,
       target: payload.target,
     });
   };

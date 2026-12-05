@@ -7,6 +7,7 @@ import type { AntigravityClient } from "./client.js";
 import { readLocalIdeRefreshToken } from "./ide.js";
 import { lookupGoogleEmail, startAntigravityLogin } from "./oauth-flow.js";
 import { sharedRateLimitTracker } from "../rate-limit-tracker.js";
+import { AntigravityCoordination } from "./coordination.js";
 
 interface OAuthClient { readonly clientId: string; readonly clientSecret: string }
 type LoginAttempt = Awaited<ReturnType<typeof startAntigravityLogin>>;
@@ -93,6 +94,7 @@ async function connectionStatus(deps: Deps, attempts: ReadonlyMap<string, LoginA
 export function registerAntigravityRoutes(app: FastifyInstance, deps: Deps) {
   const base = "/api/pro/integrations/antigravity";
   const attempts = new Map<string, LoginAttempt>();
+  const coordination = new AntigravityCoordination();
   const closeAttempt = (actorId: string) => { attempts.get(actorId)?.close(); attempts.delete(actorId); };
 
   app.get(base, authorized(deps, account => connectionStatus(deps, attempts, account)));
@@ -100,6 +102,7 @@ export function registerAntigravityRoutes(app: FastifyInstance, deps: Deps) {
   app.post(`${base}/connect`, authorized(deps, async (account, request, reply) => {
     if (viaNetwork(request)) return fail(reply, 403, "LOCAL_ONLY", "Connect from the machine running Viper.");
     if (!deps.resolveClient) return fail(reply, 400, "ANTIGRAVITY_CONNECT_FAILED", "Antigravity OAuth client unavailable.");
+    const revision = coordination.begin(account.actorId);
     closeAttempt(account.actorId);
     try {
       const oauth = await deps.resolveClient();
@@ -110,34 +113,48 @@ export function registerAntigravityRoutes(app: FastifyInstance, deps: Deps) {
         onConnected: async ({ refreshToken, email }) => {
           const models = await deps.verify(identity, refreshToken);
           if (!models.length) throw new Error("Antigravity has no available models");
-          await deps.tokens.save(identity, refreshToken, email);
-          sharedRateLimitTracker.clear("antigravity");
+          await coordination.commit(account.actorId, revision, async () => {
+            await deps.tokens.save(identity, refreshToken, email);
+            sharedRateLimitTracker.clear("antigravity");
+          });
         },
       });
+      if (!coordination.current(account.actorId, revision)) { login.close(); throw new Error("Antigravity connection attempt superseded"); }
       attempts.set(account.actorId, login);
       return { credentialSaved: false, url: login.url, attempt: login.status() };
     } catch { return fail(reply, 400, "ANTIGRAVITY_CONNECT_FAILED", "Could not start Google sign-in for Antigravity."); }
   }));
 
+  registerCredentialRoutes(app, deps, coordination, closeAttempt);
+}
+
+function registerCredentialRoutes(app: FastifyInstance, deps: Deps, coordination: AntigravityCoordination, closeAttempt: (actorId: string) => void) {
+  const base = "/api/pro/integrations/antigravity";
   app.post(`${base}/connect-local`, authorized(deps, async (account, request, reply) => {
     if (viaNetwork(request)) return fail(reply, 403, "LOCAL_ONLY", "Connect the IDE from this machine.");
+    const revision = coordination.begin(account.actorId);
+    closeAttempt(account.actorId);
     try {
       const token = (deps.readLocal ?? readLocalIdeRefreshToken)();
       const identity = scope(account, deps.appId);
       const models = await deps.verify(identity, token);
       if (!models.length) throw new Error("Antigravity has no available models");
       const email = await resolveEmail(token, deps.resolveClient);
-      await deps.tokens.save(identity, token, email);
-      sharedRateLimitTracker.clear("antigravity");
-      closeAttempt(account.actorId);
+      await coordination.commit(account.actorId, revision, async () => {
+        await deps.tokens.save(identity, token, email);
+        sharedRateLimitTracker.clear("antigravity");
+      });
       return { credentialSaved: true, ...(email ? { email } : {}), models };
     } catch { return fail(reply, 400, "ANTIGRAVITY_CONNECT_FAILED", "Antigravity IDE session could not be imported."); }
   }));
 
   app.post(`${base}/disconnect`, authorized(deps, async account => {
+    coordination.begin(account.actorId);
     closeAttempt(account.actorId);
-    await deps.tokens.remove(scope(account, deps.appId));
-    sharedRateLimitTracker.clear("antigravity");
+    await coordination.run(account.actorId, async () => {
+      await deps.tokens.remove(scope(account, deps.appId));
+      sharedRateLimitTracker.clear("antigravity");
+    });
     return { credentialSaved: false, attempt: "idle" };
   }));
 }

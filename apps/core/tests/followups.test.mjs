@@ -1,9 +1,11 @@
 // Scheduled follow-ups on a real (SQLite) database: due time, idle conversation, limits, chains, restart, isolation between users.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
-import { engineTransactionStores, migrateDatabase, parseId, scopeFromAuthenticatedIdentity } from "viper-engine";
+import pg from "pg";
+import { createDatabasePool, engineTransactionStores, migrateDatabase, parseId, scopeFromAuthenticatedIdentity } from "viper-engine";
 import { openProDatabase, proTransaction } from "../src/runtime/database.ts";
 import { upgradeSchema } from "../src/runtime/schema-upgrade.ts";
 import { FollowupStore, MAX_CHAIN, MAX_PENDING, followupMessageText, resolveDueAt } from "../src/followups/store.ts";
@@ -23,20 +25,20 @@ async function setup() {
   return { db, clock, store, events, cleanup };
 }
 
-async function conversation(db, scope, id) {
+async function conversation(db, scope, id, dialect = "sqlite") {
   const conversationId = parseId("conversation", id);
   await proTransaction(db, async tx => {
-    const created = await engineTransactionStores(tx, "sqlite").conversations.create(scope, { id: conversationId, title: id, at: T0 });
+    const created = await engineTransactionStores(tx, dialect).conversations.create(scope, { id: conversationId, title: id, at: T0 });
     assert.ok(created.ok, "conversation created");
   });
   return conversationId;
 }
 
 /** A run of `conversationId` in the given status, as if the engine were executing it (the tool is called from inside such a run). */
-async function run(db, scope, conversationId, status = "running") {
+async function run(db, scope, conversationId, status = "running", dialect = "sqlite") {
   const runId = parseId("run", `run-${Math.random().toString(16).slice(2)}`);
   await proTransaction(db, async tx => {
-    const created = await engineTransactionStores(tx, "sqlite").runs.create(scope, { id: runId, conversationId, at: T0,
+    const created = await engineTransactionStores(tx, dialect).runs.create(scope, { id: runId, conversationId, at: T0,
       events: [{ eventId: parseId("run_event", `run_event-${Math.random().toString(16).slice(2)}`), type: "run.queued", occurredAt: T0, payload: {} }] });
     assert.ok(created.ok, "run created");
   });
@@ -50,6 +52,132 @@ const promptOf = async (db, runId) => {
   const raw = rows[0]?.content; const blocks = typeof raw === "string" ? JSON.parse(raw) : raw;
   return blocks?.[0]?.text ?? "";
 };
+
+test("approved recurring reminders coalesce downtime and remain owner-scoped across scheduler restarts", async () => {
+  const { db, clock, store, cleanup } = await setup();
+  try {
+    const scope = scopeOf("actor-schedule"), other = scopeOf("actor-other");
+    const conv = await conversation(db, scope, "conversation-schedule");
+    const caller = await run(db, scope, conv);
+    const input = { kind: "recurring", cron: "*/1 * * * *", timezone: "Asia/Jakarta", prompt: "Ringkas status." };
+    const created = await store.createSchedule(scope, input);
+    assert.equal(created.nextRunAt, "2026-11-27T10:01:00.000Z");
+    assert.equal((await store.createSchedule(scope, input)).id, created.id);
+    await assert.rejects(store.schedules.change(other, created.id, "cancel"), { code: "not_found" });
+    await db.query("UPDATE viper_engine.runs SET status='completed' WHERE id=$1", [caller]);
+    clock.now += 10 * 60_000;
+    const restarted = new FollowupStore(db, () => clock.now);
+    assert.equal((await Promise.all([store.enqueueDue(), restarted.enqueueDue()])).reduce((a, b) => a + b), 1);
+    const [occurrence] = await restarted.list(scope);
+    assert.match(await promptOf(db, occurrence.runId), /Ringkas status/);
+    const [listed] = await restarted.schedules.list(scope, 10);
+    assert.equal(listed.nextRunAt, "2026-11-27T10:11:00.000Z");
+    assert.equal(listed.lastStatus, "queued");
+    const { rows: [budget] } = await db.query("SELECT payload ->> 'tokenBudget' AS n FROM viper_engine.run_events WHERE run_id=$1 AND sequence=1", [occurrence.runId]);
+    assert.equal(Number(budget.n), 2_500_000);
+    await db.query("UPDATE viper_engine.runs SET status='running' WHERE id=$1", [occurrence.runId]);
+    await assert.rejects(restarted.create(scope, { prompt: "new chain" }), { code: "chain" });
+    await assert.rejects(restarted.createSchedule(scope, input), { code: "chain" });
+    await db.query("UPDATE viper_engine.runs SET status='completed' WHERE id=$1", [occurrence.runId]);
+    await restarted.schedules.change(scope, created.id, "pause");
+    clock.now += 10 * 60_000;
+    assert.equal(await restarted.enqueueDue(), 0);
+    const resumed = await restarted.schedules.change(scope, created.id, "resume");
+    assert.equal(resumed.nextRunAt, "2026-11-27T10:21:00.000Z");
+    await restarted.schedules.setEnabled(scope, false);
+    clock.now += 60_000;
+    assert.equal(await restarted.enqueueDue(), 0);
+    await restarted.schedules.setEnabled(scope, true);
+    assert.equal(await restarted.enqueueDue(), 1);
+    assert.equal((await restarted.schedules.change(scope, created.id, "cancel")).status, "cancelled");
+    assert.equal((await restarted.schedules.change(scope, created.id, "cancel")).status, "cancelled");
+  } finally { await cleanup(); }
+});
+
+test("a once reminder in local time creates one run, then becomes done", async () => {
+  const { db, clock, store, cleanup } = await setup();
+  try {
+    const scope = scopeOf("actor-once");
+    const conv = await conversation(db, scope, "conversation-once");
+    const caller = await run(db, scope, conv);
+    const saved = await store.createSchedule(scope, { kind: "once", runAt: "2026-11-27T17:01", timezone: "Asia/Jakarta", prompt: "Satu pengingat." });
+    assert.equal(saved.runAt, "2026-11-27T10:01:00.000Z");
+    assert.equal(await store.enqueueDue(), 0);
+    await db.query("UPDATE viper_engine.runs SET status='completed' WHERE id=$1", [caller]);
+    clock.now += 60_000;
+    assert.equal(await store.enqueueDue(), 1);
+    assert.equal(await store.enqueueDue(), 0);
+    const [listed] = await store.schedules.list(scope, 10, "done");
+    assert.equal(listed.id, saved.id);
+    assert.equal(listed.nextRunAt, null);
+  } finally { await cleanup(); }
+});
+
+test("external delivery uses the approved recipient once and reports run failure", async () => {
+  const { db, clock, store, cleanup } = await setup();
+  try {
+    const scope = scopeOf("actor-delivery");
+    const conv = await conversation(db, scope, "conversation-delivery");
+    const caller = await run(db, scope, conv);
+    const sent = [];
+    const input = { kind: "once", runAt: "2026-11-27T10:01Z", timezone: "UTC", prompt: "Riset berkala.", target: "email", recipient: "pilot@example.test" };
+    await assert.rejects(store.createSchedule(scope, input), { code: "unavailable" });
+    const delivery = {
+      check: async (owner, destination) => {
+        assert.equal(owner.actorId, scope.actorId);
+        assert.deepEqual(destination, { target: "email", recipient: input.recipient });
+      },
+      send: async (owner, destination, report) => sent.push({ owner: owner.actorId, destination, report }),
+    };
+    store.delivery = delivery;
+    const created = await store.createSchedule(scope, input);
+    assert.equal(created.recipient, input.recipient);
+    await db.query("UPDATE viper_engine.runs SET status='completed' WHERE id=$1", [caller]);
+    clock.now += 60_000;
+    assert.equal(await store.enqueueDue(), 1);
+    assert.equal(sent.length, 0);
+    const [occurrence] = await store.list(scope);
+    assert.match(await promptOf(db, occurrence.runId), /sumber yang dibaca/);
+    await db.query("UPDATE viper_engine.runs SET status='failed' WHERE id=$1", [occurrence.runId]);
+    const restarted = new FollowupStore(db, () => clock.now);
+    restarted.delivery = delivery;
+    await Promise.all([store.enqueueDue(), restarted.enqueueDue()]);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].owner, scope.actorId);
+    assert.deepEqual(sent[0].destination, { target: "email", recipient: input.recipient });
+    assert.match(sent[0].report, /failed.*\n\nJadwal tidak selesai/);
+    const [listed] = await restarted.schedules.list(scope, 1);
+    assert.equal(listed.deliveredAt, new Date(clock.now).toISOString());
+    assert.equal(listed.deliveryError, null);
+  } finally { await cleanup(); }
+});
+
+test("PostgreSQL workers claim a recurring occurrence only once", { skip: !process.env.VIPER_DB_HOST }, async () => {
+  const database = `viper_scheduler_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const connection = { host: process.env.VIPER_DB_HOST, port: Number(process.env.VIPER_DB_PORT || 5432),
+    user: process.env.VIPER_DB_USER, password: process.env.VIPER_DB_PASSWORD, ssl: false };
+  const admin = new pg.Client({ ...connection, database: "postgres" });
+  await admin.connect();
+  let db;
+  try {
+    await admin.query(`CREATE DATABASE "${database}"`);
+    db = createDatabasePool({ ...connection, database, maxConnections: 5 });
+    await migrateDatabase(db);
+    await upgradeSchema(db, true);
+    const scope = scopeOf("actor-postgres-reminder");
+    const conv = await conversation(db, scope, "conversation-postgres-reminder", "postgres");
+    const caller = await run(db, scope, conv, "running", "postgres");
+    let now = T0;
+    const a = new FollowupStore(db, () => now), b = new FollowupStore(db, () => now);
+    await a.createSchedule(scope, { kind: "recurring", cron: "* * * * *", timezone: "UTC", prompt: "a reminder" });
+    await db.query("UPDATE viper_engine.runs SET status='completed' WHERE id=$1", [caller]);
+    now += 60_000;
+    const queued = await Promise.all([a.enqueueDue(), b.enqueueDue()]);
+    assert.equal(queued.reduce((sum, count) => sum + count), 1);
+    assert.equal((await runsOf(db, conv)).length, 2);
+    assert.equal((await b.schedules.list(scope, 1))[0].lastStatus, "queued");
+  } finally { await db?.end(); await admin.query(`DROP DATABASE IF EXISTS "${database}"`); await admin.end(); }
+});
 
 test("previously queued ChatGPT plan follow-ups fail closed", async () => {
   const { db, store, cleanup } = await setup();
@@ -193,6 +321,27 @@ test("a deleted conversation fails the follow-up instead of retrying forever; th
     assert.match(listed.error, /deleted/);
     assert.ok(events.some(event => event.event === "followup_failed"));
     assert.equal(await store.enqueueDue(), 0, "not retried");
+  } finally { await cleanup(); }
+});
+
+test("a recurring schedule pauses itself when its conversation is deleted", async () => {
+  const { db, clock, store, cleanup } = await setup();
+  try {
+    const scope = scopeOf("actor-deleted-schedule");
+    const conv = await conversation(db, scope, "conversation-deleted-schedule");
+    await run(db, scope, conv);
+    const schedule = await store.createSchedule(scope, { kind: "recurring", cron: "* * * * *", timezone: "UTC", prompt: "stop on delete" });
+    await db.query("UPDATE viper_engine.runs SET status='completed' WHERE conversation_id=$1", [conv]);
+    await db.query("UPDATE viper_engine.conversations SET deleted_at_ms=$2 WHERE id=$1", [conv, T0]);
+    clock.now += 60_000;
+    assert.equal(await store.enqueueDue(), 0);
+    const [listed] = await store.schedules.list(scope, 1);
+    assert.equal(listed.id, schedule.id);
+    assert.equal(listed.status, "paused");
+    assert.match(listed.lastError, /deleted/);
+    clock.now += 60_000;
+    assert.equal(await store.enqueueDue(), 0);
+    assert.equal((await store.list(scope)).length, 1);
   } finally { await cleanup(); }
 });
 

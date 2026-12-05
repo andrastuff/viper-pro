@@ -1,11 +1,8 @@
 {
   "name": "@devduluin/viper-engine",
   "version": "0.1.0",
-  "source": "https://github.com/devduluin/viper-engine.git",
-  "commit": "230bc4427dd475ffb5e43d54a234eb305385d903",
-  "artifact": "viper-engine-0.1.0-37b1dff314229f21.tgz",
-  "sha256": "37b1dff314229f21f97a09cfeb446d088e7d6c9568f20a00bd2a8f27a494bd46",
-  "integrity": "sha512-HK8RXkXOWAfQj7CDwIte0sYeT8QIyhpGlXDdvtbaPD8ea0Ly2ppcZuC75CF1tgchCDrE/x0REXslwYXWcRbtzA==",
-  "files": 1134,
-  "previous": "viper-engine-0.1.0-96f0aa850aaaaed0.tgz"
+  "artifact": "viper-engine-0.1.0-390811e7cb971dbb.tgz",
+  "sha256": "390811e7cb971dbb8a65f73c5af19717b5d70aed5ff93e5d57275f3dba61ee0f",
+  "integrity": "sha512-BrB9IuOwWwKUtFAkbXXWkbp6vccC6dDABw6ccqCcMUNGGMsQKl/m56QqAs2X+jyJg7mwTpQ3iwdUR+Lep1iOIg==",
+  "files": 1170
 }

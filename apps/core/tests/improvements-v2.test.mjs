@@ -107,41 +107,6 @@ test("SSH Sandbox Engine validates options, builds non-interactive args, and exe
   assert.equal(res.stdout, "ok\n");
 });
 
-test("SmartContext supersedes repeated workspace_briefing and os_directory_list scans", async () => {
-  const { analyzeMessageHistory } = await import("../src/runtime/smart-context.ts");
-  const messages = [
-    { role: "assistant", content: [], toolCalls: [{ id: "c1", name: "workspace_briefing", arguments: {} }] },
-    { role: "tool", toolCallId: "c1", outcome: "success", content: [{ type: "text", text: "{\"ok\":true}" }] },
-    { role: "assistant", content: [], toolCalls: [{ id: "c2", name: "os_directory_list", arguments: { path: "src" } }] },
-    { role: "tool", toolCallId: "c2", outcome: "success", content: [{ type: "text", text: "a.ts\nb.ts" }] },
-    { role: "assistant", content: [], toolCalls: [{ id: "c3", name: "workspace_briefing", arguments: {} }] },
-    { role: "tool", toolCallId: "c3", outcome: "success", content: [{ type: "text", text: "{\"ok\":true}" }] },
-    { role: "assistant", content: [], toolCalls: [{ id: "c4", name: "os_directory_list", arguments: { path: "src" } }] },
-    { role: "tool", toolCallId: "c4", outcome: "success", content: [{ type: "text", text: "a.ts\nb.ts\nc.ts" }] },
-  ];
-  const analysis = analyzeMessageHistory(messages);
-  assert.match(analysis.supersededByMsgIndex.get(1) ?? "", /workspace_briefing/);
-  assert.match(analysis.supersededByMsgIndex.get(3) ?? "", /os_directory_list/);
-  assert.equal(analysis.supersededByMsgIndex.get(5), undefined);
-  assert.equal(analysis.supersededByMsgIndex.get(7), undefined);
-});
-
-test("Cache-Aware Session Pruning never mutates messages inside cachedPrefixMsgCount", async () => {
-  const { applySmartContext } = await import("../src/runtime/smart-context.ts");
-  const bigText = "X".repeat(1500);
-  const messages = [];
-  for (let i = 0; i < 10; i++) {
-    messages.push({ role: "assistant", content: [], toolCalls: [{ id: `t${i}`, name: "os_file_read", arguments: { path: `f${i}.ts` } }] });
-    messages.push({ role: "tool", toolCallId: `t${i}`, outcome: "success", content: [{ type: "text", text: bigText }] });
-  }
-  const { messages: pruned } = applySmartContext(messages, { observationMasking: true, cachedPrefixMsgCount: 4 });
-  // Indices 0..3 are inside cachedPrefixMsgCount: must remain untouched
-  assert.equal(pruned[1]?.content[0]?.text, bigText);
-  assert.equal(pruned[3]?.content[0]?.text, bigText);
-  // Indices >= 4 inside frozen batch should be compacted
-  assert.match(pruned[5]?.content[0]?.text ?? "", /Ringkas langkah lama/);
-});
-
 test("Dynamic Tool Search ranks relevant MCP/plugin tools on-demand", async () => {
   const { ToolCatalogIndex } = await import("../src/tools/tool-search.ts");
   const idx = new ToolCatalogIndex([

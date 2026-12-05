@@ -7,11 +7,17 @@ import { bodyRow } from "../runtime/database-rows.js";
 export interface EvolutionRecord { id: string; workspace_id: string; actor_id: string; app_id: string; tenant_key: string; revision: number; status: string; body: Record<string, unknown> }
 export class EvolutionStore {
   constructor(private readonly pool: ProPool, private readonly workspaces: WorkspaceStore) {}
-  async create(scope: TrustedScope, goal: string, acceptance: readonly string[]) {
+  async create(scope: TrustedScope, goal: string, acceptance: readonly string[], provenance?: Record<string, unknown>) {
     const workspace = await this.workspaces.create(scope, goal.slice(0, 120), "evolution"), id = randomUUID();
     await this.pool.query(`INSERT INTO viper_pro.evolution(id,workspace_id,actor_id,app_id,tenant_key,revision,status,body)
-      VALUES($1,$2,$3,$4,$5,1,'proposed',$6)`, [id, workspace.id, scope.actorId, scope.appId, scope.tenantId ?? "", JSON.stringify({ goal, acceptance })]);
+      VALUES($1,$2,$3,$4,$5,1,'proposed',$6)`, [id, workspace.id, scope.actorId, scope.appId, scope.tenantId ?? "", JSON.stringify({ goal, acceptance, ...(provenance ? { provenance } : {}) })]);
     return this.get(scope, id);
+  }
+  async openAuditProposals(scope: TrustedScope) {
+    const kind = isSqlite(this.pool) ? "json_extract(body,'$.provenance.type')" : "body->'provenance'->>'type'";
+    const result = await this.pool.query(`SELECT body FROM viper_pro.evolution WHERE actor_id=$1 AND app_id=$2 AND tenant_key=$3
+      AND status IN ('proposed','experimenting','evaluated') AND ${kind} = 'dreaming_audit' ORDER BY updated_at DESC LIMIT 6`, [scope.actorId, scope.appId, scope.tenantId ?? ""]);
+    return result.rows.map(row => bodyRow(row).body as Record<string, unknown>);
   }
   async get(scope: TrustedScope, id: string): Promise<EvolutionRecord> {
     const result = await this.pool.query("SELECT * FROM viper_pro.evolution WHERE id=$1 AND actor_id=$2 AND app_id=$3 AND tenant_key=$4", [id, scope.actorId, scope.appId, scope.tenantId ?? ""]);

@@ -1,5 +1,6 @@
 import type { TrustedScope } from "viper-engine";
 import type { AntigravityTokenStore } from "./token-store.js";
+import { rejectedRefresh } from "../oauth-refresh-error.js";
 
 const OAUTH_URL = "https://oauth2.googleapis.com/token";
 const API_ROOT = "https://daily-cloudcode-pa.googleapis.com/v1internal:";
@@ -99,7 +100,12 @@ export class AntigravityClient {
     if (!oauth.clientId || !oauth.clientSecret) throw new Error("Antigravity OAuth client unavailable");
     const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken,
       client_id: oauth.clientId, client_secret: oauth.clientSecret });
-    const result = await limitedJson(await this.fetcher(OAUTH_URL, { method: "POST", body, redirect: "error", signal: signalFor(signal) }));
+    const response = await this.fetcher(OAUTH_URL, { method: "POST", body, redirect: "error", signal: signalFor(signal) });
+    if (response.status === 400) {
+      if (await rejectedRefresh(response)) throw new Error("Antigravity account not connected: refresh rejected");
+      throw new Error("Antigravity refresh failed (HTTP 400)");
+    }
+    const result = await limitedJson(response);
     if (typeof result.access_token !== "string" || !result.access_token) throw new Error("Antigravity authentication failed");
     return result.access_token;
   }

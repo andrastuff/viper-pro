@@ -4,6 +4,9 @@ import { projectCheck, type CheckKind, type Diagnostic, type ProjectCheckOptions
 
 const CODE_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/i;
 const TEST_FILE = /\.(?:test|spec)\.(?:[cm]?[tj]sx?)$/i;
+const PY_EXT = /\.py$/i;
+const PY_TEST_FILE = /^(?:test_.*|.*_test)\.py$/i;
+const PY_SKIP_DIRS = new Set(["node_modules", ".git", ".venv", "__pycache__", ".viper", ".pytest-agent-tmp", ".pytest_cache"]);
 
 export interface TargetedPlan {
   readonly cwd: string;
@@ -74,11 +77,39 @@ async function resolvePackageCwd(cwd: string, dirtyFiles: readonly string[]): Pr
   return cwd;
 }
 
+async function collectPythonTests(root: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const base of [".", "tests", "test"]) {
+    const dir = path.join(root, base);
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (!entry.isFile() || PY_SKIP_DIRS.has(entry.name) || !PY_TEST_FILE.test(entry.name)) continue;
+      out.push(base === "." ? entry.name : `${base}/${entry.name}`);
+      if (out.length >= 20) return out;
+    }
+  }
+  return out;
+}
+
+async function matchRelatedPythonTests(root: string, dirty: readonly string[]): Promise<string[]> {
+  const candidates = await collectPythonTests(root);
+  if (!candidates.length) return [];
+  const stems = [...new Set(dirty.filter(f => PY_EXT.test(f)).map(f => path.basename(f, ".py").replace(/^test_|_test$/g, "")))]
+    .filter(stem => stem.length >= 2);
+  if (!stems.length) return candidates.slice(0, 6);
+  const patterns = stems.map(stemPattern);
+  const matched = candidates.filter(rel => patterns.some(re => re.test(rel)));
+  return (matched.length ? matched : candidates).slice(0, 6);
+}
+
 /**
- * Infers the nearest tsconfig package root and related unit tests for modified dirty files.
+ * Infers the nearest tsconfig package root (or Python pytest target) and related unit tests for modified dirty files.
  */
 export async function resolveTargetedChecks(cwd: string, dirtyFiles: readonly string[]): Promise<TargetedPlan> {
   const pkgRoot = await resolvePackageCwd(cwd, dirtyFiles);
+  if (!await exists(path.join(pkgRoot, "tsconfig.json")) && dirtyFiles.some(f => PY_EXT.test(f))) {
+    return { cwd, dirtyFiles, checks: ["pytest"], tests: await matchRelatedPythonTests(cwd, dirtyFiles) };
+  }
   const tests = await matchRelatedTests(pkgRoot, dirtyFiles);
   const hasVitest = await exists(path.join(pkgRoot, "node_modules/vitest/vitest.mjs"));
   const checks: CheckKind[] = ["typecheck"];

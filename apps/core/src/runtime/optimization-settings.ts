@@ -3,16 +3,19 @@ import type { EngineHttpOptions } from "viper-engine";
 import { z } from "zod";
 import { bearer } from "../auth/http.js";
 import type { AuthStore } from "../auth/store.js";
+import { registerSelfCheckRoutes } from "./self-check/routes.js";
 
 export interface OptimizationSettings {
   readonly compactShellOutput: boolean;
   readonly observationMasking: boolean;
+  readonly autoPitfallMemory: boolean;
 }
 
 const SETTINGS_KEY = "runtime:optimization";
 const DEFAULT_SETTINGS: OptimizationSettings = {
   compactShellOutput: true,
-  observationMasking: true,
+  observationMasking: false,
+  autoPitfallMemory: true,
 };
 
 let current: OptimizationSettings = { ...DEFAULT_SETTINGS };
@@ -20,6 +23,9 @@ let current: OptimizationSettings = { ...DEFAULT_SETTINGS };
 const patchSchema = z.object({
   compactShellOutput: z.boolean().optional(),
   observationMasking: z.boolean().optional(),
+  autoPitfallMemory: z.boolean().optional(),
+  /** Removed 2026-11-30 (self-check never writes to prompts); still accepted so a stored value does not reset the others. */
+  selfCheckNotify: z.boolean().optional(),
 }).strict();
 
 export function getOptimizationSettings(): OptimizationSettings {
@@ -30,17 +36,19 @@ export function isCompactShellOutputEnabled(): boolean {
   return current.compactShellOutput;
 }
 
-export function isObservationMaskingEnabled(): boolean {
-  return current.observationMasking;
+export function isAutoPitfallMemoryEnabled(): boolean {
+  return current.autoPitfallMemory;
 }
 
 export function setOptimizationSettings(patch: {
   readonly compactShellOutput?: boolean | undefined;
   readonly observationMasking?: boolean | undefined;
+  readonly autoPitfallMemory?: boolean | undefined;
 }): OptimizationSettings {
   current = {
     compactShellOutput: typeof patch.compactShellOutput === "boolean" ? patch.compactShellOutput : current.compactShellOutput,
-    observationMasking: typeof patch.observationMasking === "boolean" ? patch.observationMasking : current.observationMasking,
+    observationMasking: false, // Ignore legacy clients and stored settings that enabled lossy masking.
+    autoPitfallMemory: typeof patch.autoPitfallMemory === "boolean" ? patch.autoPitfallMemory : current.autoPitfallMemory,
   };
   return current;
 }
@@ -64,6 +72,7 @@ export function registerOptimizationRoutes(
     readonly store?: Pick<AuthStore, "setting" | "saveSetting">;
   },
 ): void {
+  registerSelfCheckRoutes(app, deps);
   const isAuthed = async (request: FastifyRequest) => {
     const token = bearer(request);
     return token ? await deps.authenticate(token).catch(() => undefined) : undefined;

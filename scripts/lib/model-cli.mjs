@@ -8,6 +8,8 @@ const PROVIDER_NAMES = {
   openai: "OpenAI",
   qwen: "Qwen · DashScope",
   ollama: "Ollama (Local)",
+  antigravity: "Antigravity bridge",
+  chatgpt: "ChatGPT plan",
 };
 
 const PROVIDER_KEY_ENVS = {
@@ -23,6 +25,8 @@ const PROVIDER_MODEL_ENVS = {
   openai: "VIPER_OPENAI_MODEL",
   qwen: "VIPER_QWEN_MODEL",
   ollama: "VIPER_OLLAMA_MODEL",
+  antigravity: "VIPER_ANTIGRAVITY_MODEL",
+  chatgpt: "VIPER_CHATGPT_MODEL",
 };
 
 const DEFAULT_MODELS = {
@@ -31,6 +35,8 @@ const DEFAULT_MODELS = {
   openai: ["gpt-4o", "gpt-4o-mini", "o1"],
   qwen: ["qwen-plus", "qwen-flash", "qwen-max"],
   ollama: ["qwen3:8b"],
+  antigravity: ["gemini-2.5-flash-thinking"],
+  chatgpt: ["gpt-6.2-sol"],
 };
 
 export function setEnvLine(content, key, value) {
@@ -53,8 +59,8 @@ export function showModelStatus(env = { ...readEnv(), ...process.env }) {
 
   console.log(`\n${paint.bold("Configured Providers:")}`);
   for (const [id, label] of Object.entries(PROVIDER_NAMES)) {
-    if (id === "ollama") {
-      console.log(`  ${paint.dim("•")} ${label.padEnd(22)} ${paint.cyan("[local]")}`);
+    if (id === "ollama" || id === "antigravity" || id === "chatgpt") {
+      console.log(`  ${paint.dim("•")} ${label.padEnd(22)} ${paint.cyan(id === "ollama" ? "[local]" : "[connect in settings]")}`);
       continue;
     }
     const keyEnv = PROVIDER_KEY_ENVS[id];
@@ -112,6 +118,10 @@ export function setModelCli(args, env = { ...readEnv(), ...process.env }) {
     model = args[1];
     effort = args[2];
   }
+
+  if (!Object.hasOwn(PROVIDER_NAMES, provider)) throw new Error(`Unsupported provider: ${provider}`);
+  if (typeof model !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(model)) throw new Error("Invalid model ID");
+  if (effort && !["low", "medium", "high"].includes(effort)) throw new Error("Invalid effort: choose low, medium, or high");
 
   if (!fs.existsSync(ENV_FILE)) {
     console.error(`\n${paint.red("Error:")} ${ENV_FILE} not found. Run viper setup first.\n`);

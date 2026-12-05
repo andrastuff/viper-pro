@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { defaultDreamingSettings, dreamingSettingsSchema, dreamCandidateSchema } from "../src/dreaming/contracts.ts";
 import { mayRunDreaming, privateDreamingKey } from "../src/dreaming/access.ts";
-import { activeDreamWindow } from "../src/dreaming/window.ts";
+import { activeDreamWindow, nextDreamWindow } from "../src/dreaming/window.ts";
 import { evaluateDreamingGate } from "../src/dreaming/gate.ts";
+import { validateDrafts } from "../src/dreaming/personal-drafts.ts";
 
 const schedule = { timezone: "Asia/Jakarta", startTime: "02:00", endTime: "05:00", daysOfWeek: [6], minIdleMinutes: 15 };
 const access = { scope: { appId: "viper-pro", actorId: "a", tenantId: "t1" }, operator: false, canReadWorkspace: true, workspaceId: "repo" };
@@ -51,6 +52,15 @@ test("DST resolves skipped minutes forward and repeated minutes to the first occ
   assert.equal(activeDreamWindow(fall, ms("2026-11-01T06:35:00Z")).startsAt, ms("2026-11-01T05:30:00Z"));
 });
 
+test("preview selects the active or next weekly window across daylight saving", () => {
+  const spring = { ...schedule, timezone: "America/New_York", daysOfWeek: [0], startTime: "02:30", endTime: "04:00" };
+  const next = nextDreamWindow(spring, ms("2026-03-07T12:00:00Z"));
+  assert.equal(next.startsAt, ms("2026-03-08T07:00:00Z"));
+  assert.equal(nextDreamWindow(spring, ms("2026-03-08T07:10:00Z")).key, "2026-03-08");
+  assert.equal(nextDreamWindow(spring, next.endsAt).key, "2026-03-15");
+  assert.equal(nextDreamWindow(spring, NaN), null);
+});
+
 test("gate prioritizes foreground activity and does not allocate a second window slot", () => {
   const now = ms("2026-11-27T19:00:00Z");
   const input = { access, settings, consent, now, allocatedSlots: () => 0, activity: { foregroundActive: false, lastForegroundAt: null } };
@@ -74,4 +84,23 @@ test("synthetic baseline measures the no-Dreaming proposal path and rejects cand
   assert.equal(dreamCandidateSchema.safeParse({
     id: "candidate", runId: "run", kind: "preference", action: "propose", summary: "Use tests", evidence: [], revision: 0, state: "pending",
   }).success, false);
+});
+
+test("explicit preferences and flagged changes require valid evidence and expiry", () => {
+  const items = [
+    { id: "one", conversationId: "c1", text: "Please always run all tests.", observedAt: "2026-11-20T04:00:00.000Z" },
+    { id: "two", conversationId: "c2", text: "Use SQLite for staging.", observedAt: "2026-11-21T04:00:00.000Z" },
+  ];
+  const source = { conversationId: "c1", grantId: "00000000-0000-4000-8000-000000000001", afterPosition: 0, throughPosition: 2 };
+  const pages = [{ source, items, nextPosition: 2, hasMore: false }];
+  const candidate = { kind: "preference", summary: "Run tests", rationale: "User said so", preferenceBasis: "explicit",
+    citations: [{ id: "one", excerpt: items[0].text }] };
+  assert.equal(validateDrafts("run", pages, [candidate]).length, 1);
+  assert.equal(validateDrafts("run", pages, [{ ...candidate, preferenceBasis: "repeated" }]), null);
+  assert.equal(validateDrafts("run", pages, [{ ...candidate, action: "flag_conflict" }]), null);
+  const conflict = { ...candidate, action: "flag_conflict", citations: [...candidate.citations, { id: "two", excerpt: items[1].text }] };
+  assert.equal(validateDrafts("run", pages, [conflict])[0].candidate.action, "flag_conflict");
+  const stale = { ...candidate, action: "flag_stale", expiresAt: "2026-11-24T00:00:00.000Z" };
+  assert.equal(validateDrafts("run", pages, [stale], ms("2026-11-28T00:00:00.000Z"))[0].candidate.expiresAt, stale.expiresAt);
+  assert.equal(validateDrafts("run", pages, [stale], ms("2026-11-20T00:00:00.000Z")), null);
 });

@@ -6,12 +6,14 @@ import type { ProcedureBank } from "../procedures/bank.js";
 import { searchRelevantSkills } from "../skills/search.js";
 import type { SkillSummary } from "../skills/types.js";
 import type { ProgressStore } from "../workspace/progress.js";
+import { isAutoPitfallMemoryEnabled } from "./optimization-settings.js";
 
 export interface ProactiveSources {
   readonly progress?: Pick<ProgressStore, "recent">;
   readonly memory?: Pick<ProjectMemoryStore, "search" | "save">;
   readonly procedures?: Pick<ProcedureBank, "search">;
   readonly listSkills?: () => Promise<readonly SkillSummary[]>;
+  readonly recommendSkills?: (prompt: string, previous?: string) => Promise<readonly Pick<SkillSummary, "name" | "description">[]>;
   readonly readLedger?: (days: number) => Promise<LedgerRow[]>;
   readonly readCodeMap?: () => string | undefined;
   readonly readBehavior?: () => Promise<BehaviorReport>;
@@ -33,18 +35,30 @@ const clip = (text: string, limit = 140) => {
 
 /** Extracts the latest non-trivial user prompt text for memory/procedure retrieval. */
 export function extractPromptQuery(history: readonly HistoryTextMessage[]): string {
-  const recent = history.filter(msg => msg.role === "user").slice(-2)
-    .map(msg => msg.content.flatMap(b => b.type === "text" && b.text ? [b.text] : []).join(" ").trim())
-    .filter(Boolean);
+  const recent = recentUserTexts(history);
   const latest = recent.at(-1) ?? "";
   if (latest.length < 4 || GREETING.test(latest)) return "";
   return recent.join(" ").slice(0, 240);
 }
 
+function recentUserTexts(history: readonly HistoryTextMessage[]) {
+  return history.filter(msg => msg.role === "user").slice(-2)
+    .map(msg => msg.content.flatMap(b => b.type === "text" && b.text ? [b.text] : []).join(" ").trim())
+    .filter(Boolean);
+}
+
+const STALE_TASK_MS = 7 * 24 * 3600 * 1000;
+
 async function taskLines(progress: NonNullable<ProactiveSources["progress"]>): Promise<string[]> {
-  const rows = await progress.recent(8) as readonly (Record<string, unknown> & { body: Record<string, unknown> })[];
+  const rows = await progress.recent(8) as readonly (Record<string, unknown> & { body: Record<string, unknown>; updated_at?: unknown })[];
+  const cutoff = Date.now() - STALE_TASK_MS;
   return rows
-    .filter(row => row.body?.status === "blocked" || row.body?.status === "working" || row.body?.status === "in_progress")
+    .filter(row => {
+      const status = row.body?.status;
+      if (status !== "blocked" && status !== "working" && status !== "in_progress") return false;
+      const updated = row.updated_at ? Date.parse(String(row.updated_at)) : NaN;
+      return !Number.isFinite(updated) || updated >= cutoff;
+    })
     .slice(0, 3)
     .map(row => `- [task:${String(row.body.status)}] ${String(row.project_id)}/${String(row.task_id)}: ${clip(String(row.body.goal ?? ""), 100)}`);
 }
@@ -68,9 +82,12 @@ async function procedureLines(procedures: NonNullable<ProactiveSources["procedur
     .map(item => `- [prosedur] ${clip(item.title, 70)} (kapan: ${clip(item.when, 70)})`);
 }
 
-async function skillLines(listSkills: NonNullable<ProactiveSources["listSkills"]>, query: string): Promise<string[]> {
-  const skills = await listSkills();
-  return searchRelevantSkills(skills, query, 2)
+async function skillLines(sources: ProactiveSources, history: readonly HistoryTextMessage[], query: string): Promise<string[]> {
+  const recent = recentUserTexts(history);
+  const skills = sources.recommendSkills
+    ? await sources.recommendSkills(recent.at(-1) ?? "", recent.at(-2))
+    : searchRelevantSkills(await sources.listSkills?.() ?? [], query, 2);
+  return skills
     .map(skill => `- [skill] ${skill.name}: ${clip(skill.description, 100)} (pakai skill_read("${skill.name}") bila relevan)`);
 }
 
@@ -131,11 +148,11 @@ export async function buildProactiveContext(
     sources.progress ? settled(taskLines(sources.progress)) : Promise.resolve([]),
     sources.memory ? settled(memoryLines(sources.memory, query)) : Promise.resolve([]),
     sources.procedures ? settled(procedureLines(sources.procedures, scope, query)) : Promise.resolve([]),
-    sources.listSkills ? settled(skillLines(sources.listSkills, query)) : Promise.resolve([]),
+    settled(skillLines(sources, history, query)),
     sources.readLedger ? settled(ledgerLines(sources.readLedger)) : Promise.resolve([]),
     sources.readBehavior ? settled(behaviorLines(sources.readBehavior, history, query)) : Promise.resolve([]),
   ]);
-  const lines = [...tasks, ...memories, ...procs, ...skills, ...ledger, ...behavior, ...codeMapLines(sources.readCodeMap, query)];
+  const lines = [...skills, ...tasks, ...memories, ...procs, ...ledger, ...behavior, ...codeMapLines(sources.readCodeMap, query)];
   if (!lines.length) return undefined;
   const header = "KONTEKS PROAKTIF (catatan workspace — verifikasi ulang sebelum bertindak):";
   const body = `${header}\n${lines.join("\n")}`;
@@ -143,23 +160,47 @@ export async function buildProactiveContext(
 }
 
 const SECRET_TEXT = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|xox[bp]|vps)_[A-Za-z0-9]{16,}/i;
-const TRANSIENT_NOISE = /Call this tool separately; it was not executed/i;
+/**
+ * Errors that teach nothing reusable. Measured on pro.db (2026-12-05): 22 auto-pitfalls, most were one of these.
+ * - schema: the tool already returns the exact violation and the schema is in context; the model fixes it next step.
+ * - wrapper: a generic "<x> failed; inspect ..." envelope without a cause.
+ * - runtime: orchestration/approval/job states that do not depend on the arguments the model chose.
+ * - host: Viper's own bugs or transient infrastructure, which a model cannot avoid by calling differently.
+ * - task: a wrong path/file is specific to that task, not a lesson for later runs.
+ */
+const NOT_LEARNABLE: Readonly<Record<string, RegExp>> = {
+  schema: /invalid_value|do not match the advertised schema|must NOT have additional properties|must have required property|must be [<>]=?\s*\d/i,
+  wrapper: /\b(?:failed|published|issues); inspect\b|EXECUTION_FAILED:\s*No successful result is confirmed/i,
+  runtime: /Call this tool separately; it was not executed|Prior call settled without further dispatch|Approval expired|"(?:state|status)"\s*:\s*"(?:failed|timed_out)"|Job result attached|\[Tool output compacted/i,
+  host: /no such (?:column|table)|SQLITE_|ECONNREFUSED|ETIMEDOUT|ECONNRESET|socket hang up/i,
+  task: /PATH_NOT_FOUND|ENOENT/i,
+};
 
-const asString = (value: unknown) => (typeof value === "string" ? value : undefined);
-const asRecord = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined);
-
-/** The first human-readable text among the usual error/status fields. */
-function messageOf(src: Record<string, unknown>, obj: Record<string, unknown>): string | undefined {
-  return asString(src.message) ?? asString(obj.error) ?? asString(src.detail) ?? asString(src.reason) ?? asString(src.summary) ?? asString(src.status);
+/** Returns the reason an error is not worth remembering, or undefined when it may be a reusable pitfall. */
+export function unlearnablePitfallReason(errorSnippet: string): string | undefined {
+  return Object.keys(NOT_LEARNABLE).find(reason => NOT_LEARNABLE[reason]!.test(errorSnippet));
 }
+
+function firstStringField(obj: Record<string, unknown>, keys: readonly string[]): string | undefined {
+  for (const k of keys) {
+    if (typeof obj[k] === "string") return obj[k] as string;
+  }
+  return undefined;
+}
+
+function asRecord(v: unknown): Record<string, unknown> | undefined {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+}
+
 
 function extractJsonSummary(parsed: unknown): string | undefined {
   const obj = asRecord(parsed);
   if (!obj) return undefined;
   const src = asRecord(obj.error) ?? obj;
-  const msg = messageOf(src, obj);
+  const msg = firstStringField(src, ["message", "detail", "reason", "summary", "status"])
+    ?? (typeof obj.error === "string" ? obj.error : undefined);
   if (msg) {
-    const prefix = [asString(src.code), asString(src.field)].filter(Boolean).join("/");
+    const prefix = [src.code, src.field].filter((v): v is string => typeof v === "string").join("/");
     return prefix ? `${prefix}: ${msg}` : msg;
   }
   const keys = Object.keys(obj).slice(0, 4);
@@ -182,6 +223,23 @@ export function summarizeToolSnippet(raw: string, limit = 180): string {
   return clip(trimmed, limit);
 }
 
+/** Distills a tool error + recovery into a concise causal rule (GEPA-style reflective compression). */
+export function distillPitfallRule(tool: string, errorSnippet: string, recoverySnippet: string): string | undefined {
+  const cleanErr = summarizeToolSnippet(errorSnippet, 160);
+  if (!cleanErr) return undefined;
+  if (/RESOURCE_LIMIT/i.test(errorSnippet)) {
+    // Only a lesson when the recovery actually narrowed the output; tools without such a parameter learn nothing.
+    return /maxChars|limit|format/i.test(recoverySnippet)
+      ? `${tool}: Batasi ukuran output (perkecil maxChars atau gunakan format ringkas).` : undefined;
+  }
+  if (/expectedSha256/i.test(errorSnippet)) {
+    return `${tool}: expectedSha256 wajib berupa hash SHA-256 hex 64 karakter dari pembacaan/penulisan terakhir.`;
+  }
+  const cleanOk = summarizeToolSnippet(recoverySnippet, 120);
+  const recoveryHint = cleanOk && !cleanOk.startsWith("keys:") ? `; gunakan pola: ${cleanOk}` : "";
+  return clip(`${tool}: Hindari error "${cleanErr}"${recoveryHint}.`, 220);
+}
+
 /** Auto-records a concise recovered tool pitfall into project memory (idempotent upsert, 7-day TTL). */
 export async function recordRecoveredPitfall(
   memory: Pick<ProjectMemoryStore, "save">,
@@ -190,17 +248,18 @@ export async function recordRecoveredPitfall(
   errorSnippet: string,
   recoverySnippet: string,
 ): Promise<boolean> {
-  const cleanErr = summarizeToolSnippet(errorSnippet, 180);
-  const cleanOk = summarizeToolSnippet(recoverySnippet, 180);
-  if (!cleanErr || TRANSIENT_NOISE.test(errorSnippet) || SECRET_TEXT.test(errorSnippet) || SECRET_TEXT.test(recoverySnippet)) return false;
+  if (!isAutoPitfallMemoryEnabled()) return false;
+  if (unlearnablePitfallReason(errorSnippet) || SECRET_TEXT.test(errorSnippet) || SECRET_TEXT.test(recoverySnippet)) return false;
+  const rule = distillPitfallRule(tool, errorSnippet, recoverySnippet);
+  if (!rule) return false;
   const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
   try {
     await memory.save(scope, {
       project: "workspace",
       kind: "pitfall",
       title: `Auto-pitfall: ${tool}`,
-      body: `Kegagalan sebelumnya: ${cleanErr}. Pemulihan berhasil: ${cleanOk || "argumen valid"}.`,
-      tags: ["auto-learned", tool.toLowerCase().slice(0, 36)],
+      body: rule,
+      tags: ["auto-learned", "compacted", tool.toLowerCase().slice(0, 36)],
       expiresAt,
     });
     return true;

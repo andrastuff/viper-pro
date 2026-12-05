@@ -16,9 +16,14 @@ import { assertExecutionPolicy } from "../../../sandbox/policy.js";
 import type { WorkspaceIsolation } from "../../../sandbox/isolation.js";
 import { takeScreenshot } from "../../../browser/screenshot.js";
 import type { ScreenshotOptions } from "../../../browser/screenshot.js";
+import { readImage, type ImageReadOptions } from "../../../browser/image-view.js";
+import { recordPage, type RecordOptions } from "../../../browser/record.js";
 import { navigateCode } from "../code/language-service.js";
 import { buildRepoMap } from "../code/repo-graph.js";
 import { checkToolLoop } from "./loop-guard.js";
+import { targetedProjectCheck } from "../targeted-check.js";
+import { sharedDirtyTracker } from "../dirty-files.js";
+import type { ProjectCheckOptions } from "../project-check.js";
 /** `unrestricted`: the owner (super user) may use any host path; relative paths still start at the workspace root. */
 interface DispatchOptions { workspaceRoot?: string; signal?: AbortSignal; requireDocker?: boolean; isolation?: WorkspaceIsolation; unrestricted?: boolean }
 export const OS_REGISTRY = [
@@ -27,7 +32,7 @@ export const OS_REGISTRY = [
   ...computerUseTools,
 ];
 /** Tools whose cwd must be confined to the workspace (defaults to the workspace root). */
-const CWD_TOOLS = new Set(["os_shell_exec", "os_docker_compose", "os_project_check", "os_git_status", "os_git_diff", "os_git_checkpoint", "os_git_rollback"]);
+const CWD_TOOLS = new Set(["os_shell_exec", "os_docker_compose", "os_project_check", "os_git_status", "os_git_verify_revision", "os_git_diff", "os_git_checkpoint", "os_git_rollback"]);
 export const OS_TOOLS_DEFINITIONS = OS_REGISTRY.map(tool => ({ name: tool.name, description: tool.description,
   inputSchema: z.toJSONSchema(tool.schema), annotations: { readOnlyHint: tool.readOnly } }));
 
@@ -42,6 +47,40 @@ function assertDispatchAllowed(name: string, args: Record<string, unknown>, opti
   if (options.requireDocker && args.renderJs === true) throw new Error("Docker sandbox requested: native browser rendering is disabled");
 }
 
+function invokeScopedTool(
+  tool: (typeof OS_REGISTRY)[number],
+  name: string,
+  input: Record<string, unknown>,
+  options: DispatchOptions,
+) {
+  if (name === "browser_screenshot") {
+    return takeScreenshot({
+      ...(tool.schema.parse(input) as unknown as ScreenshotOptions),
+      workspaceRoot: options.workspaceRoot ?? process.cwd(),
+      signal: options.signal,
+    });
+  }
+  if (name === "browser_record") {
+    return recordPage({ ...(tool.schema.parse(input) as unknown as RecordOptions), workspaceRoot: options.workspaceRoot ?? process.cwd(), signal: options.signal });
+  }
+  if (name === "os_image_read") {
+    return readImage({
+      ...(tool.schema.parse(input) as unknown as ImageReadOptions),
+      workspaceRoot: options.workspaceRoot ?? process.cwd(),
+      signal: options.signal,
+    });
+  }
+  if (name === "os_project_check") {
+    const parsed = tool.schema.parse(input) as Omit<ProjectCheckOptions, "cwd"> & { cwd?: string };
+    const cwd = parsed.cwd ?? ".";
+    return targetedProjectCheck({ ...parsed, cwd, workspaceRoot: options.workspaceRoot, signal: options.signal }, sharedDirtyTracker.listDirty(cwd));
+  }
+  if (name in BOUNDARY_HANDLERS) {
+    return dispatchBounded(name as keyof typeof BOUNDARY_HANDLERS, tool.schema.parse(input), options);
+  }
+  return tool.invoke(input, options.signal);
+}
+
 export async function dispatchOsTool(name: string, args: Record<string, unknown>, options: DispatchOptions = {}) {
   const tool = OS_REGISTRY.find(candidate => candidate.name === name);
   if (!tool) throw new Error("Unknown OS tool");
@@ -50,10 +89,7 @@ export async function dispatchOsTool(name: string, args: Record<string, unknown>
   const input: Record<string, unknown> = { ...args };
   if (options.workspaceRoot) await scopePaths(name, input, options.workspaceRoot, options.unrestricted === true);
   checkToolLoop(options.workspaceRoot ?? "global", name, input);
-  if (name === "browser_screenshot") return takeScreenshot({ ...tool.schema.parse(input) as unknown as ScreenshotOptions,
-    workspaceRoot: options.workspaceRoot ?? process.cwd(), signal: options.signal });
-  if (name in BOUNDARY_HANDLERS) return dispatchBounded(name as keyof typeof BOUNDARY_HANDLERS, tool.schema.parse(input), options);
-  return tool.invoke(input, options.signal);
+  return invokeScopedTool(tool, name, input, options);
 }
 function dispatchBounded(name: keyof typeof BOUNDARY_HANDLERS, parsed: Record<string, unknown>, options: DispatchOptions) {
   const boundaryRoot = options.unrestricted ? undefined : options.workspaceRoot;
@@ -70,6 +106,12 @@ async function scopePaths(name: string, input: Record<string, unknown>, root: st
     const resolve = unrestricted ? async (base: string, value: string) => normalizeOsPath(value, base) : workspacePath;
     if (name === "os_repo_map" || typeof input.path === "string") {
       input.path = await resolve(root, typeof input.path === "string" ? input.path : ".");
+    }
+    if (name === "os_image_read" && Array.isArray(input.paths)) {
+      input.paths = await Promise.all(input.paths.map(item => {
+        if (typeof item !== "string") throw new Error("Image path must be a string");
+        return resolve(root, item);
+      }));
     }
     await scopeCwd(name, input, root, unrestricted, resolve);
     if (name === "os_docker_compose" && typeof input.composeFile === "string") {

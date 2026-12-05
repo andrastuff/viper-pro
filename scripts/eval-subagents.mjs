@@ -1,5 +1,5 @@
 // Eval: the same tasks with and without sub-agents (PLAN-SUBAGENTS §12). Runs against a running Viper Pro core with
-// sub-agents on (VIPER_SUB_AGENTS=on) and costs model tokens.
+// sub-agents enabled for the run and costs model tokens.
 //   node --env-file=.env scripts/eval-subagents.mjs [--repeat 1] [--only layout|sub-agents|review]
 // Uses VIPER_API_TOKEN for the API and the VIPER_DB_* settings (PostgreSQL) to count tokens of a run and its sub-agents.
 import pg from "../apps/core/node_modules/pg/lib/index.js";
@@ -16,7 +16,7 @@ const MODES = {
 const TASKS = [
   { id: "layout", text: "Jelaskan struktur folder apps/core/src dan apps/ui/src: folder utama dan fungsinya masing-masing, singkat.",
     expect: [/agents/i, /runtime/i, /components/i] },
-  { id: "sub-agents", text: "Temukan di mana VIPER_SUB_AGENTS dibaca di apps/core/src dan jelaskan efeknya; lalu sebutkan profil sub-agent bawaan beserta tier-nya.",
+  { id: "sub-agents", text: "Temukan bagaimana sub-agent dikonfigurasi di apps/core/src dan jelaskan efeknya; lalu sebutkan profil sub-agent bawaan beserta tier-nya.",
     expect: [/run-model/i, /explorer/i, /reviewer/i] },
   { id: "review", text: "Review scripts/start.mjs dan scripts/service.mjs: maksimal 3 risiko nyata per file, dengan file:line.",
     expect: [/start\.mjs:\d+/i, /service\.mjs:\d+/i] },

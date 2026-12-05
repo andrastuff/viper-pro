@@ -96,19 +96,14 @@ const cachePrefixCase: BenchmarkCase = {
   id: "cache-aware-prefix-preservation",
   category: "caching",
   run: async () => {
-    const big = "A".repeat(1500);
     const msgs = Array.from({ length: 16 }, (_, idx) =>
       idx % 2 === 0
         ? { role: "assistant" as const, content: [], toolCalls: [{ id: `c${idx}`, name: "os_file_read", arguments: { path: `f${idx}.ts` } }] }
-        : { role: "tool" as const, toolCallId: `c${idx - 1}`, outcome: "success" as const, content: [{ type: "text" as const, text: big }] },
+        : { role: "tool" as const, toolCallId: `c${idx - 1}`, outcome: "success" as const, content: [{ type: "text" as const, text: `${idx}:${"A".repeat(1500)}` }] },
     );
-    const { messages: out } = applySmartContext(
-      msgs as unknown as Parameters<typeof applySmartContext>[0],
-      { observationMasking: true, cachedPrefixMsgCount: 4 },
-    );
-    const prefixIntact = (out[1]?.content[0] as { text?: string })?.text === big && (out[3]?.content[0] as { text?: string })?.text === big;
-    const tailPruned = ((out[5]?.content[0] as { text?: string })?.text ?? "").includes("Ringkas langkah lama");
-    return { passed: prefixIntact && tailPruned, detail: "Cached prefix preserved byte-identical while tail pruned" };
+    const { messages: out } = applySmartContext(msgs as unknown as Parameters<typeof applySmartContext>[0]);
+    const passed = out.length === msgs.length && out.every((msg, idx) => JSON.stringify(msg.content) === JSON.stringify(msgs[idx]!.content));
+    return { passed, detail: "Unique observations stay byte-identical, so the provider prompt cache keeps hitting" };
   },
 };
 

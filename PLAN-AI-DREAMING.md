@@ -1,8 +1,8 @@
 ﻿# PLAN: AI Dreaming & Scheduled Self-Improvement
 
-Status: **DR-00 dan DR-01 selesai. DR-02 sedang dikerjakan.** Backend dapat menyimpan usulan pribadi dengan adapter Ollama lokal. Preview mati secara default. Checklist DR-02 masih mencakup review dan eval kualitas. Baca [kontrak, fixture, dan desain persistensi](docs/dreaming/development-contract.md).
+Status: **DR-00 dan DR-01 selesai; DR-02 sampai DR-04 sudah memiliki implementasi preview, tetapi belum lulus seluruh kriteria.** Review pribadi, audit operator dan digest tersedia dengan opt-in. Yang masih perlu dibuktikan adalah konsistensi kualitas model, audit outcome restart yang sebenarnya, uji browser terautentikasi, dan verifikasi proyek menyeluruh. Baca [kontrak, fixture, dan desain persistensi](docs/dreaming/development-contract.md).
 
-Antigravity ditambahkan sebagai pilihan preview untuk pengguna yang telah menghubungkan akun. Evaluasi dengan provider nyata dan alur review masih diperlukan sebelum DR-02 dinyatakan selesai.
+Dreaming memakai provider model Viper tanpa toggle provider khusus. Aktivasi tetap dilakukan pengguna per workspace dan per percakapan; pengaturan aktif menguji model dengan data sintetis sebelum disimpan. Uji sintetis provider nyata sudah dilakukan untuk Antigravity; provider lain masih memerlukan validasi langsung.
 
 AI Dreaming memproses bukti baru saat Viper longgar, mengusulkan pembaruan memori, dan memberi ringkasan yang bisa diperiksa. Mode operator terpisah mengumpulkan sinyal kesehatan instalasi dan, setelah diizinkan, menyiapkan kandidat perbaikan untuk ditinjau. Ukuran keberhasilan: lebih sedikit pekerjaan berulang, lebih akurat mengingat keputusan, dan temuan audit yang dapat direproduksi dengan biaya terkendali.
 
@@ -79,38 +79,58 @@ Label UI adalah **Jendela Dreaming**, yakni waktu yang mengizinkan pekerjaan lat
 - [x] Migrasikan izin sumber dan watermark per percakapan. Reader membatasi jumlah serta byte teks, mengecualikan pesan assistant/tool dan pesan buatan follow-up, menyamarkan pola kredensial, dan mengikat cursor ke versi izin. Uji SQLite dan PostgreSQL meliputi perubahan selama snapshot serta pencabutan/hapus sumber.
 - [x] Sambungkan reader ke runner dan runtime dengan extractor injeksi. Terapkan batas gabungan lintas sumber dan periksa ulang izin. Simpan watermark, proposal, dan digest secara atomik di SQLite maupun PostgreSQL.
 - [x] Sajikan usulan pending dan rujukannya lewat API baca dalam workspace pemilik. Usulan dengan izin sumber yang sudah dicabut disembunyikan.
-- [x] Hubungkan adapter Ollama lokal ke runner di belakang toggle preview. Gunakan model yang dipilih eksplisit, batasi ukuran bukti dan anggaran konteks/generasi, validasi metrik aktual, dan propagasikan pembatalan.
+- [x] Catat penolakan beserta reviewer, waktu dan alasan, dengan pemeriksaan revisi untuk mencegah keputusan bersamaan.
+- [x] Terima usulan fakta, keputusan, pelajaran dan kendala sebagai memori proyek melalui transaksi yang memeriksa ulang revisi, bukti dan izin. Memori dengan judul yang sudah ada tidak ditimpa.
+- [x] Hubungkan penerimaan preferensi ke memori pengguna Engine dalam transaksi review, dengan tes SQLite dan PostgreSQL lintas tenant.
+- [ ] Sediakan alur review di UI, termasuk bukti yang diperiksa ulang izinnya, persetujuan dan penolakan. Implementasi dan tes terarah tersedia, menunggu verifikasi penuh serta uji browser live.
+- [x] Hubungkan adapter Ollama lokal ke runner dengan opt-in pengguna per workspace. Gunakan model yang dipilih eksplisit, batasi ukuran bukti dan anggaran konteks/generasi, validasi metrik aktual, dan propagasikan pembatalan.
 - [x] Tambahkan adapter Antigravity dengan scope akun pemilik, model pilihan, batas output, validasi bukti, dan tes gateway tiruan.
-- [ ] Uji Antigravity langsung dengan data sintetis, termasuk respons valid dan pemakaian token. Sediakan kontrol izin pengiriman percakapan ke Google di UI.
+- [x] Sediakan pilihan seluruh provider Viper di UI dan uji model dengan bukti sintetis sebelum menyimpan pengaturan aktif. Gateway menggunakan scope akun pemilik, batas output dan validasi hasil; Ollama tetap menggunakan transport lokal. Uji lintas provider saat ini memakai gateway tiruan.
+- [ ] Sediakan kontrol opt-in provider dan izin per percakapan di UI, dengan penjelasan pengiriman ke Google saat memilih Antigravity. Implementasi dan tes terarah tersedia, menunggu verifikasi penuh serta uji browser live.
+- [x] Uji Antigravity langsung dengan data sintetis, termasuk respons valid, bukti kutipan, dan pemakaian token. Respons JSON dalam blok kode juga didukung.
 - [x] Jalankan smoke test Ollama 0.31.1 dengan model lokal `qwen2.5:3b-instruct-q4_0`. Satu fakta sintetis menghasilkan draft dengan kutipan yang cocok dan pemakaian di dalam batas 4.096 token.
-- [ ] Jalankan eval fixture lengkap dengan adapter setelah review dan tindakan proposal tersedia. Ukur kualitas recall sebelum membuka pilot.
-- [ ] Gunakan paket bukti kecil: tipe catatan, pernyataan, sumber, waktu bukti, masa berlaku, potensi konflik, dan tindakan usulan. Preferensi eksplisit memerlukan bukti langsung. Kebiasaan hasil inferensi memerlukan pengulangan lintas percakapan, mengikuti aturan behavior learning.
-- [ ] Pakai jalur proposal yang ada untuk fakta, keputusan dan preferensi. Tampilkan konflik, duplikasi dan kandidat usang sebagai usulan terpisah. Tidak ada penghapusan, penggabungan, atau overwrite otomatis di MVP.
-- [ ] Simpan alasan usulan dan keputusan reviewer agar usulan yang ditolak tidak muncul lagi tanpa bukti baru. Saat diterima, periksa ulang revisi serta akses ke catatan dan sumber.
+- [x] Jalankan eval fixture sintetis dengan adapter setelah review dan tindakan proposal tersedia. Baseline Gemini 2.5 Flash 2/4, kemudian 3/4. Setelah instruksi ekstraksi diperjelas, lima run berturut-turut masing-masing mencapai 4/4 dengan empat usulan berkutipan valid; satu panggilan evaluasi menghabiskan 1.203–1.241 token. Bukti di luar scope disaring sebelum model dipanggil; isolasi diuji terpisah pada SQLite dan PostgreSQL. Ini sampel kecil pada satu fixture dan satu model, bukan bukti kualitas produksi.
+- [x] Gunakan paket bukti kecil: tipe catatan, pernyataan, sumber, waktu bukti, masa berlaku, potensi konflik, dan tindakan usulan. Preferensi eksplisit memerlukan bukti langsung. Kebiasaan hasil inferensi memerlukan pengulangan lintas percakapan, mengikuti aturan behavior learning.
+- [x] Pakai jalur proposal untuk fakta, keputusan dan preferensi. Konflik, duplikasi persis dan kandidat usang ditampilkan sebagai flag yang dapat ditandai sudah diperiksa. Tidak ada penghapusan, penggabungan, atau overwrite otomatis di MVP.
+- [x] Simpan alasan usulan dan keputusan reviewer agar usulan yang ditolak tidak muncul lagi tanpa bukti baru. Saat diterima, periksa ulang revisi serta akses ke catatan dan sumber.
 - [ ] **Lulus jika:** recall pada fixture menunjukkan manfaat dibanding baseline, usulan dapat ditelusuri ke bukti, dan uji kebocoran lintas akun/tenant menghasilkan nol temuan.
 
 ### DR-03 — Audit instalasi (read-only)
 
-- [ ] Mulai dari ledger dan event terstruktur. Pisahkan model error, provider/network, tool error dan restart. Gunakan ukuran sampel minimum agar satu kejadian tidak menghasilkan alert tren palsu.
-- [ ] Buat fingerprint temuan agar error berulang digabung. Sertakan jumlah kejadian, denominator, periode, versi aplikasi, rujukan bukti aman dan rekomendasi. Tolak generalisasi bila sampel tidak cukup.
-- [ ] Tetapkan batas periode/volume dan redaksi untuk sumber diagnostik tambahan. Jangan memberi model akses langsung ke log mentah atau .env. `os_project_check` menjalankan kode repo, sehingga dipindah ke fase eksperimen di bawah kebijakan eksekusi terisolasi.
+- [x] Mulai dari ledger terstruktur. Pisahkan model error, provider/network, tool error, follow-up dan hasil pemanggilan tool restart. Tandai sampel di bawah 10 kejadian.
+- [x] Buat fingerprint per jenis temuan. Sertakan jumlah kejadian, denominator, periode, versi aplikasi, rujukan bukti aman dan rekomendasi. Tidak menghasilkan kesimpulan tren dari sampel kecil.
+- [x] Batasi audit pada 7 hari dan 1.000 kejadian terbaru per sumber. Data audit hanya memuat status dan ID, tanpa prompt, argumen tool atau log mentah.
+- [x] Jadwalkan audit operator melalui worker dan simpan satu digest per jendela. Pekerjaan interaktif mendapat prioritas.
 - [ ] **Lulus jika:** audit dapat menunjukkan contoh seperti “restart berhasil, follow-up gagal validasi model”, menyertakan alasan yang tercatat, dan tetap menyatakan detail yang belum diketahui.
 
 ### DR-04 — Pengaturan UI dan Morning Digest
 
 - [ ] Pisahkan pengaturan pribadi dari panel audit operator. Tampilkan jadwal dalam zona pengguna, preview jendela berikutnya, opsi berhenti, pilihan model yang sah, dan estimasi batas biaya.
-- [ ] Tampilkan status, alasan skip/gagal, penggunaan budget, bukti terotorisasi, serta saran yang menunggu review. Satu digest per run, tanpa banner berulang tiap buka UI. Integrasikan review memori yang sudah tersedia.
-- [ ] MVP menggunakan digest di UI. Pengiriman ke channel eksternal menjadi opt-in terpisah setelah keanggotaan, tujuan pengiriman, dan sanitasi bisa divalidasi.
+- [x] Tampilkan jadwal tersimpan dan preview jendela personal, penghentian run personal, serta panel audit operator terpisah.
+- [x] Tampilkan status gate saat ini termasuk alasan belum berjalan, status run, alasan gagal, penggunaan token, bukti terotorisasi, serta saran yang menunggu review. Verifikasi browser terautentikasi tetap bagian dari kriteria kelulusan.
+- [x] MVP menggunakan digest di UI. Pengiriman ke channel eksternal menjadi opt-in terpisah setelah keanggotaan, tujuan pengiriman, dan sanitasi bisa divalidasi.
 - [ ] **Lulus jika:** pengaturan akurat setelah reload, pengguna lain tidak dapat membuka digest, dan kegagalan background tidak mengganggu chat interaktif.
+
+**Validasi snapshot 28 November 2026:** setelah perbaikan lint diintegrasikan, pemeriksaan core melaporkan 0 pelanggaran dan 346 tes UI lulus. `npm run verify` belum lulus: tes core melaporkan 468 lulus, 2 gagal, 2 dibatalkan dan 2 dilewati; tes browser native mengalami timeout 90 detik dan file tes mencapai batas 150 detik. Uji API Dreaming tambahan lulus dan membuktikan akun kedua tidak dapat membuka workspace dan digest pengguna pertama maupun membuka digest tersebut melalui workspace sendiri. Uji tersebut memakai identitas sesi fixture, bukan browser dengan autentikasi nyata. Audit belum dapat membuktikan hasil restart fisik atau menghubungkannya secara pasti dengan kegagalan follow-up karena ledger terstruktur belum mencatatnya.
 
 ### DR-05 — Kandidat self-improvement terisolasi (pilot operator)
 
+- [x] Sajikan triase deterministik read-only dari status audit terstruktur kepada operator. Setiap temuan ditandai perlu reproduksi; ini belum membuat proposal evolution atau menjalankan perubahan.
+- [x] Paparkan triase yang sama ke agen melalui `evolution_triage`, khusus operator dan hanya ketika audit instalasi diaktifkan. Instruksi agen mewajibkan reproduksi sebelum menggunakan jalur proposal evolution; aksi penulisan tetap melalui policy approval yang sudah ada.
+- [x] Uji akses triase: pengguna non-operator ditolak, audit yang belum diaktifkan tidak dibaca, dan triase hanya melakukan query baca. Policy tetap meminta approval untuk `evolution_propose` dan `evolution_prepare`.
+- [x] `evolution_propose_from_audit` membuat usulan investigasi melalui policy approval, menyimpan fingerprint dan rujukan peristiwa secara terikat scope, menolak duplikasi, dan membatasi lima usulan audit aktif per pengguna. Usulan tersebut secara eksplisit belum dianggap tereproduksi.
+- [x] Tolak pembuatan worktree untuk usulan audit sampai evaluator baseline/kandidat terisolasi tersedia. Uji regresi memastikan penolakan tidak membuat worktree.
+- [ ] Hubungkan temuan yang sudah direproduksi ke proposal evolution yang membutuhkan approval, tanpa melewati batas policy. Triase saat ini tidak membuat worktree, mengedit kode, atau menjalankan evaluasi.
 - [ ] Terima temuan terstruktur yang bisa direproduksi. Bentuk proposal deterministik dengan base commit/tree, dampak, batas scope, dan izin eksperimen. Triase boleh otomatis dalam mode operator yang sudah diaktifkan. Penerapan perubahan dan evaluasi harus melalui jalur evolution yang sudah diautorisasi.
 - [ ] Gunakan `evolution_propose → evolution_prepare → evolution_evaluate`. Bila engine menyediakan beberapa mekanisme worktree, pilih satu pemilik lifecycle. Jangan membuat salinan worktree kedua lewat MCP OS.
 - [ ] Batasi jumlah kandidat terbuka, waktu, ukuran diff dan akses. Evaluasi pada kandidat dan baseline menggunakan harness yang dipin. Proteksi sistem evaluasi, izin, kredensial dan konfigurasi rilis dari perubahan oleh kandidat. Jika isolasi yang dibutuhkan tidak tersedia, simpan proposal saja.
 - [ ] Jalankan pemeriksaan yang relevan dan tes yang mereproduksi temuan. Simpan hasil gagal dengan batas retensi, lalu bersihkan hanya artefak yang tercatat milik run. Setelah perubahan base, tree kandidat atau versi evaluator, review lama perlu evaluasi ulang.
 - [ ] Sajikan review keputusan yang terikat revisi, bukti, dan tree. Approval kandidat menyatakan hasil review. Merge, deploy, dan restart masing-masing operasi eksplisit di jalur operator yang sesuai.
 - [ ] **Lulus jika:** kandidat meningkatkan satu skenario nyata dibanding baseline, kerusakan baru gagal evaluasi, serta tidak ada perubahan pada checkout aktif atau layanan berjalan.
+
+**Validasi 29 November 2026:** `evolution_triage` lulus uji terarah. `npm run verify` mencapai 0 pelanggaran core dan 347 tes UI lulus; tes core 470 lulus, 2 gagal, 2 dibatalkan, 2 dilewati. Tes browser native dan file tesnya kembali mengalami timeout 90/150 detik. Evaluasi perbandingan baseline dan kandidat DR-05 masih belum tersedia.
+
+**Lanjutan 29 November:** proposal investigasi audit tersimpan dan diuji pada SQLite serta PostgreSQL; proposal duplikat ditolak dan worktree ditahan tanpa evaluator pembanding. Pemeriksaan lingkungan tidak menemukan perintah Docker, sehingga evaluasi terisolasi dan pembuktian kandidat nyata belum dapat dijalankan di mesin ini. Verifikasi terbaru: core lint 0, UI 347 lulus; tes core 475 lulus, 2 gagal, 2 dibatalkan, 2 dilewati, dengan timeout browser native 90/150 detik. DR-05 tetap terbuka.
 
 ### DR-06 — Eval, pilot, dan batas rilis
 

@@ -71,7 +71,7 @@ def load_doc(params: dict, root: Path) -> dict:
             raise ValueError(f"blocks[{index}]: unknown type {kind!r}; allowed: {', '.join(sorted(BLOCK_TYPES))}")
         if kind == "table":
             rows = block.get("rows")
-            if not rows or not all(isinstance(row, list) for row in rows):
+            if not rows or not all(isinstance(row, list) for row in rows) or not rows[0]:
                 raise ValueError(f"blocks[{index}]: table needs rows = list of lists (first row is the header)")
     doc["blocks"] = blocks
     return doc

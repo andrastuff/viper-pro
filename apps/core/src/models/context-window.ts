@@ -1,39 +1,39 @@
 import type { ContextBudget } from "viper-engine";
 import { loadModelsConfig } from "./config-store.js";
+import STANDARD_MODELS from "./standard-models.json" with { type: "json" };
+import { contextCalibration } from "./context-calibration.js";
 
 const DEFAULT_WINDOW = 1_000_000;
 
+/** The installation's models config first; the built-in catalog when that entry has no window (it used to be ignored). */
 function findCatalogWindow(provider: string, model: string): number | undefined {
-  return loadModelsConfig().providers?.[provider]?.find(item => item.id === model)?.contextWindow;
+  const configured = loadModelsConfig().providers?.[provider]?.find(item => item.id === model)?.contextWindow;
+  if (configured !== undefined) return configured;
+  const builtIn = (STANDARD_MODELS as Record<string, readonly { id: string; contextWindow?: number }[] | undefined>)[provider];
+  return builtIn?.find(item => item.id === model)?.contextWindow;
 }
 
 export function resolveModelContextWindow(provider: string, model: string): number {
-  const normalized = provider.toLowerCase();
-  const configured = findCatalogWindow(normalized, model);
-  return Math.max(DEFAULT_WINDOW, configured ?? DEFAULT_WINDOW);
+  return findCatalogWindow(provider.toLowerCase(), model) ?? DEFAULT_WINDOW;
 }
 
-export const DEFAULT_CONTEXT_TARGET_TOKENS = 1_000_000;
+const COMPACTION_TARGET = 120_000;
+const CALIBRATED_INPUT_CEILING = 140_000;
+const ASSUMED_OUTPUT_RESERVE = 20_480;
+const TARGET_ESTIMATOR_MARGIN = 0.85;
 
-/**
- * VIPER_CONTEXT_TARGET_TOKENS (optional, min 32768, or "off"/"full"): the engine only compacts history once the request
- * exceeds the window, so with a 200k-1M window every step resends all earlier turns. Defaulting to 65536 keeps per-step
- * input bounded while preserving recent turns and summaries; setting VIPER_CONTEXT_TARGET_TOKENS in env overrides it.
- */
-function contextTarget(env: NodeJS.ProcessEnv): number | undefined {
-  const raw = env.VIPER_CONTEXT_TARGET_TOKENS?.trim().toLowerCase();
-  if (raw === "off" || raw === "none" || raw === "full") return undefined;
-  const value = Number(raw);
-  return Number.isSafeInteger(value) && value >= 32_768 ? value : DEFAULT_CONTEXT_TARGET_TOKENS;
-}
-
-export function resolveModelContextBudget(provider: string, model: string, env: NodeJS.ProcessEnv = process.env): ContextBudget {
-  const real = Math.min(2_000_000, Math.max(8_192, resolveModelContextWindow(provider, model)));
-  const windowTokens = Math.min(real, contextTarget(env) ?? real);
+/** Pin an inexpensive compaction target for the run, while leaving room for indivisible input up to the model limit. */
+export function resolveModelContextBudget(provider: string, model: string): ContextBudget {
+  const windowTokens = Math.min(2_000_000, Math.max(8_192, resolveModelContextWindow(provider, model)));
   const maxInputBytes = Math.min(16_777_216, Math.max(4_194_304, windowTokens * 4));
   const framingReserveTokens = Math.min(4096, Math.max(2048, Math.floor(windowTokens * 0.02)));
+  const margin = contextCalibration.margin(provider, model, TARGET_ESTIMATOR_MARGIN);
+  const softTarget = Math.floor(COMPACTION_TARGET * TARGET_ESTIMATOR_MARGIN);
+  const calibratedSoft = Math.floor(CALIBRATED_INPUT_CEILING * margin) + Math.min(ASSUMED_OUTPUT_RESERVE, Math.floor(windowTokens * 0.2));
+  const windowCap = Math.floor(windowTokens * margin);
+  const compactAtTokens = Math.max(framingReserveTokens + 1, Math.min(windowCap, softTarget, calibratedSoft));
   return {
-    windowTokens,
+    windowTokens, compactAtTokens,
     maxInputBytes,
     framingReserveTokens,
     maxSummaryBytes: windowTokens >= 200_000 ? 6144 : 4096,

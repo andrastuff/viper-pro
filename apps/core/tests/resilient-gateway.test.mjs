@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ResilientModelGateway, resilienceFromEnv } from "../src/models/resilient-gateway.ts";
 import { createProModelBinding } from "../src/models/binding.ts";
+import { DynamicModelManager } from "../src/models/dynamic.ts";
+import { ChatGptPlanGateway } from "../src/models/chatgpt/gateway.ts";
+import { sharedRateLimitTracker } from "../src/models/rate-limit-tracker.ts";
 
 const clock = { now: () => Date.now() };
 const request = (extra = {}) => ({ modelCallId: "mc_1", model: "gemini-3.8-flash", messages: [], tools: [], maxOutputTokens: 100, ...extra });
@@ -124,4 +127,89 @@ test("Gemini and OpenAI-compatible bindings are protected; Anthropic keeps the e
   assert.ok(gemini.gateway instanceof ResilientModelGateway);
   const qwen = createProModelBinding({ provider: "openai", apiKey: "k", model: "qwen-plus", maxRetries: 0, compatibility: "qwen" }, clock);
   assert.ok(qwen.gateway instanceof ResilientModelGateway);
+});
+
+test("a model that thinks silently before its first event is not cut off; after it, the idle timer applies (review 2026-11-30)", async () => {
+  const slowStart = { capabilities, generate: async (_r, options) => {
+    await new Promise((resolve) => setTimeout(resolve, 100)); // silent thinking, longer than idleTimeoutMs
+    await options.onEvent?.({ type: "text_delta", text: "h" });
+    return ok;
+  } };
+  const calls = [];
+  const thinker = new ResilientModelGateway({ ...slowStart, generate: (r, o) => { calls.push(o); return slowStart.generate(r, o); } }, clock,
+    fast({ idleTimeoutMs: 40, firstEventTimeoutMs: 500 }));
+  assert.equal((await thinker.generate(request())).ok, true);
+  assert.equal(calls.length, 1, "no retry, no second bill");
+
+  const stallsAfterFirst = { capabilities, generate: (_r, options) => new Promise((resolve) => {
+    void options.onEvent?.({ type: "text_delta", text: "h" });
+    options.signal.addEventListener("abort", () => resolve(fail("cancelled", false)), { once: true });
+  }) };
+  const started = Date.now();
+  const stalled = await new ResilientModelGateway(stallsAfterFirst, clock, fast({ idleTimeoutMs: 40, firstEventTimeoutMs: 5000 })).generate(request());
+  assert.equal(stalled.error.code, "timeout");
+  assert.ok(Date.now() - started < 2000, "the idle timeout, not the first-event timeout, ended it");
+  assert.equal(resilienceFromEnv({}).firstEventTimeoutMs, 300_000);
+});
+
+test("non-streaming delegates omit onEvent and still get retries and hang cutoff", async () => {
+  const seenOptions = [];
+  let attempt = 0;
+  const replay = { load: async () => null, capture: async (_scope, _conv, value) => value };
+  const chatgpt = new ChatGptPlanGateway(async () => "token", replay, async (_url, init) => {
+    attempt += 1;
+    seenOptions.push(init);
+    if (attempt === 1) return new Response("bad gateway", { status: 502 });
+    return new Response('data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}}\n\n');
+  });
+  const resilient = new ResilientModelGateway(chatgpt, clock, fast({ retries: 2 }));
+  const result = await resilient.generate({ scope: { actorId: "a", appId: "app" }, modelCallId: "mc_1", model: "gpt-6.1-terra", messages: [], tools: [] },
+    { onEvent: () => {} });
+  assert.equal(result.ok, true);
+  assert.equal(attempt, 2);
+  assert.equal(seenOptions.length, 2);
+});
+
+test("non-streaming bridges are limited by the first-event budget, and the timeout message names that budget", async () => {
+  // engine.db 2026-11-22..12-05: chatgpt 327 ok calls max 38.3 s, antigravity 1151 ok calls max 57.3 s, 0 above 120 s.
+  // A non-streaming call never emits events, so only firstEventTimeoutMs can apply; idleTimeoutMs must not cut it off.
+  const nonStreaming = { ...capabilities, streaming: false };
+  const calls = [];
+  const slow = { capabilities: nonStreaming, generate: async (_r, options) => {
+    calls.push(options);
+    await new Promise((resolve) => setTimeout(resolve, 100)); // longer than idleTimeoutMs, shorter than firstEventTimeoutMs
+    return ok;
+  } };
+  const answered = await new ResilientModelGateway(slow, clock, fast({ idleTimeoutMs: 40, firstEventTimeoutMs: 500, retries: 2 })).generate(request());
+  assert.equal(answered.ok, true);
+  assert.equal(calls.length, 1, "no cutoff, no retry, no second bill");
+  assert.equal(calls[0].onEvent, undefined);
+
+  const hangs = { capabilities: nonStreaming, generate: (_r, options) => new Promise((resolve) =>
+    options.signal.addEventListener("abort", () => resolve(fail("cancelled", false)), { once: true })) };
+  const cut = await new ResilientModelGateway(hangs, clock, fast({ idleTimeoutMs: 10_000, firstEventTimeoutMs: 60 })).generate(request());
+  assert.equal(cut.error.code, "timeout");
+  assert.match(cut.error.message, /no output for 0\.06 s|60 ms|first event/i, "message names the first-event budget that applied, not idleTimeoutMs");
+  assert.doesNotMatch(cut.error.message, /10 s/);
+});
+
+test("DynamicModelManager protects chatgpt and antigravity bridges with resilience and 429 tracking", async () => {
+  const saved = { ...process.env };
+  try {
+    process.env.VIPER_MODEL_PROVIDER = "chatgpt";
+    const replay = { load: async () => null, capture: async () => null };
+    const chat = new ChatGptPlanGateway(async () => "tok", replay, async () => new Response("", { status: 429 }));
+    const anti = { capabilities: { toolCalling: true, streaming: false, structuredOutput: false, contentTypes: ["text"] },
+      generate: async (_req, options) => options?.onEvent ? fail("unsupported", false) : ok };
+    const manager = new DynamicModelManager(clock, undefined, anti, chat);
+    const chatBinding = manager.resolveRunModel({ provider: "chatgpt", model: "gpt-6.1-terra" });
+    assert.ok(chatBinding.gateway instanceof ResilientModelGateway);
+    const antiBinding = manager.resolveRunModel({ provider: "antigravity", model: "gemini-3.8-flash-tiered" });
+    assert.ok(antiBinding.gateway instanceof ResilientModelGateway);
+    assert.equal((await antiBinding.gateway.generate(request())).ok, true);
+  } finally {
+    sharedRateLimitTracker.clear("chatgpt");
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+  }
 });

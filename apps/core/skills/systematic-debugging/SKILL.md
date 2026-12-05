@@ -142,3 +142,11 @@ Shrink the repro to the smallest scenario that still goes red. Cut inputs, confi
 ### 4. If Fix Doesn't Work — Rule of Three
 - If < 3 fixes tried: Return to Phase 1.
 - If >= 3 fixes tried: STOP. Question the architecture, coupling, and fundamental assumptions before attempting Fix #4.
+
+
+## Rules
+- Sebelum menyatakan perbaikan selesai: (1) reproduksi gejala asli dan tunjukkan sudah hilang, bukan hanya "kode berubah"; (2) bila perbaikan gagal 3x beruntun, hentikan dan pertanyakan arsitektur, jangan coba fix ke-4; (3) bila ALAT verifikasi itu sendiri error (os_project_check, os_git_worktree_verify, os_shell_exec), hasilnya UNVERIFIED — bukan lulus; sebutkan alat mana yang gagal, teks error-nya, dan cara memeriksa manual. Jangan menurunkan standar karena alatnya flaky.
+- Ringkasan eksekusi Viper Pro: (1) Baca error & trace penuh dulu (`os_file_read`, `os_grep`); (2) Jangan edit sebelum akar masalah terbukti; (3) Verifikasi tiap hipotesis dengan `os_project_check`; (4) Jika 3 perbaikan gagal beruntun, hentikan dan evaluasi ulang arsitektur.
+
+## Pitfalls
+- Tiga teknik upstream (root-cause-tracing, defense-in-depth, condition-based-waiting) semula TIDAK ikut saat skill ini diadaptasi ke Viper, sehingga agen hanya punya 4 fase tanpa alat untuk menelusuri pemicu asli maupun mengganti sleep arbitrer. Kekosongan ini terbukti berbiaya: bug skill media-downloader diperbaiki di gejala (memasang yt-dlp) sebelum akar (skill ditulis untuk macOS) ditemukan. Selain itu, alat verifikasi di mesin ini sendiri tidak selalu bisa diandalkan — os_project_check gagal 22,3% (23/103) dan os_git_worktree_verify gagal 86% (6/7) per 2026-12-05 — jadi kegagalan alat TIDAK BOLEH diperlakukan sebagai lulus; laporkan sebagai UNVERIFIED.

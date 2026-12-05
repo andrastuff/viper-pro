@@ -1,7 +1,7 @@
-import type { prepareAccounts } from "../auth/bootstrap.js";
-import type { AuthStore } from "../auth/store.js";
-import { status as fetchTelegramStatus } from "../channels/telegram/routes.js";
 import type { TrustedScope } from "viper-engine";
+import type { AuthStore } from "../auth/store.js";
+import type { prepareAccounts } from "../auth/bootstrap.js";
+import { status as fetchTelegramStatus } from "../channels/telegram/routes.js";
 
 function formatTelegramLiveStatus(res: NonNullable<Awaited<ReturnType<typeof fetchTelegramStatus>>>) {
   if (!res.connected) return "Belum ada bot Telegram yang terhubung untuk akun ini.";
@@ -11,7 +11,6 @@ function formatTelegramLiveStatus(res: NonNullable<Awaited<ReturnType<typeof fet
   return `Bot Telegram @${res.bot.username} sedang ${state}${chat}. Allowed user IDs: ${users}.`;
 }
 
-/** One-line live status of the account's Telegram bot, for the agent's status tool. */
 export async function telegramLiveStatus(accounts: AuthStore, telegram: Awaited<ReturnType<typeof prepareAccounts>>["telegram"], scope?: TrustedScope) {
   if (!telegram) return undefined;
   const owner = await accounts.owner();

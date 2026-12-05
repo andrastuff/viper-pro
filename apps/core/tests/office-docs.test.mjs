@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 const dir = path.resolve('skills/office-docs');
 const read = file => fs.readFileSync(path.join(dir, file), 'utf8');
@@ -34,4 +35,14 @@ test('office-docs example content uses only known block types', () => {
   const allowed = new Set(JSON.parse(read('tool.json')).inputSchema.properties.blocks.items.properties.type.enum);
   assert.ok(example.title && example.blocks.length > 5);
   for (const block of example.blocks) assert.ok(allowed.has(block.type), block.type);
+});
+
+test('office-docs preserves content across real PPTX and DOCX output', t => {
+  const python = process.env.VIPER_PYTHON_EXECUTABLE || path.resolve('../../.venv',
+    process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  if (!fs.existsSync(python)) return t.skip('Office Python environment not installed');
+  const modules = spawnSync(python, ['-c', 'import docx, pptx, PIL'], { encoding: 'utf8', timeout: 15000 });
+  if (modules.status !== 0) return t.skip('Office Python dependencies not installed');
+  const result = spawnSync(python, ['tests/office-docs-behavior.py'], { encoding: 'utf8', timeout: 30000 });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 });

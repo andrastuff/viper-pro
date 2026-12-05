@@ -119,9 +119,19 @@ test('pytest, vitest and eslint parsers produce structured diagnostics and skip 
 
   const dir = await temp('viper-chk-');
   try {
-    const res = await projectCheck({ cwd: dir, checks: ['vitest', 'lint'] });
+    const res = await projectCheck({ cwd: dir, checks: ['typecheck', 'vitest', 'lint'] });
     assert.equal(res.ok, false);
-    assert.match(String(res.checks[0].skipped), /vitest/);
-    assert.match(String(res.checks[1].skipped), /eslint/);
+    assert.match(String(res.checks[0].skipped), /tsconfig\.json/);
+    assert.match(String(res.checks[1].skipped), /vitest/);
+    assert.match(String(res.checks[2].skipped), /eslint/);
+
+    await fs.writeFile(path.join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, noEmit: true }, include: ['*.ts'] }));
+    await fs.writeFile(path.join(dir, 'ok.ts'), 'export const value: number = 1;\n');
+    const clean = await projectCheck({ cwd: dir, checks: ['typecheck'] });
+    assert.equal(clean.ok, true);
+    await fs.writeFile(path.join(dir, 'ok.ts'), 'export const value: number = "oops";\n');
+    const broken = await projectCheck({ cwd: dir, checks: ['typecheck'] });
+    assert.equal(broken.ok, false);
+    assert.equal(broken.checks[0].diagnostics[0].code, 'TS2322');
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });

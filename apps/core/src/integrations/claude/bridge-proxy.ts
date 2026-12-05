@@ -84,6 +84,16 @@ function normalizeApiPath(path: string): string {
   return path;
 }
 
+/**
+ * The upstream path for a /v1/messages* call: the client's own sub-route (count_tokens, batches, ...) instead of a hard-coded
+ * /v1/messages, which turned count_tokens into a full generation billed to the Claude Pro quota (review 2026-11-30).
+ * Only /v1/messages and simple sub-paths below it pass; anything else falls back to /v1/messages.
+ */
+export function messagesUpstreamPath(url: string | undefined): string {
+  const pathname = (url ?? "").split("?")[0] ?? "";
+  return /^\/v1\/messages(?:\/[a-z0-9_-]+){0,3}$/i.test(pathname) ? pathname : "/v1/messages";
+}
+
 export function proxyRequest(
   urlPath: string,
   method: string,
@@ -153,5 +163,5 @@ export async function handleMessagesRoute(
     "anthropic-dangerous-direct-browser-access": "true",
     accept: typeof req.headers.accept === "string" ? req.headers.accept : "application/json",
   };
-  proxyRequest("/v1/messages", "POST", headers, modifiedBuffer, res);
+  proxyRequest(messagesUpstreamPath(req.url), "POST", headers, modifiedBuffer, res);
 }

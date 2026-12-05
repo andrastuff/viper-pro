@@ -10,6 +10,11 @@ type Event = Parameters<NonNullable<Options["onEvent"]>>[0];
 export interface ResilienceOptions {
   /** A call that produces no stream event for this long is cut off (it would otherwise wait up to 10 minutes). */
   readonly idleTimeoutMs: number;
+  /**
+   * Silence allowed before the FIRST event (review 2026-11-30: reasoning models can think quietly for minutes before
+   * streaming; the idle timer used to cut them off at 120 s and retry, each retry billed). Defaults to idleTimeoutMs.
+   */
+  readonly firstEventTimeoutMs?: number;
   /** Extra attempts after a retryable failure, only while nothing was streamed to the user. */
   readonly retries: number;
   readonly backoffMs: number;
@@ -18,18 +23,26 @@ export interface ResilienceOptions {
 
 const MIN_IDLE_MS = 10_000;
 const DEFAULT_IDLE_S = 120;
+const DEFAULT_FIRST_EVENT_S = 300;
 const DEFAULT_RETRIES = 2;
 const MAX_RETRIES = 5;
 
 /**
- * VIPER_MODEL_IDLE_TIMEOUT_S (default 120, minimum 10) and VIPER_MODEL_RETRIES (default 2, 0-5). Separate from the
+ * VIPER_MODEL_IDLE_TIMEOUT_S (default 120, minimum 10), VIPER_MODEL_FIRST_EVENT_TIMEOUT_S (default 300: silence allowed
+ * before the first event) and VIPER_MODEL_RETRIES (default 2, 0-5). Separate from the
  * engine's VIPER_MODEL_MAX_RETRIES, which retries inside the OpenAI SDK and never cuts off a stream that went silent.
  */
+/** Seconds from env as milliseconds (at least MIN_IDLE_MS); the default when unset or invalid. */
+function secondsMs(raw: string | undefined, fallbackSeconds: number): number {
+  const seconds = Number(raw?.trim() || fallbackSeconds);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.max(MIN_IDLE_MS, Math.round(seconds * 1000)) : fallbackSeconds * 1000;
+}
+
 export function resilienceFromEnv(env: Readonly<Record<string, string | undefined>> = process.env): ResilienceOptions {
-  const seconds = Number(env.VIPER_MODEL_IDLE_TIMEOUT_S?.trim() || DEFAULT_IDLE_S);
   const retries = Number(env.VIPER_MODEL_RETRIES?.trim() ?? DEFAULT_RETRIES);
   return {
-    idleTimeoutMs: Number.isFinite(seconds) && seconds > 0 ? Math.max(MIN_IDLE_MS, Math.round(seconds * 1000)) : DEFAULT_IDLE_S * 1000,
+    idleTimeoutMs: secondsMs(env.VIPER_MODEL_IDLE_TIMEOUT_S, DEFAULT_IDLE_S),
+    firstEventTimeoutMs: secondsMs(env.VIPER_MODEL_FIRST_EVENT_TIMEOUT_S, DEFAULT_FIRST_EVENT_S),
     retries: Number.isInteger(retries) && retries >= 0 ? Math.min(MAX_RETRIES, retries) : DEFAULT_RETRIES,
     backoffMs: 1000,
   };
@@ -38,21 +51,25 @@ export function resilienceFromEnv(env: Readonly<Record<string, string | undefine
 const UNAVAILABLE = Object.freeze({ source: "unavailable", inputTokens: null, outputTokens: null, totalTokens: null });
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function monitorIdle(controller: AbortController, options: Options, timeoutMs: number) {
+function monitorIdle(controller: AbortController, options: Options, timeoutMs: number, firstEventMs = timeoutMs) {
   let idle = false;
   let streamed = false;
+  let seen = false;
   let timer: NodeJS.Timeout | undefined;
   const arm = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => { idle = true; controller.abort(new Error("model call idle")); }, timeoutMs);
+    timer = setTimeout(() => { idle = true; controller.abort(new Error("model call idle")); }, seen ? timeoutMs : firstEventMs);
   };
   return {
     arm,
     stop: () => clearTimeout(timer),
     isIdle: () => idle,
     isStreamed: () => streamed,
+    /** The limit that was running when the call was cut off: before the first event it is the first-event budget. */
+    limitMs: () => (seen ? timeoutMs : firstEventMs),
     onEvent: async (event: Event) => {
       if (controller.signal.aborted) return;
+      seen = true;
       arm();
       if (event.type !== "usage") streamed = true;
       await options.onEvent?.(event);
@@ -112,19 +129,17 @@ export class ResilientModelGateway implements Gateway {
     const controller = new AbortController();
     const outer = options.signal;
     const unbind = bindAbortSignal(controller, outer);
-    const monitor = monitorIdle(controller, options, this.options.idleTimeoutMs);
-    // A non-streaming gateway (Antigravity) rejects an event callback and emits no events to reset an idle timer: it keeps its own
-    // request timeout, and only gets the retries here.
-    const streams = this.delegate.capabilities.streaming || options.onEvent !== undefined;
-    if (streams) monitor.arm();
+    const monitor = monitorIdle(controller, options, this.options.idleTimeoutMs, this.options.firstEventTimeoutMs);
+    monitor.arm();
+    const callOptions: Options = this.delegate.capabilities?.streaming
+      ? { signal: controller.signal, onEvent: monitor.onEvent }
+      : { signal: controller.signal };
     try {
-      const result = await abortable(controller.signal, () => this.delegate.generate(request, streams
-        ? { signal: controller.signal, onEvent: monitor.onEvent }
-        : { signal: controller.signal }));
-      const finalResult = timedOut(monitor, outer) ? timeoutResult(this.options.idleTimeoutMs) : result;
+      const result = await abortable(controller.signal, () => this.delegate.generate(request, callOptions));
+      const finalResult = timedOut(monitor, outer) ? timeoutResult(monitor.limitMs()) : result;
       return { result: finalResult, streamed: monitor.isStreamed() };
     } catch (error) {
-      if (timedOut(monitor, outer)) return { result: timeoutResult(this.options.idleTimeoutMs), streamed: monitor.isStreamed() };
+      if (timedOut(monitor, outer)) return { result: timeoutResult(monitor.limitMs()), streamed: monitor.isStreamed() };
       if (outer?.aborted) return { result: cancelledResult(), streamed: monitor.isStreamed() };
       throw error;
     } finally {
@@ -149,7 +164,8 @@ function bindAbortSignal(controller: AbortController, outer?: AbortSignal): () =
   return () => outer.removeEventListener("abort", forward);
 }
 
-function timeoutResult(idleMs: number): Result {
+function timeoutResult(limitMs: number): Result {
+  const limit = limitMs >= 1000 ? `${Math.round(limitMs / 1000)} s` : `${limitMs} ms`;
   return { ok: false, usage: UNAVAILABLE, error: { code: "timeout", retryable: true,
-    message: `Model call produced no output for ${Math.round(idleMs / 1000)} s` } } as Result;
+    message: `Model call produced no output for ${limit}` } } as Result;
 }

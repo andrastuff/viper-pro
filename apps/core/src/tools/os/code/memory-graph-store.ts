@@ -54,7 +54,7 @@ export async function touchActiveCodeFile(
 export function invalidateWorkspaceGraph(workspaceRoot: string | undefined): void {
   if (!workspaceRoot) return;
   const entry = activeByWorkspace.get(normRoot(workspaceRoot));
-  if (entry) delete entry.cachedGraph;
+  if (entry) activeByWorkspace.set(normRoot(workspaceRoot), { activeProjectRoot: entry.activeProjectRoot, touchedFiles: entry.touchedFiles });
 }
 
 /** Zero-I/O peek of the active project's repo map for bounded proactive context injection. */
@@ -76,23 +76,21 @@ export function peekActiveRepoMapSummary(workspaceRoot: string | undefined, maxC
   return line.length > maxChars ? `${line.slice(0, maxChars - 1)}…` : line;
 }
 
-/** Returns the cached in-memory code graph for the workspace's actively touched project, or null if none touched yet. */
+/** Projects the current repository snapshot for the active workspace, or returns null before a code file is touched. */
 export async function getActiveWorkspaceGraph(
   workspaceRoot: string,
   options: { readonly focusFile?: string | undefined; readonly refresh?: boolean | undefined } = {},
 ): Promise<{ readonly graph: CodeGraph | null; readonly touchedFiles: readonly string[] }> {
   const key = normRoot(workspaceRoot);
+  if (options.refresh) invalidateWorkspaceGraph(workspaceRoot);
   const entry = activeByWorkspace.get(key);
   if (!entry) return { graph: null, touchedFiles: [] };
-  if (entry.cachedGraph && !options.refresh && !options.focusFile) {
-    return { graph: entry.cachedGraph, touchedFiles: entry.touchedFiles };
-  }
   const focusFiles = options.focusFile ? [options.focusFile, ...entry.touchedFiles] : entry.touchedFiles;
   const { graph } = await buildRepoMap({
     path: entry.activeProjectRoot,
     focusFiles,
     boundaryRoot: workspaceRoot,
   });
-  entry.cachedGraph = graph;
+  if (!options.focusFile && activeByWorkspace.get(key) === entry) entry.cachedGraph = graph;
   return { graph, touchedFiles: entry.touchedFiles };
 }

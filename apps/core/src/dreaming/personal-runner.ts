@@ -10,7 +10,7 @@ export interface DreamingExtractor {
   /** Only the pinned model may be used. The adapter must enforce the total token allowance. */
   (request: { readonly scope: TrustedScope; readonly provider: string; readonly model: string; readonly maxTokens: number; readonly signal: AbortSignal;
     readonly evidence: ReturnType<typeof packEvidence> }): Promise<{ readonly drafts: unknown; readonly tokens: number | null }>;
-  readonly maxEvidenceBytes?: (maxTokens: number) => number;
+  readonly maxEvidenceBytes?: (maxTokens: number, provider?: string) => number;
 }
 
 export type ExtractionFailure = "invalid_output" | "budget_exhausted" | "provider_unavailable";
@@ -57,7 +57,7 @@ function validUsage(tokens: number | null, maxTokens: number) {
 }
 
 async function extractDrafts(work: Work, evidence: DreamingEvidenceStore, owner: EvidenceOwner, extract: DreamingExtractor,
-  model: PinnedModel, { pages, packed }: Awaited<ReturnType<typeof gather>>): Promise<Extraction> {
+  model: PinnedModel, { pages, packed }: Awaited<ReturnType<typeof gather>>, now: () => number): Promise<Extraction> {
   // Reserve the slot allowance before inference. A crash cannot replay a call whose cost is unknown.
   if (work.checkpoint) return { failure: "budget_exhausted" };
   const { signal, settings: { maxTokensPerRun: maxTokens } } = work;
@@ -68,7 +68,7 @@ async function extractDrafts(work: Work, evidence: DreamingEvidenceStore, owner:
   const result = await extract({ scope: owner.scope, ...model, evidence: packed, maxTokens, signal });
   signal.throwIfAborted();
   if (!validUsage(result.tokens, maxTokens)) return { failure: "budget_exhausted" };
-  const proposals = validateDrafts(work.id, pages, result.drafts);
+  const proposals = validateDrafts(work.id, pages, result.drafts, now());
   return proposals ? { proposals, tokens: result.tokens } : { failure: "invalid_output" };
 }
 
@@ -86,7 +86,7 @@ export function createPersonalDreamRunner(evidence: DreamingEvidenceStore, extra
     const { settings, signal } = work;
     if (settings.mode !== "personal" || !settings.model) return { failure: "invalid_output" };
     const owner = { scope, workspaceId };
-    const inputBytes = extract.maxEvidenceBytes?.(settings.maxTokensPerRun) ?? DREAMING_LIMITS.inputBytes;
+    const inputBytes = extract.maxEvidenceBytes?.(settings.maxTokensPerRun, settings.model.provider) ?? DREAMING_LIMITS.inputBytes;
     if (inputBytes < 512) return { failure: "budget_exhausted" };
     const batch = await gather(evidence, owner, signal, inputBytes);
     if (!batch.packed.length) {
@@ -94,7 +94,7 @@ export function createPersonalDreamRunner(evidence: DreamingEvidenceStore, extra
       const digest = formatDigest(work.id, now(), "Tidak ada bukti baru untuk dinilai.", calls, tokens);
       return { digest, publish: commitPages(evidence, owner, batch.pages, []) };
     }
-    const result = await extractDrafts(work, evidence, owner, extract, settings.model, batch);
+    const result = await extractDrafts(work, evidence, owner, extract, settings.model, batch, now);
     if (!("proposals" in result)) return result;
     return { digest: formatDigest(work.id, now(), "Bukti baru telah diperiksa untuk usulan memori.", 1, result.tokens),
       publish: commitPages(evidence, owner, batch.pages, result.proposals) };

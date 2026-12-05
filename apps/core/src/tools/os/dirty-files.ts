@@ -1,6 +1,8 @@
 import path from "node:path";
+import { isTrackableCodeFile } from "../../runtime/supersede.js";
 
-const TRACKED_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx|py|go|rs|php|java|rb|cs|c|cpp|h|hpp|kt|swift|dart|json)$/i;
+const STALE_DIRTY_MS = 30 * 60 * 1000;
+const MAX_REPORTED_DIRTY = 3;
 
 function canonical(filePath: string): string {
   const resolved = path.resolve(filePath);
@@ -13,23 +15,36 @@ function isInside(parentDir: string, absFile: string): boolean {
 }
 
 /**
- * Tracks unverified code edits by resolved path so subpackage os_project_check and status reporting stay accurate.
+ * Tracks unverified code edits by resolved path so subpackage os_project_check and status reporting stay accurate
+ * without surfacing stale files from old sessions or non-code JSON/markdown artifacts.
  */
 export class DirtyFileTracker {
-  private readonly files = new Map<string, string>();
+  private readonly files = new Map<string, { readonly abs: string; readonly at: number }>();
 
-  recordModified(root: string | undefined, filePath: string): void {
-    if (!root || !TRACKED_EXT.test(filePath)) return;
+  /**
+   * Age counts from the workspace's last edit, not the file's: during a long coding task every unverified file stays listed,
+   * and only leftovers of a workspace idle for STALE_DIRTY_MS (an earlier session) expire.
+   */
+  recordModified(root: string | undefined, filePath: string, now = Date.now()): void {
+    if (!root || !isTrackableCodeFile(filePath, root)) return;
     const abs = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(root, filePath);
-    this.files.set(canonical(abs), abs);
+    for (const [key, entry] of this.files) if (isInside(root, entry.abs)) this.files.set(key, { abs: entry.abs, at: now });
+    this.files.set(canonical(abs), { abs, at: now });
   }
 
-  listDirty(dir: string | undefined): string[] {
+  private pruneExpired(now = Date.now()): void {
+    for (const [key, entry] of this.files) {
+      if (now - entry.at > STALE_DIRTY_MS) this.files.delete(key);
+    }
+  }
+
+  listDirty(dir: string | undefined, now = Date.now()): string[] {
     if (!dir) return [];
+    this.pruneExpired(now);
     const base = path.resolve(dir);
     const matches: string[] = [];
-    for (const abs of this.files.values()) {
-      if (isInside(base, abs)) matches.push(path.relative(base, abs).replace(/\\/g, "/"));
+    for (const entry of this.files.values()) {
+      if (isInside(base, entry.abs)) matches.push(path.relative(base, entry.abs).replace(/\\/g, "/"));
     }
     return matches;
   }
@@ -41,8 +56,8 @@ export class DirtyFileTracker {
       for (const item of subset) this.files.delete(canonical(path.resolve(base, item)));
       return;
     }
-    for (const [key, abs] of this.files) {
-      if (isInside(base, abs)) this.files.delete(key);
+    for (const [key, entry] of this.files) {
+      if (isInside(base, entry.abs)) this.files.delete(key);
     }
   }
 
@@ -64,9 +79,14 @@ export class DirtyFileTracker {
   private recordIfEdit(root: string, name: string, filePath: unknown, rec: Record<string, unknown>) {
     if (name !== "os_file_write" && name !== "os_file_edit") return rec;
     if (rec.ok === false || typeof filePath !== "string") return rec;
+    if (!isTrackableCodeFile(filePath, root)) return rec;
     this.recordModified(root, filePath);
     const dirty = this.listDirty(root);
-    return dirty.length ? { ...rec, dirtyFilesRemaining: dirty } : rec;
+    if (!dirty.length) return rec;
+    const dirtyFilesRemaining = dirty.length <= MAX_REPORTED_DIRTY
+      ? dirty
+      : [...dirty.slice(0, MAX_REPORTED_DIRTY), `... (+${dirty.length - MAX_REPORTED_DIRTY} more)`];
+    return { ...rec, dirtyFilesCount: dirty.length, dirtyFilesRemaining };
   }
 }
 

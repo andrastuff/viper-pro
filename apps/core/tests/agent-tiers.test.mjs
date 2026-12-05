@@ -49,9 +49,23 @@ test('a child run without a pinned model gets its profile tier from the parent m
   assert.equal((await pick(undefined, 'run-child')).model, 'claude-haiku-5-5', 'explorer = fast = Haiku under an Opus parent');
   assert.equal((await pick(undefined, 'run-root')).model, 'claude-opus-5-5');
   assert.equal((await pick({ provider: 'anthropic', model: 'claude-sonnet-5-5' }, 'run-child')).model, 'claude-sonnet-5-5', 'a pinned model is kept on resume');
-  assert.deepEqual(subAgentEngineOptions({}), {}, 'off by default');
-  assert.deepEqual(subAgentEngineOptions({ VIPER_SUB_AGENTS: 'on' }).subAgents.profiles().map(p => p.name),
+  assert.deepEqual(subAgentEngineOptions().subAgents.profiles().map(p => p.name),
     ['explorer', 'tester', 'verifier', 'reviewer', 'worktree_worker', 'implementer', 'general']);
+});
+
+test('sub-agent availability ignores the obsolete environment switch', async () => {
+  const { subAgentsEnabled, subAgentEngineOptions } = await import('../src/agents/run-model.ts');
+  const previous = process.env.VIPER_SUB_AGENTS;
+  try {
+    for (const value of ['off', 'on', '']) {
+      process.env.VIPER_SUB_AGENTS = value;
+      assert.equal(subAgentsEnabled(), true);
+      assert.ok(subAgentEngineOptions().subAgents.profiles().length > 0);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.VIPER_SUB_AGENTS;
+    else process.env.VIPER_SUB_AGENTS = previous;
+  }
 });
 
 test('agent_spawn tier escalates a child above its profile, never below', async () => {
@@ -72,6 +86,17 @@ test('read-only profiles never include tools that always ask for approval (git, 
   }
   const verifier = AGENT_PROFILES.find(p => p.name === 'verifier');
   assert.ok(verifier && !verifier.tools.includes('os_shell_exec'), 'verifier stays free of arbitrary shell execution');
+});
+
+test('every built-in profile carries the short report contract after its own instructions', async () => {
+  const { REPORT_CONTRACT } = await import('../src/agents/profiles.ts');
+  for (const profile of AGENT_PROFILES) {
+    assert.ok(profile.instructions.endsWith(REPORT_CONTRACT), profile.name);
+    assert.ok(profile.instructions.length > REPORT_CONTRACT.length + 20, `${profile.name} keeps its role instructions`);
+    assert.equal(profile.instructions.split(REPORT_CONTRACT).length, 2, `${profile.name} contract appears once`);
+  }
+  assert.match(REPORT_CONTRACT, /4000 characters/);
+  assert.ok(Object.isFrozen(AGENT_PROFILES));
 });
 
 test('VIPER_SUB_AGENT_MODEL=parent: sub-agents and sub-sub-agents keep the parent model, even with a tier request', async () => {

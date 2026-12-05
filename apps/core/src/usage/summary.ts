@@ -107,26 +107,23 @@ export interface CallUsageRow {
   readonly failureDetail?: string;
 }
 
-const optionalMs = (value: unknown) => (value === null || value === undefined ? null : num(value));
-
-/** The failure code/detail of a call, only when present (detail is clipped). */
-function failureFields(row: Record<string, unknown>) {
-  const failureCode = row.failure_code ? String(row.failure_code) : undefined;
-  const failureDetail = row.failure_detail ? String(row.failure_detail).slice(0, 300) : undefined;
-  return { ...(failureCode ? { failureCode } : {}), ...(failureDetail ? { failureDetail } : {}) };
+function nullableNum(value: unknown): number | null {
+  return value === null || value === undefined ? null : num(value);
 }
 
-/** One model call as a row, plus its start time so the next call can compute the gap since this one. */
-function callUsage(value: unknown, index: number, previous: number | null): { readonly call: CallUsageRow; readonly start: number | null } {
-  const row = value as Record<string, unknown>;
-  const start = optionalMs(row.started_ms), end = optionalMs(row.ended_ms);
+function toCallUsageRow(row: Record<string, unknown>, index: number, previous: number | null): CallUsageRow {
+  const start = nullableNum(row.started_ms);
+  const end = nullableNum(row.ended_ms);
   const inputTokens = num(row.input_tokens), cacheWriteTokens = num(row.cache_write_tokens);
-  const call: CallUsageRow = { n: index + 1, modelCallId: String(row.id ?? ""), outcome: String(row.outcome),
-    gapMs: previous !== null && start !== null ? Math.max(0, Math.round(start - previous)) : null,
-    durationMs: start !== null && end !== null ? Math.max(0, Math.round(end - start)) : null,
-    inputTokens, outputTokens: num(row.output_tokens), cacheReadTokens: num(row.cache_read_tokens), cacheWriteTokens,
-    writeShare: inputTokens > 0 ? Math.round((cacheWriteTokens / inputTokens) * 1000) / 1000 : null, ...failureFields(row) };
-  return { call, start };
+  const gapMs = previous !== null && start !== null ? Math.max(0, Math.round(start - previous)) : null;
+  const durationMs = start !== null && end !== null ? Math.max(0, Math.round(end - start)) : null;
+  const writeShare = inputTokens > 0 ? Math.round((cacheWriteTokens / inputTokens) * 1000) / 1000 : null;
+  return {
+    n: index + 1, modelCallId: String(row.id ?? ""), outcome: String(row.outcome), gapMs, durationMs,
+    inputTokens, outputTokens: num(row.output_tokens), cacheReadTokens: num(row.cache_read_tokens), cacheWriteTokens, writeShare,
+    ...(row.failure_code ? { failureCode: String(row.failure_code) } : {}),
+    ...(row.failure_detail ? { failureDetail: String(row.failure_detail).slice(0, 300) } : {}),
+  };
 }
 
 /**
@@ -144,11 +141,12 @@ export async function usageByCall(db: Queryable, scope: TrustedScope, input: { r
     WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND run_id = $4
     ORDER BY ${started} ASC LIMIT ${limit}`, [scope.actorId, scope.appId, scope.tenantId ?? "", input.runId]);
   let previous: number | null = null;
-  const calls: CallUsageRow[] = [];
-  result.rows.forEach((value, index) => {
-    const { call, start } = callUsage(value, index, previous);
+  const calls: CallUsageRow[] = result.rows.map((value, index) => {
+    const row = value as Record<string, unknown>;
+    const call = toCallUsageRow(row, index, previous);
+    const start = nullableNum(row.started_ms);
     if (start !== null) previous = start;
-    calls.push(call);
+    return call;
   });
   return { runId: input.runId, calls };
 }
@@ -216,14 +214,18 @@ function summarizeOutcome(raw: unknown): string | undefined {
  */
 export async function runToolDiagnostics(db: Queryable, scope: TrustedScope, input: { runId: string; limit?: number }) {
   const limit = Math.min(50, Math.max(1, Number.isFinite(input.limit) ? Math.round(input.limit as number) : 30));
-  const createdCol = isSqlite(db as Parameters<typeof isSqlite>[0]) ? "created_at_ms" : "created_at";
-  const result = await db.query(
-    `SELECT id, step_id, tool_name, status, attempts, outcome
-     FROM viper_engine.tool_calls
-     WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND run_id = $4
-     ORDER BY ${createdCol} DESC, id DESC LIMIT ${limit}`,
-    [scope.actorId, scope.appId, scope.tenantId ?? "", input.runId],
-  );
+  const sqlite = isSqlite(db as Parameters<typeof isSqlite>[0]);
+  const sql = sqlite
+    ? `SELECT t.id, t.step_id, t.tool_name, t.status, t.attempts,
+         (SELECT m.content FROM viper_engine.messages m WHERE m.run_id = t.run_id AND m.tool_call_id = t.id AND m.role = 'tool' LIMIT 1) AS outcome
+       FROM viper_engine.tool_calls t
+       WHERE t.actor_id = $1 AND t.app_id = $2 AND t.tenant_key = $3 AND t.run_id = $4
+       ORDER BY t.created_at_ms DESC, t.id DESC LIMIT ${limit}`
+    : `SELECT id, step_id, tool_name, status, attempts, outcome
+       FROM viper_engine.tool_calls
+       WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND run_id = $4
+       ORDER BY created_at DESC, id DESC LIMIT ${limit}`;
+  const result = await db.query(sql, [scope.actorId, scope.appId, scope.tenantId ?? "", input.runId]);
   const tools: RunToolCallRow[] = [...result.rows].reverse().map((value) => {
     const row = value as Record<string, unknown>;
     const outcomeSummary = summarizeOutcome(row.outcome);

@@ -9,12 +9,14 @@ import { registerAuthRoutes } from "./routes.js";
 import { SetupCodes } from "./setup-code.js";
 import type { AuthStore } from "./store.js";
 import { createEmailChannel } from "../channels/email/index.js";
+import { createElevenLabsChannel } from "../channels/elevenlabs/index.js";
 import { createTelegramChannel } from "../channels/telegram/index.js";
 import { GoogleCredentials } from "../integrations/google/credentials.js";
 import { registerGoogleTools } from "../integrations/google/tools.js";
 import { registerGoogleWorkspaceTools } from "../integrations/google/workspace-tools.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { TrustedScope } from "viper-engine";
+import { McpOAuth } from "../integrations/mcp/oauth.js";
 import { registerClaudeRoutes } from "../integrations/claude/routes.js";
 
 /**
@@ -32,19 +34,22 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   // PLAN-CHANNELS: per-user Telegram bots talk to this core over loopback HTTP with each account's own API token.
   const telegram = createTelegramChannel({ store: accounts, box, coreUrl: `http://127.0.0.1:${config.listen.port}` });
   const email = createEmailChannel({ store: accounts, box });
+  const elevenlabs = createElevenLabsChannel({ store: accounts, box });
   const google = new GoogleCredentials(accounts, box);
   const googleTools = { registerMcp: (server: McpServer, scope?: TrustedScope) => {
     registerGoogleTools(server, { accounts, google }, scope);
     registerGoogleWorkspaceTools(server, { accounts, google }, scope);
   } };
+  const mcpOAuth = new McpOAuth(accounts, box);
   return {
-    telegram, email, google, googleTools,
+    telegram, email, elevenlabs, google, mcpOAuth, googleTools,
     register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured" | "refreshCatalog" | "rebindCurrent">,
       onGoogleChanged: (actorId?: string) => Promise<unknown>) {
       registerAuthRoutes(app, { store: accounts, box, codes, limiter, models, setupCode,
         python: config.workspacePython.enabled, database: config.database.driver, codeRequired, suggestedName: osUserName(), google, onGoogleChanged });
       telegram.register(app);
       email.register(app);
+      elevenlabs.register(app);
       registerClaudeRoutes(app, { store: accounts, workspaceRoot: config.workspaceRoot, models });
     },
   };

@@ -7,6 +7,7 @@ import { firstExisting } from "../config/app-root.js";
 import { listOllamaModels, matchesOllamaModel } from "./ollama.js";
 import { isProvider, providerFrom, providerModel, PROVIDERS, validModelId, type Provider } from "./providers.js";
 import { fetchRemoteModels } from "./remote.js";
+import { ResilientModelGateway } from "./resilient-gateway.js";
 
 export type SupportedProvider = Provider;
 export type SupportedEffort = "low" | "medium" | "high";
@@ -80,15 +81,14 @@ export class DynamicModelManager {
     return checkProviderAvailable(provider) === null;
   }
 
+  private bridgeBinding(provider: "chatgpt" | "antigravity", model: string, bridge: EngineModel["gateway"] | undefined, label: string): ModelBinding {
+    if (!bridge) throw new Error(`${label} is not configured`);
+    return { provider, model, gateway: new ResilientModelGateway(withRateLimitTracking(provider, bridge), this.clock) };
+  }
+
   private instantiateBaseBinding(provider: SupportedProvider, model: string): ModelBinding {
-    if (provider === "chatgpt") {
-      if (!this.chatgpt) throw new Error("ChatGPT plan is not configured");
-      return { provider, model, gateway: this.chatgpt };
-    }
-    if (provider === "antigravity") {
-      if (!this.antigravity) throw new Error("Antigravity is not configured");
-      return { provider, model, gateway: this.antigravity };
-    }
+    if (provider === "chatgpt") return this.bridgeBinding("chatgpt", model, this.chatgpt, "ChatGPT plan");
+    if (provider === "antigravity") return this.bridgeBinding("antigravity", model, this.antigravity, "Antigravity");
     const entry = PROVIDERS[provider];
     const keyName = entry.keyEnv;
     const virtualEnv: Record<string, string | undefined> = {

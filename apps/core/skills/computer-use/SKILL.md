@@ -49,6 +49,7 @@ Re-capture after state-changing interactions to confirm the operation succeeded.
 
 ## Pitfalls
 - Exit code 0 dari alat tangkap layar bukan bukti hasil benar: periksa ukuran file atau isi capture. Pitfall lama hanya membahas Windows; di macOS izin Screen Recording adalah penyebab gagal paling umum.
+- Di Windows (win32), computer_use memakai `coordinate: [x, y]` untuk `click`/`scroll` (bukan `element`), dan menolak properti di luar skema resmi. Selalu cek `os_info` atau skema tool sebelum memanggil.
 - **Windows (`win32`)**: Gunakan `computer_use` (`capture`, `list_windows`, `focus_app`, `click`/`double_click`/`right_click`, `scroll`, `type`, `key`, `open_url`). Shortcut keyboard didukung via `ctrl+c`, `alt+tab`, `enter`, `esc`, `tab`, `win`. Catatan: `SendKeys` berinteraksi dengan jendela yang sedang fokus, jadi selalu panggil `focus_app` atau `capture` sebelum/sesudah interaksi untuk memverifikasi state UI.
 - **Screenshot web**: Jika tool `browser_screenshot` / `browser_session_open` gagal (`EXECUTION_FAILED`) atau di macOS desktop capture diblokir tanpa izin Screen Recording, gunakan Playwright `browser_session_open` atau headless Chrome dengan `--timeout` yang eksplisit lalu `artifact_publish` dari `output/browser/`.
 

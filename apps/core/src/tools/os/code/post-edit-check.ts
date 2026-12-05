@@ -21,14 +21,17 @@ async function checkTreeSitterSyntax(abs: string, projectRoot: string) {
 export async function checkEditedFileDiagnostics(
   workspaceRoot: string | undefined,
   filePath: string,
+  syncChanges?: boolean,
+  unrestricted?: boolean,
 ): Promise<readonly { file: string; line: number; code: string; message: string }[] | undefined> {
   if (!workspaceRoot) return undefined;
   const abs = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(workspaceRoot, filePath);
-  const projectRoot = await findProjectRoot(abs, workspaceRoot);
+  const boundaryRoot = unrestricted ? undefined : workspaceRoot;
+  const projectRoot = await findProjectRoot(abs, boundaryRoot);
   if (supportsTreeSitter(filePath)) return checkTreeSitterSyntax(abs, projectRoot);
   if (!TS_EXT.test(filePath) || !fs.existsSync(path.join(projectRoot, "tsconfig.json"))) return undefined;
   sharedTsPool.invalidateFile(abs);
-  const res = await navigateCode({ path: abs, mode: "diagnostics", boundaryRoot: workspaceRoot });
+  const res = await navigateCode({ path: abs, mode: "diagnostics", boundaryRoot, syncChanges });
   const diags = "diagnostics" in res && Array.isArray(res.diagnostics) ? res.diagnostics : [];
   if (diags.length === 0) return undefined;
   return diags.slice(0, MAX_POST_EDIT_DIAGS).map(d => ({

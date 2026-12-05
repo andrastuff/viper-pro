@@ -2,7 +2,8 @@ import { detectOs } from "./detector.js";
 import { spawnShell } from "./shell-runner.js";
 import { TOOL_TIMEOUT_DEFAULT_MS, TOOL_TIMEOUT_MAX_MS } from "../../config/limits.js";
 import type { ShellExecOptions, ShellExecResult } from "./types.js";
-import { shellHint } from "./shell-hints.js";
+import { existsSync } from "node:fs";
+import { missingPathHint, shellHint, timeoutHint } from "./shell-hints.js";
 import { findShellPitfall, findShellReadBypass, rewritePowerShellAndChain, splitTopLevelAndChain, type ShellPitfall } from "./shell-guard.js";
 import { isCompactShellOutputEnabled } from "../../runtime/optimization-settings.js";
 
@@ -124,7 +125,9 @@ function finalizeShellResult(result: ShellExecResult): ShellExecResult {
 }
 
 function addHint(result: ShellExecResult): ShellExecResult {
-  const suggestion = shellHint(process.platform, result.exitCode, result.stderr, result.command);
+  const suggestion = shellHint(process.platform, result.exitCode, result.stderr, result.command)
+    ?? timeoutHint(result.timedOut)
+    ?? (result.exitCode !== 0 ? missingPathHint(`${result.stderr}\n${result.stdout}`, existsSync) : undefined);
   return suggestion ? { ...result, suggestion } : result;
 }
 function validate(value: number, minimum: number, maximum: number, name: string) {

@@ -10,9 +10,45 @@ const RULES: readonly HintRule[] = [
     hint: "PowerShell does not provide GNU head/tail/wc by default. Use os_file_read (with startLine/endLine) or Select-Object -First / -Last / Measure-Object." },
   { windows: true, matches: stderr => /\bexport\b[^\r\n]*(not recognized|not found)/i.test(stderr),
     hint: "PowerShell uses $env:NAME = 'value' for environment variables; avoid printing secrets." },
+  { windows: true, matches: (stderr, command) => /\bssh(\.exe)?\b/i.test(command)
+      && /bash: -c: line \d+: (syntax error near unexpected token|unexpected EOF while looking for matching)/.test(stderr),
+    hint: "Quoting broke on the way PowerShell -> ssh -> remote bash. Send the remote script on stdin instead of as one quoted argument: $s = @'<script>'@; $s | ssh <host> 'bash -s' (or use the ssh-remote-exec skill)." },
   { windows: false, matches: stderr => /\b(ipconfig|Get-Process)\b[^\r\n]*(not found|command not found)/i.test(stderr),
     hint: "This is a POSIX shell. Use the platform-appropriate diagnostic tool or check executable availability." },
 ];
+
+const MISSING_PATH_RES = [
+  /Cannot find module '([^']+)'/,
+  /ENOENT: no such file or directory, (?:open|stat|lstat|scandir) '([^']+)'/,
+  /can't open file '([^']+)'/,
+];
+
+/** Candidates for a path that failed because the command ran in another directory: drop 1-2 middle segments. */
+function pathCandidates(path: string): string[] {
+  const sep = path.includes("\\") ? "\\" : "/";
+  const parts = path.split(/[\\/]/);
+  const out: string[] = [];
+  for (let k = 1; k <= 2; k++) {
+    for (let i = 1; i + k < parts.length; i++) out.push([...parts.slice(0, i), ...parts.slice(i + k)].join(sep));
+  }
+  return out;
+}
+
+/**
+ * A script/data path that does not exist, usually because the shell's working directory differs from where the
+ * file lives (2026-12-05: 5 failures ran `node output/x.mjs` from apps/core while the file sat in the workspace root).
+ */
+export function missingPathHint(text: string, exists: (path: string) => boolean): string | undefined {
+  const path = MISSING_PATH_RES.map(re => re.exec(text)?.[1]).find(Boolean);
+  if (!path) return undefined;
+  const found = pathCandidates(path).find(candidate => exists(candidate));
+  const base = `Path '${path}' does not exist: relative paths resolve against the command's working directory (cwd).`;
+  return found ? `${base} The file exists at '${found}': use that absolute path or set cwd.` : `${base} Check the location with os_directory_list or pass an absolute path / cwd.`;
+}
+
+export function timeoutHint(timedOut: boolean): string | undefined {
+  return timedOut ? "The command hit its timeout. For long scans, builds or polling use job_start + job_status(waitMs) instead of a longer shell timeout; split sequential network probes or bound them with per-call timeouts." : undefined;
+}
 
 export function shellHint(platform: NodeJS.Platform, exitCode: number, stderr: string, command = "") {
   if (exitCode === 0) return undefined;

@@ -116,10 +116,34 @@ const PYTHON_DUMP_RE = /\bopen\s*\([\s\S]*(?:\.read\s*\(|sys\.stdout\.write\s*\(
 const PYTHON_WRITE_OR_TEST_RE = /\b(?:write_text\s*\(|json\.dump|pytest|unittest|assert)\b|open\s*\([^)]*,\s*['"][wax]/i;
 const STANDALONE_READ_RE = /^(?:(?:cd|Set-Location|sl)\s+[^;\n]+;\s*)*(?:Get-Content|gc|cat|type|head|tail)\s+[^|>;\n]+$/i;
 
+const HERE_STRING_RE = /@(['"])\r?\n[\s\S]*?\r?\n\1@/g;
+
+/**
+ * Blanks here-string bodies and quoted string contents so text that merely mentions a listing (a Python label, a
+ * commit message, a Write-Output note) is not mistaken for one (2026-12-05: 11 of 72 unclassified shell failures were
+ * guard blocks, at least one on a label inside a here-string). Double-quoted strings with a `$(...)` subexpression
+ * are kept, since PowerShell runs that code.
+ */
+export function maskQuotedText(command: string): string {
+  const source = command.replace(HERE_STRING_RE, "@''@");
+  let out = "", quote: "'" | '"' | null = null, start = 0;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!;
+    const next = advanceQuote(ch, i > 0 ? source[i - 1]! : "", quote);
+    if (next === quote) { if (quote === null) out += ch; continue; }
+    if (quote === null) { out += ch; start = i + 1; quote = next; continue; }
+    const body = source.slice(start, i);
+    out += (quote === '"' && body.includes("$(") ? body : "") + ch;
+    quote = next;
+  }
+  return quote === null ? out : out + source.slice(start);
+}
+
 /** Detects shell commands used as a read/listing bypass instead of structured file/grep tools. */
 export function findShellReadBypass(command: string): ShellPitfall | undefined {
   const trimmed = command.trim();
-  if (RECURSIVE_LIST_RE.test(trimmed) && !isBoundedRecursiveList(trimmed)) {
+  const code = maskQuotedText(trimmed);
+  if (RECURSIVE_LIST_RE.test(code) && !isBoundedRecursiveList(code)) {
     return {
       stderr: "Unbounded recursive directory listing via shell (Get-ChildItem -Recurse) is blocked to prevent context flooding.",
       suggestion: "Use os_grep (filePattern '*.ts'), os_directory_list or os_repo_map; or bound the shell output with '-Depth 0..3', '| Select-Object -First N' (N <= 200) or '| Measure-Object'.",

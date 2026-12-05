@@ -100,9 +100,12 @@ export function textOf(content: readonly ContentBlock[]): string {
 }
 
 export function assistantReplyFlags(message: PublicMessage, text: string): Partial<Pick<ChatMessage, "budgetClosing" | "limitMessageId">> {
-  const closing = message.content.some((block) => block.type === "json"
-    && (block.data as { readonly viperRunNotice?: unknown } | null)?.viperRunNotice === "token_budget_closing");
-  if (closing) return { budgetClosing: true };
+  for (const block of message.content) {
+    if (block.type !== "json") continue;
+    const notice = (block.data as { readonly viperRunNotice?: unknown } | null)?.viperRunNotice;
+    if (notice === "step_limit") return { budgetClosing: "step_limit" };
+    if (notice === "token_budget_closing") return { budgetClosing: true };
+  }
   return isLimitNotice(text) ? { limitMessageId: message.id } : {};
 }
 

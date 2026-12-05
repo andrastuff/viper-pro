@@ -1,9 +1,18 @@
 function checkRanCleanly(check: Record<string, unknown>): boolean {
   return (
-    typeof check.skipped !== "string"
-    && check.timedOut !== true
-    && check.cancelled !== true
-    && check.truncated !== true
+    check.ok === false
+    && typeof check.exitCode === "number"
+    && check.exitCode !== 0
+    && !checkWasInterrupted(check)
+  );
+}
+
+function checkWasInterrupted(check: Record<string, unknown>): boolean {
+  return (
+    typeof check.skipped === "string"
+    || check.timedOut === true
+    || check.cancelled === true
+    || check.truncated === true
   );
 }
 
@@ -34,7 +43,7 @@ export function isDiagnosticFindingOnly(toolName: string, result: Record<string,
   if (result.ok !== false) return false;
   if (toolName !== "os_project_check" && toolName !== "os_git_worktree_verify") return false;
   const checks = checkListForTool(toolName, result);
-  if (checks.some(c => c.timedOut === true || c.cancelled === true || c.truncated === true)) return false;
+  if (checks.some(checkWasInterrupted)) return false;
   if (checks.some(checkRanCleanly)) return true;
   return toolName === "os_git_worktree_verify" && Array.isArray(result.syntaxIssues) && result.syntaxIssues.length > 0;
 }

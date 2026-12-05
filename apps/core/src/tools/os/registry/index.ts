@@ -32,7 +32,7 @@ export const OS_REGISTRY = [
   ...computerUseTools,
 ];
 /** Tools whose cwd must be confined to the workspace (defaults to the workspace root). */
-const CWD_TOOLS = new Set(["os_shell_exec", "os_docker_compose", "os_project_check", "os_git_status", "os_git_diff", "os_git_checkpoint", "os_git_rollback"]);
+const CWD_TOOLS = new Set(["os_shell_exec", "os_docker_compose", "os_project_check", "os_git_status", "os_git_verify_revision", "os_git_diff", "os_git_checkpoint", "os_git_rollback"]);
 export const OS_TOOLS_DEFINITIONS = OS_REGISTRY.map(tool => ({ name: tool.name, description: tool.description,
   inputSchema: z.toJSONSchema(tool.schema), annotations: { readOnlyHint: tool.readOnly } }));
 

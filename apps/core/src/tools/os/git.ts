@@ -38,6 +38,17 @@ function safePaths(paths: readonly string[] | undefined) {
   return paths?.length ? [...paths] : [];
 }
 async function hasHead(root: string) { return (await git(root, ["rev-parse", "--verify", "-q", "HEAD"], { allowFail: true })).exitCode === 0; }
+/** A missing revision is a valid probe result. Preserve actual Git and execution errors. */
+export async function gitVerifyRevision(cwd: string, revision: string, signal?: AbortSignal) {
+  const root = await top(cwd);
+  const result = await git(root, ["rev-parse", "--verify", "--quiet", "--end-of-options", revision + "^{commit}"],
+    { allowFail: true, signal });
+  if (!result.timedOut && !result.cancelled && !result.truncated) {
+    if (result.exitCode === 0) return { found: true, commit: result.stdout.trim() };
+    if (result.exitCode === 1 && result.stderr.trim() === "") return { found: false };
+  }
+  throw new DetailedToolError("Git revision verification failed", `git rev-parse exited ${result.exitCode}: ${result.stderr.trim().slice(-800)}`);
+}
 /** Tree object of the current working tree (tracked + untracked, honours .gitignore) via a throwaway index. */
 async function snapshotTree(root: string, raw = false) {
   const temporary = path.join(os.tmpdir(), "viper-index-" + randomUUID());

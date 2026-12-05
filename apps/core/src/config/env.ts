@@ -33,27 +33,31 @@ function cursorSecret(env: Environment) {
   if (!/^(?:[a-fA-F0-9]{2}){32,256}$/.test(raw)) throw new Error("Invalid VIPER_CURSOR_SECRET");
   return Uint8Array.from(Buffer.from(raw, "hex"));
 }
-/** Explicit Pro configuration; no sibling host env or duplicated model/database parsers. */
-export function parseAppConfig(env: Environment = process.env) {
-  const proBudgetDefaults = {
+const PRO_BUDGET_DEFAULTS = {
     VIPER_RUN_HARD_MAX_TOTAL_TOKENS: String(AUTO_RUN_TOKEN_CEILING),
     VIPER_RUN_HIGH_MAX_TOTAL_TOKENS: String(AUTO_RUN_TOKEN_CEILING),
     VIPER_RUN_HIGH_MAX_OUTPUT_TOKENS: "16384",
     VIPER_RUN_HIGH_MAX_MODEL_CALLS: "1000",
+    VIPER_RUN_HIGH_MAX_STEPS: "100",
     VIPER_RUN_HIGH_MAX_TOOL_CALLS: "2000",
     VIPER_RUN_HIGH_MAX_DURATION_MS: "86400000",
     VIPER_RUN_MEDIUM_MAX_TOTAL_TOKENS: String(AUTO_RUN_TOKEN_CEILING),
     VIPER_RUN_MEDIUM_MAX_OUTPUT_TOKENS: "8192",
     VIPER_RUN_MEDIUM_MAX_MODEL_CALLS: "500",
+    VIPER_RUN_MEDIUM_MAX_STEPS: "60",
     VIPER_RUN_MEDIUM_MAX_TOOL_CALLS: "1000",
     VIPER_RUN_MEDIUM_MAX_DURATION_MS: "86400000",
     VIPER_RUN_LOW_MAX_TOTAL_TOKENS: String(AUTO_RUN_TOKEN_CEILING),
     VIPER_RUN_LOW_MAX_OUTPUT_TOKENS: "4096",
     VIPER_RUN_LOW_MAX_MODEL_CALLS: "200",
+    VIPER_RUN_LOW_MAX_STEPS: "25",
     VIPER_RUN_LOW_MAX_TOOL_CALLS: "500",
     VIPER_RUN_LOW_MAX_DURATION_MS: "86400000",
-  };
-  const budgets = Object.fromEntries(Object.entries(proBudgetDefaults).map(([key, value]) => [key, env[key]?.trim() || value]));
+};
+
+/** Explicit Pro configuration; no sibling host env or duplicated model/database parsers. */
+export function parseAppConfig(env: Environment = process.env) {
+  const budgets = Object.fromEntries(Object.entries(PRO_BUDGET_DEFAULTS).map(([key, value]) => [key, env[key]?.trim() || value]));
   const access = parseAccessConfig(env);
   const sandboxMode = parseSandboxMode(env, access.mode);
   const container = detectContainer(env, access.mode);
@@ -100,7 +104,7 @@ function lazyToolDiscovery(env: Environment) {
 }
 function runLimits(env: Environment) {
   return {
-    maxSteps: integer(env, "VIPER_RUN_MAX_STEPS", 2000, 1, 100000),
+    maxSteps: integer(env, "VIPER_RUN_MAX_STEPS", 100, 1, 100000),
     maxToolCalls: integer(env, "VIPER_RUN_MAX_TOOL_CALLS", 4000, 1, 100000),
     maxRepeatedToolCalls: integer(env, "VIPER_RUN_MAX_REPEATED_TOOL_CALLS", 500, 1, 10000),
     maxDurationMs: integer(env, "VIPER_RUN_MAX_DURATION_MS", 86400000, 1000, 86400000),

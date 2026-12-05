@@ -9,7 +9,7 @@ const aliases: Readonly<Record<string, readonly string[]>> = {
   'systematic-debugging': ['akar masalah', 'penyebab bug', 'telusuri crash', 'cari penyebab error'],
   'test-driven-development': ['uji gagal dulu', 'tes dulu', 'TDD'],
   'superpowers-writing-plans': ['rencana implementasi', 'rencana fitur', 'langkah pengembangan'],
-  'superpowers-verification-before-completion': ['verifikasi akhir', 'buktikan hasil', 'sebelum menyatakan selesai'],
+  'verification-before-completion': ['verifikasi akhir', 'buktikan hasil', 'sebelum menyatakan selesai'],
   'postgres-doctor': ['kesehatan postgresql', 'koneksi aktif', 'bloat tabel'],
   'arxiv': ['paper ilmiah', 'publikasi akademik', 'makalah penelitian'],
   'codebase-inspection': ['jumlah baris kode', 'jumlah file', 'statistik repositori', 'bahasa pemrograman'],

@@ -1,5 +1,5 @@
 import { describe, expect, it, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
 import * as React from "react";
 import { PlanChecklist } from "./PlanChecklist";
 import { I18nProvider } from "@/lib/i18n";
@@ -58,13 +58,14 @@ describe("PlanChecklist component", () => {
     expect(screen.getByText("Sedang berjalan")).toBeDefined();
     expect(screen.getByText("Skema dibuat")).toBeDefined();
     expect(screen.getByText("Seed data disiapkan")).toBeDefined();
-    expect(screen.getByText("Jalankan migrasi")).toBeDefined();
+    expect(screen.getByText("Jalankan migrasi").closest("li")?.getAttribute("aria-current")).toBe("step");
     expect(screen.getByText("Verifikasi integritas data")).toBeDefined();
     expect(screen.getByText("Hambatan")).toBeDefined();
     expect(screen.getByText("Menunggu persetujuan admin")).toBeDefined();
     rerender(<I18nProvider><PlanChecklist message={{ ...message, streaming: false }} /></I18nProvider>);
     expect(screen.getByText("Belum selesai")).toBeDefined();
     expect(screen.queryByText("Sedang berjalan")).toBeNull();
+    expect(screen.getByText("Jalankan migrasi").closest("li")?.hasAttribute("aria-current")).toBe(false);
     expect(screen.getByText("Verifikasi integritas data")).toBeDefined();
   });
 
@@ -106,9 +107,16 @@ describe("PlanChecklist component", () => {
     };
 
     renderWithI18n(<PlanChecklist message={message} />);
-    expect(screen.getByText("Step B final")).toBeDefined();
-    expect(screen.getByText("Selesai")).toBeDefined();
-    expect(screen.getByText("Task 1")).toBeDefined();
+    const toggle = screen.getByRole("button", { name: /Step B final .* Selesai/ });
+    const completed = screen.getByRole("listitem");
+    expect(within(completed).getByText("Selesai")).toBeDefined();
+    expect(within(completed).getByText("Task 1")).toBeDefined();
     expect(screen.queryByText("Step A")).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Task 1")).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Task 1")).toBeDefined();
   });
 });

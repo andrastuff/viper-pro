@@ -88,7 +88,7 @@ export interface ChatMessage {
   readonly activity?: RunActivity;
   /** Real engine notice ID when the displayed bubble merges several messages. */
   readonly limitMessageId?: string;
-  readonly budgetClosing?: true;
+  readonly budgetClosing?: true | "step_limit";
   readonly image?: AttachmentImagePayload;
   readonly images?: readonly AttachmentImagePayload[];
 }

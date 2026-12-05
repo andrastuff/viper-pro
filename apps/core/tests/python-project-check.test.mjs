@@ -148,6 +148,9 @@ test("MCP os_project_check returns isError=false on diagnostic findings and isEr
     assert.equal(diagRun.structuredContent.ok, false);
     assert.equal(diagRun.structuredContent.checks[0].diagnostics[0].code, "TS2322");
 
+    const incomplete = await client.callTool({ name: "os_project_check", arguments: { cwd: ".", checks: ["typecheck", "test"] } });
+    assert.equal(incomplete.isError, true, "an unrun check is still a failure alongside verified findings");
+
     await client.callTool({ name: "os_file_write", arguments: { path: "bad.ts", content: "export const x: number = 1;\n", overwrite: true } });
     const cleanRun = await client.callTool({ name: "os_project_check", arguments: { cwd: ".", checks: ["typecheck"] } });
     assert.equal(cleanRun.isError, false);

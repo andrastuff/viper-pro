@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { buildProactiveContext, distillPitfallRule, extractPromptQuery, recordRecoveredPitfall, summarizeToolSnippet } from "../src/runtime/proactive-context.js";
+import { buildProactiveContext, distillPitfallRule, extractPromptQuery, recordRecoveredPitfall, summarizeToolSnippet, unlearnablePitfallReason } from "../src/runtime/proactive-context.js";
 import { setOptimizationSettings } from "../src/runtime/optimization-settings.js";
 import { applySmartContext } from "../src/runtime/smart-context.js";
 import { wrapSmartModel } from "../src/runtime/smart-gateway.js";
@@ -598,32 +598,48 @@ test("ProjectMemoryStore caches workspace search index across queries and invali
   assert.equal(fullScanCalls, 2); // invalidated cleanly after forget!
 });
 
-test("distillPitfallRule compacts schema errors and recordRecoveredPitfall respects noise filter & autoPitfallMemory switch", async () => {
-  assert.match(distillPitfallRule("os__web_search", "must NOT have additional properties", "{}") ?? "", /Jangan kirim properti di luar skema/);
-  assert.match(distillPitfallRule("os__browser_fetch", "RESOURCE_LIMIT exceeded", "{}") ?? "", /Batasi ukuran output/);
-  assert.match(distillPitfallRule("os__os_file_read", "PATH_NOT_FOUND: missing", "{}") ?? "", /os_directory_list/);
+test("distillPitfallRule keeps actionable rules and recordRecoveredPitfall respects noise filter & autoPitfallMemory switch", async () => {
+  assert.match(distillPitfallRule("os__browser_fetch", "RESOURCE_LIMIT exceeded", '{"maxChars":4000}') ?? "", /Batasi ukuran output/);
+  assert.equal(distillPitfallRule("os__email_send", "RESOURCE_LIMIT exceeded", '{"to":"a@b.c"}'), undefined, "no narrowing parameter, no lesson");
   assert.match(distillPitfallRule("os__os_file_edit", "expectedSha256 must match", "{}") ?? "", /SHA-256 hex 64 karakter/);
 
   const saved = [];
   const fakeMem = { save: async (_s, input) => { saved.push(input); return input; } };
 
-  // Noise errors must be filtered out
-  assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__os_project_check", "Command failed; inspect the structured result", "{}"), false);
-  assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__job_status", '{"state":"failed"}', "{}"), false);
-  assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__os_file_write", "EXECUTION_FAILED: No successful result is confirmed", "{}"), false);
+  // Noise errors must be filtered out (real rows observed in pro.db, 2026-12-05)
+  const noise = [
+    ["os__os_project_check", "Command failed; inspect the structured result"],
+    ["os__viper_usage", 'Usage failed; inspect the structured result. {"error":{"message":"no such column: started_at"}}'],
+    ["os__python_execute", "Python execution failed; inspect diagnostics and correct the code."],
+    ["os__artifact_publish", 'No file could be published; inspect errors. {"error":"ENOENT: no such file"}'],
+    ["os__job_status", '{"state":"failed"}'],
+    ["os__job_status", 'Job result attached. {"state":"timed_out"}'],
+    ["os__os_file_write", "EXECUTION_FAILED: No successful result is confirmed"],
+    ["os__os_shell_exec", "Prior call settled without further dispatch"],
+    ["os__os_git_worktree_create", "permission: Approval expired before execution."],
+    ["os__web_search", "must NOT have additional properties"],
+    ["os__skill_read", "invalid_value: Tool arguments do not match the advertised schema: / must have required property 'skill'"],
+    ["os__project_memory_search", "invalid_value/limit: /limit must be <= 20"],
+    ["os__os_image_read", "PATH_NOT_FOUND: missing"],
+  ];
+  for (const [tool, error] of noise) {
+    assert.equal(await recordRecoveredPitfall(fakeMem, scope, tool, error, '{"query":"ok"}'), false, `${tool}: ${error}`);
+  }
   assert.equal(saved.length, 0);
+  assert.equal(unlearnablePitfallReason("must NOT have additional properties"), "schema");
+  assert.equal(unlearnablePitfallReason("Unexpected && token"), undefined);
 
   // Switch off disables recording
   setOptimizationSettings({ autoPitfallMemory: false });
   try {
-    assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__web_search", "must NOT have additional properties", '{"query":"ok"}'), false);
+    assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__os_shell_exec", "Unexpected && token", "Replaced && with ;"), false);
     assert.equal(saved.length, 0);
   } finally {
     setOptimizationSettings({ autoPitfallMemory: true });
   }
 
-  // Switch on records compacted rule
-  assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__web_search", "must NOT have additional properties", '{"query":"ok"}'), true);
+  // Switch on records a real, reusable lesson
+  assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__os_file_edit", "expectedSha256 must match", '{"expectedSha256":"ab"}'), true);
   assert.equal(saved.length, 1);
-  assert.match(saved[0].body, /Jangan kirim properti di luar skema/);
+  assert.match(saved[0].body, /SHA-256 hex 64 karakter/);
 });

@@ -145,7 +145,26 @@ export async function buildProactiveContext(
 }
 
 const SECRET_TEXT = /(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk|ghp|xox[bp]|vps)_[A-Za-z0-9]{16,}/i;
-const TRANSIENT_NOISE = /Call this tool separately; it was not executed|Command failed; inspect the structured result|EXECUTION_FAILED:\s*No successful result is confirmed|"(?:state|status)"\s*:\s*"failed"/i;
+/**
+ * Errors that teach nothing reusable. Measured on pro.db (2026-12-05): 22 auto-pitfalls, most were one of these.
+ * - schema: the tool already returns the exact violation and the schema is in context; the model fixes it next step.
+ * - wrapper: a generic "<x> failed; inspect ..." envelope without a cause.
+ * - runtime: orchestration/approval/job states that do not depend on the arguments the model chose.
+ * - host: Viper's own bugs or transient infrastructure, which a model cannot avoid by calling differently.
+ * - task: a wrong path/file is specific to that task, not a lesson for later runs.
+ */
+const NOT_LEARNABLE: Readonly<Record<string, RegExp>> = {
+  schema: /invalid_value|do not match the advertised schema|must NOT have additional properties|must have required property|must be [<>]=?\s*\d/i,
+  wrapper: /\b(?:failed|published); inspect\b|EXECUTION_FAILED:\s*No successful result is confirmed/i,
+  runtime: /Call this tool separately; it was not executed|Prior call settled without further dispatch|Approval expired|"(?:state|status)"\s*:\s*"(?:failed|timed_out)"|Job result attached/i,
+  host: /no such (?:column|table)|SQLITE_|ECONNREFUSED|ETIMEDOUT|ECONNRESET|socket hang up/i,
+  task: /PATH_NOT_FOUND|ENOENT/i,
+};
+
+/** Returns the reason an error is not worth remembering, or undefined when it may be a reusable pitfall. */
+export function unlearnablePitfallReason(errorSnippet: string): string | undefined {
+  return Object.keys(NOT_LEARNABLE).find(reason => NOT_LEARNABLE[reason]!.test(errorSnippet));
+}
 
 function firstStringField(obj: Record<string, unknown>, keys: readonly string[]): string | undefined {
   for (const k of keys) {
@@ -192,14 +211,10 @@ export function summarizeToolSnippet(raw: string, limit = 180): string {
 export function distillPitfallRule(tool: string, errorSnippet: string, recoverySnippet: string): string | undefined {
   const cleanErr = summarizeToolSnippet(errorSnippet, 160);
   if (!cleanErr) return undefined;
-  if (/must NOT have additional properties/i.test(errorSnippet)) {
-    return `${tool}: Jangan kirim properti di luar skema resmi tool.`;
-  }
   if (/RESOURCE_LIMIT/i.test(errorSnippet)) {
-    return `${tool}: Batasi ukuran output (perkecil maxChars atau gunakan format ringkas).`;
-  }
-  if (/PATH_NOT_FOUND/i.test(errorSnippet)) {
-    return `${tool}: Verifikasi path dengan os_directory_list sebelum membaca atau menulis.`;
+    // Only a lesson when the recovery actually narrowed the output; tools without such a parameter learn nothing.
+    return /maxChars|limit|format/i.test(recoverySnippet)
+      ? `${tool}: Batasi ukuran output (perkecil maxChars atau gunakan format ringkas).` : undefined;
   }
   if (/expectedSha256/i.test(errorSnippet)) {
     return `${tool}: expectedSha256 wajib berupa hash SHA-256 hex 64 karakter dari pembacaan/penulisan terakhir.`;
@@ -218,7 +233,7 @@ export async function recordRecoveredPitfall(
   recoverySnippet: string,
 ): Promise<boolean> {
   if (!isAutoPitfallMemoryEnabled()) return false;
-  if (TRANSIENT_NOISE.test(errorSnippet) || SECRET_TEXT.test(errorSnippet) || SECRET_TEXT.test(recoverySnippet)) return false;
+  if (unlearnablePitfallReason(errorSnippet) || SECRET_TEXT.test(errorSnippet) || SECRET_TEXT.test(recoverySnippet)) return false;
   const rule = distillPitfallRule(tool, errorSnippet, recoverySnippet);
   if (!rule) return false;
   const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();

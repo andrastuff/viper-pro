@@ -20,6 +20,12 @@ from ssh_target import explain, read_config, resolve  # noqa: E402
 
 
 def main():
+    # Windows consoles (cp1252) raise UnicodeEncodeError on non-ASCII remote output after the command already ran
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except Exception:  # noqa
+            pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", required=True, help="host name, IP or an alias from ~/.ssh/config")
     ap.add_argument("--user", help="default: ~/.ssh/config User, else root")
@@ -60,6 +66,8 @@ def main():
     # A running agent (ssh-agent, macOS Keychain, Windows OpenSSH agent or Pageant) is used for login only; it is never
     # forwarded to the server.
     target["agent"] = not a.no_agent and (bool(os.environ.get("SSH_AUTH_SOCK")) or os.name == "nt")
+    # OpenSSH skips IdentityFile entries that do not exist; paramiko raises FileNotFoundError instead
+    target["keys"] = [k for k in target["keys"] if os.path.isfile(k)]
     if not target["keys"] and not target["agent"]:
         print("ERROR: no SSH key found (~/.ssh/id_ed25519, id_ecdsa, id_rsa) and no ssh-agent; pass --key or set IdentityFile in ~/.ssh/config."); return 2
     print("target: %s@%s:%s%s" % (target["user"], target["hostname"], target["port"], " (from ~/.ssh/config)" if target["from_config"] else ""))
@@ -82,6 +90,7 @@ def main():
 
     def run(cmd, t=30, stdin=None):
         ch = c.get_transport().open_session(); ch.settimeout(t)
+        ch.set_combine_stderr(True)  # otherwise stderr is dropped (errors invisible) and can stall the channel
         ch.exec_command(cmd)
         if stdin is not None:
             ch.sendall(stdin.encode()); ch.shutdown_write()
@@ -93,6 +102,8 @@ def main():
                 out += d
         except Exception:
             out += b"\n[TIMEOUT/READ ERROR]"
+            ch.close()  # recv_exit_status() would block forever on a channel that is still running
+            return 124, out.decode(errors="replace")
         return ch.recv_exit_status(), out.decode(errors="replace")
 
     if a.max_load > 0:

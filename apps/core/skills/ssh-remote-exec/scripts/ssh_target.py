@@ -30,7 +30,8 @@ SSH_DIR = os.path.join("~", ".ssh")
 def _include_paths(value, base_dir):
     """Files named by an Include line: relative to ~/.ssh, ~ expanded, globs sorted like OpenSSH."""
     paths = []
-    for pattern in shlex.split(value):
+    for pattern in shlex.split(value, posix=(os.name != "nt")):  # posix mode eats Windows backslashes
+        pattern = pattern.strip('"')
         pattern = os.path.expanduser(pattern)
         if not os.path.isabs(pattern):
             pattern = os.path.join(os.path.expanduser(base_dir), pattern)
@@ -60,7 +61,14 @@ def _walk(text, host, found, base_dir, depth):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        key, _, value = line.replace("=", " ", 1).partition(" ")
+        parts = line.split(None, 1)  # keyword and value may be separated by any whitespace (tab) or '='
+        key = parts[0]
+        value = parts[1] if len(parts) > 1 else ""
+        if "=" in key:
+            key, _, rest = key.partition("=")
+            value = (rest + " " + value).strip()
+        elif value.startswith("="):
+            value = value[1:]
         key, value = key.lower(), value.strip()
         if key == "host":
             block = shlex.split(value) or ["*"]

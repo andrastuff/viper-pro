@@ -88,6 +88,17 @@ test('read-only profiles never include tools that always ask for approval (git, 
   assert.ok(verifier && !verifier.tools.includes('os_shell_exec'), 'verifier stays free of arbitrary shell execution');
 });
 
+test('every built-in profile carries the short report contract after its own instructions', async () => {
+  const { REPORT_CONTRACT } = await import('../src/agents/profiles.ts');
+  for (const profile of AGENT_PROFILES) {
+    assert.ok(profile.instructions.endsWith(REPORT_CONTRACT), profile.name);
+    assert.ok(profile.instructions.length > REPORT_CONTRACT.length + 20, `${profile.name} keeps its role instructions`);
+    assert.equal(profile.instructions.split(REPORT_CONTRACT).length, 2, `${profile.name} contract appears once`);
+  }
+  assert.match(REPORT_CONTRACT, /4000 characters/);
+  assert.ok(Object.isFrozen(AGENT_PROFILES));
+});
+
 test('VIPER_SUB_AGENT_MODEL=parent: sub-agents and sub-sub-agents keep the parent model, even with a tier request', async () => {
   const { agentRunModel, followParentByEnv } = await import('../src/agents/run-model.ts');
   const rows = { 'run-grandchild': { parent_run_id: 'run-child', agent_profile: 'tester', metadata: '{"tier":"deep"}' },

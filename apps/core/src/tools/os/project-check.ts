@@ -9,6 +9,7 @@ import { TOOL_TIMEOUT_MAX_MS } from "../../config/limits.js";
 import { workspacePath } from "./workspace.js";
 import { parseEslint, parsePytest, parseVitest } from "./project-check-parsers.js";
 import { findManagedPytestFallback, resolvePrimaryPython, type ResolvedPython } from "./python-resolve.js";
+import { beforeTypecheck, checkedTypecheckFiles, CHECK_COVERAGE } from "./revision-verification.js";
 
 /**
  * Structured verify step for the self-healing loop (edit -> check -> fix/rollback).
@@ -134,9 +135,11 @@ async function checkTypes(options: ProjectCheckOptions, run: Runner) {
   }
   const tsc = await resolveTscPath(cwd);
   if (!tsc) return { name: "typecheck", ok: false, skipped: "typescript is not installed" };
+  const coverage = await beforeTypecheck(project);
   const r = await run(process.execPath, [tsc, "--noEmit", "--pretty", "false", "-p", project]);
+  const files = await checkedTypecheckFiles(coverage);
   const output = r.stdout + "\n" + r.stderr; const diagnostics = parseTsc(output);
-  return { name: "typecheck", ...outcome(r), errorCount: (output.match(/\): error TS\d+/g) ?? []).length, diagnostics,
+  return { name: "typecheck", [CHECK_COVERAGE]: { kind: "typecheck", files }, ...outcome(r), errorCount: (output.match(/\): error TS\d+/g) ?? []).length, diagnostics,
     ...(r.exitCode !== 0 && !diagnostics.length ? { tail: tail(output) } : {}) };
 }
 
@@ -153,7 +156,7 @@ async function checkTests(options: ProjectCheckOptions, run: Runner) {
   const tsx = await fs.stat(path.join(options.cwd, "node_modules/tsx")).then(() => true, () => false);
   const r = await run(process.execPath, [...(tsx ? ["--import", "tsx"] : []), "--test", "--test-reporter=tap", ...files]);
   const parsed = parseTap(r.stdout);
-  return { name: "test", ...outcome(r), summary: parsed.summary, failures: parsed.failures, ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(r.stdout + "\n" + r.stderr) } : {}) };
+  return { name: "test", [CHECK_COVERAGE]: { kind: "test", files }, ...outcome(r), summary: parsed.summary, failures: parsed.failures, ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(r.stdout + "\n" + r.stderr) } : {}) };
 }
 
 type PytestRun = Awaited<ReturnType<Runner>> & { readonly missingExe?: boolean };
@@ -197,7 +200,7 @@ async function checkPytest(options: ProjectCheckOptions, run: Runner) {
   const parsed = parsePytest(res.output);
   const tailOut = res.r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(res.output) } : {};
   const envField = res.chosen.project ? { pythonEnvironment: res.chosen.project } : {};
-  return { name: "pytest", ...outcome(res.r), ...envField, summary: parsed.summary, failures: parsed.failures, ...tailOut };
+  return { name: "pytest", [CHECK_COVERAGE]: { kind: "pytest", files, filtered: Boolean(options.tests?.length), cwd: options.cwd }, ...outcome(res.r), ...envField, summary: parsed.summary, failures: parsed.failures, ...tailOut };
 }
 
 async function checkVitest(options: ProjectCheckOptions, run: Runner) {
@@ -206,7 +209,7 @@ async function checkVitest(options: ProjectCheckOptions, run: Runner) {
   const files = await resolvePaths(options.cwd, options.tests);
   const { r, report } = await withReportFile("vitest", out => run(process.execPath, [vitest, "run", "--reporter=json", `--outputFile=${out}`, ...files]));
   const parsed = parseVitest(report ?? r.stdout + "\n" + r.stderr);
-  return { name: "vitest", ...outcome(r), summary: parsed.summary, failures: parsed.failures,
+  return { name: "vitest", [CHECK_COVERAGE]: { kind: "vitest", files, filtered: Boolean(options.tests?.length), cwd: options.cwd }, ...outcome(r), summary: parsed.summary, failures: parsed.failures,
     ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(r.stdout + "\n" + r.stderr) } : {}) };
 }
 
@@ -217,7 +220,7 @@ async function checkLint(options: ProjectCheckOptions, run: Runner) {
   const { r, report } = await withReportFile("eslint", out => run(process.execPath, [eslint, "--format=json", "--output-file", out, ...targets]));
   const output = r.stdout + "\n" + r.stderr;
   const diagnostics = parseEslint(report ?? output);
-  return { name: "lint", ...outcome(r), errorCount: diagnostics.length, diagnostics,
+  return { name: "lint", [CHECK_COVERAGE]: { kind: "lint", files: options.tests?.length ? (targets as string[]) : [], filtered: Boolean(options.tests?.length), cwd: options.cwd }, ...outcome(r), errorCount: diagnostics.length, diagnostics,
     ...(r.exitCode !== 0 && !diagnostics.length ? { tail: tail(output) } : {}) };
 }
 
@@ -233,7 +236,7 @@ async function lintScriptFallback(options: ProjectCheckOptions, run: Runner): Pr
   if (!await fs.stat(npm).then(() => true, () => false)) return { ...skipped, skipped: "npm CLI not resolvable from this process" };
   const r = await run(process.execPath, [npm, "run", "--silent", "lint"]);
   const output = r.stdout + "\n" + r.stderr; const diagnostics = parseTsc(output);
-  return { name: "lint", via: "npm run lint", ...outcome(r), ...(diagnostics.length ? { diagnostics } : {}), ...(r.exitCode !== 0 ? { tail: tail(output) } : {}) };
+  return { name: "lint", via: "npm run lint", [CHECK_COVERAGE]: { kind: "lint", files: [], filtered: false, cwd: options.cwd }, ...outcome(r), ...(diagnostics.length ? { diagnostics } : {}), ...(r.exitCode !== 0 ? { tail: tail(output) } : {}) };
 }
 
 /**
@@ -258,7 +261,7 @@ async function checkScripts(options: ProjectCheckOptions, run: Runner): Promise<
     if (!/^[a-zA-Z0-9:_.-]{1,64}$/.test(script)) throw new DetailedToolError("Invalid project_check script", `Invalid script name: ${script}`);
     const r = await run(process.execPath, [npm, "run", "--silent", script]);
     const output = r.stdout + "\n" + r.stderr; const diagnostics = parseTsc(output);
-    results.push({ name: "script:" + script, ...outcome(r), ...(diagnostics.length ? { diagnostics } : {}), ...(r.exitCode !== 0 ? { tail: tail(output) } : {}) });
+    results.push({ name: "script:" + script, [CHECK_COVERAGE]: { kind: "script", cwd: options.cwd }, ...outcome(r), ...(diagnostics.length ? { diagnostics } : {}), ...(r.exitCode !== 0 ? { tail: tail(output) } : {}) });
   }
   return results;
 }

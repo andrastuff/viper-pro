@@ -14,6 +14,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { OS_REGISTRY, dispatchOsTool } from "../tools/os/index.js";
 import { sharedDirtyTracker } from "../tools/os/dirty-files.js";
+import { finishVerification, snapshotVerification } from "../tools/os/revision-verification.js";
 import { checkEditedFileDiagnostics } from "../tools/os/code/post-edit-check.js";
 import { compactProjectChecks, isDiagnosticFindingOnly } from "../tools/os/check-outcome.js";
 import { afterEdit, matchesRevision, withEditSnapshot, type EditSnapshot } from "../tools/os/code/importer-diagnostics.js";
@@ -144,11 +145,12 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
       annotations: { readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly, openWorldHint: !tool.readOnly } }, async (args, extra) => {
       try {
         const unrestricted = options.workspaceContext?.operator === true;
+        const verification = tool.name === "os_project_check" ? await snapshotVerification(options.workspaceRoot, args.cwd) : undefined;
         const synced = await withEditSnapshot(tool.name, args, options.workspaceRoot, unrestricted, async snapshot => {
           const executed = await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted });
           return syncCodeGraphAfterTool(tool.name, args, executed, unrestricted, options.workspaceRoot, snapshot);
         });
-        const tracked = sharedDirtyTracker.syncToolResult(tool.name, args, synced, options.workspaceRoot);
+        const tracked = verification === undefined ? sharedDirtyTracker.syncToolResult(tool.name, args, synced, options.workspaceRoot) : await finishVerification(synced, verification);
         const withClaim = await withClaims(tool.name, tracked, options.claims);
         const enriched = await withPublishedScreenshot(tool.name, withClaim, publish, options.workspaceRoot);
         const result = await formatted(tool.name, compactShellEnvelope(tool.name, args, enriched), options.workspaceRoot, resolveMcpResultLimit(tool.name, args));

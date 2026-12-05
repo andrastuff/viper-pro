@@ -19,7 +19,8 @@ function isInside(parentDir: string, absFile: string): boolean {
  * without surfacing stale files from old sessions or non-code JSON/markdown artifacts.
  */
 export class DirtyFileTracker {
-  private readonly files = new Map<string, { readonly abs: string; readonly at: number }>();
+  private revision = 0;
+  private readonly files = new Map<string, { readonly abs: string; readonly at: number; readonly revision: number }>();
 
   /**
    * Age counts from the workspace's last edit, not the file's: during a long coding task every unverified file stays listed,
@@ -28,8 +29,8 @@ export class DirtyFileTracker {
   recordModified(root: string | undefined, filePath: string, now = Date.now()): void {
     if (!root || !isTrackableCodeFile(filePath, root)) return;
     const abs = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(root, filePath);
-    for (const [key, entry] of this.files) if (isInside(root, entry.abs)) this.files.set(key, { abs: entry.abs, at: now });
-    this.files.set(canonical(abs), { abs, at: now });
+    for (const [key, entry] of this.files) if (isInside(root, entry.abs)) this.files.set(key, { ...entry, at: now });
+    this.files.set(canonical(abs), { abs, at: now, revision: ++this.revision });
   }
 
   private pruneExpired(now = Date.now()): void {
@@ -47,6 +48,16 @@ export class DirtyFileTracker {
       if (isInside(base, entry.abs)) matches.push(path.relative(base, entry.abs).replace(/\\/g, "/"));
     }
     return matches;
+  }
+
+  verificationEntries(dir: string) {
+    this.pruneExpired();
+    return [...this.files.values()].filter(entry => isInside(dir, entry.abs));
+  }
+
+  clearVerifiedRevision(file: string, revision: number): void {
+    const key = canonical(file);
+    if (this.files.get(key)?.revision === revision) this.files.delete(key);
   }
 
   clearDirty(dir: string | undefined, subset?: readonly string[]): void {

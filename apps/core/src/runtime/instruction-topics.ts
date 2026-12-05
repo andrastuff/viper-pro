@@ -35,7 +35,7 @@ TOOLMAKER: untuk otomasi kompleks atau berulang, susun skill baru dengan skill_p
     text: `PROSEDUR: untuk tugas serupa pengalaman sebelumnya, procedure_search lalu procedure_read; resep adalah referensi, bukan otoritas. Setelah hasil dikonfirmasi pengguna: procedure_runs menemukan bukti, procedure_outcome membaca revision feedback, procedure_feedback merekam pesan user, procedure_propose menyusun resep; procedure_review butuh pesan user baru dengan teks persis dan approval. Jangan mengarang bukti atau menjadikan proposal skill otomatis.` },
   { id: "jobs", tools: ["job_"],
     words: /\bjob\b|latar|background|\blama\b|long[- ]running|pantau|monitor|progres|berjalan terus|antrian/i,
-    text: `JOB LATAR: proses panjang pakai job_start (kind=python atau shell) dan cetak baris "PROGRESS 40%" atau "120/600". Pantau dengan job_status (waitMs sampai 600000); saat melanjutkan sesi panggil job_list. job_cancel untuk menghentikan.` },
+    text: `JOB LATAR: proses panjang pakai job_start (kind=python atau shell) dan cetak baris "PROGRESS 40%" atau "120/600". Pantau dengan job_status (waitMs sampai 120000); saat melanjutkan sesi panggil job_list. job_cancel untuk menghentikan.` },
   { id: "continue", tools: ["conversation_", "workspace_briefing", "progress_read"],
     words: /^\s*(lanjut|lanjutkan|continue|terus)\b|kemarin|sebelumnya|obrolan|percakapan lain|riwayat|history|terakhir kali|sesi lalu/im,
     text: `MELANJUTKAN: jika pengguna berkata "lanjut" tanpa konteks jelas, panggil python_environment_info tanpa project dan baca recentProgress; lanjutkan pekerjaan terbaru yang relevan, sebutkan kandidat bila ambigu. Untuk sesi baru yang melanjutkan pekerjaan, panggil workspace_briefing.

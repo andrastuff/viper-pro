@@ -23,26 +23,26 @@ export const ViperIcon = React.forwardRef<SVGSVGElement, ViperIconProps>(functio
       className={className}
       {...props}
     >
-      <g fill="#6366F1">
+      <g fill="#55A9FF">
         <path d="M20 41 84 54 111 78 128 67 145 78 172 54 236 41 218 112 178 153 128 235 78 153 38 112Z" />
       </g>
       <path
-        fill="#1E1B4B"
+        fill="#0066F5"
         d="M36 59 78 69 108 96 128 85 148 96 178 69 220 59 204 106 164 143 128 204 92 143 52 106Z"
       />
       <path
-        fill="#6366F1"
+        fill="#55A9FF"
         d="M53 105 98 119 111 143 80 133Z M203 105 158 119 145 143 176 133Z"
       />
       <path
         d="M128 152V119 M128 119 104 95V69 M128 119 152 95V69 M128 152 128 178"
         fill="none"
-        stroke="#6366F1"
+        stroke="#55A9FF"
         strokeWidth="6"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <g fill="#1E1B4B" stroke="#6366F1" strokeWidth="5">
+      <g fill="#0066F5" stroke="#55A9FF" strokeWidth="5">
         <circle cx="104" cy="67" r="8" />
         <circle cx="152" cy="67" r="8" />
         <circle cx="128" cy="119" r="8" />

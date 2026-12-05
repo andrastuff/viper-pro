@@ -1,6 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs/promises'; import path from 'node:path'; import os from 'node:os'; import { createHash } from 'node:crypto';
 import { JobManager } from '../src/jobs/manager.ts';
+import { JOB_WAIT_MAX_MS } from '../src/config/limits.ts';
 import { parsePythonConfig } from '../src/config/python.ts'; import { PythonRuntime } from '../src/python/runtime.ts'; import { PythonWorkspace } from '../src/python/workspace.ts';
 import { toolFailure } from '../src/server/tool-errors.ts';
 
@@ -52,4 +53,16 @@ test('python jobs run a hashed workspace script in the managed venv with args, p
     assert.equal(status.state, 'succeeded', status.stderrTail); assert.match(status.stdoutTail, /result 42 \d{8}/); assert.equal(status.progress, 'PROGRESS 3/3');
     assert.equal(status.project, 'job-demo'); assert.equal(status.file, 'projects/job-demo/work.py');
   } finally { await jobs.close(); await python.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }); }
+});
+
+test('JOB_WAIT_MAX_MS stays below HTTP transport timeout and jobs.status clamps oversized waitMs', async () => {
+  assert.ok(JOB_WAIT_MAX_MS <= 120_000, `expected <= 120000, got ${JOB_WAIT_MAX_MS}`);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'viper-jobwait-'));
+  const jobs = new JobManager(root);
+  try {
+    const cmd = process.platform === 'win32' ? 'node -e "process.exit(0)"' : 'true';
+    const job = await jobs.start({ kind: 'shell', command: cmd });
+    const status = await jobs.status(job.jobId, { waitMs: 600_000 });
+    assert.equal(status.state, 'succeeded');
+  } finally { await jobs.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }); }
 });

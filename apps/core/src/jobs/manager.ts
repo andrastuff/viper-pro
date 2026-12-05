@@ -45,7 +45,8 @@ export class JobManager {
   }
   async status(id: string, options: { waitMs?: number | undefined; tailBytes?: number | undefined; signal?: AbortSignal | undefined } = {}) {
     await this.init(); const live = this.live.get(id);
-    const waitMs = bounded(options.waitMs, 0, 0, JOB_WAIT_MAX_MS), size = bounded(options.tailBytes, 4000, 256, 16384);
+    const rawWait = options.waitMs === undefined ? 0 : Math.min(options.waitMs, JOB_WAIT_MAX_MS);
+    const waitMs = bounded(rawWait, 0, 0, JOB_WAIT_MAX_MS), size = bounded(options.tailBytes, 4000, 256, 16384);
     if (live && waitMs) await waitFor(live.done, waitMs, options.signal);
     const meta = this.live.get(id)?.meta ?? await this.store.load(id), directory = await this.store.directory(id);
     const stdout = await workspacePath(this.workspace, path.join(directory, "stdout.log"));

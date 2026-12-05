@@ -13,7 +13,7 @@ export const REQUEST_TIMEOUT_MARGIN_MS = 60_000;
 /** Background jobs run outside the tool-call lifecycle, so they get much longer ceilings than one tool call. */
 export const JOB_TIMEOUT_DEFAULT_MS = 3_600_000; // 1 h
 export const JOB_TIMEOUT_MAX_MS = 21_600_000; // 6 h
-export const JOB_WAIT_MAX_MS = 600_000; // job_status may block up to 10 min (stays below the engine request timeout)
+export const JOB_WAIT_MAX_MS = 120_000; // job_status blocks at most 2 min (safely below Node/Undici 300 s HTTP transport timeout)
 export const JOB_MAX_CONCURRENT = 4;
 export const JOB_LOG_CAP_BYTES = 20 * 1024 * 1024; // per stream; excess is counted but not stored
 export const JOB_RETAIN = 50; // finished job directories kept under .viper/jobs

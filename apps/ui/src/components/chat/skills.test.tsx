@@ -32,6 +32,29 @@ const MOCK_SKILLS = [
 ];
 
 describe("SkillsDialog UI", () => {
+  it("selects a GitHub skill folder and installs the pinned commit", async () => {
+    const commit = "a".repeat(40);
+    const url = "https://github.com/example/skills";
+    const previewGitHub = vi.fn().mockResolvedValue({ ok: true, url, commit, directories: ["skills/first", "skills/second"] });
+    const installGitHub = vi.fn().mockResolvedValue({ ok: true, skill: { name: "second" } });
+    vi.spyOn(service, "browserSkills").mockReturnValue({
+      list: vi.fn().mockResolvedValue({ ok: true, skills: MOCK_SKILLS }),
+      get: vi.fn(), upload: vi.fn(), delete: vi.fn(), reload: vi.fn().mockResolvedValue({ ok: true }),
+      previewGitHub, installGitHub,
+    });
+    render(<SkillsDialog open onClose={vi.fn()} onRunSkill={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Tambah Skill/ }));
+    fireEvent.click(screen.getByRole("button", { name: "GitHub" }));
+    fireEvent.change(screen.getByLabelText("URL repositori GitHub publik"), { target: { value: url } });
+    fireEvent.click(screen.getByRole("button", { name: "Cari skill" }));
+    const folder = await screen.findByLabelText("Folder skill");
+    fireEvent.change(folder, { target: { value: "skills/second" } });
+    fireEvent.click(screen.getByRole("button", { name: "Pasang dari GitHub" }));
+    await waitFor(() => expect(installGitHub).toHaveBeenCalledWith({ url, commit, directory: "skills/second" }));
+    expect(previewGitHub).toHaveBeenCalledWith(url);
+    expect(await screen.findByText("custom-scraper")).toBeDefined();
+  });
+
   it("renders installed skills list and supports searching and running a skill", async () => {
     vi.spyOn(service, "browserSkills").mockReturnValue({
       list: vi.fn().mockResolvedValue({ ok: true, skills: MOCK_SKILLS }),
@@ -47,6 +70,8 @@ describe("SkillsDialog UI", () => {
         },
       }),
       upload: vi.fn().mockResolvedValue({ ok: true, skill: MOCK_SKILLS[1] }),
+      previewGitHub: vi.fn(),
+      installGitHub: vi.fn(),
       delete: vi.fn().mockResolvedValue({ ok: true, deleted: "custom-scraper" }),
       reload: vi.fn().mockResolvedValue({ ok: true, reloaded: true, count: 1 }),
     });
@@ -86,6 +111,8 @@ describe("SkillsDialog UI", () => {
       list: vi.fn().mockResolvedValue({ ok: true, skills: MOCK_SKILLS }),
       get: vi.fn(),
       upload: uploadMock,
+      previewGitHub: vi.fn(),
+      installGitHub: vi.fn(),
       delete: vi.fn(),
       reload: vi.fn().mockResolvedValue({ ok: true, reloaded: true, count: 1 }),
     });
@@ -131,6 +158,8 @@ describe("SkillsDialog UI", () => {
         },
       }),
       upload: vi.fn(),
+      previewGitHub: vi.fn(),
+      installGitHub: vi.fn(),
       delete: vi.fn(),
       reload: vi.fn().mockResolvedValue({ ok: true, reloaded: true, count: 1 }),
     });
@@ -166,6 +195,8 @@ describe("SkillsDialog UI", () => {
       list: vi.fn().mockResolvedValue({ ok: true, skills: MOCK_SKILLS }),
       get: vi.fn(),
       upload: uploadMock,
+      previewGitHub: vi.fn(),
+      installGitHub: vi.fn(),
       delete: vi.fn(),
       reload: vi.fn().mockResolvedValue({ ok: true, reloaded: true, count: 1 }),
     });

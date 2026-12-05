@@ -46,7 +46,7 @@ function handleGetSkills(loader: SkillLoader) {
       ...s,
       isBuiltin: BUILTIN_SKILLS.has(s.name),
     }));
-    return reply.code(200).send({ ok: true, skills });
+    return reply.code(200).send({ ok: true, skills, diagnostics: loader.diagnostics });
   };
 }
 
@@ -54,7 +54,7 @@ function handleGetSkillByName(loader: SkillLoader) {
   return async (req: FastifyRequest<{ Params: { name: string } }>, reply: FastifyReply) => {
     try {
       const sanitized = sanitizeSkillName(req.params.name);
-      const skill = await loader.get(sanitized);
+      const skill = await loader.loadSelected(sanitized);
       if (!skill) {
         return reply.code(404).send({ error: { code: "NOT_FOUND", message: `Skill '${req.params.name}' not found` } });
       }

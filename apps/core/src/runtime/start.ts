@@ -32,8 +32,10 @@ import { closeSharedBrowserPool } from "../browser/pool.js";
 import { artifactSigner } from "../artifacts/links.js";
 import { registerArtifactRoute } from "../artifacts/route.js";
 import { SkillLoader } from "../skills/loader.js";
-import { registerSkillsRoutes } from "../skills/route.js";
-import { status as fetchTelegramStatus } from "../channels/telegram/routes.js";
+import { BUILTIN_SKILLS, registerSkillsRoutes } from "../skills/route.js";
+import { registerGitHubSkillRoutes } from "../skills/github-route.js";
+import { recommendSkills } from "../skills/recommend.js";
+import { telegramLiveStatus } from "./telegram-status.js";
 import { claudeAuthSource, initClaudeIntegration } from "../integrations/claude/routes.js";
 import { userModelSelection } from "../models/user-selection.js";
 import type { TrustedScope } from "viper-engine";
@@ -76,6 +78,7 @@ interface RouteDeps {
   readonly accountRuntime: Awaited<ReturnType<typeof prepareAccounts>>;
   readonly modelManager: DynamicModelManager;
   readonly skillsDir: string;
+  readonly canManageSkills: ReturnType<typeof modelManagerAuthorizer>;
   readonly onSkillsChanged?: () => Promise<void>;
   readonly onGoogleChanged: (actorId?: string) => Promise<unknown>;
   readonly projectMemoryStore?: WorkspaceStore;
@@ -87,7 +90,10 @@ interface RouteDeps {
 function registerProRoutes(deps: RouteDeps) {
   registerArtifactRoute(deps.app, { signer: deps.artifacts, authenticate: deps.authenticate, rootFor: deps.rootFor, log: e => console.log(JSON.stringify(e)) });
   deps.accountRuntime.register(deps.app, deps.modelManager, deps.onGoogleChanged);
-  registerSkillsRoutes(deps.app, new SkillLoader(deps.skillsDir), deps.onSkillsChanged);
+  const skillLoader = new SkillLoader(deps.skillsDir);
+  registerSkillsRoutes(deps.app, skillLoader, deps.onSkillsChanged);
+  registerGitHubSkillRoutes(deps.app, { loader: skillLoader, authenticate: deps.authenticate,
+    authorize: deps.canManageSkills, onChanged: deps.onSkillsChanged, reserved: BUILTIN_SKILLS });
   if (deps.mcpHub) registerMcpRoutes(deps.app, deps.mcpHub);
   if (deps.projectMemoryStore) registerProjectMemoryRoutes(deps.app, { store: deps.projectMemoryStore, authenticate: deps.authenticate });
   registerAntigravityRoutes(deps.app, { accounts: deps.antigravity.accounts, tokens: deps.antigravity.service.tokens,
@@ -135,7 +141,8 @@ function createProactiveHelpers(
     if (!ctx) return undefined;
     const memory = userMemory ? new ProjectMemoryStore(pool, ctx.workspace.id) : undefined;
     return buildProactiveContext({ progress: ctx.progress, ...(memory ? { memory } : {}), ...(procedures ? { procedures } : {}),
-      listSkills: () => ctx.skills.listSkills(), readLedger: days => readLedger(pool, scope, days),
+      recommendSkills: async (prompt, previous) => recommendSkills(await ctx.skills.loaderRef.catalog(), prompt, previous),
+      readLedger: days => readLedger(pool, scope, days),
       readCodeMap: () => peekActiveRepoMapSummary(ctx.workspaceRoot),
       ...(userMemory ? { readBehavior: () => cachedBehaviorReport(pool, scope) } : {}) }, scope, history);
   };
@@ -217,6 +224,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
   const pool = await openProDatabase(config.database).catch(async error => { await lock.release(); throw error; });
   const accounts = new AuthStore(pool), chatgpt = new ChatGptService(accounts, antigravitySecret(config));
   const auth = authentication(config.access, dependencies.authenticate, accounts, legacyLocalAllowed(config));
+  const canManageModels = modelManagerAuthorizer(accounts, auth.verified, config.access.operators);
   let os: Awaited<ReturnType<typeof startOsMcpHttpServer>> | undefined;
   let host: Awaited<ReturnType<typeof startProEngineHost>> | undefined;
   let channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"] | undefined;
@@ -242,8 +250,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
       loginHealth: async scope => scope.tenantId ? undefined : accounts.expiringSessions(scope.actorId),
       onReloadMcp: async () => ({ reloaded: true, count: await touchConnectionRevision(pool, undefined, config.appId) }),
       usageDb: { query: (sql, values) => pool.query(sql, values ? [...values] : undefined), ...(isSqlite(pool) ? { dialect: "sqlite" } : {}) }, followups, ...historyOption(config, pool) });
-    const osMcpUrl = os.url;
-    await ensureOsMcpServer(pool, config.appId, osMcpUrl);
+    await ensureOsMcpServer(pool, config.appId, os.url);
     await initClaudeIntegration(config.workspaceRoot);
     await loadOptimizationSettings(accounts);
     const antigravity = createAntigravityService(pool, accounts, antigravitySecret(config));
@@ -251,18 +258,18 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     dreaming = createProDreaming(pool, config.appId, accounts, workspaces, modelManager, userModelSelection(accounts, modelManager, antigravity, chatgpt), dependencies.dreamingRunner);
     modelManagerRef = modelManager;
     const { models, getProactiveContext } = resolveSmartModels(dependencies, modelManager, config, pool, workspaces, procedures);
-    const authenticate = createProAuthenticator(auth, pool, config.appId, osMcpUrl);
+    const authenticate = createProAuthenticator(auth, pool, config.appId, os.url);
     const routes = (app: Parameters<typeof registerArtifactRoute>[0]) =>
       registerProRoutes({ app, artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs), authenticate, accountRuntime,
-        ...workspaceRouteOptions(pool, config.appId, workspaces), modelManager, skillsDir: config.skillsDir,
+        ...workspaceRouteOptions(pool, config.appId, workspaces), modelManager, skillsDir: config.skillsDir, canManageSkills: canManageModels,
         antigravity: { accounts, service: antigravity, appId: config.appId }, chatgpt: { accounts, service: chatgpt, appId: config.appId },
         mcpHub: { store: accounts, hub, oauth: accountRuntime.mcpOAuth, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
         ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}), followups });
-    host = await startProEngineHost(pool, { listen: config.listen, modelManager, routes: app => { routes(app); registerUsageRoutes(app, pool, authenticate); dreaming?.register(app); }, antigravity, chatgpt,
-      canManageModels: modelManagerAuthorizer(accounts, auth.verified, config.access.operators),
+    host = await startProEngineHost(pool, { listen: config.listen, modelManager, antigravity, chatgpt, canManageModels,
+      routes: app => { routes(app); registerUsageRoutes(app, pool, authenticate); dreaming?.register(app); },
       notifySchedule: createScheduleNotifier({ accounts, telegram: accountRuntime.telegram, email: accountRuntime.email }),
-      http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]),
-      engine: { ...createProEngineAdapters({ config, osMcpUrl, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope,
+      http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]), engine: {
+        ...createProEngineAdapters({ config, osMcpUrl: os.url, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope,
         activeModel: () => { const c = modelManager.getCatalog().current; return { provider: c.provider, model: c.model }; }, hub,
         getTelegramStatus: scope => telegramLiveStatus(accounts, accountRuntime.telegram, scope), getProactiveContext }), ...models } });
     channels = accountRuntime.telegram;
@@ -280,22 +287,3 @@ async function prepareDatabase(pool: Awaited<ReturnType<typeof openProDatabase>>
 }
 
 function antigravitySecret(config: AppConfig) { return process.env.VIPER_SECRET_KEY?.trim() || config.cursorSecret; }
-
-function formatTelegramLiveStatus(res: NonNullable<Awaited<ReturnType<typeof fetchTelegramStatus>>>) {
-  if (!res.connected) return "Belum ada bot Telegram yang terhubung untuk akun ini.";
-  const state = res.paused ? "DIJEDA" : (res.state === "running" ? "AKTIF" : res.state.toUpperCase());
-  const chat = res.chat?.username ? `, paired dengan @${res.chat.username}` : "";
-  const users = res.allowedUsers.length ? res.allowedUsers.join(", ") : "semua (belum dibatasi)";
-  return `Bot Telegram @${res.bot.username} sedang ${state}${chat}. Allowed user IDs: ${users}.`;
-}
-
-async function telegramLiveStatus(accounts: AuthStore, telegram: Awaited<ReturnType<typeof prepareAccounts>>["telegram"], scope?: TrustedScope) {
-  if (!telegram) return undefined;
-  const owner = await accounts.owner();
-  const actor = scope?.actorId ? await accounts.byActorId(scope.actorId) : undefined;
-  const accountId = actor?.id ?? owner?.id;
-  if (!accountId) return undefined;
-  const res = await fetchTelegramStatus(telegram, accountId).catch(() => null);
-  return res ? formatTelegramLiveStatus(res) : undefined;
-}
-

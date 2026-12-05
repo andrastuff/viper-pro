@@ -29,7 +29,10 @@ class AttachmentError extends Error {
 function findWorkspaceRoot(): string {
   let cur = process.cwd();
   for (let i = 0; i < 4; i++) {
-    if (path.basename(cur) === "apps") {
+    const base = path.basename(cur);
+    // "apps" = dev layout (apps/ui); ".viper" = packaged release (.viper/releases/ui-*), whose
+    // fallback below used to resolve to ".viper" itself and saved uploads into .viper/input.
+    if (base === "apps" || base === ".viper") {
       return path.dirname(cur);
     }
     cur = path.dirname(cur);

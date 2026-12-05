@@ -13,6 +13,7 @@ export interface ProactiveSources {
   readonly memory?: Pick<ProjectMemoryStore, "search" | "save">;
   readonly procedures?: Pick<ProcedureBank, "search">;
   readonly listSkills?: () => Promise<readonly SkillSummary[]>;
+  readonly recommendSkills?: (prompt: string, previous?: string) => Promise<readonly Pick<SkillSummary, "name" | "description">[]>;
   readonly readLedger?: (days: number) => Promise<LedgerRow[]>;
   readonly readCodeMap?: () => string | undefined;
   readonly readBehavior?: () => Promise<BehaviorReport>;
@@ -34,12 +35,16 @@ const clip = (text: string, limit = 140) => {
 
 /** Extracts the latest non-trivial user prompt text for memory/procedure retrieval. */
 export function extractPromptQuery(history: readonly HistoryTextMessage[]): string {
-  const recent = history.filter(msg => msg.role === "user").slice(-2)
-    .map(msg => msg.content.flatMap(b => b.type === "text" && b.text ? [b.text] : []).join(" ").trim())
-    .filter(Boolean);
+  const recent = recentUserTexts(history);
   const latest = recent.at(-1) ?? "";
   if (latest.length < 4 || GREETING.test(latest)) return "";
   return recent.join(" ").slice(0, 240);
+}
+
+function recentUserTexts(history: readonly HistoryTextMessage[]) {
+  return history.filter(msg => msg.role === "user").slice(-2)
+    .map(msg => msg.content.flatMap(b => b.type === "text" && b.text ? [b.text] : []).join(" ").trim())
+    .filter(Boolean);
 }
 
 async function taskLines(progress: NonNullable<ProactiveSources["progress"]>): Promise<string[]> {
@@ -69,9 +74,12 @@ async function procedureLines(procedures: NonNullable<ProactiveSources["procedur
     .map(item => `- [prosedur] ${clip(item.title, 70)} (kapan: ${clip(item.when, 70)})`);
 }
 
-async function skillLines(listSkills: NonNullable<ProactiveSources["listSkills"]>, query: string): Promise<string[]> {
-  const skills = await listSkills();
-  return searchRelevantSkills(skills, query, 2)
+async function skillLines(sources: ProactiveSources, history: readonly HistoryTextMessage[], query: string): Promise<string[]> {
+  const recent = recentUserTexts(history);
+  const skills = sources.recommendSkills
+    ? await sources.recommendSkills(recent.at(-1) ?? "", recent.at(-2))
+    : searchRelevantSkills(await sources.listSkills?.() ?? [], query, 2);
+  return skills
     .map(skill => `- [skill] ${skill.name}: ${clip(skill.description, 100)} (pakai skill_read("${skill.name}") bila relevan)`);
 }
 
@@ -125,11 +133,11 @@ export async function buildProactiveContext(
     sources.progress ? settled(taskLines(sources.progress)) : Promise.resolve([]),
     sources.memory ? settled(memoryLines(sources.memory, query)) : Promise.resolve([]),
     sources.procedures ? settled(procedureLines(sources.procedures, scope, query)) : Promise.resolve([]),
-    sources.listSkills ? settled(skillLines(sources.listSkills, query)) : Promise.resolve([]),
+    settled(skillLines(sources, history, query)),
     sources.readLedger ? settled(ledgerLines(sources.readLedger)) : Promise.resolve([]),
     sources.readBehavior ? settled(behaviorLines(sources.readBehavior, history, query)) : Promise.resolve([]),
   ]);
-  const lines = [...tasks, ...memories, ...procs, ...skills, ...ledger, ...behavior, ...codeMapLines(sources.readCodeMap, query)];
+  const lines = [...skills, ...tasks, ...memories, ...procs, ...ledger, ...behavior, ...codeMapLines(sources.readCodeMap, query)];
   if (!lines.length) return undefined;
   const header = "KONTEKS PROAKTIF (catatan workspace — verifikasi ulang sebelum bertindak):";
   const body = `${header}\n${lines.join("\n")}`;

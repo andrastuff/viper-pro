@@ -47,15 +47,15 @@ export class SkillEngine {
   }
 
   public async refresh(): Promise<readonly SkillDefinition[]> {
-    return this.loader.refresh();
+    const skills = await this.loader.refresh();
+    this.initialized = true;
+    return skills;
   }
 
   public async execute(options: SkillExecutionOptions): Promise<SkillExecutionResult> {
-    await this.init();
-    await this.loader.refresh();
-    const skill = await this.loader.get(options.skill);
+    const skill = await this.loader.loadSelected(options.skill);
     if (!skill) {
-      const available = this.loader.list().map(s => s.name).join(", ");
+      const available = (await this.loader.catalog()).list().map(s => s.name).join(", ");
       throw new Error(`Skill '${options.skill}' not found. Available skills: [${available || "none"}]`);
     }
 

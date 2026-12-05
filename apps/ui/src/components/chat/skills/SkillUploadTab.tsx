@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { GitHubSkillImport } from "./GitHubSkillImport";
 import { AlertCircle, CheckCircle2, Code2, FileText, FileUp, Loader2, Sparkles, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { buildSkillMarkdown, previewSkillMarkdown } from "@/lib/skills/frontmatter-preview";
 
 interface SkillUploadTabProps {
+  readonly onImported: () => void;
   readonly onUpload: (content: string, name?: string) => Promise<void>;
   readonly uploading: boolean;
   readonly error: string | null;
@@ -206,8 +208,8 @@ function RawMarkdownForm({ onSubmit, uploading }: {
   );
 }
 
-export function SkillUploadTab({ onUpload, uploading, error, success }: SkillUploadTabProps) {
-  const [mode, setMode] = React.useState<"form" | "raw">("form");
+export function SkillUploadTab({ onUpload, onImported, uploading, error, success }: SkillUploadTabProps) {
+  const [mode, setMode] = React.useState<"form" | "raw" | "github">("form");
 
   return (
     <div className="space-y-3">
@@ -231,17 +233,16 @@ export function SkillUploadTab({ onUpload, uploading, error, success }: SkillUpl
           >
             <Code2 className="size-3" /> Upload / Raw Markdown
           </button>
+          <button type="button" onClick={() => setMode("github")}
+            className={`rounded-md px-3 py-1 text-xs font-medium ${mode === "github" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"}`}>
+            GitHub
+          </button>
         </div>
-        <span className="text-[11px] text-muted-foreground hidden sm:inline">
-          {mode === "form" ? "Input mudah tanpa YAML" : "Format SKILL.md standar"}
-        </span>
       </div>
 
-      {mode === "form" ? (
-        <VisualSkillForm onSubmit={(c, n) => void onUpload(c, n)} uploading={uploading} />
-      ) : (
-        <RawMarkdownForm onSubmit={(c, n) => void onUpload(c, n)} uploading={uploading} />
-      )}
+      {mode === "form" && <VisualSkillForm onSubmit={(c, n) => void onUpload(c, n)} uploading={uploading} />}
+      {mode === "raw" && <RawMarkdownForm onSubmit={(c, n) => void onUpload(c, n)} uploading={uploading} />}
+      {mode === "github" && <GitHubSkillImport onInstalled={onImported} />}
 
       <UploadNotices error={error} success={success} />
     </div>

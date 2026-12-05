@@ -5,6 +5,7 @@ const EXCLUDED = new Set(["node_modules", "__pycache__", ".git", ".venv", "outpu
 export interface PackageFile { readonly relative: string; readonly absolute: string; readonly digest: string; readonly bytes: Buffer }
 /** Fingerprint the complete runnable package, including assets and dependency manifests. */
 export async function packageFiles(root: string) {
+  if (!(await fs.lstat(root)).isDirectory()) throw new Error("Skill package root must be a regular directory");
   const files: PackageFile[] = []; let total = 0; let entries = 0;
   const scan = async (directory: string, depth: number): Promise<void> => {
     if (depth > 8) throw new Error("Skill package nesting exceeds limit");

@@ -11,7 +11,7 @@ import { assertExecutionPolicy } from "../sandbox/policy.js";
 import { attachDownloads } from "../artifacts/links.js";
 import type { ArtifactPublisher } from "../artifacts/mcp.js";
 import { commitSkillProposal, dryRunSkillScript, patchSkill } from "./toolmaker.js";
-import { searchSkills } from "./search.js";
+import { findSkills } from "./recommend.js";
 
 const json = (data: Record<string, unknown>, isError = false) => ({ isError, structuredContent: data,
   content: [{ type: "text" as const, text: isError ? "Skill failed; inspect the structured result." : "Skill result attached." }] });
@@ -21,17 +21,18 @@ function registerCoreSkillTools(server: McpServer, engine: SkillEngine, requireD
     inputSchema: z.object({ query: z.string().max(128).optional(), limit: z.number().int().min(1).max(50).optional() }).strict(),
     annotations: { readOnlyHint: true } }, async args => {
     try {
-      await engine.refresh(); const all = await engine.listSkills(); const limit = args.limit ?? 20;
-      const found = searchSkills(all, args.query ?? "", limit);
-      return json({ items: found.items.map(item => ({ name: item.name, description: item.description.slice(0, 512),
-        revision: item.revision, runtimes: item.runtimes, scriptCount: item.scriptCount })), hasMore: found.total > limit });
+      const catalog = await engine.loaderRef.catalog();
+      const limit = args.limit ?? 20;
+      const found = findSkills(catalog, args.query ?? "");
+      const items = found.slice(0, limit).map(item => ({ name: item.name, description: item.description.slice(0, 512) }));
+      return json({ items, hasMore: found.length > limit, diagnostics: catalog.diagnostics });
     } catch (error) { return toolFailure(error); }
   });
   server.registerTool("skill_read", { description: "Read one skill SOP, revision and schema, or read a specific file inside the skill (e.g. references/guide.md).",
     inputSchema: z.object({ skill: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/), file: z.string().max(128).optional() }).strict(),
     annotations: { readOnlyHint: true } }, async args => {
     try {
-      await engine.refresh(); const skill = await engine.getSkill(args.skill); if (!skill) return failure();
+      const skill = await engine.loaderRef.loadSelected(args.skill); if (!skill) return failure();
       if (args.file) {
         const filePath = path.resolve(skill.skillDir, path.normalize(args.file).replace(/\\/g, "/"));
         if (!filePath.startsWith(skill.skillDir + path.sep)) throw new Error("Invalid file path");

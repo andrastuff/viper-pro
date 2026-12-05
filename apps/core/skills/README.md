@@ -2,6 +2,33 @@
 
 Drop any open-source or custom skill folder here. Viper Pro's TypeScript Skill Loader will automatically discover it on startup.
 
+## Discover and install skills
+
+Use **Skills → Tambah Skill → GitHub** to pick a `SKILL.md` folder from a public GitHub repository, review its source at
+the displayed commit, and install it. The importer copies the selected folder, including its local references and scripts.
+Imports support up to 48 files and 16 MB per skill. Existing skills retain their names and revisions. Installed scripts
+follow the same review and approval process as local scripts.
+
+The agent searches a local metadata index using names, descriptions, and tags. Imported and Viper-created skills need
+no additional registration. Bundled Indonesian aliases help search without adding text to model prompts. Changes made
+through Viper invalidate discovery, and direct folder edits become visible on the next search after the short cache expiry.
+`skill_list` returns discovery summaries. Use `skill_read` to open the full package, get its current revision and script
+list, and review it before `skill_execute`. The Skills screen also lists package validation diagnostics.
+
+## Superpowers adaptations
+
+The `superpowers-*` folders are instruction-only Viper adaptations of the 15 skills from
+[obra/superpowers](https://github.com/obra/superpowers), revision `22f0b463e7a5e579904dd6211a520321035526f7`
+(MIT; the original license is included in each package). They coexist with similarly named Viper skills.
+Discover them with `skill_list` and read the desired instructions with `skill_read`; they contain no executable
+entry script and do not use `skill_execute`. Follow Viper's permissions, tool schemas and workspace rules.
+
+The upstream plugin hooks, session bootstrap, scripts and platform-specific integrations are not installed. Loading
+the packages does not guarantee automatic activation; models select relevant skills using Viper's normal discovery.
+The adaptations are concise workflows rather than verbatim copies of the upstream documents. Subagent workflows use
+Viper's agent tools when available, with inline execution as a fallback. To update, review the upstream changes and
+adapt the instructions and provenance deliberately; no automatic synchronization is configured.
+
 ## Structure of a Skill
 
 Each skill is a self-contained directory:

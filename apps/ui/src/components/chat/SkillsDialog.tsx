@@ -67,6 +67,7 @@ function SkillsHeader({
 
 function useSkillsManager(open: boolean) {
   const [skills, setSkills] = React.useState<SkillSummary[]>([]);
+  const [diagnostics, setDiagnostics] = React.useState<string[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [reloadKey, setReloadKey] = React.useState(0);
 
@@ -74,7 +75,10 @@ function useSkillsManager(open: boolean) {
     if (!open) return;
     let active = true;
     browserSkills().list()
-      .then((res) => { if (active && res.ok) setSkills(res.skills); })
+      .then((res) => {
+        if (!active || !res.ok) return;
+        setSkills(res.skills); setDiagnostics(res.diagnostics ?? []);
+      })
       .catch(() => undefined)
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -82,7 +86,9 @@ function useSkillsManager(open: boolean) {
 
   return {
     skills,
+    diagnostics,
     loading,
+    refreshList: () => setReloadKey((k) => k + 1),
     reload: () => {
       setLoading(true);
       void browserSkills().reload().catch(() => {});
@@ -123,7 +129,7 @@ export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
   const [selectedSkill, setSelectedSkill] = React.useState<SkillDetail | null>(null);
   const [claudeOpen, setClaudeOpen] = React.useState(false);
 
-  const { skills, loading, reload } = useSkillsManager(open);
+  const { skills, diagnostics, loading, reload, refreshList } = useSkillsManager(open);
   const { uploading, uploadError, uploadSuccess, handleUpload, handleDelete } = useSkillActions(reload, setTab);
 
   return (
@@ -131,6 +137,10 @@ export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
       <Modal open={open} onClose={onClose} title="Katalog Skill" closeLabel="Tutup" bare className="max-w-3xl p-5">
         <div className="flex flex-col gap-4">
           <SkillsHeader count={skills.length} tab={tab} onTabChange={setTab} onClose={onClose} />
+          {tab === "installed" && diagnostics.length > 0 && <details className="rounded-md border border-border p-2 text-xs">
+            <summary>{diagnostics.length} skill tidak dapat dimuat</summary>
+            <ul className="list-disc pl-5">{diagnostics.map(message => <li key={message}>{message}</li>)}</ul>
+          </details>}
           {tab === "installed" ? (
             <InstalledSkillsTab
               skills={skills}
@@ -142,7 +152,8 @@ export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
               onOpenClaudeCode={() => setClaudeOpen(true)}
             />
           ) : (
-            <SkillUploadTab onUpload={handleUpload} uploading={uploading} error={uploadError} success={uploadSuccess} />
+            <SkillUploadTab onUpload={handleUpload} onImported={() => { refreshList(); setTab("installed"); }}
+              uploading={uploading} error={uploadError} success={uploadSuccess} />
           )}
         </div>
       </Modal>

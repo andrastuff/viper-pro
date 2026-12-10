@@ -10,6 +10,7 @@ import { contextCalibration } from "../models/context-calibration.js";
 import { isCompactedToolText } from "./observation-dedupe.js";
 import { canonicalMessages } from "./canonical-messages.js";
 import { sharedCompositionTracker } from "./context-composition.js";
+import { estimateRatio, sharedEventLoopMeter, sharedProjectionTimer } from "./context-telemetry.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -58,7 +59,9 @@ function logComposition(request: ModelRequest, provider: string | undefined) {
     const current = prefix?.modelCallId === String(request.modelCallId) ? prefix : undefined;
     const record = sharedCompositionTracker.record(request, provider);
     const prefixChange = current?.change ?? null;
-    console.log(JSON.stringify({ ...record, prefixChange, toolsChanged: current?.toolsChanged ?? null }));
+    // projection: how often/long the smart pipeline ran for this call; eventLoop: blocking since the previous call.
+    const projection = sharedProjectionTimer.take(String(request.modelCallId)) ?? null;
+    console.log(JSON.stringify({ ...record, prefixChange, toolsChanged: current?.toolsChanged ?? null, projection, eventLoop: sharedEventLoopMeter.snapshot() ?? null }));
     return { gapExceedsTtl: record.gapExceedsTtl, prefixChange };
   } catch { return undefined; /* measurement is optional */ }
 }
@@ -82,8 +85,8 @@ function smartPipeline(request: ModelRequest, messages: readonly Message[]) {
 }
 
 function projectObservations(messages: readonly Message[], request: ModelRequest): readonly Message[] {
-  const { projected, stable, analysis } = smartPipeline(request, messages);
   const key = String(request.modelCallId);
+  const { projected, stable, analysis } = sharedProjectionTimer.time(key, () => smartPipeline(request, messages));
   pendingAnalysis.delete(key);
   pendingAnalysis.set(key, { stable, analysis });
   while (pendingAnalysis.size > MAX_PENDING) pendingAnalysis.delete(pendingAnalysis.keys().next().value as string);
@@ -137,7 +140,12 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       const callContext = logComposition(outbound, binding.provider);
       return inner.generate(outbound, options).then(result => {
         if (binding.provider && result.usage.source === "provider") {
-          contextCalibration.observeRequest(binding.provider, outbound, result.usage.inputTokens);
+          const estimated = contextCalibration.observeRequest(binding.provider, outbound, result.usage.inputTokens);
+          const ratio = estimateRatio(estimated, result.usage.inputTokens);
+          if (ratio !== null) {
+            console.log(JSON.stringify({ event: "viper_context_estimate", runId: request.runId, modelCallId: request.modelCallId,
+              provider: binding.provider, model: request.model, estimatedInputTokens: estimated, actualInputTokens: result.usage.inputTokens, ratio }));
+          }
         }
         selfCheck.afterCall(request, result, callContext);
         return result;

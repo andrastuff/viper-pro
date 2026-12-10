@@ -26,10 +26,12 @@ export function approximateRequestTokens(request: Request): number {
 export class ContextCalibration {
   private readonly samples = new Map<string, number[]>();
 
-  observeRequest(provider: string, request: Request, actual: number | null): void {
-    if (actual !== null && actual >= MIN_SAMPLE_TOKENS) {
-      this.observe(provider, request.model, approximateRequestTokens(request), actual);
-    }
+  /** Returns the estimate it computed (for logging) so callers need not serialize the request a second time. */
+  observeRequest(provider: string, request: Request, actual: number | null): number | undefined {
+    if (actual === null || actual < MIN_SAMPLE_TOKENS) return undefined;
+    const estimated = approximateRequestTokens(request);
+    this.observe(provider, request.model, estimated, actual);
+    return estimated;
   }
 
   observe(provider: string, model: string, estimated: number, actual: number | null): void {

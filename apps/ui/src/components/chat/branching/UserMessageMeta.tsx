@@ -11,8 +11,8 @@ import { BranchProblem, MessageMetaMenu } from "./MessageMetaMenu";
 import { EditMessageInline } from "./EditMessageInline";
 
 const COPY = {
-  id: { menu: "Opsi pesan", heading: "Pesan Anda", edit: "Edit pesan", editHint: "Kirim versi baru di cabang baru", copy: "Salin teks" },
-  en: { menu: "Message options", heading: "Your message", edit: "Edit message", editHint: "Send a new version in a new branch", copy: "Copy text" },
+  id: { menu: "Opsi pesan", heading: "Pesan Anda", edit: "Edit pesan", editHint: "Kirim ke cabang baru", copy: "Salin teks" },
+  en: { menu: "Message options", heading: "Your message", edit: "Edit message", editHint: "Send in a new branch", copy: "Copy text" },
 } as const;
 
 /**

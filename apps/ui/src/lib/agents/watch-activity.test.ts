@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createViperClient } from "@/lib/viper/client";
-import { watchAgentActivity, type AgentObservation, type AgentWatchClient } from "./watch-activity";
+import { replayAgentActivity, watchAgentActivity, type AgentObservation, type AgentWatchClient } from "./watch-activity";
 
 afterEach(() => vi.useRealTimers());
 const tick = async () => { for (let n = 0; n < 30; n++) await Promise.resolve(); };
@@ -43,6 +43,20 @@ describe("child activity stream", () => {
     const stop = watchAgentActivity({ events, run }, "child", value => updates.push(value));
     await tick();
     expect(updates.at(-1)?.activity.status).toBe("failed");
+    stop();
+  });
+  it("replays durable events once for settled runs to populate toolCount without polling", async () => {
+    const events: AgentWatchClient["events"] = async function* () {
+      yield { cursor: "c1", event: { runId: "child", eventId: "e1", sequence: 1, type: "tool.started", occurredAt: 1000, payload: { tool: { name: "os_file_read" } } } };
+      yield { cursor: "c2", event: { runId: "child", eventId: "e2", sequence: 2, type: "run.completed", occurredAt: 2500, payload: {} } };
+    };
+    const updates: AgentObservation[] = [];
+    const stop = replayAgentActivity({ events }, "child", value => updates.push(value));
+    await tick();
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.activity.status).toBe("completed");
+    expect(updates[0]?.activity.toolCount).toBe(1);
+    expect(updates[0]?.activity.startedAt).toBe(1000);
     stop();
   });
 });

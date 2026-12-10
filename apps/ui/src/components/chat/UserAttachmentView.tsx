@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Eye, FileImage, FileText, Maximize2 } from "lucide-react";
-import { isMarkdownFile } from "@/lib/chat/downloads";
+import { isMarkdownFile, isTextPreviewFile } from "@/lib/chat/downloads";
 import type { ChatMessage } from "@/lib/chat/types";
 import { saveBlob } from "@/lib/viper/download";
 import { ArtifactLightbox } from "./tool-views/artifacts/ArtifactLightbox";
@@ -22,9 +22,12 @@ function triggerAttachmentDownload(src: string, name: string) {
     });
 }
 
-function attachmentSrc(image: MediaItem): string {
+function attachmentDetails(image: MediaItem) {
   const raw = image.data;
-  return /^(?:data:|blob:|https?:|\/)/.test(raw) ? raw : `data:${image.mimeType};base64,${raw}`;
+  const src = /^(?:data:|blob:|https?:|\/)/.test(raw) ? raw : `data:${image.mimeType};base64,${raw}`;
+  const isVideo = image.mimeType.startsWith("video/") || /\.(mp4|webm|mov|mkv|avi)$/i.test(image.name || "");
+  const name = image.name || (isVideo ? "video.mp4" : "lampiran.png");
+  return { isVideo, name, src };
 }
 
 function LightboxButton({ src, name, mime, label, className, children }: {
@@ -51,9 +54,7 @@ function LightboxButton({ src, name, mime, label, className, children }: {
 
 function UserAttachment({ image }: { readonly image: MediaItem }) {
   const [failed, setFailed] = React.useState(false);
-  const isVideo = image.mimeType.startsWith("video/") || /\.(mp4|webm|mov|mkv|avi)$/i.test(image.name || "");
-  const src = attachmentSrc(image);
-  const name = image.name || (isVideo ? "video.mp4" : "lampiran.png");
+  const { isVideo, name, src } = attachmentDetails(image);
 
   if (failed) {
     return (
@@ -70,9 +71,9 @@ function UserAttachment({ image }: { readonly image: MediaItem }) {
       </div>
     );
   }
-  if (isMarkdownFile(image.mimeType, name)) {
+  if (isMarkdownFile(image.mimeType, name) || isTextPreviewFile(image.mimeType, name)) {
     return (
-      <LightboxButton src={src} name={name} mime="text/markdown" label={`Lihat file Markdown ${name}`}
+      <LightboxButton src={src} name={name} mime={image.mimeType} label={`Lihat file ${isMarkdownFile(image.mimeType, name) ? "Markdown " : ""}${name}`}
         className="inline-flex max-w-xs items-center gap-2 rounded-2xl border border-border/70 bg-muted/60 px-3 py-2 text-xs font-medium text-foreground hover:border-[var(--brand-viper)] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <FileText className="size-4 shrink-0 text-[var(--brand-viper)]" />
         <span className="truncate">{name}</span>

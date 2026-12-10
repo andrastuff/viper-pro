@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
 import { I18nProvider } from "@/lib/i18n";
 import type { ToolActivity } from "@/lib/chat/types";
-import { AgentToolView, agentResult, formatTokens, isAgentTool } from "./AgentToolView";
+import { AgentToolView, agentResult, collectSubAgents, formatTokens, isAgentTool } from "./AgentToolView";
+
+afterEach(cleanup);
 
 const tool = (name: string, resultData: unknown, args: Record<string, unknown> = {}): ToolActivity =>
   ({ id: "t1", name, title: name, status: "succeeded", arguments: args, resultData });
@@ -37,5 +39,15 @@ describe("AgentToolView", () => {
     expect(text).toMatch(/qwen3.8-flash/);
     expect(text).toMatch(/deepseek-v4-pro-0813/);
     expect(text).toMatch(/83[.,]9/);
+  });
+
+  it("uses settled wait status when inspecting agent_spawn after completion", () => {
+    const spawn = tool("agent_spawn", { agent: { id: "child-2", key: "scheduler", profile: "explorer", status: "queued" } }, { task: "Inspect scheduler" });
+    const wait = tool("agent_wait", { reports: [{ id: "child-2", key: "scheduler", profile: "explorer", status: "completed", report: "done" }] });
+    const { statuses, count } = collectSubAgents([spawn, wait]);
+    expect(count).toBe(1);
+    render(<I18nProvider><AgentToolView tool={spawn} agentStatuses={statuses} /></I18nProvider>);
+    expect(screen.getByText("Selesai")).toBeTruthy();
+    expect(screen.getByText(/Inspect scheduler/)).toBeTruthy();
   });
 });

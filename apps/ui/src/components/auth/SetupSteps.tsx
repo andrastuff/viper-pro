@@ -3,15 +3,33 @@
 import * as React from "react";
 import { Check } from "lucide-react";
 import type { AuthLabels } from "@/lib/auth/labels";
-import type { OnboardingState } from "@/lib/auth/pro-auth";
+import { detectOnboardingModels, type ModelChoice, type OnboardingState } from "@/lib/auth/pro-auth";
+import { useI18n } from "@/lib/i18n";
+import { readBrowserToken } from "@/lib/auth/session";
+import { claudeApi } from "@/lib/plugins/claude-api";
 import { cn } from "@/lib/utils";
+import { ModelKeyField } from "@/components/settings/ModelKeyField";
+import { ModelOAuthModals } from "@/components/settings/ModelOAuthModals";
+import {
+  type AuthOptionMode,
+  type OAuthModalKind,
+  PROVIDER_FAMILIES,
+  type ProviderFamilyId,
+  backendProviderFor,
+  familyById,
+  familyOfProvider,
+  initialAuthModeFor,
+} from "@/components/settings/provider-families";
 import { Field } from "./AuthShell";
 import { ModelIdField } from "./ModelIdField";
+import { detectPayloadForForm } from "./onboarding-model-helpers";
 
 export interface SetupForm {
   code: string; email: string; password: string; confirm: string;
   provider: string; model: string; apiKey: string; displayName: string;
-  /** Model step skipped (key goes in .env later); risk acknowledgement ticked on the last step. */
+  authMode?: AuthOptionMode;
+  baseUrl?: string;
+  detectedModels?: readonly ModelChoice[];
   skipped: boolean; accepted: boolean;
 }
 type Change = (patch: Partial<SetupForm>) => void;
@@ -36,7 +54,6 @@ export function StepIndicator({ step, t }: { readonly step: number; readonly t: 
   );
 }
 
-/** Step 1: the owner account. Creating it saves progress: closing the browser later resumes at step 2 after sign-in. */
 export function AccountStep({ form, change, t, showCode }: StepProps & { readonly showCode: boolean }) {
   const reveal = { show: t.showPassword, hide: t.hidePassword };
   return (
@@ -51,40 +68,114 @@ export function AccountStep({ form, change, t, showCode }: StepProps & { readonl
 
 const selectClass = "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30";
 
-function keyHint(state: string, t: AuthLabels): string {
-  if (state === "environment") return t.keyFromEnv;
-  return state === "saved" ? t.keySaved : t.apiKeyHint;
+function OnboardingModelSelect({ form, models, provider, t, change }: {
+  readonly form: SetupForm; readonly models: readonly ModelChoice[];
+  readonly provider: NonNullable<OnboardingState["providers"]>[number] | undefined;
+  readonly t: AuthLabels; readonly change: Change;
+}) {
+  if (provider?.id === "ollama" && models.length > 0) {
+    return <ModelIdField label={t.model} provider={provider} value={form.model} onChange={(model) => change({ model })} />;
+  }
+  if (models.length === 0) {
+    return (
+      <div className="space-y-1.5">
+        <span className="text-sm font-medium">{t.model}</span>
+        <div className="flex min-h-10 items-center rounded-lg border border-dashed border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          Belum ada model — pilih sumber .env, masukkan API key, atau hubungkan OAuth lalu klik Deteksi Model.
+        </div>
+      </div>
+    );
+  }
+  return (
+    <label className="block space-y-1.5">
+      <span className="text-sm font-medium">{t.model}</span>
+      <select className={selectClass} value={form.model} onChange={(e) => change({ model: e.target.value })}>
+        {models.map((m) => <option key={m.id} value={m.id}>{m.badge ? `${m.name} (${m.badge})` : m.name}</option>)}
+      </select>
+    </label>
+  );
 }
 
-/** Step 2: provider, model and API key (optional when the server already has one); can be skipped for .env. */
-export function ModelStep({ form, change, t, state, onSkip, busy }: StepProps & { readonly state: OnboardingState; readonly onSkip: () => void; readonly busy: boolean }) {
+function resolveKeyInfoForStep(familyKeyProv: string | null, backendProvider: string, state: OnboardingState) {
+  const keyProv = familyKeyProv ?? backendProvider;
+  const keyState = familyKeyProv ? (state.keys?.[keyProv] ?? "missing") : "not_required";
+  return { keyProv, keyState };
+}
+
+function deriveModelStepContext(form: SetupForm, state: OnboardingState) {
   const providers = state.providers ?? [];
-  const provider = providers.find((p) => p.id === form.provider);
-  const models = provider?.models ?? [];
-  const keyState = state.keys?.[form.provider] ?? "missing";
-  const pickProvider = (id: string) => change({ provider: id, model: providers.find((p) => p.id === id)?.models[0]?.id ?? "", apiKey: "" });
+  const familyId = familyOfProvider(form.provider || "anthropic");
+  const family = familyById(familyId);
+  const authMode = form.authMode ?? initialAuthModeFor(familyId, form.provider, state.keys ?? {}, state.keySources, state.oauth);
+  const backendProvider = backendProviderFor(familyId, authMode);
+  const provider = providers.find((p) => p.id === backendProvider);
+  const { keyProv, keyState } = resolveKeyInfoForStep(family.keyProvider, backendProvider, state);
+  return { providers, familyId, family, authMode, backendProvider, provider, keyProv, keyState, models: form.detectedModels ?? provider?.models ?? [] };
+}
+
+function useModelStepHandlers(form: SetupForm, state: OnboardingState, change: Change, onRefreshState?: () => Promise<void>) {
+  const [oauthModal, setOAuthModal] = React.useState<OAuthModalKind | null>(null);
+  const [detecting, setDetecting] = React.useState(false);
+  const [detectMsg, setDetectMsg] = React.useState<string | null>(null);
+  const ctx = deriveModelStepContext(form, state);
+
+  const pickFamily = (nextFamily: ProviderFamilyId) => {
+    const nextAuth = initialAuthModeFor(nextFamily, "", state.keys ?? {}, state.keySources, state.oauth);
+    const nextProvId = backendProviderFor(nextFamily, nextAuth);
+    setDetectMsg(null);
+    change({ provider: nextProvId, authMode: nextAuth, model: ctx.providers.find((p) => p.id === nextProvId)?.models[0]?.id ?? "", apiKey: "", baseUrl: "", detectedModels: undefined });
+  };
+  const onAuthModeChange = (nextAuth: AuthOptionMode) => {
+    const nextProvId = backendProviderFor(ctx.familyId, nextAuth);
+    setDetectMsg(null);
+    const clearSecrets = nextAuth === "environment" || nextAuth === "oauth" ? { apiKey: "", baseUrl: "" } : {};
+    change({ provider: nextProvId, authMode: nextAuth, model: ctx.providers.find((p) => p.id === nextProvId)?.models[0]?.id ?? "", detectedModels: undefined, ...clearSecrets });
+  };
+  const handleDetect = async () => {
+    setDetecting(true); setDetectMsg(null);
+    const res = await detectOnboardingModels(readBrowserToken() ?? "", detectPayloadForForm(form, ctx.backendProvider, ctx.authMode));
+    setDetecting(false);
+    if (!res.ok) return setDetectMsg(res.message || "Gagal mendeteksi model.");
+    setDetectMsg(`${res.data.models.length} model terdeteksi.`);
+    change({ detectedModels: res.data.models, model: res.data.resolvedModel ?? res.data.models[0]?.id ?? "" });
+  };
+  const onOAuthConnected = async (kind: OAuthModalKind) => {
+    if (kind === "claude") await claudeApi.switchAuth("claude_pro").catch(() => undefined);
+    await onRefreshState?.();
+  };
+  return { oauthModal, setOAuthModal, detecting, detectMsg, ...ctx, pickFamily, onAuthModeChange, handleDetect, onOAuthConnected };
+}
+
+export function ModelStep({ form, change, t, state, onSkip, onRefreshState, busy }: StepProps & {
+  readonly state: OnboardingState; readonly onSkip: () => void; readonly onRefreshState?: () => Promise<void>; readonly busy: boolean;
+}) {
+  const { t: allText } = useI18n();
+  const h = useModelStepHandlers(form, state, change, onRefreshState);
+  const envNotice = h.authMode === "environment" && h.keyState === "environment";
+
   return (
     <div className="space-y-4">
       <label className="block space-y-1.5">
         <span className="text-sm font-medium">{t.provider}</span>
-        <select className={selectClass} value={form.provider} onChange={(e) => pickProvider(e.target.value)}>
-          {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        <select className={selectClass} value={h.familyId} onChange={(e) => h.pickFamily(e.target.value as ProviderFamilyId)}>
+          {PROVIDER_FAMILIES.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
       </label>
-      {provider?.id === "ollama" ? <ModelIdField label={t.model} provider={provider} value={form.model} onChange={(model) => change({ model })} /> : (
-      <label className="block space-y-1.5">
-        <span className="text-sm font-medium">{t.model}</span>
-        <select className={selectClass} value={form.model} onChange={(e) => change({ model: e.target.value })}>
-          {models.map((m) => <option key={m.id} value={m.id}>{m.badge ? `${m.name} (${m.badge})` : m.name}</option>)}
-        </select>
-      </label>
-      )}
-      {provider?.requiresApiKey !== false ? <Field label={t.apiKey} type="password" reveal={{ show: t.showPassword, hide: t.hidePassword }} value={form.apiKey}
-        onChange={(e) => change({ apiKey: e.target.value.trim() })} autoComplete="off" hint={keyHint(keyState, t)} required={keyState === "missing"} /> : null}
+      <OnboardingModelSelect form={form} models={h.models} provider={h.provider} t={t} change={change} />
+      <ModelKeyField family={h.family} currentBackendProvider={h.backendProvider} keyState={h.keyState}
+        sourceInfo={state.keySources?.[h.keyProv]} authMode={h.authMode} apiKey={form.apiKey} baseUrl={form.baseUrl ?? ""}
+        endpoints={state.endpoints} oauth={state.oauth} providers={h.providers} detecting={h.detecting}
+        onAuthModeChange={h.onAuthModeChange}
+        onApiKeyChange={(apiKey) => change({ apiKey: apiKey.trim(), authMode: apiKey.trim() ? "saved" : h.authMode })}
+        onBaseUrlChange={(baseUrl) => change({ baseUrl })} onDetect={() => void h.handleDetect()}
+        onOpenOAuth={(k) => h.setOAuthModal(k)} l={allText.account} tAuth={{ showPassword: t.showPassword, hidePassword: t.hidePassword }} />
+      {envNotice ? <p className="text-xs text-muted-foreground">{t.keyFromEnv}</p> : null}
+      {h.detectMsg ? <p className="text-xs text-muted-foreground">{h.detectMsg}</p> : null}
       <div className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
         <p>{t.skipHint}</p>
         <button type="button" onClick={onSkip} disabled={busy} className="mt-1 font-medium text-foreground underline underline-offset-4 disabled:opacity-60">{t.skipModel}</button>
       </div>
+      <ModelOAuthModals activeModal={h.oauthModal} onClose={() => { h.setOAuthModal(null); void onRefreshState?.(); }} onConnected={(k) => void h.onOAuthConnected(k)} />
     </div>
   );
 }
@@ -106,7 +197,6 @@ export function summaryRows(form: SetupForm, t: AuthLabels, state: OnboardingSta
   ];
 }
 
-/** Step 3: the name shown in the chat (prefilled from the computer's account), then finish. */
 export function ProfileStep({ form, change, t, state }: StepProps & { readonly state: OnboardingState }) {
   return (
     <div className="space-y-4">
@@ -126,7 +216,6 @@ export function ProfileStep({ form, change, t, state }: StepProps & { readonly s
   );
 }
 
-/** Risk acknowledgement: what Viper may do as the owner. Ticking it enables "Start with Viper". */
 function Terms({ form, change, t }: StepProps) {
   return (
     <fieldset className="space-y-2 rounded-lg border border-border p-3 text-sm">

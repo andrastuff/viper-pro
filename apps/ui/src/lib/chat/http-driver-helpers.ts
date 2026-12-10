@@ -13,8 +13,19 @@ export async function loadLimitDiagnostics(api: ViperClient, conversationId: str
   return conversationId ? await api.limitDiagnostics?.(conversationId, messageId).catch(() => null) ?? null : null;
 }
 
-export async function loadConversationTokenUsage(api: ViperClient, conversationId: string) {
-  return await api.conversationTokenUsage?.(conversationId).catch(() => null) ?? null;
+type TokenUsage = Awaited<ReturnType<NonNullable<ViperClient["conversationTokenUsage"]>>> | null;
+const inflightTokenUsage = new WeakMap<ViperClient, Map<string, Promise<TokenUsage>>>();
+
+/** Concurrent loads for the same conversation share one request; nothing is cached once it settles. */
+export function loadConversationTokenUsage(api: ViperClient, conversationId: string): Promise<TokenUsage> {
+  let perApi = inflightTokenUsage.get(api);
+  if (!perApi) { perApi = new Map(); inflightTokenUsage.set(api, perApi); }
+  const running = perApi.get(conversationId);
+  if (running) return running;
+  const started = (async () => await api.conversationTokenUsage?.(conversationId).catch(() => null) ?? null)()
+    .finally(() => { perApi.delete(conversationId); });
+  perApi.set(conversationId, started);
+  return started;
 }
 
 export type FollowupsFetchResult =

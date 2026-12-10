@@ -43,26 +43,62 @@ function sourceBubble(ui: readonly ChatMessage[], index: number, mode: BranchMod
   return own?.image ? "imageOnly" : "unknown";
 }
 
+/** Index (1-based) of user turns in full engine history. */
+function historyTurnStarts(history: readonly PublicMessage[]): number[] {
+  return history.flatMap((message, index) => (isUserTurn(message) ? [index] : []));
+}
+
+/**
+ * Maps a UI user-turn bubble (`ui[userIdx]`) to its 1-based turn number in full `history`, even when `ui` only holds a
+ * paginated tail (`ConversationWindow.recent`). Matches exact server IDs first, then anchors from known neighbors or tail.
+ */
+function resolveHistoryTurn(ui: readonly ChatMessage[], userIdx: number, history: readonly PublicMessage[]): number | null {
+  const starts = historyTurnStarts(history);
+  const byId = (bubble: ChatMessage) => {
+    const pos = history.findIndex((message) => message.id === bubble.id);
+    if (pos < 0) return -1;
+    const turn = starts.indexOf(pos);
+    return turn >= 0 ? turn + 1 : -1;
+  };
+  const direct = byId(ui[userIdx]!);
+  if (direct > 0) return direct;
+  let offset = 0;
+  for (let i = userIdx - 1; i >= 0; i--) {
+    if (!isTurnBubble(ui[i]!)) continue;
+    offset++;
+    const anchored = byId(ui[i]!);
+    if (anchored > 0) return anchored + offset;
+  }
+  const turnsAfter = ui.slice(userIdx + 1).filter(isTurnBubble).length;
+  const fromTail = starts.length - turnsAfter;
+  return fromTail >= 1 ? fromTail : null;
+}
+
 /** Where to cut and what to send again for a request on a bubble. */
 export function branchPlan(ui: readonly ChatMessage[], history: readonly PublicMessage[], request: BranchRequest): BranchPlan | BranchProblem {
   const index = ui.findIndex((message) => message.id === request.messageId);
   if (index < 0) return "unknown";
-  const turnsBefore = ui.slice(0, index).filter(isTurnBubble).length;
   if (request.mode === "branch") {
-    const until = finalAnswerOfTurn(history, turnsBefore);
+    const userIdx = ui.slice(0, index).findLastIndex(isTurnBubble);
+    if (userIdx < 0) return { untilMessageId: null };
+    const turn = resolveHistoryTurn(ui, userIdx, history);
+    if (turn === null) return "unknown";
+    const until = finalAnswerOfTurn(history, turn);
     return until === "unfinished" ? until : { untilMessageId: until };
   }
-  return resendPlan(ui, history, request, index, turnsBefore);
+  return resendPlan(ui, history, request, index);
 }
 
 /** Retry / edit: cut before the question and send it (or its edit) again, with its inline image. */
-function resendPlan(ui: readonly ChatMessage[], history: readonly PublicMessage[], request: BranchRequest, index: number, turnsBefore: number): BranchPlan | BranchProblem {
+function resendPlan(ui: readonly ChatMessage[], history: readonly PublicMessage[], request: BranchRequest, index: number): BranchPlan | BranchProblem {
   const own = sourceBubble(ui, index, request.mode);
   if (typeof own === "string") return own;
-  const edit = request.mode === "edit";
-  const until = finalAnswerOfTurn(history, edit ? turnsBefore : turnsBefore - 1);
+  const userIdx = request.mode === "edit" ? index : ui.slice(0, index).findLastIndex((message) => message.role === "user");
+  const turn = userIdx >= 0 ? resolveHistoryTurn(ui, userIdx, history) : null;
+  if (turn === null) return "unknown";
+  const until = finalAnswerOfTurn(history, turn - 1);
   if (until === "unfinished") return until;
-  const resend = ((edit ? request.text : own.text) ?? "").trim();
+  const resend = ((request.mode === "edit" ? request.text : own.text) ?? "").trim();
   if (!resend) return "unknown";
   return own.image ? { untilMessageId: until, resend, image: own.image } : { untilMessageId: until, resend };
 }

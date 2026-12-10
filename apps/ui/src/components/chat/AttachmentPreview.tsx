@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { FileText, Video, X } from "lucide-react";
-import { isMarkdownFile } from "@/lib/chat/downloads";
+import { isMarkdownFile, isTextPreviewFile } from "@/lib/chat/downloads";
 import { saveBlob } from "@/lib/viper/download";
 import { ArtifactLightbox } from "./tool-views/artifacts/ArtifactLightbox";
 import type { AttachedImage } from "./use-image-attachment";
@@ -60,7 +60,7 @@ export function AttachmentPreview({ attachment, onRemove }: { readonly attachmen
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
   const isVideo = Boolean(attachment.isVideo || attachment.mimeType.startsWith("video/"));
   const isMd = isMarkdownFile(attachment.mimeType, attachment.name);
-  const canLightbox = !isVideo && (!attachment.isDocument || isMd);
+  const canLightbox = !isVideo && (!attachment.isDocument || isMd || isTextPreviewFile(attachment.mimeType, attachment.name));
 
   return (
     <>

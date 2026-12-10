@@ -21,4 +21,17 @@ describe("SubAgentApprovals", () => {
     const found = await childApprovals(client, childAgents(message));
     expect(found.map((item) => [item.profile, item.view.approvalId])).toEqual([["tester", "ap1"]]);
   });
+
+  it("does not request a sub-agent run again once it was seen in a terminal state", async () => {
+    const calls: string[] = [];
+    const client = { run: async (id: string) => {
+      calls.push(id);
+      return { status: id === "run-a" ? "completed" : "running", pendingApprovals: [] };
+    } } as never;
+    const finished = new Set<string>();
+    await childApprovals(client, childAgents(message), finished);
+    await childApprovals(client, childAgents(message), finished);
+    expect(calls).toEqual(["run-a", "run-b", "run-b"]);
+    expect([...finished]).toEqual(["run-a"]);
+  });
 });

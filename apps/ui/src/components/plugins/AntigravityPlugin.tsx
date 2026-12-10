@@ -136,6 +136,30 @@ function resolveViewData(
   return { connected, subtitle, models, activeModelId };
 }
 
+export function AntigravityModal({ open, onClose, onConnected }: {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly onConnected?: () => void;
+}) {
+  const { locale } = useI18n();
+  const id = locale === "id";
+  const state = useAntigravity(id, open);
+  const { catalog } = useModelConfig();
+  const labels = antigravityCopy(id);
+  const { models, activeModelId } = resolveViewData(catalog, state.status, labels);
+  const prevConnected = React.useRef(false);
+  React.useEffect(() => {
+    const nowConnected = Boolean(state.status?.credentialSaved);
+    if (nowConnected && !prevConnected.current && open) onConnected?.();
+    prevConnected.current = nowConnected;
+  }, [state.status?.credentialSaved, open, onConnected]);
+
+  return (
+    <AntigravityDialog open={open} onClose={onClose} state={state} models={models}
+      activeModelId={activeModelId} labels={labels} />
+  );
+}
+
 export function AntigravityPlugin() {
   const { locale } = useI18n();
   const id = locale === "id";

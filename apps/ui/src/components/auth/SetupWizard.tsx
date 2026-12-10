@@ -10,6 +10,7 @@ import { completeOnboarding, fetchOnboarding, fetchSetupStatus, saveModel, store
 import { safeNavigate } from "@/lib/nav/safe-navigate";
 import { AuthShell, FormError } from "./AuthShell";
 import { AccountStep, ModelStep, ProfileStep, StepIndicator, type SetupForm } from "./SetupSteps";
+import { prefillOnboardingForm, submitOnboardingModel, validateOnboardingModel } from "./onboarding-model-helpers";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const EMPTY: SetupForm = { code: "", email: "", password: "", confirm: "", provider: "", model: "", apiKey: "", displayName: "", skipped: false, accepted: false };
@@ -33,9 +34,7 @@ export function accountError(form: SetupForm, codeRequired: boolean, t: AuthLabe
 }
 
 export function modelError(form: SetupForm, state: OnboardingState, t: AuthLabels): string | null {
-  const keyMissing = (state.keys?.[form.provider] ?? "missing") === "missing";
-  if (!form.model.trim()) return t.modelRequired;
-  return keyMissing && form.apiKey.length < 8 ? t.keyRequired : null;
+  return validateOnboardingModel(form, state, t);
 }
 
 /** Server step -> wizard step index (0 account, 1 model, 2 name + finish). */
@@ -43,9 +42,7 @@ export const stepIndex = (step: OnboardingState["step"]) => (step === "model" ? 
 
 /** Prefill from the stored progress: the model core uses now, the computer's account name. */
 function prefill(state: OnboardingState): Partial<SetupForm> {
-  const first = state.providers?.[0];
-  const model = state.current ? { provider: state.current.provider, model: state.current.model } : { provider: first?.id ?? "", model: first?.models[0]?.id ?? "" };
-  return { ...model, displayName: state.suggestedName ?? state.account.displayName };
+  return prefillOnboardingForm(state);
 }
 
 export function failureMessage(failure: Failure, t: AuthLabels): string {
@@ -91,9 +88,19 @@ function useSetupWizard(t: AuthLabels) {
     return () => { cancelled = true; };
   }, [change, goOrShow, resume, t]);
 
+  const refreshState = React.useCallback(async () => {
+    const token = readBrowserToken();
+    if (!token) return;
+    const result = await fetchOnboarding(token);
+    if (!result.ok || result.data.step === "done") return;
+    setState(result.data);
+    const provModels = result.data.providers?.find((p) => p.id === (form.provider || result.data.current?.provider))?.models ?? [];
+    if (!form.model && provModels[0]?.id) change({ model: provModels[0].id });
+  }, [change, form.model, form.provider]);
+
   const submitStep = useStepActions({ form, state, codeRequired, t, resume, go: goOrShow, setStep, setError, setNotice, change });
   const run = async (action: number | "skip") => { setBusy(true); setError(null); await submitStep(action); setBusy(false); };
-  return { form, step, state, codeRequired, busy, error, notice, change, next: () => run(step), skip: () => run("skip") };
+  return { form, step, state, codeRequired, busy, error, notice, change, refreshState, next: () => run(step), skip: () => run("skip") };
 }
 
 interface StepDeps {
@@ -118,9 +125,9 @@ function useStepActions(deps: StepDeps) {
 async function chooseModel(token: string, deps: StepDeps) {
   const { form, t } = deps;
   const problem = modelError(form, deps.state!, t); if (problem) return deps.setError(problem);
-  const saved = await saveModel(token, { provider: form.provider, model: form.model, ...(form.apiKey ? { apiKey: form.apiKey } : {}) });
-  if (!saved.ok) return deps.setError(failureMessage(saved, deps.t));
-  deps.change({ skipped: false }); deps.setStep(2);
+  const res = await submitOnboardingModel(token, form);
+  if (!res.ok) return deps.setError(res.failure ? failureMessage(res.failure, t) : (res.message ?? t.genericError));
+  deps.change({ skipped: false, provider: res.provider, model: res.model }); deps.setStep(2);
 }
 
 async function skipModel(token: string, deps: StepDeps) {
@@ -170,7 +177,7 @@ function StepBody({ wizard, t }: { readonly wizard: ReturnType<typeof useSetupWi
   const { form, step, change, state } = wizard;
   if (step === 0) return <AccountStep form={form} change={change} t={t} showCode={wizard.codeRequired} />;
   if (!state) return null;
-  return step === 1 ? <ModelStep form={form} change={change} t={t} state={state} onSkip={() => void wizard.skip()} busy={wizard.busy} />
+  return step === 1 ? <ModelStep form={form} change={change} t={t} state={state} onSkip={() => void wizard.skip()} onRefreshState={() => wizard.refreshState()} busy={wizard.busy} />
     : <ProfileStep form={form} change={change} t={t} state={state} />;
 }
 

@@ -89,3 +89,41 @@ describe("image-only turns, inline images and edited text", () => {
     expect(branchPlan(bubbles, withImage, { messageId: "local-4", mode: "edit", text: "Q4 baru" })).toEqual({ untilMessageId: "a-img", resend: "Q4 baru", image });
   });
 });
+
+describe("paginated conversations (tail window only in UI)", () => {
+  const longHistory = [
+    { id: "u1", role: "user", content: text("Cloudflare block") },
+    { id: "a1", role: "assistant", content: text("Blocked IP") },
+    { id: "u2", role: "user", content: text("Patch code") },
+    { id: "a2", role: "assistant", content: text("Patched and pushed") },
+    { id: "u3", role: "user", content: text("bersihkan file lama") },
+    { id: "a3", role: "assistant", content: text("Done") },
+    { id: "u4", role: "user", content: text("lanjut") },
+    { id: "a4", role: "assistant", content: text("Ok") },
+  ] as unknown as PublicMessage[];
+
+  it("cuts at the exact turn even when earlier history is not loaded in UI", () => {
+    // UI loaded only the recent tail (turns 2..4); turn 1 was paginated behind olderCursor.
+    const pagedUi = [
+      bubble("u2", "user", "Patch code"), bubble("a2", "assistant", "Patched and pushed"),
+      bubble("u3", "user", "bersihkan file lama"), bubble("a3", "assistant", "Done"),
+      bubble("u4", "user", "lanjut"), bubble("a4", "assistant", "Ok"),
+    ];
+    expect(branchPlan(pagedUi, longHistory, { messageId: "u3", mode: "edit", text: "bersihkan temp nya" }))
+      .toEqual({ untilMessageId: "a2", resend: "bersihkan temp nya" });
+    expect(branchPlan(pagedUi, longHistory, { messageId: "a3", mode: "retry" }))
+      .toEqual({ untilMessageId: "a2", resend: "bersihkan file lama" });
+    expect(branchPlan(pagedUi, longHistory, { messageId: "a3", mode: "branch" }))
+      .toEqual({ untilMessageId: "a3" });
+  });
+
+  it("handles a live local edit on top of a paginated tail", () => {
+    const pagedWithLive = [
+      bubble("u2", "user", "Patch code"), bubble("a2", "assistant", "Patched and pushed"),
+      bubble("local-3", "user", "bersihkan file lama"), bubble("local-a3", "assistant", "Done"),
+      bubble("local-4", "user", "lanjut"), bubble("local-a4", "assistant", "Ok"),
+    ];
+    expect(branchPlan(pagedWithLive, longHistory, { messageId: "local-3", mode: "edit", text: "bersihkan temp nya" }))
+      .toEqual({ untilMessageId: "a2", resend: "bersihkan temp nya" });
+  });
+});

@@ -1,6 +1,6 @@
 "use client";
 import { SubAgentApprovals } from "./SubAgentApprovals";
-import { SubAgentActivity } from "./SubAgentActivity"; import { AssistantMessageMeta, UserMessageShell } from "./branching";
+import { AssistantMessageMeta, UserMessageShell } from "./branching";
 import * as React from "react";
 import { Bot, Check, ChevronDown, ChevronUp, Copy, GitFork, Play } from "lucide-react";
 import { splitHandoffMessage } from "@/lib/chat/context-handoff";
@@ -14,6 +14,7 @@ import { useSendOptions } from "@/lib/chat/use-send-options";
 import type { ChatMessage } from "@/lib/chat/types";
 import { isLive } from "@/lib/chat/timeline";
 import { ActivityTimeline } from "./ActivityTimeline";
+import { SubAgentTimeline } from "./SubAgentTimeline";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "./MarkdownRenderer";
@@ -150,10 +151,10 @@ function AssistantMessage({ message, compact }: { readonly message: ChatMessage;
       <div className="min-w-0 flex-1 space-y-2">
         <PlanChecklist message={message} />
         <ActivityTimeline message={message} compact={compact} />
+        <SubAgentTimeline message={message} compact={compact} />
         <MemorySuggestions message={message} />
         <BrowserHandoverSection message={message} />
         <SubAgentApprovals message={message} />
-        <SubAgentActivity message={message} />
         <BrowserScreenshotsSection message={message} />
         <MessageCharts message={message} />
         <MessageContent message={message} compact={compact} isLimit={isLimit} />

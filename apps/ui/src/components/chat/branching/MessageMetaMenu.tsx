@@ -10,7 +10,7 @@ export function MessageMetaMenu({ label, align = "start", children }: {
   readonly label: string; readonly align?: "start" | "end"; readonly children: React.ReactNode;
 }) {
   return (
-    <Menu align={align} trigger={({ toggle, open, ref, ...aria }) => (
+    <Menu align={align} className="w-max max-w-56" trigger={({ toggle, open, ref, ...aria }) => (
       <button ref={ref} type="button" onClick={toggle} aria-label={label} title={label} {...aria}
         className={cn("flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground",
           "focus-visible:ring-2 focus-visible:ring-ring", open && "bg-accent text-foreground")}>

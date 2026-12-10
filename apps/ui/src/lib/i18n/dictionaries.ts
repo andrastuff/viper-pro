@@ -132,6 +132,7 @@ export interface Dictionary {
     readonly working: string;
     readonly running: (tool: string) => string;
     readonly failed: string;
+    readonly deferred: string;
     readonly unknown: string;
     readonly thinking: string;
     readonly analyzing: string;
@@ -139,6 +140,9 @@ export interface Dictionary {
     readonly evaluating: string;
     readonly workingFor: (time: string) => string;
     readonly doneIn: (time: string) => string;
+    readonly done: string;
+    readonly runEnded: string;
+    readonly subAgents: (count: number) => string;
     readonly pausedAfter: (time: string) => string;
     readonly paused: string;
     readonly waitingApproval: string;

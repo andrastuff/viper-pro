@@ -6,13 +6,16 @@ import { Button } from "@/components/ui/button";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import type { ChatMessage } from "@/lib/chat/types";
-import { approvalFrom } from "@/lib/chat/http-mapping";
+import { approvalFrom, isTerminalStatus } from "@/lib/chat/http-mapping";
+import { startVisiblePoll } from "@/lib/page-visibility";
 import { createViperClient } from "@/lib/viper/client";
 import { readBrowserToken } from "@/lib/auth/session";
 import type { ApprovalView } from "@/lib/viper/types";
 import { agentResult } from "./tool-views/AgentToolView";
 
 const POLL_MS = 3000;
+/** While no sub-agent waits for a decision the poll relaxes to this ceiling (a new approval is still seen within it). */
+const POLL_MAX_MS = 9000;
 type Client = Pick<ReturnType<typeof createViperClient>, "run" | "decideApproval">;
 interface ChildApproval { readonly profile: string; readonly view: ApprovalView }
 
@@ -22,11 +25,22 @@ export function childAgents(message: ChatMessage): { id: string; profile: string
     .flatMap((tool) => agentResult(tool).agents.map((agent) => ({ id: agent.id, profile: agent.profile })));
 }
 
-/** Pending approvals of the given sub-agent runs; a run that cannot be read is skipped, not fatal. */
-export async function childApprovals(client: Pick<Client, "run">, children: readonly { id: string; profile: string }[]) {
-  const found: ChildApproval[] = [];
-  for (const child of children) {
+/**
+ * Pending approvals of the given sub-agent runs, read in parallel; a run that cannot be read is skipped, not fatal.
+ * Runs found in a terminal state are added to `finished` and not requested again by later calls with the same set.
+ */
+export async function childApprovals(
+  client: Pick<Client, "run">,
+  children: readonly { id: string; profile: string }[],
+  finished: Set<string> = new Set(),
+) {
+  const snapshots = await Promise.all(children.filter((child) => !finished.has(child.id)).map(async (child) => {
     const snapshot = await client.run(child.id).catch(() => null);
+    if (snapshot?.status && isTerminalStatus(snapshot.status)) finished.add(child.id);
+    return { child, snapshot };
+  }));
+  const found: ChildApproval[] = [];
+  for (const { child, snapshot } of snapshots) {
     for (const view of snapshot?.pendingApprovals ?? []) if (view.status === "pending") found.push({ profile: child.profile, view });
   }
   return found;
@@ -41,15 +55,22 @@ export function SubAgentApprovals({ message, client }: { readonly message: ChatM
   const api = React.useMemo<Client>(() => client ?? createViperClient({ baseUrl: process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api", getToken: readBrowserToken }), [client]);
   const children = childAgents(message);
   const key = children.map((child) => child.id).join(",");
-  const active = state.status === "running" && key !== "";
+  // Only the answer being produced right now can wait on a sub-agent; older answers in the history never poll.
+  const isLatest = state.messages[state.messages.length - 1]?.id === message.id;
+  const active = state.status === "running" && key !== "" && isLatest;
   const [pending, setPending] = React.useState<ChildApproval[]>([]);
   React.useEffect(() => {
     if (!active) return;
     let stopped = false;
-    const poll = async () => { const found = await childApprovals(api, children); if (!stopped) setPending(found); };
+    const finished = new Set<string>();
+    const poll = async () => {
+      const found = await childApprovals(api, children, finished);
+      if (!stopped) setPending(found);
+      return found.length > 0; // false = nothing waits: the poll backs off
+    };
+    const stop = startVisiblePoll(poll, POLL_MS, POLL_MAX_MS);
     void poll();
-    const timer = setInterval(() => void poll(), POLL_MS);
-    return () => { stopped = true; clearInterval(timer); };
+    return () => { stopped = true; stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` captures the children list
   }, [active, key, api]);
   if (!active || pending.length === 0) return null; // a finished run's old approvals are never shown

@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { canPreview, extractMessageDownloads, fileTypeLabel, formatBytes, isExpired } from "./downloads";
+
+it("previews JSON and text by MIME type or filename, including older generic MIME values", () => {
+  const base = { toolId: "t", path: "file", bytes: 0, downloadUrl: "/files/a/b/file" };
+  expect(canPreview({ ...base, name: "report.JSON", mime: "application/octet-stream" })).toBe(true);
+  expect(canPreview({ ...base, name: "report.txt", mime: "application/octet-stream" })).toBe(true);
+  expect(canPreview({ ...base, name: "report", mime: "application/json; charset=utf-8" })).toBe(true);
+  expect(canPreview({ ...base, name: "report", mime: "text/plain" })).toBe(true);
+  expect(canPreview({ ...base, name: "report.bin", mime: "application/octet-stream" })).toBe(false);
+});
 import { DownloadError, fetchArtifact } from "@/lib/viper/download";
 import type { ToolActivity } from "./types";
 

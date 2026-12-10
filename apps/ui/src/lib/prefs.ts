@@ -34,9 +34,10 @@ export interface Prefs {
 }
 
 const KEY = PREFS_KEY;
-export const AUTO_CONTINUE_DEFAULT = 10;
+/** 3 automatic "lanjut" in a row at most: each one starts a new run that can spend a full token budget unattended. */
+export const AUTO_CONTINUE_DEFAULT = 3;
 export const DEFAULT_PREFS: Prefs = Object.freeze({
-  theme: "system", locale: "id", effort: "medium", tokenBudget: "auto", delegation: "auto", pinned: [], autoContinue: 10, approvalMode: "ask",
+  theme: "system", locale: "id", effort: "medium", tokenBudget: "auto", delegation: "auto", pinned: [], autoContinue: AUTO_CONTINUE_DEFAULT, approvalMode: "ask",
   compactShellOutput: true, autoPitfallMemory: true, dreamingEnabled: false,
 });
 

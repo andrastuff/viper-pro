@@ -124,4 +124,63 @@ describe("HttpChatDriver idle watch", () => {
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(on.raw.conversation.mock.calls.length).toBe(calls);
   });
+
+  it("keeps the provider error and failed status when paged refresh syncs the local user message after run.failed", async () => {
+    let statusRev = 1;
+    let historyMessages: PublicMessage[] = [text("server-u1", "user", "halo")];
+    const conversationHistory = vi.fn(async (_: string, request: { mode: string }) => {
+      if (request.mode === "recent") {
+        return { conversationId: "c1", revision: statusRev, updatedAt: 1, messages: historyMessages, historyCursor: "cur-1" };
+      }
+      if (request.mode === "status") return { conversationId: "c1", revision: statusRev, updatedAt: 1, messages: [] };
+      return { conversationId: "c1", revision: statusRev, updatedAt: 2, messages: historyMessages, historyCursor: "cur-2" };
+    });
+    const api = {
+      createConversation: vi.fn(async () => ({ conversationId: "c1", revision: 1, updatedAt: 1, messages: [] })),
+      startRun: vi.fn(async () => ({ runId: "r1", conversationId: "c1", status: "queued" as const, revision: 1 })),
+      conversationHistory,
+      conversation: vi.fn(),
+      async *events() {
+        yield { cursor: "e1", event: ev("r1", "run.failed", { revision: 2, reason: { code: "UNKNOWN", message: "boom" } }) };
+      },
+    };
+    const driver = make(api as unknown as ViperClient, 5);
+    drivers.push(driver);
+
+    await driver.send("halo");
+    await settle(driver, () => conversationHistory.mock.calls.some(([, q]) => q.mode === "recent"));
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(driver.getState().status).toBe("failed");
+    expect(driver.getState().error).toMatchObject({ kind: "provider", message: expect.stringContaining("tidak dapat menyelesaikan") });
+    expect(driver.getState().messages.map((m) => [m.role, m.text])).toEqual([["user", "halo"]]);
+
+    // A later foreign turn arriving on the same conversation clears the stale failed state.
+    statusRev = 4;
+    historyMessages = [followupPrompt, followupAnswer];
+    await settle(driver, (s) => s.status === "idle" && s.messages.length === 3);
+    expect(driver.getState().error).toBeNull();
+  });
+
+  it("preserves the local user message and failed error if paged refresh returns empty before startRun persists", async () => {
+    const conversationHistory = vi.fn(async () => ({
+      conversationId: "c1", revision: 1, updatedAt: 1, messages: [] as PublicMessage[], historyCursor: "cur-1",
+    }));
+    const api = {
+      createConversation: vi.fn(async () => ({ conversationId: "c1", revision: 1, updatedAt: 1, messages: [] })),
+      startRun: vi.fn(async () => { throw new Error("server error"); }),
+      conversationHistory,
+      conversation: vi.fn(),
+    };
+    const driver = make(api as unknown as ViperClient, 5);
+    drivers.push(driver);
+
+    await driver.send("halo");
+    await settle(driver, () => conversationHistory.mock.calls.length >= 1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(driver.getState().status).toBe("failed");
+    expect(driver.getState().error).not.toBeNull();
+    expect(driver.getState().messages.map((m) => m.text)).toEqual(["halo"]);
+  });
 });

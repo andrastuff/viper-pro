@@ -86,6 +86,23 @@ function safeAuthorizationUrl(value: string) {
 
 type Connection = ReturnType<typeof useConnection>;
 
+export function ChatGptModal({ open, onClose, onConnected }: {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly onConnected?: () => void;
+}) {
+  const [tab, setTab] = React.useState<BridgeTab>("auth");
+  const connection = useConnection(open);
+  const prevConnected = React.useRef(false);
+  React.useEffect(() => {
+    const nowConnected = Boolean(connection.status?.connected);
+    if (nowConnected && !prevConnected.current && open) onConnected?.();
+    prevConnected.current = nowConnected;
+  }, [connection.status?.connected, open, onConnected]);
+
+  return <ConnectionDialog open={open} onClose={onClose} connection={connection} tab={tab} setTab={setTab} />;
+}
+
 export function ChatGptPlugin() {
   const [open, setOpen] = React.useState(false);
   const [tab, setTab] = React.useState<BridgeTab>("auth");

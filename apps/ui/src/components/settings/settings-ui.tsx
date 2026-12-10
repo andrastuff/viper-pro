@@ -94,7 +94,7 @@ export function Pill({ tone, children }: { readonly tone: "good" | "warn" | "mut
     warn: "bg-amber-500/10 text-amber-700 ring-amber-500/20 dark:text-amber-400",
     muted: "bg-muted text-muted-foreground ring-border",
   } as const;
-  return <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1", tones[tone])}>{children}</span>;
+  return <span className={cn("inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ring-1", tones[tone])}>{children}</span>;
 }
 
 export const selectClass = cn(

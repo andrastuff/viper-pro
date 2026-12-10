@@ -219,19 +219,25 @@ function ProviderSection({
         ) : <StatusPill status={status} />}
       </div>
 
-      <ul className="space-y-0.5">
-        {provider.models.map((model) => (
-          <ModelItem
-            key={model.id}
-            model={model}
-            selected={provider.id === activeProvider && model.id === activeModel}
-            disabled={disabled || !provider.enabled}
-            nowMs={nowMs}
-            onSelect={() => onSelect(provider.id, model.id)}
-            onRemove={() => onRemove(provider.id, model.id)}
-          />
-        ))}
-      </ul>
+      {provider.enabled ? (
+        <ul className="space-y-0.5">
+          {provider.models.map((model) => (
+            <ModelItem
+              key={model.id}
+              model={model}
+              selected={provider.id === activeProvider && model.id === activeModel}
+              disabled={disabled || !provider.enabled}
+              nowMs={nowMs}
+              onSelect={() => onSelect(provider.id, model.id)}
+              onRemove={() => onRemove(provider.id, model.id)}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="px-2.5 py-1 text-[11px] text-muted-foreground">
+          {provider.disabledReason || "Belum ada API key atau akun OAuth aktif."}
+        </p>
+      )}
     </div>
   );
 }

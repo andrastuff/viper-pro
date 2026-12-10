@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Check, ChevronRight, Copy, Loader2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { argumentHint, formatDuration } from "@/lib/chat/timeline";
+import { argumentHint, formatDuration, isDeferredTool } from "@/lib/chat/timeline";
 import type { ToolActivity } from "@/lib/chat/types";
 import { cn } from "@/lib/utils";
 import { toolIcon } from "./tool-icon";
@@ -31,10 +31,13 @@ export function StepNode({ tone, pulse = false, children }: {
 }
 
 /** One tool call: icon, name, what it works on, duration; opens to its input and output. */
-export function ToolStep({ tool, now }: { readonly tool: ToolActivity; readonly now: number }) {
+export function ToolStep({ tool, now, agentStatuses }: {
+  readonly tool: ToolActivity; readonly now: number; readonly agentStatuses?: ReadonlyMap<string, string>;
+}) {
   const { t } = useI18n();
   const [open, setOpen] = React.useState(false);
   const id = React.useId();
+  const deferred = isDeferredTool(tool);
   const hint = argumentHint(tool.arguments);
   const duration = toolDuration(tool, now);
 
@@ -53,20 +56,20 @@ export function ToolStep({ tool, now }: { readonly tool: ToolActivity; readonly 
 
   return (
     <li id={`tool-step-${tool.id}`} className="relative pl-7">
-      <StepNode tone={toneOf(tool)} pulse={tool.status === "running"}>
+      <StepNode tone={toneOf(tool, deferred)} pulse={tool.status === "running"}>
         {React.createElement(toolIcon(tool.name), { className: "size-2.5", strokeWidth: 2 })}
       </StepNode>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={id} aria-label={t.activity.details(tool.title)}
         className="group/step flex w-full min-w-0 items-center gap-2 rounded-md py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <span className={cn("shrink-0 font-medium", tool.status === "failed" ? "text-destructive" : "text-foreground/90")}>{tool.title}</span>
+        <span className={cn("shrink-0 font-medium", tool.status === "failed" && !deferred ? "text-destructive" : "text-foreground/90")}>{tool.title}</span>
         {hint ? <code className="min-w-0 truncate rounded bg-muted px-1.5 py-px font-mono text-[11.5px] text-muted-foreground">{hint}</code> : null}
-        <StatusText tool={tool} />
+        <StatusText tool={tool} deferred={deferred} />
         <span className="ml-auto flex shrink-0 items-center gap-1 pl-2 text-xs tabular-nums text-muted-foreground">
           {duration}
           <ChevronRight className={cn("size-3.5 opacity-0 transition group-hover/step:opacity-100 group-focus-visible/step:opacity-100", open && "rotate-90 opacity-100")} />
         </span>
       </button>
-      {open ? <ToolDetails id={id} tool={tool} /> : null}
+      {open ? <ToolDetails id={id} tool={tool} agentStatuses={agentStatuses} /> : null}
     </li>
   );
 }
@@ -78,12 +81,13 @@ function toolDuration(tool: ToolActivity, now: number): string | null {
   return formatDuration(end - tool.startedAt);
 }
 
-function toneOf(tool: ToolActivity): "live" | "failed" | "done" {
+function toneOf(tool: ToolActivity, deferred: boolean): "live" | "failed" | "done" | "muted" {
   if (tool.status === "running") return "live";
+  if (deferred) return "muted";
   return tool.status === "failed" ? "failed" : "done";
 }
 
-function StatusText({ tool }: { readonly tool: ToolActivity }) {
+function StatusText({ tool, deferred }: { readonly tool: ToolActivity; readonly deferred: boolean }) {
   const { t } = useI18n();
   if (tool.status === "running") {
     return (
@@ -93,12 +97,15 @@ function StatusText({ tool }: { readonly tool: ToolActivity }) {
       </span>
     );
   }
+  if (deferred) return <span className="shrink-0 rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">{t.activity.deferred}</span>;
   if (tool.status === "failed") return <span className="shrink-0 rounded-full bg-destructive/10 px-1.5 text-[11px] font-medium text-destructive">{t.activity.failed}</span>;
   if (tool.status === "unknown") return <span className="shrink-0 rounded-full bg-amber-500/10 px-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">{t.activity.unknown}</span>;
   return null;
 }
 
-function ToolDetails({ id, tool }: { readonly id: string; readonly tool: ToolActivity }) {
+function ToolDetails({ id, tool, agentStatuses }: {
+  readonly id: string; readonly tool: ToolActivity; readonly agentStatuses?: ReadonlyMap<string, string>;
+}) {
   const { t } = useI18n();
   const diff = extractFileDiff(tool.name, tool.arguments);
   const terminal = extractTerminalData(tool);
@@ -107,7 +114,7 @@ function ToolDetails({ id, tool }: { readonly id: string; readonly tool: ToolAct
   if (isAgentTool(tool)) {
     return (
       <div id={id} className="mb-1.5 mt-1.5">
-        <AgentToolView tool={tool} />
+        <AgentToolView tool={tool} agentStatuses={agentStatuses} />
       </div>
     );
   }

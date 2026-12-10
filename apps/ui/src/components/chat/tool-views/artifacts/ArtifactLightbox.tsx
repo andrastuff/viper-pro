@@ -3,8 +3,9 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Download, ExternalLink, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
-import { formatBytes, fileTypeLabel, isMarkdownFile, type DownloadItem } from "@/lib/chat/downloads";
+import { formatBytes, fileTypeLabel, isMarkdownFile, isTextPreviewFile, type DownloadItem } from "@/lib/chat/downloads";
 import { MarkdownArtifactView } from "./MarkdownArtifactView";
+import { TextArtifactView } from "./TextArtifactView";
 import { getArtifactCategory } from "./types";
 import { cn } from "@/lib/utils";
 
@@ -91,6 +92,7 @@ function LightboxContent({ item, blobUrl, isImage, isVideo, isMarkdown, zoom }: 
     return <video controls autoPlay src={blobUrl} className="max-h-[82vh] max-w-[90vw] rounded-xl border border-border bg-black shadow-2xl" />;
   }
   if (isMarkdown) return <MarkdownArtifactView blobUrl={blobUrl} name={item.name} />;
+  if (isTextPreviewFile(item.mime, item.name)) return <TextArtifactView blobUrl={blobUrl} name={item.name} />;
   return <iframe src={blobUrl} title={item.name} className="size-full max-h-[82vh] max-w-5xl rounded-xl border border-border bg-card shadow-2xl" />;
 }
 

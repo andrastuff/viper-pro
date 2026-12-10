@@ -13,7 +13,6 @@ interface InstalledSkillsTabProps {
   readonly onSelect: (skill: SkillSummary) => void;
   readonly onRun: (skill: SkillSummary) => void;
   readonly onDelete: (skill: SkillSummary) => void;
-  readonly onOpenClaudeCode?: () => void;
 }
 
 type FilterCategory = "all" | "builtin" | "custom" | "debugging" | "agent" | "data" | "docs";
@@ -196,30 +195,6 @@ function SkillsGrid({
   );
 }
 
-function ClaudeCodeBanner({ onOpen }: { readonly onOpen?: () => void }) {
-  if (!onOpen) return null;
-  return (
-    <div className="flex items-center justify-between rounded-xl border border-[var(--brand-viper)]/25 bg-[var(--brand-viper)]/[0.04] p-2.5 text-xs">
-      <div className="flex items-center gap-2">
-        <span className="flex size-6 items-center justify-center rounded-lg bg-[var(--brand-viper)]/15 text-[var(--brand-viper)] font-bold text-xs">⚡</span>
-        <div>
-          <p className="font-semibold text-foreground">Langganan Claude Pro (OAuth Bridge Proxy)</p>
-          <p className="text-[11px] text-muted-foreground">Gunakan kuota Claude Pro langsung di Viper Pro melalui OAuth Bridge Proxy lokal.</p>
-        </div>
-      </div>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        onClick={onOpen}
-        className="h-7 text-xs font-semibold border-[var(--brand-viper)]/40 hover:bg-[var(--brand-viper)]/10 text-[var(--brand-viper)] shrink-0 ml-2"
-      >
-        Atur OAuth Bridge
-      </Button>
-    </div>
-  );
-}
-
 export function InstalledSkillsTab({
   skills,
   loading,
@@ -227,7 +202,6 @@ export function InstalledSkillsTab({
   onSelect,
   onRun,
   onDelete,
-  onOpenClaudeCode,
 }: InstalledSkillsTabProps) {
   const [search, setSearch] = React.useState("");
   const [filterCat, setFilterCat] = React.useState<FilterCategory>("all");
@@ -248,7 +222,6 @@ export function InstalledSkillsTab({
 
   return (
     <div className="space-y-3.5">
-      <ClaudeCodeBanner onOpen={onOpenClaudeCode} />
       <SearchControls search={search} onSearchChange={setSearch} loading={loading} onRefresh={onRefresh} />
       <FilterPillsBar
         selected={filterCat}

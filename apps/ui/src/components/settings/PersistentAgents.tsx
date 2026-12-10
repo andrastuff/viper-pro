@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Inbox as InboxIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
+import { startVisiblePoll } from "@/lib/page-visibility";
 import { newTaskRequestId, permanentAgentsApi as api, type AgentTask, type PersistentAgent } from "@/lib/agents/api";
 import { SettingsCard } from "./settings-ui";
 import { AgentSchedulesPanel } from "./AgentSchedulesPanel";
@@ -108,14 +109,21 @@ function Inbox({ agent, l, locale, source, setSource }: {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let live = true;
-    async function refresh() {
+    let previous = "";
+    async function refresh(): Promise<boolean> {
       const result = await api.tasks(agent.id);
-      if (!live) return;
-      if (result.ok) setTasks(result.data.tasks); else setError(result.message || l.error);
+      if (!live) return true;
+      if (!result.ok) { setError(result.message || l.error); return false; }
+      const signature = JSON.stringify(result.data.tasks);
+      const changed = signature !== previous; // unchanged list: no re-render, and the poll backs off
+      previous = signature;
+      if (changed) setTasks(result.data.tasks);
+      return changed;
     }
     void refresh();
-    const timer = setInterval(() => void refresh(), 2500);
-    return () => { live = false; clearInterval(timer); };
+    // Hidden tab: no polling; unchanged list: 2.5 s backs off to 10 s.
+    const stop = startVisiblePoll(refresh, 2500, 10_000);
+    return () => { live = false; stop(); };
   }, [agent.id, l.error, version]);
   async function show(task: string) {
     const result = await api.result(task);

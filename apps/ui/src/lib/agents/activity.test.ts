@@ -17,6 +17,7 @@ describe("sub-agent activity", () => {
     let state = emptyActivity();
     for (let i = 0; i < 45; i++) state = applyAgentEvent(state, event(i, "tool.started"));
     expect(state.history).toHaveLength(20);
+    expect(state.toolCount).toBe(45);
     const next = applyAgentEvent(state, { ...event(46, "message.completed"), payload: { secret: "private-text" } });
     expect(next.history).toBe(state.history);
     expect(JSON.stringify(next)).not.toContain("private-text");

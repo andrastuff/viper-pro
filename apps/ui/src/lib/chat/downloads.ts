@@ -24,6 +24,11 @@ export function isMarkdownFile(mime: string, name: string): boolean {
   return base === "text/markdown" || base === "text/x-markdown" || /\.(?:md|markdown)$/i.test(name);
 }
 
+export function isTextPreviewFile(mime: string, name: string): boolean {
+  const base = normalizedMime(mime);
+  return /\.(?:json|txt)$/i.test(name) || base === "application/json" || base === "text/plain";
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
@@ -74,7 +79,7 @@ export function extractMessageDownloads(tools: readonly ToolActivity[]): readonl
 }
 
 export function canPreview(item: DownloadItem): boolean {
-  return PREVIEW_MIMES.has(normalizedMime(item.mime)) || isMarkdownFile(item.mime, item.name);
+  return PREVIEW_MIMES.has(normalizedMime(item.mime)) || isMarkdownFile(item.mime, item.name) || isTextPreviewFile(item.mime, item.name);
 }
 
 export function isExpired(item: DownloadItem, now = Date.now()): boolean {

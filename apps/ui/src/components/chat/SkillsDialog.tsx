@@ -9,7 +9,6 @@ import type { SkillDetail, SkillSummary } from "@/lib/skills/types";
 import { InstalledSkillsTab } from "./skills/InstalledSkillsTab";
 import { SkillUploadTab } from "./skills/SkillUploadTab";
 import { SkillDetailModal } from "./skills/SkillDetailModal";
-import { ClaudeCodeModal } from "@/components/plugins/ClaudeCodePlugin";
 
 interface SkillsDialogProps {
   readonly open: boolean;
@@ -127,7 +126,6 @@ function useSkillActions(reload: () => void, setTab: (t: "installed" | "upload")
 export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
   const [tab, setTab] = React.useState<"installed" | "upload">("installed");
   const [selectedSkill, setSelectedSkill] = React.useState<SkillDetail | null>(null);
-  const [claudeOpen, setClaudeOpen] = React.useState(false);
 
   const { skills, diagnostics, loading, reload, refreshList } = useSkillsManager(open);
   const { uploading, uploadError, uploadSuccess, handleUpload, handleDelete } = useSkillActions(reload, setTab);
@@ -149,7 +147,6 @@ export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
               onSelect={(s) => void browserSkills().get(s.name).then((res) => res.ok && setSelectedSkill(res.skill))}
               onRun={(s) => { onRunSkill(`Gunakan skill ${s.name} untuk: `); onClose(); }}
               onDelete={(s) => void handleDelete(s)}
-              onOpenClaudeCode={() => setClaudeOpen(true)}
             />
           ) : (
             <SkillUploadTab onUpload={handleUpload} onImported={() => { refreshList(); setTab("installed"); }}
@@ -158,7 +155,6 @@ export function SkillsDialog({ open, onClose, onRunSkill }: SkillsDialogProps) {
         </div>
       </Modal>
       <SkillDetailModal skill={selectedSkill} onClose={() => setSelectedSkill(null)} onRun={(name) => { onRunSkill(`Gunakan skill ${name} untuk: `); onClose(); }} />
-      <ClaudeCodeModal open={claudeOpen} onClose={() => setClaudeOpen(false)} />
     </>
   );
 }

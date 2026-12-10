@@ -84,6 +84,67 @@ describe("ActivityTimeline", () => {
     expect(screen.getByText("Dijeda setelah 12 s")).toBeTruthy();
     expect(screen.queryByText("Selesai dalam 12 s")).toBeNull();
   });
+
+  it("summarizes sub-agent count in the timeline header and hides redundant agent steps except failures", () => {
+    const withAgents: ChatMessage = {
+      id: "a-sub", role: "assistant", text: "Hasil selesai", streaming: false, createdAt: 0,
+      activity: { startedAt: 0, endedAt: 10_000, steps: 3 },
+      tools: [
+        { id: "r1", name: "os_file_read", title: "Read", status: "succeeded", arguments: { path: "README.md" } },
+        { id: "sp1", name: "agent_spawn", title: "Agent spawn", status: "succeeded", arguments: { task: "Cek guard" }, resultData: { agent: { id: "c1", key: "guards", profile: "explorer", status: "queued" } } },
+        { id: "wt1", name: "agent_wait", title: "Agent wait", status: "succeeded", arguments: {}, resultData: { reports: [{ id: "c1", key: "guards", profile: "explorer", status: "completed", report: "aman" }] } },
+        { id: "sp2", name: "agent_spawn", title: "Agent spawn", status: "failed", arguments: { task: "Cek gagal" }, resultData: { error: "AGENT_LIMIT_REACHED" } },
+      ],
+      timeline: [{ kind: "tool", id: "r1" }, { kind: "tool", id: "sp1" }, { kind: "tool", id: "wt1" }, { kind: "tool", id: "sp2" }],
+    };
+    mount(new FakeDriver(), <ActivityTimeline message={withAgents} />);
+    expect(screen.getByText(/2 tool/)).toBeTruthy();
+    expect(screen.getByText(/1 sub-agen/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Tampilkan atau sembunyikan proses" }));
+    expect(screen.getByText("Read")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Detail Agent wait" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Detail Agent spawn" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Detail Agent spawn" }));
+    expect(screen.getByTestId("agent-tool-view").textContent).toMatch(/AGENT_LIMIT_REACHED/);
+  });
+
+  it("omits 0 tool on main timeline header when only sub-agents ran", () => {
+    const subOnly: ChatMessage = {
+      id: "a-sub-only", role: "assistant", text: "Selesai", streaming: false, createdAt: 0,
+      tools: [
+        { id: "sp1", name: "agent_spawn", title: "Agent spawn", status: "succeeded", resultData: { agent: { id: "c1", key: "guards", profile: "explorer", status: "queued" } } },
+        { id: "wt1", name: "agent_wait", title: "Agent wait", status: "succeeded", resultData: { reports: [{ id: "c1", key: "guards", profile: "explorer", status: "completed", report: "ok" }] } },
+      ],
+    };
+    mount(new FakeDriver(), <ActivityTimeline message={subOnly} />);
+    expect(screen.queryByText(/0 tool/)).toBeNull();
+    expect(screen.getByText("Selesai")).toBeTruthy();
+    expect(screen.getByText(/1 sub-agen/)).toBeTruthy();
+  });
+
+  it("shows approval-deferred sibling tools as ditunda instead of failed", () => {
+    const deferredMsg: ChatMessage = {
+      id: "a-def", role: "assistant", text: "Selesai", streaming: false, createdAt: 0,
+      activity: { startedAt: 0, endedAt: 3_000, steps: 2 },
+      tools: [
+        {
+          id: "m1",
+          name: "viper_memory_search",
+          title: "Memori pengguna",
+          status: "failed",
+          arguments: { query: "Workin IP server" },
+          resultData: { error: "Not executed while another call in this step awaits approval; call again after approval if still needed." },
+          result: '{\n  "error": "Not executed while another call in this step awaits approval; call again after approval if still needed."\n}',
+        },
+      ],
+      timeline: [{ kind: "tool", id: "m1" }],
+    };
+    const { container } = mount(new FakeDriver(), <ActivityTimeline message={deferredMsg} />);
+    expect(container.querySelector(".text-destructive")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Tampilkan atau sembunyikan proses" }));
+    expect(screen.getByText("ditunda")).toBeTruthy();
+    expect(screen.queryByText("gagal")).toBeNull();
+  });
 });
 
 describe("Composer while Viper works", () => {

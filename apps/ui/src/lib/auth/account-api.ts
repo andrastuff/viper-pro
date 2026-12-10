@@ -2,10 +2,20 @@
  * Client of core's account settings API (/api/pro/account*, standalone Viper Pro). Requests carry the placeholder
  * session bearer; proxy.ts replaces it with the HttpOnly session cookie, so no token is ever readable here.
  */
-import { failureOf, type Failure, type KeyState, type ProviderChoice, type PublicAccount } from "./pro-auth";
+import {
+  failureOf,
+  type DetectModelsResponse,
+  type Failure,
+  type KeySourceInfo,
+  type KeyState,
+  type OAuthSummary,
+  type ProviderChoice,
+  type PublicAccount,
+} from "./pro-auth";
 import { readBrowserToken } from "./session";
 
-export type { KeyState } from "./pro-auth";
+export type { DetectModelsResponse, KeySourceInfo, KeyState, OAuthSummary } from "./pro-auth";
+export type KeySource = "environment" | "saved";
 export interface AccountView {
   readonly account: PublicAccount;
   readonly terms: { readonly version: string; readonly accepted: boolean; readonly acceptedAt: string | null };
@@ -13,6 +23,9 @@ export interface AccountView {
     readonly current: { readonly provider: string; readonly model: string; readonly effort: string };
     readonly configured: boolean;
     readonly keys: Readonly<Record<string, KeyState>>;
+    readonly keySources?: Readonly<Record<string, KeySourceInfo>>;
+    readonly endpoints?: Readonly<Record<string, string>>;
+    readonly oauth?: OAuthSummary;
     readonly providers: readonly ProviderChoice[];
     readonly efforts: readonly { readonly id: string; readonly name: string }[];
   };
@@ -49,6 +62,24 @@ export const accountApi = {
   revokeSession: (id: string) => call<void>("DELETE", `/sessions/${encodeURIComponent(id)}`),
   revokeOtherSessions: () => call<{ revoked: number }>("POST", "/sessions/revoke-others", {}),
   acceptTerms: (version: string) => call<{ terms: { accepted: true } }>("POST", "/terms", { version }),
-  saveModel: (input: { provider: string; model: string; effort?: string; apiKey?: string; keyOnly?: true }) =>
-    call<{ current: AccountView["model"]["current"] }>("POST", "/model", input),
+  saveModel: (input: {
+    provider: string;
+    model: string;
+    effort?: string;
+    apiKey?: string;
+    keySource?: KeySource;
+    baseUrl?: string;
+    keyOnly?: true;
+  }) => call<{
+    current: AccountView["model"]["current"];
+    resolvedModel?: string;
+    keys?: Readonly<Record<string, KeyState>>;
+    keySources?: Readonly<Record<string, KeySourceInfo>>;
+  }>("POST", "/model", input),
+  detectModels: (input: {
+    provider: string;
+    apiKey?: string;
+    keySource?: KeySource;
+    baseUrl?: string;
+  }) => call<DetectModelsResponse>("POST", "/model/detect", input),
 };

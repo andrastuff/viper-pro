@@ -9,10 +9,10 @@ import { useBranching } from "@/lib/chat/use-branching";
 import { BranchProblem, MessageMetaMenu } from "./MessageMetaMenu";
 
 const COPY = {
-  id: { menu: "Opsi jawaban", heading: "Jawaban Viper", retry: "Coba lagi", retryHint: "Jawab ulang di cabang baru",
-    branch: "Buat cabang", branchHint: "Lanjutkan dari sini di percakapan baru", working: "Membuat cabang…" },
-  en: { menu: "Answer options", heading: "Viper's answer", retry: "Try again", retryHint: "Answer again in a new branch",
-    branch: "Branch off", branchHint: "Continue from here in a new conversation", working: "Creating branch…" },
+  id: { menu: "Opsi jawaban", heading: "Jawaban Viper", retry: "Coba lagi", retryHint: "Ulang di cabang baru",
+    branch: "Buat cabang", branchHint: "Lanjut di chat baru", working: "Membuat cabang…" },
+  en: { menu: "Answer options", heading: "Viper's answer", retry: "Try again", retryHint: "Retry in a new branch",
+    branch: "Branch off", branchHint: "Continue in a new chat", working: "Creating branch…" },
 } as const;
 
 /**

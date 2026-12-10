@@ -37,6 +37,20 @@ export function agentResult(tool: ToolActivity) {
   };
 }
 
+/** Collects latest known sub-agent statuses across wait/status/cancel results and unique spawned IDs. */
+export function collectSubAgents(tools: readonly ToolActivity[]) {
+  const ids = new Set<string>();
+  const statuses = new Map<string, string>();
+  for (const tool of tools) {
+    if (!isAgentTool(tool)) continue;
+    for (const agent of agentResult(tool).agents) {
+      if (tool.name === "agent_spawn") ids.add(agent.id);
+      else statuses.set(agent.id, agent.status);
+    }
+  }
+  return { count: ids.size, statuses };
+}
+
 function StatusBadge({ status }: { readonly status: string }) {
   const { t } = useI18n();
   const done = status === "completed";
@@ -52,8 +66,11 @@ function StatusBadge({ status }: { readonly status: string }) {
   );
 }
 
-export function AgentToolView({ tool }: { readonly tool: ToolActivity }) {
-  const { t, locale } = useI18n();
+/** Tool detail card inside the main timeline for inspecting sub-agent calls. */
+export function AgentToolView({ tool, agentStatuses }: {
+  readonly tool: ToolActivity; readonly agentStatuses?: ReadonlyMap<string, string>;
+}) {
+  const { t } = useI18n();
   const { agents, stillRunning, error } = agentResult(tool);
   const title = tool.name === "agent_spawn" ? t.agents.started : tool.name === "agent_wait" ? t.agents.reports
     : tool.name === "agent_cancel" ? t.agents.cancelled : t.agents.overview;
@@ -65,20 +82,23 @@ export function AgentToolView({ tool }: { readonly tool: ToolActivity }) {
       </div>
       {error ? <p className="px-3 py-2 text-xs text-destructive">{error}</p> : null}
       <ul className="divide-y divide-border">
-        {agents.map((agent) => (
-          <li key={agent.id} className="space-y-1 px-3 py-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{agent.profile}</span>
-              {agent.key ? <span className="font-mono text-muted-foreground">{agent.key}</span> : null}
-              {tool.name === "agent_spawn" ? <span className="text-muted-foreground">{locale === "id" ? "Saat dibuat" : "At creation"}: {t.agents.status[agent.status] ?? agent.status}</span> : <StatusBadge status={agent.status} />}
-              <Usage agent={agent} />
-            </div>
-            {task ? <p className="line-clamp-3 text-muted-foreground"><span className="font-medium">{t.agents.task}: </span>{task}</p> : null}
-            {tool.name === "agent_wait" ? (
-              <p className="max-h-64 overflow-auto whitespace-pre-wrap text-foreground/90">{agent.report || t.agents.noReport}</p>
-            ) : null}
-          </li>
-        ))}
+        {agents.map((agent) => {
+          const status = tool.name === "agent_spawn" ? (agentStatuses?.get(agent.id) ?? agent.status) : agent.status;
+          return (
+            <li key={agent.id} className="space-y-1.5 px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{agent.profile}</span>
+                {agent.key ? <span className="font-mono text-muted-foreground">{agent.key}</span> : null}
+                <StatusBadge status={status} />
+                <Usage agent={agent} />
+              </div>
+              {task ? <p className="line-clamp-3 text-muted-foreground"><span className="font-medium">{t.agents.task}: </span>{task}</p> : null}
+              {tool.name === "agent_wait" ? (
+                <p className="max-h-64 overflow-auto whitespace-pre-wrap text-foreground/90">{agent.report || t.agents.noReport}</p>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
       <TotalUsage agents={agents} />
       {stillRunning > 0 ? <p className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground">{t.agents.stillRunning(stillRunning)}</p> : null}

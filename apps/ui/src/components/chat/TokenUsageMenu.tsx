@@ -1,7 +1,7 @@
 "use client";
 
 import { GitFork, Loader2, SquarePen } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { publishConversationUsage, type ConversationTokenUsage } from "@/lib/chat/conversation-usage";
 import { formatCompactTokens, resolveModelWindow, splitToNewChat } from "@/lib/chat/context-handoff";
 import { useModelConfig } from "@/lib/chat/use-model-config";
@@ -16,12 +16,21 @@ import {
 import { BUSY_STATUSES, type ChatDriver, type ChatMessage } from "@/lib/chat/types";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
+import { startVisiblePoll } from "@/lib/page-visibility";
 import { cn } from "@/lib/utils";
 import { InfoPopover } from "@/components/ui/info-popover";
 
 const REFRESH_MS = 8_000;
 const BUSY_INITIAL_POLL_MS = 2_000;
 const BUSY_STEP_POLL_MS = 3_500;
+/** Step-triggered loads (one per finished tool/message) are spaced at least this far apart; a trailing load keeps the numbers current. */
+const MIN_STEP_LOAD_GAP_MS = 2_000;
+/** While the numbers do not move (model still thinking) the poll backs off to this multiple of its base. */
+const POLL_BACKOFF_FACTOR = 3;
+
+function usageSignature(usage: ConversationTokenUsage | null): string {
+  return usage ? `${usage.run?.id ?? ""}:${usage.run?.active ? 1 : 0}:${usage.run?.calls ?? 0}:${usage.run?.tokens ?? 0}:${usage.conversation?.calls ?? 0}` : "none";
+}
 
 function countSettledSteps(messages: readonly ChatMessage[]): number {
   let count = 0;
@@ -45,35 +54,46 @@ function useUsage(
   const usage = entry?.id === conversationId ? entry.data : undefined;
   const activeRun = Boolean(usage?.run?.active);
   const hasLastInput = Boolean(usage?.run?.lastInput?.tokens != null);
+  const lastLoad = useRef<{ readonly id: string; readonly at: number }>({ id: "", at: 0 });
+  const lastSignature = useRef("");
 
   useEffect(() => {
     if (!conversationId || !driver.conversationTokenUsage) return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
+      lastLoad.current = { id: conversationId, at: Date.now() };
       const next = await driver.conversationTokenUsage?.(conversationId).catch(() => null) ?? null;
       if (cancelled) return;
+      lastSignature.current = usageSignature(next);
       publishConversationUsage(conversationId, next);
       setEntry({ id: conversationId, data: next });
     };
-    void load();
-    return () => { cancelled = true; };
+    const since = lastLoad.current.id === conversationId ? Date.now() - lastLoad.current.at : Number.POSITIVE_INFINITY;
+    if (since >= MIN_STEP_LOAD_GAP_MS) void load();
+    else timer = setTimeout(() => void load(), MIN_STEP_LOAD_GAP_MS - since);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [driver, conversationId, busy, stepVersion]);
 
   useEffect(() => {
     const canPoll = Boolean(conversationId && driver.conversationTokenUsage);
     if (!canPoll || (!busy && !(open && activeRun))) return;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const delay = busy ? (hasLastInput ? BUSY_STEP_POLL_MS : BUSY_INITIAL_POLL_MS) : REFRESH_MS;
     const poll = async () => {
+      lastLoad.current = { id: conversationId, at: Date.now() };
       const next = await driver.conversationTokenUsage?.(conversationId).catch(() => null) ?? null;
       if (cancelled) return;
+      const signature = usageSignature(next);
+      const changed = signature !== lastSignature.current;
+      lastSignature.current = signature;
       publishConversationUsage(conversationId, next);
       setEntry({ id: conversationId, data: next });
-      if (busy || next?.run?.active) timer = setTimeout(poll, delay);
+      return changed;
     };
-    timer = setTimeout(poll, delay);
-    return () => { cancelled = true; clearTimeout(timer); };
+    // No timers while the tab is hidden; one refresh when it returns; backoff while the numbers do not move.
+    const stop = startVisiblePoll(poll, delay, delay * POLL_BACKOFF_FACTOR);
+    return () => { cancelled = true; stop(); };
   }, [driver, conversationId, open, busy, activeRun, hasLastInput]);
 
   return usage;

@@ -22,11 +22,30 @@ export interface SetupStatus {
   readonly codeRequired?: boolean;
 }
 export interface PublicAccount { readonly email: string | null; readonly displayName: string; readonly role: string; readonly onboarded: boolean }
+export interface OAuthSummary {
+  readonly anthropic?: { readonly connected: boolean; readonly active: boolean };
+  readonly gemini?: { readonly connected: boolean; readonly models?: readonly ModelChoice[] };
+  readonly openai?: { readonly connected: boolean; readonly models?: readonly ModelChoice[] };
+}
+export interface KeySourceInfo {
+  readonly active: KeyState;
+  readonly hasEnv: boolean;
+  readonly hasSaved: boolean;
+}
+export interface DetectModelsResponse {
+  readonly ok: true;
+  readonly models: readonly ModelChoice[];
+  readonly resolvedModel?: string;
+  readonly endpoint?: string;
+}
 export interface OnboardingState {
   readonly step: "model" | "profile" | "done";
   readonly account: PublicAccount;
   readonly suggestedName?: string;
   readonly keys?: Readonly<Record<string, KeyState>>;
+  readonly keySources?: Readonly<Record<string, KeySourceInfo>>;
+  readonly endpoints?: Readonly<Record<string, string>>;
+  readonly oauth?: OAuthSummary;
   readonly current?: { readonly provider: string; readonly model: string; readonly effort: string };
   readonly providers?: readonly ProviderChoice[];
   readonly health?: { readonly database: string; readonly python: boolean };
@@ -87,8 +106,16 @@ async function credential(action: "login" | "setup", body: unknown, fetcher: typ
 export const submitSetup = (input: { code?: string; email: string; password: string }, fetcher: typeof fetch = fetch) => credential("setup", input, fetcher);
 export const signIn = (email: string, password: string, fetcher: typeof fetch = fetch) => credential("login", { email, password }, fetcher);
 export const fetchOnboarding = (token: string, fetcher: typeof fetch = fetch) => request<OnboardingState>("GET", "/api/pro/onboarding", token, undefined, fetcher);
-export const saveModel = (token: string, model: { provider: string; model: string; apiKey?: string } | { skip: true }, fetcher: typeof fetch = fetch) =>
-  request<{ step: string }>("POST", "/api/pro/onboarding/model", token, model, fetcher);
+export const saveModel = (
+  token: string,
+  model: { provider: string; model: string; apiKey?: string; keySource?: "environment" | "saved"; baseUrl?: string } | { skip: true },
+  fetcher: typeof fetch = fetch,
+) => request<{ step: string }>("POST", "/api/pro/onboarding/model", token, model, fetcher);
+export const detectOnboardingModels = (
+  token: string,
+  input: { provider: string; apiKey?: string; keySource?: "environment" | "saved"; baseUrl?: string },
+  fetcher: typeof fetch = fetch,
+) => request<DetectModelsResponse>("POST", "/api/pro/onboarding/model/detect", token, input, fetcher);
 export const completeOnboarding = (token: string, displayName: string, acceptedTerms: string, fetcher: typeof fetch = fetch) =>
   request<{ step: string }>("POST", "/api/pro/onboarding/complete", token, { displayName, acceptedTerms }, fetcher);
 

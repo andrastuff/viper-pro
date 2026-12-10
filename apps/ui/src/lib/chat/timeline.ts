@@ -1,6 +1,18 @@
 import type { ContentBlock } from "@/lib/viper/types";
 import type { ChatMessage, RunActivity, TimelineEntry, ToolActivity } from "./types";
 
+const DEFERRED_ERROR_PATTERN = /not executed while another call in this step awaits approval|runtime limit prevents further dispatch|run cancelled before this call was executed/i;
+
+/** True when the engine deliberately skipped a sibling tool call (e.g. awaiting approval on another call) rather than a real failure. */
+export function isDeferredTool(tool: Pick<ToolActivity, "status" | "result" | "resultData">): boolean {
+  if (tool.status !== "failed") return false;
+  const dataErr = tool.resultData && typeof tool.resultData === "object" && !Array.isArray(tool.resultData)
+    ? (tool.resultData as Readonly<Record<string, unknown>>).error
+    : undefined;
+  const text = typeof dataErr === "string" ? dataErr : tool.result;
+  return typeof text === "string" && DEFERRED_ERROR_PATTERN.test(text);
+}
+
 /** Bound for a tool result kept for the detail view (the model already got the full result). */
 export const RESULT_LIMIT = 4000;
 /** Bounded size for structured tool result data (drop if serialized > 64 KB). */

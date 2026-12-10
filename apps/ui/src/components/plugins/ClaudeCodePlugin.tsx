@@ -89,11 +89,43 @@ function useClaudeModalState(open: boolean) {
   return { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect };
 }
 
-export function ClaudeCodeModal({ open, onClose }: { readonly open: boolean; readonly onClose: () => void }) {
-  const { status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect } =
-    useClaudeModalState(open);
+function useNotifyConnected(connected: boolean, open: boolean, onConnected?: () => void) {
+  const prev = React.useRef(false);
+  React.useEffect(() => {
+    if (connected && !prev.current && open) onConnected?.();
+    prev.current = connected;
+  }, [connected, open, onConnected]);
+}
 
-  if (!status && !busy) return null;
+function ClaudeModalContent({ status, busy, error, tab, setTab, handleConnectPro, handleSwitchAuth, handleDisconnect }: {
+  readonly status: ClaudeStatus | null; readonly busy: boolean; readonly error: string | null;
+  readonly tab: "models" | "auth"; readonly setTab: (tab: "models" | "auth") => void;
+  readonly handleConnectPro: (tokenOrCode?: string, mode?: ClaudeAuthMode) => Promise<void>;
+  readonly handleSwitchAuth: (mode: ClaudeAuthMode) => Promise<void>;
+  readonly handleDisconnect: () => Promise<void>;
+}) {
+  return (
+    <div className="space-y-5 pt-2">
+      <ModelBridgeTabs tab={tab} setTab={setTab} modelsLabel={`Model Tersedia (${status?.models?.length ?? 0})`} authLabel="Otorisasi & Akun Baru" />
+      {error ? <FormStatus tone="error">{error}</FormStatus> : null}
+      {tab === "models" && status ? (
+        <ModelListView status={status} busy={busy} onSwitchAuth={handleSwitchAuth} onDisconnect={handleDisconnect} />
+      ) : status ? (
+        <OAuthConnectView status={status} busy={busy} onConnectPro={handleConnectPro} />
+      ) : null}
+    </div>
+  );
+}
+
+export function ClaudeCodeModal({ open, onClose, onConnected }: {
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly onConnected?: () => void;
+}) {
+  const state = useClaudeModalState(open);
+  useNotifyConnected(Boolean(state.status?.proConnected), open, onConnected);
+
+  if (!state.status && !state.busy) return null;
 
   return (
     <Modal
@@ -104,15 +136,7 @@ export function ClaudeCodeModal({ open, onClose }: { readonly open: boolean; rea
       closeLabel="Tutup"
       className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto"
     >
-      <div className="space-y-5 pt-2">
-        <ModelBridgeTabs tab={tab} setTab={setTab} modelsLabel={`Model Tersedia (${status?.models?.length ?? 0})`} authLabel="Otorisasi & Akun Baru" />
-        {error ? <FormStatus tone="error">{error}</FormStatus> : null}
-        {tab === "models" && status ? (
-          <ModelListView status={status} busy={busy} onSwitchAuth={handleSwitchAuth} onDisconnect={handleDisconnect} />
-        ) : status ? (
-          <OAuthConnectView status={status} busy={busy} onConnectPro={handleConnectPro} />
-        ) : null}
-      </div>
+      <ClaudeModalContent {...state} />
     </Modal>
   );
 }

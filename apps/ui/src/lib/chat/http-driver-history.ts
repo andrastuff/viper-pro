@@ -59,21 +59,22 @@ async function pollForeignRun(ctx: {
   readonly setSeenMessages: (count: number | undefined) => void;
   readonly set: (patch: Partial<ChatState>) => void;
   readonly attach: (active: ActiveRun) => void;
-}): Promise<void> {
+}): Promise<boolean> {
   const id = ctx.getState().conversationId;
-  if (id === null || !ctx.isIdle()) return;
+  if (id === null || !ctx.isIdle()) return true; // this tab is busy itself: stay on the base interval
   const stillOpen = () => !ctx.signal.aborted && ctx.getState().conversationId === id && ctx.isIdle();
   const paged = await ctx.paged(id, stillOpen);
-  if (!stillOpen()) return;
+  if (!stillOpen()) return true;
   if (paged !== undefined) {
     ctx.clearNetworkError();
     if (paged) applyConversationChanges(ctx, paged);
-    return;
+    return Boolean(paged); // null = server revision unchanged: lets the idle watch back off
   }
   const snapshot = await ctx.api.conversation(id);
-  if (!stillOpen()) return;
+  if (!stillOpen()) return true;
   ctx.clearNetworkError();
   applyLegacySnapshot(ctx, snapshot);
+  return true;
 }
 
 function applyLegacySnapshot(ctx: Parameters<typeof pollForeignRun>[0], snapshot: ConversationSnapshot): void {
@@ -89,15 +90,32 @@ function applyLegacySnapshot(ctx: Parameters<typeof pollForeignRun>[0], snapshot
   }
 }
 
+function shouldKeepUnsavedLocal(current: ChatState, reconciled: readonly ChatMessage[], active: ActiveRun | undefined): boolean {
+  if (current.status !== "failed" || active || reconciled.length >= current.messages.length) return false;
+  return Boolean(current.messages.at(-1)?.id.startsWith("local-"));
+}
+
 function applyConversationChanges(
   ctx: Parameters<typeof pollForeignRun>[0], page: ConversationSnapshot,
 ): void {
   const current = ctx.getState();
-  const messages = reconcileHistory(messagesFromHistory(page.messages), current.messages);
+  const reconciled = reconcileHistory(messagesFromHistory(page.messages), current.messages);
   const active = page.activeRun;
-  ctx.set({ messages, hasOlderMessages: ctx.hasOlder(),
-    ...(current.status === "failed" && !active && messages.at(-1)?.id !== current.messages.at(-1)?.id ? { status: "idle", error: null } : {}) });
+  const messages = shouldKeepUnsavedLocal(current, reconciled, active) ? current.messages : reconciled;
+  const clearFailed = current.status === "failed" && !active && messages.length > current.messages.length;
+  ctx.set({ messages, hasOlderMessages: ctx.hasOlder(), ...(clearFailed ? { status: "idle", error: null } : {}) });
   if (active && active.id !== ctx.runId && !page.nextCursor) ctx.attach(active);
+}
+
+function isMediaOnlyLocalUser(candidate: ChatMessage, serverText: string): boolean {
+  if (candidate.text !== "" || !serverText.startsWith("[File lampiran")) return false;
+  return Boolean(candidate.image ?? candidate.images?.length);
+}
+
+function matchLocalUser(message: ChatMessage, candidate: ChatMessage | undefined): ChatMessage | undefined {
+  if (candidate?.role !== "user" || !candidate.id.startsWith("local-")) return undefined;
+  if (candidate.text === message.text || isMediaOnlyLocalUser(candidate, message.text)) return candidate;
+  return candidate.text !== "" && message.text.startsWith(`${candidate.text}\n`) ? candidate : undefined;
 }
 
 function reconcileHistory(history: readonly ChatMessage[], current: readonly ChatMessage[]): ChatMessage[] {
@@ -106,10 +124,15 @@ function reconcileHistory(history: readonly ChatMessage[], current: readonly Cha
     const parent = current[index - 1];
     return message.role === "assistant" && parent?.role === "user" ? [[parent.id, message] as const] : [];
   }));
-  return history.map((message, index) => {
-    const previous = byId.get(message.id) ?? replies.get(history[index - 1]?.id ?? "");
-    return keepLiveDetails(message, previous);
-  });
+  const resolved: ChatMessage[] = [];
+  for (let index = 0; index < history.length; index += 1) {
+    const message = history[index]!;
+    const localUser = message.role === "user" ? matchLocalUser(message, current[index]) : undefined;
+    const prevParentId = resolved[index - 1]?.id ?? history[index - 1]?.id ?? "";
+    const previous = byId.get(message.id) ?? localUser ?? replies.get(prevParentId);
+    resolved.push(keepLiveDetails(message, previous));
+  }
+  return resolved;
 }
 
 function keepLiveDetails(message: ChatMessage, previous: ChatMessage | undefined): ChatMessage {
@@ -157,16 +180,19 @@ export class ConversationObserver {
     watchIdle(controller.signal, interval, () => this.refresh(controller.signal));
   }
 
-  async refresh(signal = this.watcher?.signal): Promise<void> {
-    if (!signal || signal.aborted || this.polling === signal) return;
+  /** Resolves true when something changed or may change soon (pending follow-ups), false when the chat was quiet. */
+  async refresh(signal = this.watcher?.signal): Promise<boolean> {
+    if (!signal || signal.aborted || this.polling === signal) return true;
     this.polling = signal;
     try {
-      await this.refreshFollowups();
-      if (signal.aborted) return;
+      const followupsChanged = await this.refreshFollowups();
+      if (signal.aborted) return true;
       const window = this.window;
-      await pollForeignRun({ ...this.opts, api: this.api, signal, runId: this.opts.runId(), seenMessages: this.seenMessages,
+      const changed = await pollForeignRun({ ...this.opts, api: this.api, signal, runId: this.opts.runId(), seenMessages: this.seenMessages,
         paged: (id, stillOpen) => window.changes(id, stillOpen), hasOlder: () => window.hasOlder,
         setSeenMessages: count => { this.seenMessages = count; } });
+      const followupPending = (this.opts.getState().followups ?? []).length > 0; // a scheduled run is due: keep the base cadence
+      return changed || followupsChanged || followupPending;
     } finally {
       if (this.polling === signal) this.polling = undefined;
     }
@@ -202,17 +228,19 @@ export class ConversationObserver {
     await this.refreshFollowups();
   }
 
-  private async refreshFollowups(): Promise<void> {
+  private async refreshFollowups(): Promise<boolean> {
     const { conversationId } = this.opts.getState();
-    if (conversationId === null || !this.supportsFollowups) return;
+    if (conversationId === null || !this.supportsFollowups) return false;
     const window = this.window;
     const result = await fetchFollowupsList(this.api, conversationId);
-    if (this.window !== window || this.opts.getState().conversationId !== conversationId) return;
+    if (this.window !== window || this.opts.getState().conversationId !== conversationId) return false;
     if (!result.ok) {
       if (result.unsupported) this.supportsFollowups = false;
-      return;
+      return false;
     }
     this.opts.clearNetworkError();
-    if (!sameFollowups(this.opts.getState().followups ?? [], result.followups)) this.opts.set({ followups: result.followups });
+    if (sameFollowups(this.opts.getState().followups ?? [], result.followups)) return false;
+    this.opts.set({ followups: result.followups });
+    return true;
   }
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { Sparkles } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import type { ChatMessage } from "@/lib/chat/types";
 import { extractMessageDownloads } from "@/lib/chat/downloads";
@@ -19,9 +18,8 @@ export function DownloadsSummary({ message }: { readonly message: ChatMessage })
   if (items.length === 0) return null;
 
   return (
-    <section className="mt-2 space-y-2" aria-label={t.downloads.title(items.length)}>
-      <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-        <Sparkles className="size-3.5 text-[var(--brand-viper)]" aria-hidden />
+    <section className="mt-4 space-y-3" aria-label={t.downloads.title(items.length)}>
+      <div className="text-xs font-semibold text-muted-foreground">
         <span>{t.downloads.title(items.length)}:</span>
       </div>
 

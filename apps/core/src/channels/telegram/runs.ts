@@ -1,6 +1,7 @@
 import type { ApprovalView, DurableEventView, EngineClientPort } from "viper-engine";
 import { setTimeout as delay } from "node:timers/promises";
 import { messageText } from "./format.js";
+import type { ArtifactRun } from "./documents.js";
 
 const TERMINAL = new Set(["completed", "partial", "failed", "cancelled"]);
 // These limits have an engine-generated continuation notice when all tool calls are answered.
@@ -9,9 +10,9 @@ const CONTINUABLE_LIMITS = new Set(["step_limit", "tool_call_limit", "model_call
 type RunClient = Pick<EngineClientPort, "run" | "events">;
 
 export type RunOutcome =
-  | { readonly kind: "final"; readonly status: string; readonly text: string; readonly confirmedLimit: boolean }
+  | { readonly kind: "final"; readonly status: string; readonly text: string; readonly confirmedLimit: boolean; readonly evidence: ArtifactRun }
   | { readonly kind: "approval"; readonly approvals: readonly ApprovalView[] }
-  | { readonly kind: "input"; readonly question: string }
+  | { readonly kind: "input"; readonly question: string; readonly revision: number }
   | { readonly kind: "timeout" };
 
 export interface FollowOptions {
@@ -27,8 +28,9 @@ type Snapshot = Awaited<ReturnType<EngineClientPort["run"]>>;
 export function outcomeOf(snapshot: Snapshot): RunOutcome | undefined {
   const approvals = snapshot.pendingApprovals?.filter(approval => approval.status === "pending") ?? [];
   if (snapshot.status === "waiting_for_approval" && approvals.length) return { kind: "approval", approvals };
-  if (snapshot.status === "waiting_for_input") return { kind: "input", question: snapshot.inputQuestion ?? "Viper membutuhkan masukan Anda." };
-  if (TERMINAL.has(snapshot.status)) return { kind: "final", status: snapshot.status, text: messageText(snapshot.finalMessage?.content), confirmedLimit: false };
+  if (snapshot.status === "waiting_for_input") return { kind: "input", question: snapshot.inputQuestion ?? "Viper membutuhkan masukan Anda.", revision: snapshot.revision };
+  if (TERMINAL.has(snapshot.status)) return { kind: "final", status: snapshot.status, text: messageText(snapshot.finalMessage?.content), confirmedLimit: false,
+    evidence: { runId: snapshot.runId, conversationId: snapshot.conversationId, lastEventSequence: snapshot.lastEventSequence } };
   return undefined;
 }
 

@@ -9,7 +9,7 @@ import { I18nProvider, useI18n } from "@/lib/i18n"; import { useSendOptions } fr
 import { requestClose } from "@/lib/embed/bridge"; import { ViperIcon } from "@/components/ui/viper-icon"; import { cn } from "@/lib/utils";
 import { ApprovalCard } from "./ApprovalCard"; import { ChatErrorBanner } from "./ChatErrorBanner"; import { ClarificationBox } from "./ClarificationBox";
 import { Composer, fillComposer } from "./Composer"; import { HistoryList } from "./HistoryList"; import { SettingsDialog } from "./SettingsDialog";
-import { OPEN_SETTINGS_EVENT, openSettingsTab, type SettingsTab } from "@/lib/settings/navigation";
+import { OPEN_SETTINGS_EVENT, openLinkedSettings, openSettingsTab, type SettingsTab } from "@/lib/settings/navigation";
 import { RiskAcknowledgementGate } from "./RiskAcknowledgement"; import { IconButton, Sidebar } from "./Sidebar";
 import { Thread } from "./Thread"; import { ArtifactPanel } from "./ArtifactPanel"; import { SkillsDialog } from "./SkillsDialog";
 import { SystemStatusDialog } from "./SystemStatusDialog"; import { AboutDialog } from "./AboutDialog"; import { TokenUsageMenu } from "./TokenUsageMenu";
@@ -129,6 +129,7 @@ function useSettingsState() {
       setSettingsOpen(true);
     };
     window.addEventListener(OPEN_SETTINGS_EVENT, handler);
+    openLinkedSettings();
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, handler);
   }, []);
   return { settingsOpen, setSettingsOpen, target };

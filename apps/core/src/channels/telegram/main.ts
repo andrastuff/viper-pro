@@ -6,13 +6,14 @@
 // VIPER_TELEGRAM_AUTO_CONTINUE (0-10, default 3).
 import "../../runtime/quiet-warnings.js"; // first: hides the node:sqlite ExperimentalWarning
 import path from "node:path";
-import { createEngineClient } from "viper-engine";
 import { TelegramApi } from "./api.js";
 import { TelegramGateway } from "./gateway.js";
 import { GatewayStateStore } from "./state.js";
 import { parseAutoContinue } from "../continue.js";
 import { appRoot } from "../../config/app-root.js";
 import { APPROVAL_MODE_ROUTE, type ApprovalMode } from "../../auth/approval-mode.js";
+import { createTelegramClient } from "./core-client.js";
+import { telegramWebUrl } from "./controls.js";
 
 export function parseTelegramConfig(env: NodeJS.ProcessEnv) {
   const required = (name: string) => { const value = env[name]?.trim(); if (!value) throw new Error(`${name} is required`); return value; };
@@ -23,6 +24,7 @@ export function parseTelegramConfig(env: NodeJS.ProcessEnv) {
   return Object.freeze({
     botToken: required("VIPER_TELEGRAM_BOT_TOKEN"), viperToken, allowedChats: new Set(allowed.map(Number)),
     baseUrl: env.VIPER_PRO_URL?.trim() || `http://127.0.0.1:${env.VIPER_PRO_PORT?.trim() || "4400"}`,
+    webUrl: telegramWebUrl(env),
     maxAutoContinue: parseAutoContinue(env.VIPER_TELEGRAM_AUTO_CONTINUE),
     stateFile: path.join(appRoot(env), ".viper", "state", "telegram.json"),
   });
@@ -30,10 +32,10 @@ export function parseTelegramConfig(env: NodeJS.ProcessEnv) {
 
 async function main() {
   const config = parseTelegramConfig(process.env);
-  const client = createEngineClient({ baseUrl: config.baseUrl, getToken: async () => config.viperToken });
+  const client = createTelegramClient(config.baseUrl, config.viperToken);
   const gateway = await new TelegramGateway({ api: new TelegramApi(config.botToken), client, store: new GatewayStateStore(config.stateFile),
     allowedChats: config.allowedChats, maxAutoContinue: config.maxAutoContinue,
-    readApprovalMode: signal => legacyApprovalMode(config, signal) }).init();
+    ...(config.webUrl ? { webUrl: config.webUrl } : {}), readApprovalMode: signal => legacyApprovalMode(config, signal) }).init();
   const lifetime = new AbortController();
   const stop = () => { lifetime.abort(); };
   process.on("SIGINT", stop); process.on("SIGTERM", stop);

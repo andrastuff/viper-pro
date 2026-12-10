@@ -42,6 +42,10 @@ describe("chat route guard", () => {
 
 describe("STANDALONE_AUTH (viper-pro owns auth)", () => {
   const config = { launchpadUrl: "http://localhost:3003", accountType: "launchpad_workspace" };
+  it("keeps the Telegram settings destination through sign-in", () => {
+    expect(guardChatRequest({ url: "http://localhost:3100/chat?settings=general", hasCookie: cookies() }, config, true))
+      .toEqual({ kind: "redirect", location: "http://localhost:3100/login?next=%2Fchat%3Fsettings%3Dgeneral" });
+  });
   it("never redirects /chat to the SSO launchpad: without a session it goes to viper-pro's own /login", () => {
     expect(guardChatRequest({ url: "http://localhost:3100/chat/c1", hasCookie: () => false }, config, true))
       .toEqual({ kind: "redirect", location: "http://localhost:3100/login?next=%2Fchat%2Fc1" });

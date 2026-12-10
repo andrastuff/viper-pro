@@ -1,5 +1,6 @@
 import { TelegramApiError, type TelegramPort } from "./api.js";
 import type { ChatState } from "./state.js";
+import { stopButton } from "./controls.js";
 
 export interface ActivityOptions {
   readonly typingDelayMs?: number;
@@ -59,16 +60,18 @@ export class TelegramActivity {
     const elapsed = Math.floor((Date.now() - this.startedAt) / 1000);
     const duration = elapsed >= 60 ? `${Math.floor(elapsed / 60)} menit` : `${elapsed} detik`;
     const text = `⏳ Viper sedang bekerja · ${duration}`;
+    const actions = stopButton(this.chat.activeRunId);
+    const buttons = actions.length ? [actions] : undefined;
     const id = this.chat.workingMessageId;
     if (id !== undefined) {
-      await this.api.edit(this.chatId, id, text).catch(async error => {
+      await this.api.edit(this.chatId, id, text, buttons).catch(async error => {
         if (!(error instanceof TelegramApiError) || error.status !== 400 || !/not found/i.test(error.message)) return;
         delete this.chat.workingMessageId;
         await this.persist();
       });
       return;
     }
-    const sent = await this.api.send(this.chatId, text, undefined, { silent: true });
+    const sent = await this.api.send(this.chatId, text, buttons, { silent: true });
     this.chat.workingMessageId = sent.message_id;
     await this.persist();
   }

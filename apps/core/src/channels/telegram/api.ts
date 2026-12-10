@@ -12,8 +12,9 @@ export interface TelegramCallback {
   readonly data?: string;
 }
 export interface TelegramUpdate { readonly update_id: number; readonly message?: TelegramMessage; readonly callback_query?: TelegramCallback }
-export interface InlineButton { readonly text: string; readonly callback_data: string }
+export type InlineButton = { readonly text: string } & ({ readonly callback_data: string } | { readonly url: string });
 export interface TelegramBot { readonly id: number; readonly username: string; readonly first_name?: string }
+export interface TelegramDocument { readonly name: string; readonly file: Blob }
 
 export interface BotCommand { readonly command: string; readonly description: string }
 interface SendOptions { readonly silent?: boolean }
@@ -22,7 +23,9 @@ export interface TelegramPort {
   /** Registers the `/` autocomplete menu. Optional so test doubles stay small. */
   setCommands?(commands: readonly BotCommand[]): Promise<unknown>;
   send(chatId: number, text: string, buttons?: readonly (readonly InlineButton[])[], options?: SendOptions): Promise<{ message_id: number }>;
-  edit(chatId: number, messageId: number, text: string): Promise<unknown>;
+  edit(chatId: number, messageId: number, text: string, buttons?: readonly (readonly InlineButton[])[]): Promise<unknown>;
+  draft?(chatId: number, draftId: number, text: string, signal?: AbortSignal): Promise<unknown>;
+  sendDocument?(chatId: number, document: TelegramDocument, signal?: AbortSignal): Promise<unknown>;
   typing?(chatId: number, signal?: AbortSignal): Promise<unknown>;
   remove?(chatId: number, messageId: number): Promise<unknown>;
   answer(callbackId: string, text: string): Promise<unknown>;
@@ -45,10 +48,14 @@ export class TelegramApi implements TelegramPort, TelegramAdminPort {
     if (!BOT_TOKEN.test(token)) throw new Error("Invalid Telegram bot token");
   }
 
-  private async call<T>(method: string, body: Record<string, unknown>, timeoutMs = 15000, signal?: AbortSignal): Promise<T> {
+  private call<T>(method: string, body: Record<string, unknown>, timeoutMs = 15000, signal?: AbortSignal) {
+    return this.post<T>(method, JSON.stringify(body), timeoutMs, signal);
+  }
+
+  private async post<T>(method: string, body: string | FormData, timeoutMs: number, signal?: AbortSignal): Promise<T> {
     const timeout = AbortSignal.timeout(timeoutMs);
     const response = await this.fetcher(`${this.base}/bot${this.token}/${method}`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      method: "POST", body, ...(typeof body === "string" ? { headers: { "content-type": "application/json" } } : {}), redirect: "error",
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     const json = await response.json().catch(() => ({ ok: false })) as { ok: boolean; result?: T; description?: string; error_code?: number };
@@ -65,8 +72,17 @@ export class TelegramApi implements TelegramPort, TelegramAdminPort {
     return this.call<{ message_id: number }>("sendMessage", { chat_id: chatId, text,
       ...(buttons ? { reply_markup: { inline_keyboard: buttons } } : {}), ...(options?.silent ? { disable_notification: true } : {}) });
   }
-  edit(chatId: number, messageId: number, text: string) {
-    return this.call<unknown>("editMessageText", { chat_id: chatId, message_id: messageId, text, reply_markup: { inline_keyboard: [] } });
+  edit(chatId: number, messageId: number, text: string, buttons: readonly (readonly InlineButton[])[] = []) {
+    return this.call<unknown>("editMessageText", { chat_id: chatId, message_id: messageId, text, reply_markup: { inline_keyboard: buttons } });
+  }
+  draft(chatId: number, draftId: number, text: string, signal?: AbortSignal) {
+    return this.call<unknown>("sendMessageDraft", { chat_id: chatId, draft_id: draftId, text }, 3_000, signal);
+  }
+  sendDocument(chatId: number, document: TelegramDocument, signal?: AbortSignal) {
+    const body = new FormData();
+    body.set("chat_id", String(chatId));
+    body.set("document", document.file, document.name);
+    return this.post<unknown>("sendDocument", body, 90_000, signal);
   }
   typing(chatId: number, signal?: AbortSignal) { return this.call<unknown>("sendChatAction", { chat_id: chatId, action: "typing" }, 3_000, signal); }
   remove(chatId: number, messageId: number) { return this.call<unknown>("deleteMessage", { chat_id: chatId, message_id: messageId }, 5_000); }

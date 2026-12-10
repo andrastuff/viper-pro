@@ -11,9 +11,18 @@ export interface ChatState {
   activeRunId?: string;
   autoContinues?: number;
   waitingRunId?: string;
+  waitingRevision?: number;
+  questionCard?: QuestionCard;
   workingMessageId?: number;
   deliveredParts?: number;
+  deliveredDocuments?: string[];
   approvalCards?: Record<string, { readonly messageId: number; readonly revision: number }>;
+}
+export interface QuestionCard {
+  readonly key: string;
+  readonly messageId: number;
+  readonly text: string;
+  selected: number[];
 }
 /** Persisted gateway state. `paused` is the kill switch: no new runs until /resume. */
 export interface GatewayState { offset: number; paused: boolean; chats: Record<string, ChatState> }

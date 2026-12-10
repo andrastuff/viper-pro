@@ -15,6 +15,7 @@ export interface SupervisorDeps {
   readonly clientFor: (viperToken: string) => TelegramEngineClient;
   readonly maxAutoContinue: number;
   readonly readApprovalMode?: (accountId: string) => Promise<ApprovalMode>;
+  readonly webUrl?: string;
   readonly follow?: FollowOptions;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly pollTimeoutSec?: number;
@@ -48,6 +49,7 @@ export class BotSupervisor {
       store: this.deps.connections.stateStore(accountId), allowedChats: chats, allowedUsers,
       maxAutoContinue: this.deps.maxAutoContinue,
       ...(this.deps.readApprovalMode ? { readApprovalMode: () => this.deps.readApprovalMode!(accountId) } : {}),
+      ...(this.deps.webUrl ? { webUrl: this.deps.webUrl } : {}),
       pair: (chatId, code, username) => this.pair(accountId, chats, chatId, code, username),
       pairUser: (chatId, userId, username) => this.pairUser(accountId, chats, chatId, userId, username),
       ...(this.deps.follow ? { follow: this.deps.follow } : {}), log: event => this.log({ ...event, accountId }),

@@ -266,7 +266,10 @@ function fakeBot(realFetch) {
     if (url.hostname === "127.0.0.1") return realFetch(input, init);
     assert.equal(url.hostname, "api.telegram.org", "fixture allows only loopback and mocked Telegram calls");
     const method = url.pathname.split("/").at(-1);
-    const body = JSON.parse(init.body);
+    const doc = init.body instanceof FormData ? init.body.get("document") : undefined;
+    const body = doc
+      ? { chat_id: init.body.get("chat_id"), filename: doc.name, content: await doc.text() }
+      : JSON.parse(init.body);
     const call = { method, body };
     calls.push(call);
     if (method === "getMe") return Response.json({ ok: true, result: { id: 123456, username: "fixture_bot" } });
@@ -274,7 +277,7 @@ function fakeBot(realFetch) {
       await delay(20, undefined, { signal: init.signal });
       return Response.json({ ok: true, result: queue.splice(0) });
     }
-    if (method === "sendMessage") {
+    if (method === "sendMessage" || method === "sendDocument") {
       call.messageId = ++messageId;
       return Response.json({ ok: true, result: { message_id: messageId } });
     }
@@ -291,26 +294,48 @@ async function examplePort() {
   return port;
 }
 
-function fileModel() {
+const report = "item,total\nfixture,42\n";
+
+// The injected model bypasses createConfiguredModelBinding, which normally wires up the Engine delta bus.
+const engineDist = new URL(".", import.meta.resolve("viper-engine"));
+const { withDeltaPublishing } = await import(new URL("./bootstrap/streaming-model.js", engineDist).href);
+const { processDeltas } = await import(new URL("./application/streaming/delta-bus.js", engineDist).href);
+
+function fileModel(_config, clock) {
   const usage = { source: "unavailable", inputTokens: null, outputTokens: null, totalTokens: null };
-  return { provider: "anthropic", model: "fixture", gateway: {
-    capabilities: { toolCalling: true, streaming: false, structuredOutput: false, contentTypes: ["text", "json"] },
-    generate: async request => {
+  const gateway = {
+    capabilities: { toolCalling: true, streaming: true, structuredOutput: false, contentTypes: ["text", "json"] },
+    generate: async (request, options) => {
       const latest = request.messages.findLastIndex(message => message.role === "user");
-      if (request.messages.slice(latest + 1).some(message => message.role === "tool")) {
-        const outcome = request.messages.at(-1).outcome;
-        const text = outcome === "success" ? "Laporan fixture selesai." : "Laporan fixture ditolak.";
-        return { ok: true, usage, decision: { kind: "final", content: [{ type: "text", text }] } };
+      const results = request.messages.slice(latest + 1).filter(message => message.role === "tool");
+      const file = `output/${request.runId}.csv`;
+      const call = (action, name, args) => ({ ok: true, usage, decision: { kind: "tool_calls", content: [],
+        calls: [{ id: `fixture-${action}-${request.runId}`, name, arguments: args }] } });
+      const input = request.messages[latest]?.content ?? [];
+      const selection = input.find(block => block.type === "json" && block.data?.kind === "ask_user_answer");
+      if (selection) return { ok: true, usage, decision: { kind: "final",
+        content: [{ type: "text", text: `Format dipilih: ${selection.data.selected.join(",")}` }] } };
+      if (input.some(block => block.type === "text" && block.text === "Tanya format")) return call("ask", "viper_ask_user", {
+        question: "Format mana?", options: [{ id: "csv", label: "CSV" }, { id: "pdf", label: "PDF" }], allowFreeText: false,
+      });
+      if (results.length === 0) {
+        await delay(400);
+        return call("write", "os__os_file_write", { path: file, content: report });
       }
-      await delay(400);
-      return { ok: true, usage, decision: { kind: "tool_calls", content: [], calls: [{
-        id: `fixture-${request.runId}`, name: "os__os_file_write", arguments: { path: `${request.runId}.txt`, content: "fixture" },
-      }] } };
+      if (results.length === 1 && results[0].outcome === "success") {
+        return call("publish", "os__artifact_publish", { paths: [file] });
+      }
+      const success = results.length === 2 && results.every(result => result.outcome === "success");
+      await options.onEvent?.({ type: "text_delta", modelCallId: request.modelCallId, text: "Menyusun laporan fixture ☑️" });
+      await delay(850);
+      const text = success ? "Laporan fixture selesai." : "Laporan fixture ditolak.";
+      return { ok: true, usage, decision: { kind: "final", content: [{ type: "text", text }] } };
     },
-  } };
+  };
+  return { provider: "anthropic", model: "fixture", gateway: withDeltaPublishing(gateway, processDeltas, clock) };
 }
 
-test("real Pro API, SQLite, Engine approvals and the paired bot share the browser setting", { timeout: 30_000 }, async () => {
+test("paired bot shares browser approvals, answers Engine Ask, streams text, and sends authorized files", { timeout: 60_000 }, async () => {
   const root = await mkdtemp(path.join(tmpdir(), "viper-telegram-e2e-"));
   const config = { ...parseAppConfig({ VIPER_DB_DRIVER: "sqlite", VIPER_PRO_WORKSPACE_ROOT: root, VIPER_CURSOR_SECRET: "c".repeat(64),
     VIPER_PRO_LISTEN_HOST: "127.0.0.1", VIPER_PRO_MCP_PORT: "0", VIPER_PRO_SINGLETON_WAIT_MS: "0", VIPER_SAFE_MODE: "true" }),
@@ -334,18 +359,40 @@ test("real Pro API, SQLite, Engine approvals and the paired bot share the browse
     await until(() => bot.calls.some(call => call.method === "sendMessage" && /Terhubung/.test(call.body.text)));
     await request("PUT", modePath, { mode: "always_allow" });
     bot.queue.push(update("Buat laporan otomatis", 2));
-    await until(() => bot.calls.some(call => call.method === "sendMessage" && call.body.text === "Laporan fixture selesai."), 8000);
+    const documents = () => bot.calls.filter(call => call.method === "sendDocument");
+    const cards = () => bot.calls.filter(call => call.body.reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data?.startsWith("ok:"));
+    await until(() => documents().length === 1, 12_000);
     assert.ok(bot.calls.some(call => call.method === "sendChatAction"));
-    assert.equal(bot.calls.filter(call => call.body.reply_markup?.inline_keyboard?.length).length, 0);
+    assert.equal(cards().length, 0);
+    const draft = bot.calls.findIndex(call => call.method === "sendMessageDraft" && call.body.text === "Menyusun laporan fixture ☑️");
+    const final = bot.calls.findIndex(call => call.method === "sendMessage" && call.body.text === "Laporan fixture selesai.");
+    assert.ok(draft >= 0 && final > draft, JSON.stringify(bot.calls.filter(call => /sendMessage(Draft)?$/.test(call.method))));
+    assert.equal(documents()[0].body.chat_id, String(chat));
+    assert.match(documents()[0].body.filename, /\.csv$/);
+    assert.equal(documents()[0].body.content, report);
     await request("PUT", modePath, { mode: "ask" });
     bot.queue.push(update("Buat laporan dengan izin", 3));
-    await until(() => bot.calls.some(call => call.body.reply_markup?.inline_keyboard?.length), 8000);
-    const cards = bot.calls.filter(call => call.body.reply_markup?.inline_keyboard?.length);
-    assert.equal(cards.length, 1);
-    const data = cards[0].body.reply_markup.inline_keyboard[0][0].callback_data;
-    bot.queue.push(callback(cards[0].messageId, data.slice(3)));
-    await until(() => bot.calls.filter(call => call.method === "sendMessage" && call.body.text === "Laporan fixture selesai.").length === 2, 8000);
+    await until(() => cards().length > 0, 12_000);
+    const card = cards()[0];
+    const data = card.body.reply_markup.inline_keyboard[0][0].callback_data;
+    bot.queue.push(callback(card.messageId, data.slice(3)));
+    await until(() => cards().length === 2, 12_000);
+    const publish = cards()[1];
+    const publishData = publish.body.reply_markup.inline_keyboard[0][0].callback_data;
+    bot.queue.push({ ...callback(publish.messageId, publishData.slice(3)), update_id: 11 });
+    await until(() => documents().length === 2, 12_000);
+    assert.equal(cards().length, 2);
     assert.ok(bot.calls.some(call => call.method === "answerCallbackQuery" && /Disetujui/.test(call.body.text)));
+    bot.queue.push(update("Tanya format", 12));
+    const askCard = () => bot.calls.find(call => call.method === "sendMessage"
+      && call.body.reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data?.startsWith("ask:"));
+    await until(() => askCard(), 12_000);
+    const ask = askCard();
+    const button = ask.body.reply_markup.inline_keyboard[0][0];
+    assert.equal(button.text, "CSV");
+    const query = callback(ask.messageId).callback_query;
+    bot.queue.push({ update_id: 13, callback_query: { ...query, data: button.callback_data } });
+    await until(() => bot.calls.some(call => call.method === "sendMessage" && call.body.text === "Format dipilih: csv"), 12_000);
   } finally {
     await host?.close();
     globalThis.fetch = realFetch;

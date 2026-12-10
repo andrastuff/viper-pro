@@ -1,0 +1,81 @@
+import { createEngineClient } from "viper-engine";
+import { EventSourceParserStream, type EventSourceMessage } from "eventsource-parser/stream";
+import type { TelegramDocument } from "./api.js";
+import type { TelegramEngineClient } from "./gateway.js";
+import { validDownloadPath } from "./documents.js";
+
+export interface LiveTextChunk { readonly modelCallId: string; readonly delta: string }
+const MAX_UPLOAD_BYTES = 50_000_000; // Telegram Bot API sendDocument limit.
+
+export function createTelegramClient(baseUrl: string, viperToken: string, fetcher: typeof fetch = fetch): TelegramEngineClient {
+  const base = new URL(baseUrl).origin;
+  const client = createEngineClient({ baseUrl, getToken: async () => viperToken, fetch: fetcher });
+  const authorized = (path: string, signal: AbortSignal, accept?: string) => fetcher(new URL(path, base), {
+    redirect: "error", signal, headers: { authorization: `Bearer ${viperToken}`, ...(accept ? { accept } : {}) },
+  });
+  return Object.assign(client, {
+    liveText: (runId: string, signal: AbortSignal) => liveText(authorized, runId, signal),
+    downloadArtifact: (path: string, signal: AbortSignal) => downloadArtifact(authorized, path, signal),
+  });
+}
+
+type AuthorizedGet = (path: string, signal: AbortSignal, accept?: string) => Promise<Response>;
+
+async function* liveText(get: AuthorizedGet, runId: string, stop: AbortSignal): AsyncGenerator<LiveTextChunk> {
+  // This consumer only needs ephemeral text. The ordinary Engine client still handles durable replay.
+  const lifetime = new AbortController();
+  const signal = AbortSignal.any([stop, lifetime.signal]);
+  const timer = setTimeout(() => lifetime.abort(), 10_000);
+  try {
+    const response = await get(`/api/v1/runs/${encodeURIComponent(runId)}/events`, signal, "text/event-stream");
+    clearTimeout(timer);
+    if (!response.ok || !/^text\/event-stream(?:\s*;|$)/i.test(response.headers.get("content-type") ?? "")) return;
+    if (!response.body) return;
+    const frames = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream({ maxBufferSize: 512_000 }));
+    for await (const frame of frames) {
+      const chunk = parseLiveText(frame, runId);
+      if (chunk) yield chunk;
+    }
+  } finally { clearTimeout(timer); lifetime.abort(); }
+}
+
+export function parseLiveText(frame: EventSourceMessage, runId: string): LiveTextChunk | undefined {
+  if (frame.event !== "message.delta" || frame.id !== undefined || frame.data.length > 128_000) return undefined;
+  try { return matchingDelta(JSON.parse(frame.data), runId); }
+  catch { return undefined; }
+}
+
+function matchingDelta(raw: unknown, runId: string): LiveTextChunk | undefined {
+  const value = raw as { runId?: unknown; modelCallId?: unknown; delta?: unknown; type?: unknown } | null;
+  if (value?.runId !== runId || value.type !== "message.delta") return undefined;
+  const { modelCallId, delta } = value;
+  return typeof modelCallId === "string" && typeof delta === "string" && delta.length <= 16_384 ? { modelCallId, delta } : undefined;
+}
+
+async function downloadArtifact(get: AuthorizedGet, path: string, stop: AbortSignal): Promise<TelegramDocument | undefined> {
+  if (!validDownloadPath(path)) return undefined;
+  const signal = AbortSignal.any([stop, AbortSignal.timeout(30_000)]);
+  const response = await get(path, signal);
+  const disposition = response.headers.get("content-disposition") ?? "";
+  if (!response.ok || !/^attachment(?:;|$)/i.test(disposition) || Number(response.headers.get("content-length")) > MAX_UPLOAD_BYTES) {
+    await response.body?.cancel();
+    return undefined;
+  }
+  const file = await boundedBlob(response);
+  if (!file) return undefined;
+  const name = decodeURIComponent(path.split("/").at(-1)!).replace(/[\x00-\x1f\x7f]/g, "_");
+  return { file, name };
+}
+
+async function boundedBlob(response: Response): Promise<Blob | undefined> {
+  const parts: BlobPart[] = [];
+  let bytes = 0;
+  if (response.body) {
+    for await (const chunk of response.body) {
+      bytes += chunk.byteLength;
+      if (bytes > MAX_UPLOAD_BYTES) return undefined;
+      parts.push(chunk);
+    }
+  }
+  return new Blob(parts, { type: response.headers.get("content-type") ?? "application/octet-stream" });
+}

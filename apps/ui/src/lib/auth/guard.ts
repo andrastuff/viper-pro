@@ -26,6 +26,9 @@ export function guardChatRequest(request: GuardRequest, config: LaunchpadConfig,
   // Standalone: the HttpOnly Viper Pro session cookie (a leftover readable APP_TOKEN no longer counts).
   if ((standalone ? SESSION_COOKIES : TOKEN_COOKIES).some((name) => request.hasCookie(name))) return { kind: "next" };
   // Standalone: viper-pro's own sign-in page; never the SSO launchpad.
-  if (standalone) return { kind: "redirect", location: new URL(`/login?next=${encodeURIComponent(url.pathname)}`, url.origin).toString() };
+  if (standalone) {
+    const destination = url.searchParams.get("settings") === "general" ? `${url.pathname}?settings=general` : url.pathname;
+    return { kind: "redirect", location: new URL(`/login?next=${encodeURIComponent(destination)}`, url.origin).toString() };
+  }
   return { kind: "redirect", location: loginUrl(url.toString(), config) };
 }

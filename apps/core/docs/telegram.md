@@ -15,7 +15,8 @@ memerlukan restart core.
   diperbarui di tempat tiap menit. Indikator berhenti saat Viper selesai, menunggu persetujuan atau jawaban, atau
   pekerjaan dihentikan.
 - Jika pesan baru tiba saat Viper masih bekerja, Telegram memberi tahu status pekerjaan yang sedang berjalan.
-  Jika Viper sedang menunggu jawaban klarifikasi, balasan teks diteruskan ke run yang sama.
+- `/status` menampilkan pekerjaan aktif dan mode persetujuan akun. Tombol **Hentikan tugas ini** di status
+  membatalkan run tersebut. Jika URL publik Web tersedia, tombol **Buka pengaturan** membuka pengaturan akun.
 - `/stop` membatalkan pekerjaan yang sedang dilacak dan menjeda bot sampai `/resume`. Gunakan `/status` untuk melihat
   aktivitas saat ini dan `/new` untuk memulai percakapan baru setelah run selesai atau dibatalkan.
 - Ketika Engine mengonfirmasi batas pengerjaan yang bisa dilanjutkan, bot dapat melanjutkan hingga batas
@@ -23,6 +24,20 @@ memerlukan restart core.
 
 Pola indikator mengetik dan satu pesan status yang diperbarui di tempat mengikuti
 [panduan messaging Hermes](https://hermesagent.com/docs/user-guide/messaging#mobile-friendly-progress-defaults).
+
+## Viper Ask dan hasil pekerjaan
+
+- Untuk pertanyaan dengan satu pilihan, tekan tombol jawabannya. Untuk beberapa pilihan, tekan setiap pilihan
+  yang diinginkan lalu **Konfirmasi pilihan**. Balasan teks juga bisa digunakan sesuai petunjuk kartu, termasuk
+  nomor pilihan jika pertanyaan hanya menerima opsi yang tersedia.
+- Saat model mengalirkan teks, Telegram dapat menampilkan draf yang diperbarui selama model menjawab. Viper
+  mengirim jawaban akhir sebagai pesan biasa setelah run selesai.
+- File dari pekerjaan yang berhasil dipublikasikan dikirim sebagai dokumen Telegram ke chat yang dipasangkan.
+  Bot API mendukung berkas hingga 50 MB per dokumen. Jika pengiriman gagal, hasilnya bisa dibuka dari chat Web
+  selama tautan unduhan masih berlaku.
+
+Untuk menampilkan tombol menuju Web dari Telegram, atur `VIPER_TELEGRAM_WEB_URL` ke URL publik antarmuka Viper
+yang bisa dibuka dari ponsel. Jika kosong, Telegram menggunakan `VIPER_PUBLIC_URL`.
 
 ## Proses Telegram terpisah
 
@@ -35,6 +50,7 @@ VIPER_TELEGRAM_VIPER_TOKEN=vpt_...
 VIPER_TELEGRAM_ALLOWED_CHAT_IDS=111111111
 VIPER_TELEGRAM_AUTO_CONTINUE=3
 VIPER_PRO_URL=http://127.0.0.1:4400
+VIPER_TELEGRAM_WEB_URL=https://viper.example.com
 ```
 
 Jalankan `npm --prefix apps/core run channel:telegram`. Daftar chat wajib diisi dan semua chat di dalam daftar memakai
@@ -42,7 +58,8 @@ akun di balik token API tersebut. Token API dapat membaca mode persetujuan. Peru
 
 ## Pemulihan
 
-Bot menyimpan offset, percakapan, run aktif, dan referensi kartu persetujuan. Setelah restart, gateway membaca status
-run dari Engine dan dapat melanjutkan pengiriman hasil atau menerima keputusan dari kartu yang masih berlaku.
+Bot menyimpan offset, percakapan, run aktif, pilihan Viper Ask, serta referensi kartu persetujuan. Setelah restart,
+gateway membaca status run dari Engine dan dapat melanjutkan pengiriman hasil atau menerima jawaban dari kartu
+yang masih berlaku.
 Bot memeriksa identitas pengirim, chat, pesan kartu, dan revisi terkini sebelum menerima keputusan.
 Proses terpisah menyimpan state di `.viper/state/telegram.json` dan bot yang dikelola core menyimpannya per akun.

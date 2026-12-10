@@ -13,7 +13,7 @@ import { cacheRewrite, effectiveInput, modelFailure, readLoop, runBurn, toolFail
  * cost is zero. Everything stays in .viper/state/anomalies.json and core.log (viper_self_check). Off with VIPER_SELF_CHECK=off.
  */
 /** toolsKey/toolsChanged: a call whose tool list differs from the previous one rewrites the cache by design (tool discovery). */
-interface RunState { calls: number; inputTotal: number; toolsKey?: string; toolsChanged: boolean }
+interface RunState { calls: number; inputTotal: number; toolsKey?: string; toolsChanged: boolean; lastInput?: number }
 interface CallRequest { readonly runId: unknown; readonly scope: TrustedScope; readonly tools?: readonly { readonly name: string }[] }
 type CallResult = { readonly ok: true; readonly usage: CallUsage } | { readonly ok: false; readonly error: { readonly code: string } };
 export interface CallContext { readonly gapExceedsTtl?: boolean | null; readonly prefixChange?: string | null }
@@ -36,8 +36,12 @@ function runStart(messages: readonly Message[]): number {
   return -1;
 }
 
-function expectedCacheRewrite(state: RunState, context?: CallContext): boolean {
+/** Compaction cuts the history, so the next call must rewrite the cache: input drops by at least a quarter versus the previous call. */
+export const COMPACTION_SHRINK = 0.75;
+
+function expectedCacheRewrite(state: RunState, usage: CallUsage, context?: CallContext): boolean {
   if (state.toolsChanged) return true;
+  if (state.lastInput !== undefined && (usage.inputTokens ?? 0) <= state.lastInput * COMPACTION_SHRINK) return true;
   if (context?.gapExceedsTtl !== true) return false;
   return context.prefixChange === undefined || context.prefixChange === null || context.prefixChange === "append";
 }
@@ -49,8 +53,9 @@ function collectCallFindings(state: RunState, callIndex: number, result: CallRes
   }
   const previous = state.inputTotal;
   state.inputTotal += effectiveInput(result.usage);
-  // A rewrite right after tool discovery or natural Anthropic TTL expiry (> assumedTtlMs with append-only prefix) is not a defect.
-  const rewrite = expectedCacheRewrite(state, context) ? undefined : cacheRewrite(callIndex, result.usage);
+  // A rewrite right after tool discovery, context compaction (input shrank) or natural Anthropic TTL expiry (> assumedTtlMs with append-only prefix) is not a defect.
+  const rewrite = expectedCacheRewrite(state, result.usage, context) ? undefined : cacheRewrite(callIndex, result.usage);
+  state.lastInput = result.usage.inputTokens ?? 0;
   const burn = runBurn(state.inputTotal, previous);
   return [rewrite, burn].filter((finding): finding is Finding => finding !== undefined);
 }

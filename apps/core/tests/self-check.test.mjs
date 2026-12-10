@@ -194,6 +194,20 @@ test("ledger merges external disk resolutions/records without clobbering and tag
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("context compaction (input shrinks sharply, prefix rewritten) is an expected cache rewrite, but a rewrite while context grows is still reported", () => {
+  const gate = new SelfCheckGate(new AnomalyLedger(), true);
+  gate.afterCall({ runId: "compact-run", scope }, ok(140_000, 0, 140_000));
+  gate.afterCall({ runId: "compact-run", scope }, ok(222_000, 215_000, 5_000), { gapExceedsTtl: false, prefixChange: "append" });
+  // Compaction: 222k -> 123k, 101k written again with prefixChange "rewritten" (measured in run-f71ea2d9, 2026-12-10).
+  gate.afterCall({ runId: "compact-run", scope }, ok(123_000, 22_000, 101_000), { gapExceedsTtl: false, prefixChange: "rewritten" });
+  assert.equal(gate.ledger.list(ownerKey).filter((a) => a.runId === "compact-run").length, 0);
+
+  // Same rewrite while the context did NOT shrink is a real leak.
+  gate.afterCall({ runId: "leak-run", scope }, ok(100_000, 90_000, 5_000));
+  gate.afterCall({ runId: "leak-run", scope }, ok(105_000, 5_000, 100_000), { gapExceedsTtl: false, prefixChange: "rewritten" });
+  assert.deepEqual(gate.ledger.list(ownerKey).filter((a) => a.runId === "leak-run").map((a) => a.key), ["cache_rewrite"]);
+});
+
 test("user cancellations and natural Anthropic cache TTL expiry (append-only) do not trigger false-alarm anomalies", () => {
   const gate = new SelfCheckGate(new AnomalyLedger(), true);
   gate.afterCall({ runId: "ttl-run", scope }, ok(140_000, 0, 140_000));

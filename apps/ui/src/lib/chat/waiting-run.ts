@@ -23,19 +23,26 @@ export function isWaitingStatus(status: RunStatus): boolean {
 export async function syncWaitingRun(
   api: ViperClient, run: WatchedRun | null, runId: string, getState: () => ChatState,
   set: (patch: Partial<ChatState>) => void, apply: (snapshot: RunSnapshot) => void, current: () => boolean,
+  lifetime?: AbortSignal,
 ): Promise<void> {
   const { status, input } = getState();
   if (!run || !canSyncWait(run, runId, status, current)) return;
-  const snapshot = await api.run(runId);
-  const fresh = () => current() && isWaitingStatus(getState().status) && snapshot.revision >= run.revision;
+  const signal = probeSignal(lifetime);
+  const snapshot = await api.run(runId, signal);
+  const fresh = () => !signal.aborted && current() && isWaitingStatus(getState().status) && snapshot.revision >= run.revision;
   if (!fresh()) return;
   if (input && inputWasAnswered(input, snapshot)) {
-    const history = await recentHistory(api, snapshot.conversationId).catch(() => undefined);
+    const history = await recentHistory(api, snapshot.conversationId, signal).catch(() => undefined);
     if (!fresh()) return;
     if (history && sameInput(getState().input, input)) insertRemoteAnswer(getState(), history, set);
   }
   recordWaitingSnapshot(run, snapshot);
   apply(snapshot);
+}
+
+function probeSignal(lifetime?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(4_000);
+  return lifetime ? AbortSignal.any([lifetime, timeout]) : timeout;
 }
 
 function canSyncWait(run: WatchedRun, runId: string, status: RunStatus, current: () => boolean): boolean {
@@ -50,12 +57,13 @@ function inputWasAnswered(input: NonNullable<ChatState["input"]>, snapshot: RunS
   return snapshot.status !== "waiting_for_input" || (input.revision !== undefined && snapshot.revision > input.revision);
 }
 
-async function recentHistory(api: ViperClient, id: string) {
+async function recentHistory(api: ViperClient, id: string, signal: AbortSignal) {
   if (typeof api.conversationHistory === "function") {
-    const recent = await api.conversationHistory(id, { mode: "recent" }).catch(() => undefined);
+    const recent = await api.conversationHistory(id, { mode: "recent" }, signal).catch(() => undefined);
     if (recent) return recent.messages;
   }
-  return (await api.conversation(id)).messages;
+  signal.throwIfAborted();
+  return (await api.conversation(id, signal)).messages;
 }
 
 function insertRemoteAnswer(state: ChatState, history: Awaited<ReturnType<typeof recentHistory>>, set: (patch: Partial<ChatState>) => void) {

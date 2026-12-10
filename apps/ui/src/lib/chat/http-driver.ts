@@ -244,7 +244,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   }
   private syncWaiting(id: string, signal?: AbortSignal): Promise<void> {
     return syncWaitingRun(this.api, this.run, id, this.getState, (p) => this.set(p), (s) => this.applyPending(s),
-      () => !signal?.aborted && this.run?.id === id).catch(() => undefined);
+      () => this.run?.id === id, signal).catch(() => undefined);
   }
   private finish(status: RunStatus, error: ChatError | null = null, at?: number): void {
     this.cancelRequested = false;

@@ -11,8 +11,9 @@ import { ASK_APPROVAL_MODE, statusMessage, stopRunId } from "./controls.js";
 import { clearWaiting, TelegramQuestions } from "./questions.js";
 import type { LiveTextChunk } from "./core-client.js";
 import { pairChat } from "./pairing.js";
-import { telegramInput } from "./origin.js";
-import { pollUpdates } from "./polling.js";
+import { consumeUpdates, pollUpdates, reportUpdateFailure, telegramUpdateKey } from "./polling.js";
+import { TelegramCardCleanup } from "./card-cleanup.js";
+import { prepareTelegramRun } from "./start-run.js";
 
 export type TelegramEngineClient = Pick<EngineClientPort, "createConversation" | "startRun" | "run" | "cancel" | "decideApproval" | "submitInput" | "conversation" | "events"> & {
   liveText?(runId: string, signal: AbortSignal): AsyncIterable<LiveTextChunk>;
@@ -46,6 +47,7 @@ export class TelegramGateway {
   private pendingSave = Promise.resolve();
   private readonly approvals: TelegramApprovals;
   private readonly questions: TelegramQuestions;
+  private readonly cleanup: TelegramCardCleanup;
   private readonly followers = new Map<string, Follower>();
   private readonly cancelling = new Set<string>();
   private readonly lifetime = new AbortController();
@@ -53,8 +55,9 @@ export class TelegramGateway {
   private work = new AbortController();
 
   constructor(private readonly deps: GatewayDeps) {
-    this.approvals = new TelegramApprovals(deps.api, deps.client, () => this.persist(), deps.readApprovalMode, deps.writeApprovalMode);
-    this.questions = new TelegramQuestions(deps.api, deps.client, () => this.persist(), (chatId, runId) => this.resumeFollow(chatId, runId));
+    this.cleanup = new TelegramCardCleanup(deps.api, () => this.persist());
+    this.approvals = new TelegramApprovals(deps.api, deps.client, () => this.persist(), this.cleanup, deps.readApprovalMode, deps.writeApprovalMode);
+    this.questions = new TelegramQuestions(deps.api, deps.client, () => this.persist(), this.cleanup, (chatId, runId) => this.resumeFollow(chatId, runId));
   }
 
   async init() {
@@ -73,25 +76,25 @@ export class TelegramGateway {
   get paused() { return this.state.paused; }
   async poll(timeoutSec = 25, signal = this.lifetime.signal) {
     const updates = await pollUpdates(this.deps.api, this.state.offset, timeoutSec, signal, () => this.reconcile(true));
-    for (const update of updates) {
-      if (signal.aborted) return;
-      if (update.update_id < this.state.offset) continue;
-      this.state.offset = update.update_id + 1;
-      await this.persist();
-      await this.handle(update).catch(error => this.log({ event: "telegram_update_failed", error: message(error) }));
-    }
+    await consumeUpdates(this.state, updates, signal, update => this.handle(update), () => this.persist(), (update, error) => {
+      this.log({ event: "telegram_update_failed", error: message(error) });
+      return reportUpdateFailure(this.deps.api, update, error);
+    });
     this.reconcile();
   }
 
   async idle() { while (this.followers.size) await Promise.allSettled([...this.followers.values()].map(follower => follower.task)); }
 
-  async close() { this.lifetime.abort(); await this.idle(); }
+  async close() { this.lifetime.abort(); await this.idle(); await this.cleanup.idle(); }
 
   private reconcile(waitingOnly = false) {
+    if (this.lifetime.signal.aborted) return;
     for (const id of this.deps.allowedChats) {
       const chat = this.state.chats[String(id)];
+      if (!chat || this.isUserForbidden(id)) continue;
+      void this.cleanup.flush(id, chat);
       if (waitingOnly && !hasOpenCards(chat)) continue;
-      if (chat?.activeRunId && !this.isUserForbidden(id)) this.follow(id, chat.activeRunId);
+      if (chat.activeRunId) this.follow(id, chat.activeRunId);
     }
   }
 
@@ -120,11 +123,11 @@ export class TelegramGateway {
   private async onUserText(chatId: number, text: string, updateId: number) {
     if (this.state.paused) return this.say(chatId, "⏸ Viper sedang dijeda. Ketik /resume untuk mengaktifkan lagi.");
     if (!text) return;
-    const key = `tg-${chatId}-${updateId}`;
     const chat = this.chat(chatId);
-    if (await this.questions.answerText(chatId, chat, text, key, this.inputSignal())) return;
+    if (chat.lastTextUpdateId === updateId) { this.reconcile(); return; }
+    if (await this.questions.answerText(chatId, chat, text, updateId, this.inputSignal())) return;
     if (chat.activeRunId) return this.busy(chatId);
-    await this.start(chatId, text, key, 0);
+    await this.start(chatId, text, telegramUpdateKey(chatId, updateId), 0, updateId);
   }
 
   private isUserForbidden(fromId?: number): boolean {
@@ -173,19 +176,13 @@ export class TelegramGateway {
     return this.say(chatId, `⏹ Dihentikan. ${runs.length} pekerjaan dibatalkan, Viper dijeda. Ketik /resume untuk melanjutkan.`);
   }
 
-  private async start(chatId: number, text: string, key: string, autoContinues: number) {
-    const chat = this.chat(chatId);
+  private async start(chatId: number, text: string, key: string, autoContinues: number, updateId?: number) {
     const work = this.work.signal;
-    if (!chat.conversationId) chat.conversationId = (await this.deps.client.createConversation({ title: "Telegram" })).conversationId;
-    if (work.aborted || this.lifetime.signal.aborted) return;
-    const run = await this.deps.client.startRun(chat.conversationId, { input: { content: telegramInput([{ type: "text", text }]) } }, key);
-    chat.activeRunId = run.runId;
-    chat.autoContinues = autoContinues;
-    delete chat.deliveredParts;
-    delete chat.deliveredDocuments;
-    await this.persist();
+    const runId = await prepareTelegramRun(this.deps.client, this.chat(chatId), text, key, autoContinues,
+      () => this.persist(), AbortSignal.any([work, this.lifetime.signal]), updateId);
+    if (!runId) return;
     if (work.aborted) { await this.cancelChat(chatId); return; }
-    this.follow(chatId, run.runId, true);
+    this.follow(chatId, runId, true);
   }
 
   private follow(chatId: number, runId: string, showActivity = false) {

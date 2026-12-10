@@ -23,7 +23,7 @@ function fixture(events: (signal: AbortSignal) => AsyncIterable<EventStreamItem>
   const raw = {
     createConversation: vi.fn(async () => ({ conversationId: "c1" })),
     startRun: vi.fn(async () => snapshot("queued", 1)),
-    run: vi.fn(async () => snapshot("running", 1)),
+    run: vi.fn<ViperClient["run"]>(async () => snapshot("running", 1)),
     conversation: vi.fn(async () => ({ messages: [] as PublicMessage[] })),
     titleConversation: vi.fn(async () => ({ title: "Laporan" })),
     submitInput: vi.fn(async () => snapshot("running", 4)),
@@ -61,6 +61,26 @@ it("keeps a distinct streamed passage in the timeline when the final answer chan
     text: "Pilih CSV.", streaming: false,
     timeline: [{ kind: "note", text: "Saya menemukan beberapa kemungkinan." }],
   }]);
+});
+
+it("continues streaming through completion when the waiting snapshot does not respond", async () => {
+  const { driver, raw } = fixture(async function* () {
+    yield event(2, "run.input_required", { question: "Format yang mana?", revision: 2 });
+    yield event(3, "step.started", { index: 2 }, "s2");
+    yield delta("s2", "CSV dipilih");
+    yield event(4, "message.completed", { message: assistant("final", "CSV dipilih.") }, "s2");
+    yield event(5, "run.completed", { revision: 5 });
+  });
+  let cancelled = false;
+  raw.run.mockImplementation(async (_id, signal) => new Promise((_resolve, reject) => {
+    signal?.addEventListener("abort", () => { cancelled = true; reject(signal.reason); }, { once: true });
+  }));
+  try {
+    await driver.send("Format laporan?");
+    await vi.waitFor(() => expect(driver.getState().status).toBe("completed"), { timeout: 1_300 });
+    expect(rendered(driver).at(-1)?.text).toBe("CSV dipilih.");
+    await vi.waitFor(() => expect(cancelled).toBe(true));
+  } finally { driver.reset(); }
 });
 
 it("keeps the streamed explanation beside Ask and inserts the externally accepted answer before resuming", async () => {

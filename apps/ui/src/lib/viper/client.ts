@@ -82,7 +82,7 @@ function runOps(request: Requester) {
     startRun: (conversationId: string, text: string, idempotencyKey: string, pageContext?: Readonly<Record<string, unknown>>, options: StartRunOptions = {}) =>
       request<RunAccepted>("POST", `/api/v1/conversations/${encodeURIComponent(conversationId)}/runs`, { input: { content: userContent(text, pageContext, options.image, options.images) }, ...runOptions(options) }, { "Idempotency-Key": idempotencyKey }),
     submitClientResult: (runId: string, toolCallId: string, outcome: ClientToolOutcome) => request<{ accepted: boolean }>("POST", `/api/v1/runs/${encodeURIComponent(runId)}/client-results`, { toolCallId, ...wireOutcome(outcome) }),
-    run: (runId: string) => request<RunSnapshot>("GET", `/api/v1/runs/${encodeURIComponent(runId)}`),
+    run: (runId: string, signal?: AbortSignal) => request<RunSnapshot>("GET", `/api/v1/runs/${encodeURIComponent(runId)}`, undefined, undefined, signal),
     /** `answer`: the structured reply to a viper_ask_user question (ask_user_answer json), sent next to the text. */
     submitInput: (runId: string, inputId: string, expectedRevision: number, text: string, answer?: Readonly<Record<string, unknown>>) =>
       request<RunAccepted>("POST", `/api/v1/runs/${encodeURIComponent(runId)}/inputs`, { inputId, expectedRevision,
@@ -162,12 +162,14 @@ export function createViperClient(options: ViperClientOptions) {
   const fetchImpl: FetchImpl = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const base = options.baseUrl.replace(/\/$/, "");
 
-  async function request<T>(method: "GET" | "POST" | "DELETE" | "PUT", path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  async function request<T>(method: "GET" | "POST" | "DELETE" | "PUT", path: string, body?: unknown,
+    headers: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
     const token = options.getToken();
     let response: Response;
     try {
       response = await fetchImpl(`${base}${path}`, {
         method,
+        ...(signal ? { signal } : {}),
         headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }),
           ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),

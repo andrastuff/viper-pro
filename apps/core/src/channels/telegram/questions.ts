@@ -1,10 +1,12 @@
 import { randomBytes } from "node:crypto";
-import type { EngineClientPort } from "viper-engine";
+import { EngineClientFailure, type EngineClientPort } from "viper-engine";
 import { ASK_REPLY_HINT, pendingAskRequest, replyContent, type AskRequest } from "../ask-reply.js";
 import type { InlineButton, TelegramCallback, TelegramPort } from "./api.js";
 import { chunks } from "./format.js";
 import type { ChatState, QuestionCard } from "./state.js";
 import { telegramInput } from "./origin.js";
+import type { TelegramCardCleanup } from "./card-cleanup.js";
+import { telegramUpdateKey } from "./polling.js";
 
 type Client = Pick<EngineClientPort, "run" | "conversation" | "submitInput">;
 type Input = { readonly question: string; readonly revision: number };
@@ -32,12 +34,13 @@ export function clearWaiting(chat: ChatState) {
 
 export class TelegramQuestions {
   constructor(private readonly api: TelegramPort, private readonly client: Client, private readonly persist: () => Promise<void>,
+    private readonly cleanup: TelegramCardCleanup,
     private readonly resume: (chatId: number, runId: string) => void) {}
 
   async publish(chatId: number, chat: ChatState, runId: string, { question, revision }: Input, signal: AbortSignal) {
     if (chat.waitingRunId === runId && chat.waitingRevision === revision) return;
     await this.close(chatId, chat);
-    const request = chat.conversationId ? await this.read(chat.conversationId, signal) : undefined;
+    const request = chat.conversationId ? await this.read(chat.conversationId, signal).catch(() => undefined) : undefined;
     const text = questionText(question, request);
     const parts = chunks(text);
     const ref = { key: randomBytes(8).toString("hex"), selected: [] as number[] };
@@ -55,29 +58,50 @@ export class TelegramQuestions {
     await this.persist();
   }
 
-  async answerText(chatId: number, chat: ChatState, text: string, key: string, signal: AbortSignal): Promise<boolean> {
+  async answerText(chatId: number, chat: ChatState, text: string, updateId: number, signal: AbortSignal): Promise<boolean> {
     const runId = chat.waitingRunId;
-    if (!runId) return false;
+    if (!runId) return this.acknowledgePendingText(chat, updateId);
     try {
       const snapshot = await this.client.run(runId, { signal });
       if (snapshot.status !== "waiting_for_input") {
         await this.close(chatId, chat);
         this.resume(chatId, runId);
-        return false;
+        return this.acknowledgePendingText(chat, updateId);
       }
-      if (chat.waitingRevision !== undefined && chat.waitingRevision !== snapshot.revision) {
+      if (textTargetChanged(chat, updateId, snapshot)) {
         this.resume(chatId, runId);
+        await this.acknowledgePendingText(chat, updateId);
         await this.api.send(chatId, NO_LONGER_OPEN);
         return true;
       }
-      const request = await this.read(snapshot.conversationId, signal);
-      const content = replyContent(request, text);
-      if (request?.allowFreeText === false && content.length === 1) {
-        await this.api.send(chatId, "Pilih tombol atau balas dengan nomor pilihan yang tersedia.");
-        return true;
-      }
-      await this.submit(chatId, chat, runId, snapshot.revision, key, content, signal);
-    } catch { await this.api.send(chatId, "Jawaban belum berhasil dikirim. Coba lagi."); }
+      await this.submitText(chatId, chat, snapshot, text, updateId, signal);
+    } catch (error) {
+      if (!(error instanceof EngineClientFailure) || !["INVALID_STATE", "REVISION_CONFLICT"].includes(error.code)) throw error;
+      this.resume(chatId, runId);
+      await this.acknowledgePendingText(chat, updateId);
+      await this.api.send(chatId, NO_LONGER_OPEN);
+    }
+    return true;
+  }
+
+  private async submitText(chatId: number, chat: ChatState, snapshot: RunSnapshot, text: string, updateId: number, signal: AbortSignal) {
+    const request = await this.read(snapshot.conversationId, signal);
+    const content = replyContent(request, text);
+    if (request?.allowFreeText === false && content.length === 1) {
+      await this.api.send(chatId, "Pilih tombol atau balas dengan nomor pilihan yang tersedia.");
+      return;
+    }
+    const { runId, revision } = snapshot;
+    chat.pendingTextAnswer = { updateId, runId, revision };
+    await this.persist();
+    await this.submit(chatId, chat, runId, revision, telegramUpdateKey(chatId, updateId), content, signal, { updateId });
+  }
+
+  private async acknowledgePendingText(chat: ChatState, updateId: number): Promise<boolean> {
+    if (chat.pendingTextAnswer?.updateId !== updateId) return false;
+    delete chat.pendingTextAnswer;
+    chat.lastTextUpdateId = updateId;
+    await this.persist();
     return true;
   }
 
@@ -106,7 +130,7 @@ export class TelegramQuestions {
     const content = replyContent(request, selected.map(index => index + 1).join(","));
     if (content.length === 1) return this.api.answer(query.id, "Pilihan tidak tersedia.");
     const key = `tg-ask-${card.key}-${revisionKey(ctx.revision)}`;
-    await this.submit(chatId, ctx.chat, ctx.runId, ctx.revision, key, content, ctx.signal, query.id);
+    await this.submit(chatId, ctx.chat, ctx.runId, ctx.revision, key, content, ctx.signal, { callbackId: query.id });
   }
 
   private async toggle({ chatId, card, query, request }: Choice, action: number) {
@@ -118,11 +142,15 @@ export class TelegramQuestions {
   }
 
   private async submit(chatId: number, chat: ChatState, runId: string, expectedRevision: number, inputId: string,
-    content: ReturnType<typeof replyContent>, signal: AbortSignal, callbackId?: string) {
+    content: ReturnType<typeof replyContent>, signal: AbortSignal, source: { readonly callbackId?: string; readonly updateId?: number }) {
     signal.throwIfAborted();
     const run = await this.client.submitInput(runId, { inputId, expectedRevision, input: { content: telegramInput(content) } }, { signal });
     chat.activeRunId = run.runId;
-    if (callbackId) await this.api.answer(callbackId, "Jawaban dikirim.").catch(() => undefined);
+    if (source.updateId !== undefined) {
+      chat.lastTextUpdateId = source.updateId;
+      delete chat.pendingTextAnswer;
+    }
+    if (source.callbackId) await this.api.answer(source.callbackId, "Jawaban dikirim.").catch(() => undefined);
     await this.close(chatId, chat, "✅ Jawaban dikirim ke Viper.");
     this.resume(chatId, run.runId);
   }
@@ -131,15 +159,13 @@ export class TelegramQuestions {
     const card = chat.questionCard;
     if (!chat.waitingRunId && !card) return;
     clearWaiting(chat);
-    await this.persist();
-    if (card) await this.api.edit(chatId, card.messageId, label).catch(() => undefined);
+    await this.cleanup.retire(chatId, chat, card?.messageId, label);
   }
 
   private async read(conversationId: string, signal: AbortSignal) {
     const read = { conversation: (id: string, options?: Parameters<Client["conversation"]>[1]) =>
       this.client.conversation(id, { ...options, signal }) };
-    try { return await pendingAskRequest(read, conversationId); }
-    catch { return undefined; }
+    return pendingAskRequest(read, conversationId);
   }
 }
 
@@ -147,6 +173,13 @@ interface Choice {
   readonly chat: ChatState; readonly chatId: number; readonly runId: string; readonly revision: number;
   readonly request: AskRequest; readonly card: QuestionCard; readonly query: TelegramCallback;
   readonly signal: AbortSignal; readonly action: number | "send";
+}
+
+type RunSnapshot = Awaited<ReturnType<Client["run"]>>;
+function textTargetChanged(chat: ChatState, updateId: number, snapshot: RunSnapshot): boolean {
+  const previous = chat.pendingTextAnswer;
+  if (previous?.updateId === updateId) return previous.runId !== snapshot.runId || previous.revision !== snapshot.revision;
+  return chat.waitingRevision !== undefined && chat.waitingRevision !== snapshot.revision;
 }
 
 function questionText(question: string, request?: AskRequest): string {

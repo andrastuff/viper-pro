@@ -72,12 +72,21 @@ async function readStream(runId: string, signal: AbortSignal, hooks: RunWatchHoo
   for await (const item of hooks.events(runId, hooks.cursor(), signal)) {
     connected();
     const type = item.event?.type;
-    if (type === "step.started" || (type && /^run\.(completed|partial|failed|cancelled)$/.test(type))) await poll();
+    if (type === "step.started" || (type && /^run\.(completed|partial|failed|cancelled)$/.test(type))) await giveProbeHeadStart(poll());
     if (signal.aborted) break;
     progressed = hooks.onItem(item) || progressed;
     if (hooks.isOver()) break;
   }
   return progressed;
+}
+
+/** A quick snapshot can put the remote answer in order. A slow one must never hold the SSE reader. */
+async function giveProbeHeadStart(probe?: Promise<void>): Promise<void> {
+  if (!probe) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cutoff = new Promise<void>(resolve => { timer = setTimeout(resolve, 200); });
+  try { await Promise.race([probe, cutoff]); }
+  finally { clearTimeout(timer); }
 }
 
 /** Returns true when watching must stop (auth lost, run over, or retries exhausted). */

@@ -3,6 +3,7 @@ import type { ApprovalMode } from "../../auth/approval-mode.js";
 import { TelegramApiError, type TelegramCallback, type TelegramPort } from "./api.js";
 import { approvalButtons, approvalText, parseCallback } from "./format.js";
 import type { ChatState } from "./state.js";
+import type { TelegramCardCleanup } from "./card-cleanup.js";
 
 const CLOSED = "Persetujuan ini sudah tidak menunggu keputusan.";
 const TRY_AGAIN = "Keputusan belum bisa dikirim. Coba lagi.";
@@ -24,6 +25,7 @@ export class TelegramApprovals {
   private readonly deciding = new Set<string>();
 
   constructor(private readonly api: TelegramPort, private readonly client: Client, private readonly persist: () => Promise<void>,
+    private readonly cleanup: TelegramCardCleanup,
     private readonly readMode?: (signal?: AbortSignal) => Promise<ApprovalMode>,
     private readonly writeMode?: (mode: ApprovalMode) => Promise<void>) {}
 
@@ -134,8 +136,7 @@ export class TelegramApprovals {
     if (!chat.approvalCards || !Object.hasOwn(chat.approvalCards, id)) return;
     const card = chat.approvalCards[id]!;
     delete chat.approvalCards[id];
-    await this.persist().catch(() => undefined);
-    await this.api.edit(chatId, card.messageId, label).catch(() => undefined);
+    await this.cleanup.retire(chatId, chat, card.messageId, label);
   }
 }
 

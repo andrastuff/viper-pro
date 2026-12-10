@@ -1,4 +1,6 @@
-import type { TelegramPort } from "./api.js";
+import { EngineClientFailure } from "viper-engine";
+import { TelegramApiError, type TelegramPort, type TelegramUpdate } from "./api.js";
+import type { GatewayState } from "./state.js";
 
 /** Recheck open cards even while Telegram is waiting for a new incoming message. */
 export async function pollUpdates(api: TelegramPort, offset: number, timeout: number, signal: AbortSignal, reconcile: () => void) {
@@ -6,4 +8,45 @@ export async function pollUpdates(api: TelegramPort, offset: number, timeout: nu
   timer?.unref();
   try { return await api.updates(offset, timeout, signal); }
   finally { clearInterval(timer); }
+}
+
+export const telegramUpdateKey = (chatId: number, updateId: number) => `tg-${chatId}-${updateId}`;
+
+export async function consumeUpdates(
+  state: GatewayState, updates: readonly TelegramUpdate[], signal: AbortSignal,
+  handle: (update: TelegramUpdate) => Promise<unknown>, persist: () => Promise<void>,
+  report: (update: TelegramUpdate, error: unknown) => Promise<void>,
+): Promise<void> {
+  for (const update of updates) {
+    if (signal.aborted) return;
+    if (update.update_id < state.offset) continue;
+    try { await handle(update); }
+    catch (error) { await report(update, error); }
+    if (!signal.aborted) await commitOffset(state, update.update_id + 1, persist);
+  }
+}
+
+async function commitOffset(state: GatewayState, offset: number, persist: () => Promise<void>) {
+  const previous = state.offset;
+  state.offset = offset;
+  try { await persist(); }
+  catch (error) { state.offset = previous; throw error; }
+}
+
+const permanentCoreInput = new Set(["INVALID_REQUEST", "PAYLOAD_TOO_LARGE", "NOT_FOUND", "IDEMPOTENCY_CONFLICT"]);
+
+export async function reportUpdateFailure(api: TelegramPort, update: TelegramUpdate, error: unknown): Promise<void> {
+  if (error instanceof TelegramApiError && [400, 403].includes(error.status)) return;
+  if (!(error instanceof EngineClientFailure)) throw error;
+  const notice = coreInputNotice(error);
+  if (!notice) throw error;
+  const chatId = update.message?.chat.id;
+  if (chatId !== undefined) await api.send(chatId, notice);
+}
+
+function coreInputNotice(error: EngineClientFailure): string | undefined {
+  if (error.recovery?.action === "retry_later") return undefined;
+  if (error.code === "INVALID_STATE") return "Percakapan ini masih memiliki pekerjaan aktif. Coba lagi setelah pekerjaan selesai.";
+  if (permanentCoreInput.has(error.code)) return "Core menolak permintaan ini. Periksa isi pesan, atau gunakan /new jika percakapannya sudah tidak tersedia.";
+  return undefined;
 }

@@ -39,6 +39,84 @@ async function until(check) {
   assert.fail("Expected Telegram update did not arrive");
 }
 
+test("retries an undelivered Telegram message after restart with the same conversation and idempotency key", async () => {
+  const f = fixture(completed);
+  const update = text("Buat laporan", 10);
+  const offsets = [], attempts = [];
+  let created = 0;
+  f.api.updates = async offset => { offsets.push(offset); return offset > update.update_id ? [] : [update]; };
+  f.client.createConversation = async () => ({ conversationId: `conv-${++created}` });
+  f.client.startRun = async (id, _body, key) => {
+    attempts.push([id, key]);
+    if (attempts.length === 1) throw new Error("temporary Core error");
+    return { runId };
+  };
+  let gateway = await f.create();
+  await assert.rejects(gateway.poll(0), /temporary Core error/);
+  await gateway.close();
+  gateway = await f.create();
+  await gateway.poll(0);
+  await gateway.idle();
+  await gateway.poll(0);
+  assert.deepEqual(offsets, [0, 0, 11]);
+  assert.deepEqual(attempts, [["conv-1", `tg-${chatId}-10`], ["conv-1", `tg-${chatId}-10`]]);
+  assert.equal(f.sent.filter(message => message.text === "Laporan selesai.").length, 1);
+  await gateway.close();
+});
+
+test("a Telegram Ask reply that outlives its response is not replayed as a new task", async () => {
+  const f = fixture(ask, [assistant(false)]);
+  const reply = text("2", 2);
+  f.api.updates = async offset => offset > reply.update_id ? [] : [reply];
+  f.client.submitInput = async () => {
+    f.update(completed);
+    throw new Error("connection lost after accepting the answer");
+  };
+  let gateway = await f.create();
+  await gateway.handle(text("Buat laporan"));
+  await gateway.idle();
+  await assert.rejects(gateway.poll(0), /connection lost/);
+  await gateway.close();
+  gateway = await f.create();
+  await gateway.idle();
+  await gateway.poll(0);
+  assert.deepEqual(f.started, [runId]);
+  assert.equal(f.sent.filter(item => item.text === "Laporan selesai.").length, 1);
+  await gateway.close();
+});
+
+for (const kind of ["Ask", "approval"]) {
+  test(`a retired Telegram ${kind} retries the keyboard edit after a restart`, async () => {
+    const approval = { approvalId: "ap", revision: 2, status: "pending", expiresAt: Date.now() + 60_000,
+      arguments: {}, proposal: { runId, toolCallId: "t1", tool: { name: "write" } } };
+    const initial = kind === "Ask" ? ask : { status: "waiting_for_approval", pendingApprovals: [approval] };
+    const f = fixture(initial, [assistant(false)], "ask");
+    const edit = f.api.edit;
+    let failed = false;
+    f.api.edit = async (...args) => {
+      if (!failed) { failed = true; throw new Error("temporary Telegram failure"); }
+      await edit(...args);
+    };
+    let gateway = await f.create();
+    await gateway.handle(text("Buat laporan"));
+    await gateway.idle();
+    const card = f.sent.find(message => message.buttons);
+    assert.ok(card);
+    f.update(completed);
+    await gateway.poll(0);
+    await gateway.idle();
+    assert.ok(failed);
+    assert.ok(!f.edits.some(item => item.messageId === card.messageId));
+    await gateway.close();
+    gateway = await f.create();
+    try {
+      await until(() => f.edits.some(item => item.messageId === card.messageId && !item.buttons));
+      await gateway.handle(press(card, card.buttons[0][0]));
+      assert.equal(f.submitted.length, 0);
+    } finally { await gateway.close(); }
+  });
+}
+
 function fixture(initial, initialMessages = [], mode = "always_allow") {
   let snapshot = initial, messages = initialMessages, id = 0;
   let saved = { offset: 0, paused: false, chats: {} };

@@ -38,7 +38,7 @@ export interface TelegramAdminPort {
 
 /** Telegram refused a call. `status` is Telegram's error_code (401 token revoked, 409 another poller, 429 rate limit). */
 export class TelegramApiError extends Error {
-  constructor(message: string, readonly status: number) { super(message); this.name = "TelegramApiError"; }
+  constructor(message: string, readonly status: number, readonly retryAfter?: number) { super(message); this.name = "TelegramApiError"; }
 }
 
 export const BOT_TOKEN = /^\d{3,20}:[A-Za-z0-9_-]{20,}$/;
@@ -58,9 +58,12 @@ export class TelegramApi implements TelegramPort, TelegramAdminPort {
       method: "POST", body, ...(typeof body === "string" ? { headers: { "content-type": "application/json" } } : {}), redirect: "error",
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
-    const json = await response.json().catch(() => ({ ok: false })) as { ok: boolean; result?: T; description?: string; error_code?: number };
+    const json = await response.json().catch(() => ({ ok: false })) as {
+      ok: boolean; result?: T; description?: string; error_code?: number; parameters?: { retry_after?: number };
+    };
     if (!json.ok) {
-      throw new TelegramApiError(`Telegram ${method} failed: ${String(json.description ?? response.status).slice(0, 200)}`, Number(json.error_code ?? response.status));
+      throw new TelegramApiError(`Telegram ${method} failed: ${String(json.description ?? response.status).slice(0, 200)}`,
+        Number(json.error_code ?? response.status), json.parameters?.retry_after);
     }
     return json.result as T;
   }

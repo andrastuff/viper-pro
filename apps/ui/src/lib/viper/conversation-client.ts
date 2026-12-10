@@ -2,7 +2,8 @@ import type { ConversationTokenUsage } from "@/lib/chat/conversation-usage";
 import type { LimitDiagnostics } from "@/lib/chat/limit-diagnostics";
 import type { ConversationPage, ConversationSnapshot, ScheduledFollowup } from "./types";
 
-export type Requester = <T>(method: "GET" | "POST" | "DELETE" | "PUT", path: string, body?: unknown, headers?: Record<string, string>) => Promise<T>;
+export type Requester = <T>(method: "GET" | "POST" | "DELETE" | "PUT", path: string, body?: unknown,
+  headers?: Record<string, string>, signal?: AbortSignal) => Promise<T>;
 
 const MAX_HISTORY_PAGES = 200;
 type HistoryRequest = { readonly mode: "recent" | "status" } | { readonly mode: "before" | "after"; readonly cursor: string };
@@ -15,12 +16,12 @@ function historyPath(id: string, query: HistoryRequest): string {
 }
 
 /** The engine pages oldest first. Follow nextCursor to avoid dropping the newest turns of long conversations. */
-async function wholeConversation(request: Requester, id: string): Promise<ConversationSnapshot> {
+async function wholeConversation(request: Requester, id: string, signal?: AbortSignal): Promise<ConversationSnapshot> {
   const path = `/api/v1/conversations/${encodeURIComponent(id)}?limit=100`;
-  let page = await request<ConversationSnapshot>("GET", path);
+  let page = await request<ConversationSnapshot>("GET", path, undefined, undefined, signal);
   const messages = [...page.messages];
   for (let pages = 1; page.nextCursor && pages < MAX_HISTORY_PAGES; pages += 1) {
-    page = await request<ConversationSnapshot>("GET", `${path}&cursor=${encodeURIComponent(page.nextCursor)}`);
+    page = await request<ConversationSnapshot>("GET", `${path}&cursor=${encodeURIComponent(page.nextCursor)}`, undefined, undefined, signal);
     messages.push(...page.messages);
   }
   return { ...page, messages, nextCursor: undefined };
@@ -33,9 +34,9 @@ export function conversationOps(request: Requester) {
     titleConversation: (id: string, title?: string) =>
       request<{ conversationId: string; title: string }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/title`, title ? { title } : {}),
     conversations: (limit = 50, cursor?: string) => request<ConversationPage>("GET", `/api/v1/conversations?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`),
-    conversation: (id: string) => wholeConversation(request, id),
-    conversationHistory: (id: string, query: HistoryRequest) =>
-      request<ConversationSnapshot>("GET", historyPath(id, query)),
+    conversation: (id: string, signal?: AbortSignal) => wholeConversation(request, id, signal),
+    conversationHistory: (id: string, query: HistoryRequest, signal?: AbortSignal) =>
+      request<ConversationSnapshot>("GET", historyPath(id, query), undefined, undefined, signal),
     deleteConversation: (id: string) =>
       request<{ conversationId: string; deletedAt: number }>("POST", `/api/v1/conversations/${encodeURIComponent(id)}/delete`, {}),
     waitingConversations: () => request<{ conversationIds: readonly string[] }>("GET", "/api/pro/conversations/waiting"),

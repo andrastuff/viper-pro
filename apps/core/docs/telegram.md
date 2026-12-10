@@ -38,6 +38,9 @@ Pola indikator mengetik dan satu pesan status yang diperbarui di tempat mengikut
 - File dari pekerjaan yang berhasil dipublikasikan dikirim sebagai dokumen Telegram ke chat yang dipasangkan.
   Bot API mendukung berkas hingga 50 MB per dokumen. Jika pengiriman gagal, hasilnya bisa dibuka dari chat Web
   selama tautan unduhan masih berlaku.
+- Bot mengirim hasil run yang dimulai atau dilanjutkan otomatis oleh Telegram. Jika salah satu run itu meminta
+  jawaban atau approval, keputusan dari Web tetap melanjutkan run tersebut. Turn baru yang dimulai dari Web
+  ditampilkan di Web saja, termasuk ketika Web membuka percakapan yang sebelumnya dipakai Telegram.
 
 Untuk menampilkan tombol menuju Web dari Telegram, atur `VIPER_TELEGRAM_WEB_URL` ke URL publik antarmuka Viper
 yang bisa dibuka dari ponsel. Jika kosong, Telegram menggunakan `VIPER_PUBLIC_URL`.

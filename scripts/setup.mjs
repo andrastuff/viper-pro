@@ -37,7 +37,31 @@ async function installDeps() {
   }
 }
 
-/** Creates .env from the template and fills a missing VIPER_CURSOR_SECRET; never overwrites values the user set. */
+/** Creates .env from the template and fills missing VIPER_CURSOR_SECRET and endpoint URLs; never overwrites values the user set. */
+const DEFAULT_ENDPOINT_ENV_LINES = [
+  ["ANTHROPIC_BASE_URL", "https://api.anthropic.com"],
+  ["GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"],
+  ["OPENAI_BASE_URL", "https://api.openai.com/v1"],
+  ["DASHSCOPE_BASE_URL", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"],
+  ["DASHSCOPE_TOKEN_PLAN_BASE_URL", "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"],
+  ["OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1"],
+];
+
+function upsertDefaultEndpointLines(text, currentEnv) {
+  let next = text;
+  let changed = false;
+  for (const [key, fallback] of DEFAULT_ENDPOINT_ENV_LINES) {
+    if (currentEnv[key]?.trim()) continue;
+    const uncommented = new RegExp(`^#\\s*${key}=[^\\r\\n]*`, "m");
+    const active = new RegExp(`^${key}=[^\\r\\n]*`, "m");
+    if (active.test(next)) continue;
+    if (uncommented.test(next)) next = next.replace(uncommented, `${key}=${fallback}`);
+    else next = `${next.trimEnd()}\n${key}=${fallback}\n`;
+    changed = true;
+  }
+  return { next, changed };
+}
+
 function prepareEnv() {
   step("Preparing .env");
   if (!fs.existsSync(ENV_FILE)) {
@@ -46,15 +70,21 @@ function prepareEnv() {
     ok("created .env from .env.example");
   }
   let text = fs.readFileSync(ENV_FILE, "utf8");
-  if (!({ ...readEnv(), ...process.env }).VIPER_CURSOR_SECRET) {
+  const current = { ...readEnv(), ...process.env };
+  if (!current.VIPER_CURSOR_SECRET) {
     const secret = `VIPER_CURSOR_SECRET=${randomBytes(32).toString("hex")}`;
     text = /^VIPER_CURSOR_SECRET=.*$/m.test(text) ? text.replace(/^VIPER_CURSOR_SECRET=.*$/m, secret) : `${text.trimEnd()}\n${secret}\n`;
     if (process.platform !== "win32") fs.chmodSync(ENV_FILE, 0o600);
     fs.writeFileSync(ENV_FILE, text); ok("generated VIPER_CURSOR_SECRET");
   }
+  const ep = upsertDefaultEndpointLines(text, current);
+  if (ep.changed) {
+    fs.writeFileSync(ENV_FILE, ep.next);
+    ok("ensured default provider endpoints in .env");
+  }
   const env = { ...readEnv(), ...process.env };
   const provider = (env.VIPER_MODEL_PROVIDER || "anthropic").toLowerCase();
-  const keyName = { anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY" }[provider] ?? "ANTHROPIC_API_KEY";
+  const keyName = { anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY", qwen: "DASHSCOPE_API_KEY" }[provider] ?? "ANTHROPIC_API_KEY";
   // The model API key is optional here: the setup wizard asks for it (stored encrypted), or it can go in .env later.
   if (env[keyName]) ok(`.env complete (model provider: ${provider}, API key in .env)`);
   else ok(`.env ready; the ${provider} API key will be asked in the setup wizard (or set ${keyName} in .env)`);

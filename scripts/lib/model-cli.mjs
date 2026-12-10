@@ -177,7 +177,10 @@ async function fetchModelsForProvider(provider, env) {
     if (provider === "qwen") {
       const key = env.DASHSCOPE_API_KEY?.trim();
       if (!key) return null;
-      const base = (env.DASHSCOPE_BASE_URL?.trim() || "https://dashscope-intl.aliyuncs.com/compatible-mode/v1").replace(/\/$/, "");
+      const fallback = key.startsWith("sk-sp-")
+        ? (env.DASHSCOPE_TOKEN_PLAN_BASE_URL?.trim() || "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1")
+        : (env.DASHSCOPE_BASE_URL?.trim() || "https://dashscope-intl.aliyuncs.com/compatible-mode/v1");
+      const base = fallback.replace(/\/$/, "");
       const res = await fetch(`${base}/models`, {
         headers: { authorization: `Bearer ${key}` },
         signal: AbortSignal.timeout(5000),

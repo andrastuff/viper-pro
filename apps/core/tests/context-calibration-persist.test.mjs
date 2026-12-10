@@ -48,23 +48,23 @@ test("persisted data is validated: corrupt files and implausible ratios are igno
   assert.equal(Object.keys(sanitizeSamples({ samples: Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`k${i}`, [1.5]])) })).length, 64);
 });
 
-test("with calibration on, a remembered 1.9 ratio lowers the compaction target from the first run; the ceiling is tunable", () => {
+test("with calibration on, a remembered 2.5 ratio lowers the compaction target from the first run; the ceiling is tunable", () => {
   const provider = "fixture-provider", model = "fixture-model";
   const original = { flag: process.env.VIPER_COMPACTION_CALIBRATION, ceiling: process.env.VIPER_CALIBRATED_INPUT_CEILING };
   try {
     delete process.env.VIPER_COMPACTION_CALIBRATION; delete process.env.VIPER_CALIBRATED_INPUT_CEILING;
-    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 102_000, "uncalibrated default is unchanged");
-    for (let i = 0; i < 3; i++) contextCalibration.observe(provider, model, 50_000, 95_000);
-    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 90_480, "140k * 0.5 + 20 480 output reserve");
+    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 85_000, "uncalibrated default (COMPACTION_TARGET 100k * 0.85)");
+    for (let i = 0; i < 3; i++) contextCalibration.observe(provider, model, 50_000, 125_000);
+    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 73_680, "140k * 0.38 + 20 480 output reserve");
 
     process.env.VIPER_CALIBRATED_INPUT_CEILING = "100000";
-    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 90_480, "ignored while the flag is off");
+    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 73_680, "ignored while the flag is off");
     process.env.VIPER_COMPACTION_CALIBRATION = "on";
-    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 70_480);
+    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 58_480);
     process.env.VIPER_CALIBRATED_INPUT_CEILING = "5";
-    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 90_480, "out-of-range value falls back to 140k");
+    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 73_680, "out-of-range value falls back to 140k");
     process.env.VIPER_CALIBRATED_INPUT_CEILING = "999999999";
-    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 90_480);
+    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 73_680);
   } finally {
     for (const [name, value] of [["VIPER_COMPACTION_CALIBRATION", original.flag], ["VIPER_CALIBRATED_INPUT_CEILING", original.ceiling]]) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;

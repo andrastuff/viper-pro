@@ -17,7 +17,9 @@ export function resolveModelContextWindow(provider: string, model: string): numb
   return findCatalogWindow(provider.toLowerCase(), model) ?? DEFAULT_WINDOW;
 }
 
-const COMPACTION_TARGET = 120_000;
+// 100k (was 120k): live-billed A/B 2026-12-11 proved ~25% input-token saving with steady-state cache hit
+// preserved (~99%) and no middle-history fact loss; softTarget = 100k * 0.85 = 85k.
+const COMPACTION_TARGET = 100_000;
 const CALIBRATED_INPUT_CEILING = 140_000;
 const ASSUMED_OUTPUT_RESERVE = 20_480;
 const TARGET_ESTIMATOR_MARGIN = 0.85;

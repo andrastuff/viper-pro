@@ -19,7 +19,7 @@ test('context budget ignores a stale target in the inherited environment', t => 
   process.env[key] = '32768';
   const budget = resolveModelContextBudget('gemini', 'gemini-4-hydrogen');
   assert.equal(budget.windowTokens, 1_048_576);
-  assert.equal(budget.compactAtTokens, 102_000);
+  assert.equal(budget.compactAtTokens, 85_000);
   const smaller = resolveModelContextBudget('qwen', 'qwen-image-3.0');
   assert.ok(smaller.compactAtTokens < smaller.windowTokens);
   assert.ok(smaller.compactAtTokens > smaller.framingReserveTokens);

@@ -17,9 +17,9 @@ export function resolveModelContextWindow(provider: string, model: string): numb
   return findCatalogWindow(provider.toLowerCase(), model) ?? DEFAULT_WINDOW;
 }
 
-// 100k (was 120k): live-billed A/B 2026-12-11 proved ~25% input-token saving with steady-state cache hit
-// preserved (~99%) and no middle-history fact loss; softTarget = 100k * 0.85 = 85k.
-const COMPACTION_TARGET = 100_000;
+const COMPACTION_TARGET = 120_000;
+const RECALL_CANARY_TARGET = 100_000;
+const RECALL_CANARY_BYTES = 2048;
 const CALIBRATED_INPUT_CEILING = 140_000;
 const ASSUMED_OUTPUT_RESERVE = 20_480;
 const TARGET_ESTIMATOR_MARGIN = 0.85;
@@ -35,14 +35,20 @@ function calibratedInputCeiling(env: Readonly<Record<string, string | undefined>
   return Number.isFinite(configured) && configured >= 60_000 && configured <= 400_000 ? Math.floor(configured) : CALIBRATED_INPUT_CEILING;
 }
 
+function recallCanaryEnabled(provider: string, model: string, env: Readonly<Record<string, string | undefined>>): boolean {
+  return provider.toLowerCase() === "qwen" && model === "deepseek-v4.1-flash"
+    && /^(1|true|on|yes)$/i.test(env.VIPER_TOOL_RECALL_CANARY?.trim() ?? "");
+}
+
 /** Pin an inexpensive compaction target for the run, while leaving room for indivisible input up to the model limit. */
-export function resolveModelContextBudget(provider: string, model: string): ContextBudget {
+export function resolveModelContextBudget(provider: string, model: string, env: Readonly<Record<string, string | undefined>> = process.env): ContextBudget {
   const windowTokens = Math.min(2_000_000, Math.max(8_192, resolveModelContextWindow(provider, model)));
   const maxInputBytes = Math.min(16_777_216, Math.max(4_194_304, windowTokens * 4));
   const framingReserveTokens = Math.min(4096, Math.max(2048, Math.floor(windowTokens * 0.02)));
   const margin = contextCalibration.margin(provider, model, TARGET_ESTIMATOR_MARGIN);
+  const canary = recallCanaryEnabled(provider, model, env);
   const softTarget = Math.floor(COMPACTION_TARGET * TARGET_ESTIMATOR_MARGIN);
-  const calibratedSoft = Math.floor(calibratedInputCeiling() * margin) + Math.min(ASSUMED_OUTPUT_RESERVE, Math.floor(windowTokens * 0.2));
+  const calibratedSoft = Math.floor(calibratedInputCeiling(env) * margin) + Math.min(ASSUMED_OUTPUT_RESERVE, Math.floor(windowTokens * 0.2));
   const windowCap = Math.floor(windowTokens * margin);
   const compactAtTokens = Math.max(framingReserveTokens + 1, Math.min(windowCap, softTarget, calibratedSoft));
   return {
@@ -51,5 +57,7 @@ export function resolveModelContextBudget(provider: string, model: string): Cont
     framingReserveTokens,
     maxSummaryBytes: windowTokens >= 200_000 ? 6144 : 4096,
     recentTurns: windowTokens >= 200_000 ? 6 : 4,
+    ...(canary ? { toolRecallBytes: RECALL_CANARY_BYTES,
+      toolRecallCompactAtTokens: Math.min(compactAtTokens, Math.floor(RECALL_CANARY_TARGET * TARGET_ESTIMATOR_MARGIN)) } : {}),
   };
 }

@@ -75,7 +75,7 @@ test("automatic context budget uses the resolved model window", async () => {
 
   const geminiDefaultBudget = resolveModelContextBudget("gemini", "gemini-4-hydrogen");
   assert.equal(geminiDefaultBudget.windowTokens, 1_048_576);
-  assert.equal(geminiDefaultBudget.compactAtTokens, 85_000);
+  assert.equal(geminiDefaultBudget.compactAtTokens, 102_000);
   assert.equal(geminiDefaultBudget.recentTurns, 6);
   const qwenMaxBudget = resolveModelContextBudget("qwen", "qwen-max");
   assert.equal(qwenMaxBudget.windowTokens, 1_000_000);

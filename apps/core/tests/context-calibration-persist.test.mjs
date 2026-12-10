@@ -53,7 +53,7 @@ test("with calibration on, a remembered 2.5 ratio lowers the compaction target f
   const original = { flag: process.env.VIPER_COMPACTION_CALIBRATION, ceiling: process.env.VIPER_CALIBRATED_INPUT_CEILING };
   try {
     delete process.env.VIPER_COMPACTION_CALIBRATION; delete process.env.VIPER_CALIBRATED_INPUT_CEILING;
-    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 85_000, "uncalibrated default (COMPACTION_TARGET 100k * 0.85)");
+    assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 102_000, "uncalibrated default (COMPACTION_TARGET 120k * 0.85)");
     for (let i = 0; i < 3; i++) contextCalibration.observe(provider, model, 50_000, 125_000);
     assert.equal(resolveModelContextBudget(provider, model).compactAtTokens, 73_680, "140k * 0.38 + 20 480 output reserve");
 

@@ -2,18 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveModelContextBudget } from '../src/models/context-window.ts';
 
-// Moderate COMPACTION_TARGET reduction (120k -> 100k): proven live-billed ~25% input saving with
-// steady-state cache hit preserved (~99%) and no middle-history fact loss (quality probe 2026-12-11).
-// softTarget = COMPACTION_TARGET * TARGET_ESTIMATOR_MARGIN(0.85) = 85_000 dominates for large-window models.
-test('default context budget compacts at the moderate 85k target', () => {
-  const budget = resolveModelContextBudget('', '');
-  assert.equal(budget.compactAtTokens, 85_000);
+test('the default uses the 102k target for new runs', () => {
+  const budget = resolveModelContextBudget('', '', {});
+  assert.equal(budget.compactAtTokens, 102_000);
+  assert.equal(budget.toolRecallBytes, undefined);
 });
 
-test('moderate target leaves window, recent turns and framing reserve unchanged', () => {
-  const budget = resolveModelContextBudget('', '');
-  assert.equal(budget.windowTokens, 1_000_000);
-  assert.equal(budget.recentTurns, 6);
-  assert.equal(budget.framingReserveTokens, 4096);
-  assert.ok(budget.compactAtTokens < budget.windowTokens);
+test('the opt-in pins 85k and bounded JSON recall only to the tested model binding', () => {
+  const env = { VIPER_TOOL_RECALL_CANARY: 'true' };
+  const production = resolveModelContextBudget('qwen', 'deepseek-v4.1-flash', {});
+  const canary = resolveModelContextBudget('qwen', 'deepseek-v4.1-flash', env);
+  assert.deepEqual(canary, { ...production, toolRecallCompactAtTokens: 85_000, toolRecallBytes: 2048 });
+  for (const [provider, model] of [['qwen', 'qwen-plus'], ['openai', 'deepseek-v4.1-flash'], ['', '']]) {
+    assert.deepEqual(resolveModelContextBudget(provider, model, env), resolveModelContextBudget(provider, model, {}));
+  }
 });

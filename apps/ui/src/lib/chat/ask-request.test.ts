@@ -73,12 +73,13 @@ describe("structured question in the chat driver", () => {
 
 describe("question text vs choice card", () => {
   const bubble = (id: string, role: "user" | "assistant") => ({ id, role, text: "t", streaming: false, tools: [], createdAt: 0 });
-  const messages = [bubble("a1", "assistant"), bubble("u1", "user"), bubble("a2", "assistant")];
   const request = { question: "Q", options: [], multiSelect: false, allowFreeText: true };
-  it("hides only the last assistant message, only while the card is open", () => {
+  const messages = [bubble("a1", "assistant"), bubble("u1", "user"), { ...bubble("a2", "assistant"), askRequest: request }, bubble("a3", "assistant")];
+  it("hides the question bubble while the card is open and preserves the other assistant text", () => {
     const waiting = { status: "waiting_for_input" as const, input: { question: "Q", request }, messages };
     expect(shownAsCard(waiting, "a2")).toBe(true);
     expect(shownAsCard(waiting, "a1")).toBe(false);
+    expect(shownAsCard(waiting, "a3")).toBe(false);
     expect(shownAsCard({ ...waiting, input: { question: "Q" } }, "a2"), "a plain question has no card").toBe(false);
     expect(shownAsCard({ ...waiting, status: "running" as const }, "a2"), "answered: the text is back").toBe(false);
   });

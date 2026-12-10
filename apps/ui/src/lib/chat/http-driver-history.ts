@@ -5,7 +5,7 @@ import { chatError, messagesFromHistory } from "./http-mapping";
 import { fetchFollowupsList, resolveForeignRunAction, sameFollowups, type ActiveRun } from "./http-driver-helpers";
 import type { SessionHistory } from "./session-history";
 import type { InputQueue } from "./steering";
-import { beforeActiveTurn } from "./timeline";
+import { beforeActiveTurn, withNote } from "./timeline";
 import { EMPTY_CHAT, type ChatMessage, type ChatState } from "./types";
 import { ConversationWindow } from "./conversation-window";
 import { watchIdle } from "./idle-watch";
@@ -120,19 +120,33 @@ function matchLocalUser(message: ChatMessage, candidate: ChatMessage | undefined
 
 function reconcileHistory(history: readonly ChatMessage[], current: readonly ChatMessage[]): ChatMessage[] {
   const byId = new Map(current.map(message => [message.id, message]));
-  const replies = new Map(current.flatMap((message, index) => {
-    const parent = current[index - 1];
-    return message.role === "assistant" && parent?.role === "user" ? [[parent.id, message] as const] : [];
-  }));
+  const preludes = new Map(current.filter(message => message.askPreludeFor).map(message => [message.askPreludeFor, message]));
+  const replies = assistantReplies(current);
   const resolved: ChatMessage[] = [];
   for (let index = 0; index < history.length; index += 1) {
     const message = history[index]!;
     const localUser = message.role === "user" ? matchLocalUser(message, current[index]) : undefined;
     const prevParentId = resolved[index - 1]?.id ?? history[index - 1]?.id ?? "";
-    const previous = byId.get(message.id) ?? localUser ?? replies.get(prevParentId);
+    const previous = byId.get(message.id) ?? localUser ?? replyFor(message, prevParentId, replies);
+    appendPrelude(resolved, preludes.get(message.id));
     resolved.push(keepLiveDetails(message, previous));
   }
   return resolved;
+}
+
+function appendPrelude(messages: ChatMessage[], prelude: ChatMessage | undefined): void {
+  if (prelude && messages.at(-1)?.id !== prelude.id) messages.push(prelude);
+}
+
+function assistantReplies(current: readonly ChatMessage[]): Map<string, ChatMessage> {
+  return new Map(current.flatMap((message, index) => {
+    const parent = current[index - 1];
+    return message.role === "assistant" && parent?.role === "user" ? [[parent.id, message] as const] : [];
+  }));
+}
+
+function replyFor(message: ChatMessage, parentId: string, replies: ReadonlyMap<string, ChatMessage>): ChatMessage | undefined {
+  return message.askRequest ? undefined : replies.get(parentId);
 }
 
 function keepLiveDetails(message: ChatMessage, previous: ChatMessage | undefined): ChatMessage {
@@ -141,7 +155,10 @@ function keepLiveDetails(message: ChatMessage, previous: ChatMessage | undefined
   const sameTools = previous.tools.length === message.tools.length
     && previous.tools.every((tool, i) => tool.id === message.tools[i]?.id && tool.status === message.tools[i]?.status);
   if (previous.text === message.text && sameTools) return previous;
-  return { ...message, id: previous.id, createdAt: previous.createdAt };
+  const stable = { ...message, id: previous.id, createdAt: previous.createdAt };
+  return previous.askPreludeFor && !message.text.startsWith(previous.text)
+    ? withNote(stable, `draft-${previous.askPreludeFor}`, previous.text)
+    : stable;
 }
 
 interface ObserverOptions {
@@ -191,8 +208,8 @@ export class ConversationObserver {
       const changed = await pollForeignRun({ ...this.opts, api: this.api, signal, runId: this.opts.runId(), seenMessages: this.seenMessages,
         paged: (id, stillOpen) => window.changes(id, stillOpen), hasOlder: () => window.hasOlder,
         setSeenMessages: count => { this.seenMessages = count; } });
-      const followupPending = (this.opts.getState().followups ?? []).length > 0; // a scheduled run is due: keep the base cadence
-      return changed || followupsChanged || followupPending;
+      // Keep the base cadence when a scheduled run is due.
+      return [changed, followupsChanged, this.opts.getState().followups?.length].some(Boolean);
     } finally {
       if (this.polling === signal) this.polling = undefined;
     }

@@ -19,6 +19,7 @@ export interface RunWatchHooks {
   readonly fail: (error: ChatError) => void;
   /** Connection lost and being re-established (true) or back (false); the run keeps going on the server meanwhile. */
   readonly reconnecting?: (on: boolean) => void;
+  readonly syncWaiting?: (runId: string, signal: AbortSignal) => Promise<void>;
 }
 
 /**
@@ -27,11 +28,28 @@ export interface RunWatchHooks {
  * server-side), showing "reconnecting" instead of failing; the replay cursor resumes exactly where it stopped.
  */
 export async function watchRun(runId: string, signal: AbortSignal, hooks: RunWatchHooks): Promise<void> {
+  const lifetime = new AbortController();
+  const poll = waitingPoll(runId, AbortSignal.any([signal, lifetime.signal]), hooks);
+  const timer = hooks.syncWaiting && setInterval(() => { void poll(); }, 1_500);
+  try { await watchEvents(runId, signal, hooks, poll); }
+  finally { clearInterval(timer); lifetime.abort(); }
+}
+
+function waitingPoll(runId: string, signal: AbortSignal, hooks: RunWatchHooks) {
+  let active: Promise<void> | undefined;
+  return () => {
+    if (signal.aborted || !hooks.syncWaiting) return;
+    active ??= hooks.syncWaiting(runId, signal).catch(() => undefined).finally(() => { active = undefined; });
+    return active;
+  };
+}
+
+async function watchEvents(runId: string, signal: AbortSignal, hooks: RunWatchHooks, poll: () => Promise<void> | undefined): Promise<void> {
   const outage = { since: undefined as number | undefined };
   const connected = () => { if (outage.since !== undefined) { outage.since = undefined; hooks.reconnecting?.(false); } };
   for (let attempt = 0; !signal.aborted; attempt += 1) {
     try {
-      const progressed = await readStream(runId, signal, hooks, connected);
+      const progressed = await readStream(runId, signal, hooks, connected, poll);
       connected();
       if (hooks.isOver() || (await hooks.resync(runId))) return;
       if (progressed) attempt = 0;
@@ -48,10 +66,14 @@ export async function watchRun(runId: string, signal: AbortSignal, hooks: RunWat
  * One SSE connection; returns whether any new event arrived. Stops early at a terminal event. The connection counts as
  * restored when the stream opens, not at the first event: a run waiting for approval or input sends only heartbeats.
  */
-async function readStream(runId: string, signal: AbortSignal, hooks: RunWatchHooks, connected: () => void): Promise<boolean> {
+async function readStream(runId: string, signal: AbortSignal, hooks: RunWatchHooks, connected: () => void,
+  poll: () => Promise<void> | undefined): Promise<boolean> {
   let progressed = false;
   for await (const item of hooks.events(runId, hooks.cursor(), signal)) {
     connected();
+    const type = item.event?.type;
+    if (type === "step.started" || (type && /^run\.(completed|partial|failed|cancelled)$/.test(type))) await poll();
+    if (signal.aborted) break;
     progressed = hooks.onItem(item) || progressed;
     if (hooks.isOver()) break;
   }

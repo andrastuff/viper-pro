@@ -34,6 +34,7 @@ export interface RunSnapshot {
   readonly status: RunStatus;
   readonly revision: number;
   readonly eventCursor?: string;
+  readonly lastEventSequence?: number;
   readonly inputQuestion?: string;
   readonly pendingApprovals?: readonly ApprovalView[];
   /** Present when the model delivered an answer, even if the run ended failed/partial. */
@@ -87,6 +88,7 @@ export interface Failure { readonly code: string; readonly message: string; read
 
 /** DurableEvent: only the fields the UI uses; `payload` depends on `type`. */
 export interface DurableEvent {
+  readonly stepId?: string;
   readonly eventId: string;
   readonly sequence: number;
   readonly runId: string;

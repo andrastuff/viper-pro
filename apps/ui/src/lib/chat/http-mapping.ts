@@ -6,6 +6,7 @@ import type { ChatError, ChatMessage, PendingApproval, ToolActivity, ToolStatus 
 import { patchTool, toolResultData, toolResultText, withNote, withTools } from "./timeline";
 import { maskSecrets } from "./mask-secrets";
 import { isLimitNotice } from "./auto-continue";
+import { askRequestIn } from "@/lib/ask-user/request";
 
 /** Labels for known tools; anything else is humanised from its name. */
 const TOOL_TITLES: Readonly<Record<string, string>> = {
@@ -144,11 +145,14 @@ function mergeAssistant(out: ChatMessage[], message: Extract<PublicMessage, { ro
   const last = out.at(-1);
   const tools = (message.toolCalls ?? []).map((call) => ({ ...toolActivity(call.id, call.name, "unknown"), arguments: maskSecrets(call.arguments) }));
   const text = textOf(message.content);
-  const base: ChatMessage = last?.role === "assistant" ? last
+  const askRequest = askRequestIn(message.content);
+  if (askRequest) { out.push({ id: message.id, role: "assistant", text, askRequest, streaming: false, tools: [], createdAt }); return; }
+  const merge = last?.role === "assistant" && !last.askRequest;
+  const base: ChatMessage = merge ? last
     : { id: message.id, role: "assistant", text: "", streaming: false, tools: [], timeline: [], createdAt };
   const next = tools.length > 0 ? withTools(withNote(base, message.id, text), tools)
     : { ...base, text: joinText(base.text, text), ...assistantReplyFlags(message, text) };
-  if (last?.role === "assistant") out[out.length - 1] = next;
+  if (merge) out[out.length - 1] = next;
   else out.push(next);
 }
 

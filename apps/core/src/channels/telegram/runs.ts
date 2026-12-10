@@ -57,6 +57,7 @@ async function readConfirmedLimit(client: RunClient, snapshot: Snapshot, cursor:
 interface FollowHooks {
   readonly signal: AbortSignal;
   readonly active: () => void;
+  readonly observe?: (snapshot: Snapshot) => Promise<void>;
   readonly approve: (approvals: readonly ApprovalView[]) => Promise<boolean>;
 }
 
@@ -83,6 +84,7 @@ export async function followRun(client: RunClient, runId: string, options: Follo
     signal.throwIfAborted();
     const snapshot = await client.run(runId, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
     signal.throwIfAborted();
+    await hooks.observe?.(snapshot);
     const outcome = await followedOutcome(client, snapshot, cursor, hooks);
     if (outcome) return outcome;
     active();

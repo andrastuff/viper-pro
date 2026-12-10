@@ -7,6 +7,7 @@ import { hasContent, hasTool, patchTool, withActivity, withActivityEnd, withNote
 import { Typewriter } from "./typewriter";
 import type { ChatMessage } from "./types";
 import { maskSecrets } from "./mask-secrets";
+import { askRequestIn } from "@/lib/ask-user/request";
 
 type Update = (message: ChatMessage) => ChatMessage;
 
@@ -30,7 +31,7 @@ export abstract class AssistantStream extends ChatStore {
 
   protected beginAssistant(): void {
     this.typewriter.flush();
-    this.live.reset();
+    this.live.resetDrafts();
     const id = `live-${this.newId()}`;
     this.assistantId = id;
     this.appendMessage({ id, role: "assistant", text: "", streaming: true, tools: [], timeline: [], createdAt: Date.now(),
@@ -64,12 +65,13 @@ export abstract class AssistantStream extends ChatStore {
     "tool.completed": (_e, at, id) => this.updateTool(id, (m) => patchTool(withToolStatus(m, id, "succeeded"), id, { endedAt: at })),
     "tool.failed": (e, at, id) => this.updateTool(id, (m) =>
       patchTool(withToolStatus(m, id, e.payload.outcome === "unknown" ? "unknown" : "failed"), id, { endedAt: at })),
-    "message.completed": (e, at) => this.assistantMessage(e.payload.message as PublicMessage, at),
+    "message.completed": (e, at) => this.assistantMessage(e.payload.message as PublicMessage, at, e.stepId),
   };
 
   protected applyDelta(delta: MessageDelta): void {
+    if (!delta.delta || !this.live.accepts(delta)) return;
     if (!this.live.active) this.typewriter.flush();
-    this.updateAssistant((m) => ({ ...withActivity(m, { thinking: false }), streaming: true, text: this.live.add(delta.modelCallId, delta.delta, m.text) }));
+    this.updateAssistant((m) => ({ ...withActivity(m, { thinking: false }), streaming: true, text: this.live.add(delta, m.text) }));
   }
 
   /** Stops the bubble (run over or handed to a new bubble); keeps text still being revealed. */
@@ -106,7 +108,7 @@ export abstract class AssistantStream extends ChatStore {
     this.updateTool(id, (m) => withActivity(patchTool(m, id, { startedAt: at, status: "running" }), { thinking: false }, at));
   }
 
-  private assistantMessage(message: PublicMessage, at: number): void {
+  private assistantMessage(message: PublicMessage, at: number, stepId?: string): void {
     if (message.role === "user") return this.userTurn(message.id, textOf(message.content));
     if (message.role === "tool") {
       this.updateTool(message.toolCallId, (m) => patchTool(withToolResult(m, message), message.toolCallId, { endedAt: at }));
@@ -115,15 +117,39 @@ export abstract class AssistantStream extends ChatStore {
     if (message.role !== "assistant") return;
     const text = textOf(message.content);
     const calls = message.toolCalls ?? [];
+    const askRequest = askRequestIn(message.content);
+    if (askRequest) return this.appendQuestion(message.id, text, askRequest, at, stepId);
     if (calls.length > 0) {
-      const before = this.live.discard();
+      const before = this.live.complete(stepId, "");
       const tools = calls.map((call) => ({ ...toolActivity(call.id, call.name), arguments: maskSecrets(call.arguments) }));
-      this.updateAssistant((m) => withTools(withNote({ ...withActivity(m, { thinking: false }), text: before ?? m.text }, message.id, text), tools));
+      this.updateAssistant((m) => withTools(withNote({ ...withActivity(m, { thinking: false }), text: before?.text ?? m.text },
+        message.id, text || before?.draft || ""), tools));
       return;
     }
+    this.completeAnswer(message, text, stepId);
+  }
+
+  private completeAnswer(message: PublicMessage, text: string, stepId?: string): void {
     this.updateAssistant((m) => withActivity({ ...m, ...assistantReplyFlags(message, text) }, { thinking: false }));
-    const full = this.live.complete(text);
-    if (full !== null) this.updateAssistant((m) => ({ ...m, text: full })); // streamed live: final text at once
-    else if (text !== "") this.typewriter.append(this.assistantId!, text); // no deltas (other host): typewriter
+    const live = this.live.complete(stepId, text);
+    if (live) this.updateAssistant((m) => withNote({ ...m, text: live.text }, `draft-${message.id}`,
+      text.startsWith(live.draft.trim()) ? "" : live.draft));
+    else if (text !== "") this.typewriter.append(this.assistantId!, text);
+  }
+
+  private appendQuestion(id: string, text: string, askRequest: NonNullable<ChatMessage["askRequest"]>, at: number, stepId?: string): void {
+    if (this.getState().messages.some((message) => message.id === id)) return;
+    this.typewriter.flush();
+    const live = this.live.complete(stepId, "");
+    if (live && this.assistantId) {
+      const prelude = text.startsWith(live.draft.trim()) ? "" : live.draft.trim();
+      this.updateAssistant((m) => ({ ...m, text: [live.text, prelude].filter(Boolean).join("\n\n"),
+        ...(prelude ? { askPreludeFor: id } : {}) }));
+    }
+    const turn = this.assistantId;
+    this.endAssistant(at);
+    this.live.resetDrafts();
+    this.set({ messages: this.getState().messages.filter((message) => message.id !== turn || hasContent(message)) });
+    this.appendMessage({ id, role: "assistant", text, askRequest, streaming: false, tools: [], createdAt: at });
   }
 }

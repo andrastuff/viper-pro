@@ -73,6 +73,7 @@ export interface StartRunOptions {
 export interface MessageDelta {
   readonly runId: string;
   readonly modelCallId: string;
+  readonly stepId?: string;
   readonly delta: string;
 }
 

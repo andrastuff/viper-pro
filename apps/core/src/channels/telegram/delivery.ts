@@ -41,6 +41,7 @@ export async function deliverRun(ctx: Delivery): Promise<void> {
   let outcome: RunOutcome | undefined;
   try {
     outcome = await followRun(client, runId, ctx.follow, { signal, active: () => activity.start(),
+      observe: snapshot => retireCards(ctx, snapshot),
       approve: pending => approvals.auto(chatId, chat, runId, pending, attempted, signal) });
   } finally {
     await Promise.allSettled([draft.stop(), activity.stop(activityStatus(outcome))]);
@@ -57,6 +58,14 @@ export async function deliverRun(ctx: Delivery): Promise<void> {
 }
 
 function current({ signal, chat, runId }: Delivery) { return !signal.aborted && chat.activeRunId === runId; }
+
+async function retireCards(ctx: Delivery, snapshot: Awaited<ReturnType<TelegramEngineClient["run"]>>) {
+  if (!current(ctx)) return;
+  const { chat, chatId } = ctx;
+  if (chat.waitingRunId && snapshot.status !== "waiting_for_input") await ctx.questions.close(chatId, chat);
+  if (!current(ctx) || !chat.approvalCards || snapshot.status === "waiting_for_approval") return;
+  await ctx.approvals.closeCards(chatId, chat);
+}
 
 async function finish(ctx: Delivery, outcome: Final) {
   const { chat, runId, maxAutoContinue: max } = ctx;

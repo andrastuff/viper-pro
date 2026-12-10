@@ -9,6 +9,7 @@ import type { SessionHistory } from "./session-history";
 import type { InputQueue } from "./steering";
 import { hasContent } from "./timeline";
 import { automaticApproval } from "../auth/approval-mode";
+import { isWaitingStatus } from "./waiting-run";
 import { BUSY_STATUSES, type ApprovalDecision, type ChatError, type ChatMessage, type ChatState, type RunStatus, type SendOptions } from "./types";
 
 export async function startNewRun(ctx: {
@@ -61,11 +62,22 @@ export function applyPendingApprovals(
   approvals: ApprovalQueue,
   awaitApproval: (view: ApprovalView) => void,
   set: (patch: Partial<ChatState>) => void,
+  current: ChatState,
 ): void {
   const next = approvals.sync(snapshot);
-  if (next) awaitApproval(next);
-  else if (snapshot.status === "waiting_for_approval") set({ approval: null });
-  if (snapshot.status === "waiting_for_input") set({ status: "waiting_for_input", input: { question: snapshot.inputQuestion ?? "" } });
+  if (snapshot.status === "waiting_for_approval") {
+    if (!next) set({ status: "waiting_for_approval", approval: null, input: null });
+    else if (!approvals.current) awaitApproval(next);
+    return;
+  }
+  if (snapshot.status === "waiting_for_input") {
+    const question = snapshot.inputQuestion ?? "";
+    if (current.input?.question !== question || current.input.revision !== snapshot.revision) {
+      set({ status: "waiting_for_input", approval: null, input: { question, revision: snapshot.revision } });
+    }
+  } else if (isWaitingStatus(current.status)) {
+    set({ status: "running", approval: null, input: null });
+  }
 }
 
 export function handleApprovalRequest(
@@ -84,7 +96,7 @@ export function handleApprovalRequest(
     return;
   }
   updateAssistant((m) => ({ ...m, streaming: false }));
-  set({ status: "waiting_for_approval", approval: approvalFrom(current) });
+  set({ status: "waiting_for_approval", approval: approvalFrom(current), input: null });
   if (allowed === false) return;
   void allowed.then(confirmed => {
     if (confirmed && approvals.current === current) return decideApproval("accept");
@@ -213,17 +225,25 @@ export async function submitInputAnswer(ctx: {
   readonly set: (patch: Partial<ChatState>) => void;
   readonly beginAssistant: () => void;
   readonly follow: (runId: string, revision: number) => void;
+  readonly refresh: (runId: string) => Promise<void>;
   readonly finishFailed: (error: ChatError) => void;
 }): Promise<void> {
   const run = ctx.getRun();
   if (run === null || ctx.getStatus() !== "waiting_for_input" || ctx.text.trim() === "") return;
-  ctx.appendUser(ctx.text);
-  ctx.set({ input: null, status: "running" });
-  ctx.beginAssistant();
+  const revision = run.revision;
   try {
-    await withReconnect(() => (ctx.answer ? ctx.api.submitInput(run.id, ctx.inputId, run.revision, ctx.text, ctx.answer) : ctx.api.submitInput(run.id, ctx.inputId, run.revision, ctx.text)), ctx.connectionHook, ctx.delays);
-    if (!ctx.hasWatcher()) ctx.follow(run.id, run.revision);
+    const accepted = await withReconnect(() => (ctx.answer ? ctx.api.submitInput(run.id, ctx.inputId, revision, ctx.text, ctx.answer) : ctx.api.submitInput(run.id, ctx.inputId, revision, ctx.text)), ctx.connectionHook, ctx.delays);
+    if (ctx.getRun() !== run) return;
+    run.revision = Math.max(run.revision, accepted.revision);
+    if (ctx.getStatus() === "waiting_for_input") {
+      ctx.appendUser(ctx.text);
+      ctx.set({ input: null, status: "running", error: null });
+      ctx.beginAssistant();
+    }
+    if (!ctx.hasWatcher()) ctx.follow(run.id, accepted.revision);
   } catch (error) {
+    if (ctx.getRun() !== run) return;
+    if (isStaleDecision(error)) return ctx.refresh(run.id);
     ctx.finishFailed(chatError(error));
   }
 }

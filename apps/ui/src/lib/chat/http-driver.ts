@@ -18,6 +18,7 @@ import { InputQueue, steerRun } from "./steering";
 import { watchRun, type RunWatchHooks } from "./run-watcher";
 import { loadAskRequest } from "./ask-request";
 import { ConversationObserver, openConversationSnapshot } from "./http-driver-history";
+import { syncWaitingRun, type WatchedRun } from "./waiting-run";
 import {
   BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type AttachmentImagePayload, type ChatDriver,
   type ChatError, type ChatState, type ConversationSummary, type RunStatus, type SendOptions,
@@ -25,7 +26,7 @@ import {
 export type { HttpDriverOptions } from "./http-driver-options";
 /** ChatDriver over HTTP/SSE: durable replay, live deltas, client tools, queued approvals, steering and a message queue. */
 export class HttpChatDriver extends AssistantStream implements ChatDriver {
-  private run: { id: string; revision: number; cursor: string | undefined; lastSequence: number } | null = null;
+  private run: WatchedRun | null = null;
   private watcher: AbortController | null = null;
   private openGeneration = 0;
   private recoveryWatcher: AbortController | null = null;
@@ -102,7 +103,6 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   }
 
   removeQueued(id: string): void { this.set({ queued: this.queue.remove(id) }); }
-
   decideApproval(decision: ApprovalDecision): Promise<void> {
     return submitApprovalDecision({ api: this.api, decision, approvals: this.approvals, delays: this.delays, connectionHook: this.connectionHook,
       getStatus: () => this.getState().status, getRun: () => this.run, hasWatcher: () => this.watcher !== null,
@@ -114,7 +114,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     return submitInputAnswer({ api: this.api, text, answer, inputId: `input-${this.newId()}`, delays: this.delays, connectionHook: this.connectionHook,
       getStatus: () => this.getState().status, getRun: () => this.run, hasWatcher: () => this.watcher !== null,
       appendUser: (t) => this.appendUser(t), set: (p) => this.set(p), beginAssistant: () => this.beginAssistant(),
-      follow: (id, rev) => this.follow(id, rev), finishFailed: (e) => this.finish("failed", e) });
+      follow: (id, rev) => this.follow(id, rev), refresh: id => this.syncWaiting(id), finishFailed: (e) => this.finish("failed", e) });
   }
 
   protected override set(patch: Partial<ChatState>): void { if (patch.status === "waiting_for_input") this.endAssistant(); super.set(patch); if (patch.input && !patch.input.request) void loadAskRequest(this.api, () => this.getState(), (p) => super.set(p)); } // a question ends the asking turn (spinner/clock stop; the answer starts a new turn) and loads its choice card
@@ -148,14 +148,12 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   loadOlderMessages = (beforeApply?: () => void): Promise<boolean> => this.observer.loadOlder(beforeApply);
   cancelFollowup = (id: string): Promise<void> => this.observer.cancelFollowup(id);
-
   reset(): void { this.detach(); this.replace({ ...EMPTY_CHAT, queued: this.queue.load(null) }); }
   /** The user's history from the engine (newest first); this session's list if the host cannot list (older engine). */
   listConversations(): Promise<readonly ConversationSummary[]> { return this.history.list(); } moreConversations() { return this.history.more(); }
   async renameConversation(id: string, title: string): Promise<void> { const error = await this.history.rename(id, title); if (error) this.set({ error }); }
   limitDiagnostics = (messageId: string) => loadLimitDiagnostics(this.api, this.getState().conversationId, messageId);
   conversationTokenUsage = (conversationId: string) => loadConversationTokenUsage(this.api, conversationId);
-
   async deleteConversation(conversationId: string): Promise<void> {
     const error = await this.history.delete(conversationId); if (error) return this.set({ error });
     if (this.getState().conversationId === conversationId) this.reset();
@@ -215,7 +213,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   private follow(runId: string, revision: number): void {
     this.watcher?.abort();
-    if (this.run?.id !== runId) { this.run = { id: runId, revision, cursor: undefined, lastSequence: 0 }; this.answer.reset(); this.acceptedTurn = this.turnKey(); }
+    if (this.run?.id !== runId) { this.run = { id: runId, revision, cursor: undefined, lastSequence: 0 }; this.live.reset(); this.answer.reset(); this.acceptedTurn = this.turnKey(); }
     const controller = new AbortController();
     this.watcher = controller;
     void watchRun(runId, controller.signal, this.watchHooks).finally(() => { if (this.watcher === controller) this.watcher = null; });
@@ -223,7 +221,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private get watchHooks(): RunWatchHooks {
     return { events: this.api.events, delays: this.delays, cursor: () => this.run?.cursor, onItem: (item) => this.onStreamItem(item),
       isOver: () => isTerminalStatus(this.getState().status), resync: (runId) => this.resync(runId), fail: (error) => this.finish("failed", error),
-      reconnecting: this.connectionHook };
+      reconnecting: this.connectionHook, syncWaiting: (id, signal) => this.syncWaiting(id, signal) };
   }
 
   /** Live deltas and client-tool requests are provisional (no cursor, never progress); durable events apply once. */
@@ -242,7 +240,11 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
       id => this.observer.restore(id), () => this.run?.id === runId);
   }
   private applyPending(snapshot: RunSnapshot): void {
-    applyPendingApprovals(snapshot, this.approvals, (v) => this.awaitApproval(v), (p) => this.set(p));
+    applyPendingApprovals(snapshot, this.approvals, (v) => this.awaitApproval(v), (p) => this.set(p), this.getState());
+  }
+  private syncWaiting(id: string, signal?: AbortSignal): Promise<void> {
+    return syncWaitingRun(this.api, this.run, id, this.getState, (p) => this.set(p), (s) => this.applyPending(s),
+      () => !signal?.aborted && this.run?.id === id).catch(() => undefined);
   }
   private finish(status: RunStatus, error: ChatError | null = null, at?: number): void {
     this.cancelRequested = false;

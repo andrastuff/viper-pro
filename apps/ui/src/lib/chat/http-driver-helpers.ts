@@ -4,6 +4,7 @@ import { chatError, endError, isTerminalStatus, messagesFromHistory, TerminalAns
 import { TOOL_OUTCOME, type ApprovalQueue } from "./pending-approvals";
 import { waitForBackendReady } from "./resilience";
 import { beforeActiveTurn } from "./timeline";
+import { recordWaitingSnapshot, type WatchedRun } from "./waiting-run";
 import type { AttachmentImagePayload, ChatError, ChatMessage, ChatState, RunStatus, SendOptions } from "./types";
 
 export type ActiveRun = NonNullable<ConversationSnapshot["activeRun"]>;
@@ -97,7 +98,9 @@ export function createDurableEventHandlers(ctx: {
   return {
     "run.started": (e) => { ctx.applyActivity(e); ctx.set({ status: "running" }); },
     "approval.required": (e) => ctx.awaitApproval(e.payload.approval as ApprovalView),
-    "run.input_required": (e) => ctx.set({ status: "waiting_for_input", input: { question: String(e.payload.question ?? "") } }),
+    "run.input_required": (e) => ctx.set({ status: "waiting_for_input", approval: null, input: {
+      question: String(e.payload.question ?? ""), ...(typeof e.payload.revision === "number" ? { revision: e.payload.revision } : {}),
+    } }),
     "run.completed": (e) => ctx.finish("completed", null, e.occurredAt),
     "run.partial": (e) => ctx.finish("partial", endError(ctx.answer.endedWith(e), e.payload.reason), e.occurredAt),
     "run.failed": (e) => ctx.finish("failed", endError(ctx.answer.endedWith(e), e.payload.reason), e.occurredAt),
@@ -105,8 +108,11 @@ export function createDurableEventHandlers(ctx: {
   };
 }
 
-function syncRunCursor(run: { revision: number; cursor?: string } | null, snapshot: RunSnapshot): void {
-  if (run) Object.assign(run, { revision: snapshot.revision, cursor: snapshot.eventCursor ?? run.cursor });
+type RunCursor = Pick<WatchedRun, "revision" | "waitingSnapshotSequence"> & { cursor?: string | undefined };
+function syncRunCursor(run: RunCursor | null, snapshot: RunSnapshot): void {
+  if (!run) return;
+  recordWaitingSnapshot(run, snapshot);
+  run.cursor = snapshot.eventCursor ?? run.cursor;
 }
 
 function terminalRunError(snapshot: RunSnapshot): ChatError | null {
@@ -118,7 +124,7 @@ function terminalRunError(snapshot: RunSnapshot): ChatError | null {
 export async function resyncRunSnapshot(
   api: ViperClient,
   runId: string,
-  run: { revision: number; cursor?: string } | null,
+  run: RunCursor | null,
   applyPending: (snapshot: RunSnapshot) => void,
   set: (patch: Partial<ChatState>) => void,
   finish: (status: RunStatus, error?: ChatError | null) => void,
@@ -127,6 +133,7 @@ export async function resyncRunSnapshot(
 ): Promise<boolean> {
   const snapshot: RunSnapshot = await api.run(runId);
   if (!stillCurrent()) return true;
+  if (run && snapshot.revision < run.revision) return false;
   syncRunCursor(run, snapshot);
   applyPending(snapshot);
   if (!isTerminalStatus(snapshot.status)) return false;
@@ -147,7 +154,7 @@ export function startRecoveryWatch(
 }
 
 type StreamItemContext = {
-  readonly run: { id: string; revision: number; cursor?: string; lastSequence: number } | null;
+  readonly run: WatchedRun | null;
   readonly handlers: Readonly<Record<string, (event: DurableEvent) => void>>;
   readonly approvals: ApprovalQueue;
   readonly answer: TerminalAnswer;
@@ -168,6 +175,10 @@ function settleToolApproval(event: DurableEvent, ctx: StreamItemContext): void {
 function acceptDurableEvent(event: DurableEvent, ctx: StreamItemContext): boolean {
   if (ctx.run === null || event.runId !== ctx.run.id || event.sequence <= ctx.run.lastSequence) return false;
   ctx.run.lastSequence = event.sequence;
+  if (supersededWait(event, ctx.run)) {
+    if (event.type === "run.started" && ctx.getStatus() === "running") ctx.applyActivity(event);
+    return true;
+  }
   if (typeof event.payload.revision === "number") ctx.run.revision = event.payload.revision;
   const handler = ctx.handlers[event.type];
   if (handler) handler(event);
@@ -177,6 +188,13 @@ function acceptDurableEvent(event: DurableEvent, ctx: StreamItemContext): boolea
   }
   ctx.answer.observe(event);
   return true;
+}
+
+function supersededWait(event: DurableEvent, run: WatchedRun): boolean {
+  if (!["run.started", "run.input_required", "approval.required"].includes(event.type)) return false;
+  if (event.sequence <= (run.waitingSnapshotSequence ?? 0)) return true;
+  const revision = event.payload.revision;
+  return typeof revision === "number" && revision < run.revision;
 }
 
 export function processStreamItem(item: EventStreamItem, ctx: StreamItemContext): boolean {

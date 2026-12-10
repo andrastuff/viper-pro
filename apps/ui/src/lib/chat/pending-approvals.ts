@@ -45,9 +45,12 @@ export class ApprovalQueue {
   /** Replaces the queue from a run snapshot; returns the approval to show, if the run waits for one. */
   sync(snapshot: RunSnapshot): ApprovalView | null {
     const waiting = snapshot.status === "waiting_for_approval";
-    this.pending = (waiting ? [...(snapshot.pendingApprovals ?? [])] : this.pending).filter((item) => this.open(item));
-    this.current = null;
-    return waiting ? this.pending[0] ?? null : null;
+    const next = waiting ? (snapshot.pendingApprovals ?? []).filter((item) => this.open(item)) : [];
+    const remaining = new Set(next.map(item => item.approvalId));
+    for (const item of this.pending) if (!remaining.has(item.approvalId)) this.answered.add(item.approvalId);
+    this.pending = next;
+    if (!sameApproval(next[0], this.current)) this.current = null;
+    return this.pending[0] ?? null;
   }
 
   /**
@@ -74,4 +77,8 @@ export class ApprovalQueue {
   private open(view: ApprovalView): boolean {
     return (view.status ?? "pending") === "pending" && !this.answered.has(view.approvalId);
   }
+}
+
+function sameApproval(first: ApprovalView | undefined, second: ApprovalView | null): boolean {
+  return first?.approvalId === second?.approvalId && first?.revision === second?.revision;
 }

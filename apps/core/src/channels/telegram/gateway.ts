@@ -1,7 +1,7 @@
 import type { EngineClientPort } from "viper-engine";
 import type { ApprovalMode } from "../../auth/approval-mode.js";
 import type { TelegramCallback, TelegramDocument, TelegramPort, TelegramUpdate } from "./api.js";
-import type { ChatState, GatewayState, StateStore } from "./state.js";
+import { hasOpenCards, type ChatState, type GatewayState, type StateStore } from "./state.js";
 import { BOT_COMMANDS, HELP, refusalText } from "./format.js";
 import { TelegramApprovals } from "./approvals.js";
 import type { ActivityOptions } from "./activity.js";
@@ -12,6 +12,7 @@ import { clearWaiting, TelegramQuestions } from "./questions.js";
 import type { LiveTextChunk } from "./core-client.js";
 import { pairChat } from "./pairing.js";
 import { telegramInput } from "./origin.js";
+import { pollUpdates } from "./polling.js";
 
 export type TelegramEngineClient = Pick<EngineClientPort, "createConversation" | "startRun" | "run" | "cancel" | "decideApproval" | "submitInput" | "conversation" | "events"> & {
   liveText?(runId: string, signal: AbortSignal): AsyncIterable<LiveTextChunk>;
@@ -71,7 +72,7 @@ export class TelegramGateway {
   }
   get paused() { return this.state.paused; }
   async poll(timeoutSec = 25, signal = this.lifetime.signal) {
-    const updates = await this.deps.api.updates(this.state.offset, timeoutSec, signal);
+    const updates = await pollUpdates(this.deps.api, this.state.offset, timeoutSec, signal, () => this.reconcile(true));
     for (const update of updates) {
       if (signal.aborted) return;
       if (update.update_id < this.state.offset) continue;
@@ -86,10 +87,11 @@ export class TelegramGateway {
 
   async close() { this.lifetime.abort(); await this.idle(); }
 
-  private reconcile() {
+  private reconcile(waitingOnly = false) {
     for (const id of this.deps.allowedChats) {
-      const runId = this.state.chats[String(id)]?.activeRunId;
-      if (runId && !this.isUserForbidden(id)) this.follow(id, runId);
+      const chat = this.state.chats[String(id)];
+      if (waitingOnly && !hasOpenCards(chat)) continue;
+      if (chat?.activeRunId && !this.isUserForbidden(id)) this.follow(id, chat.activeRunId);
     }
   }
 
@@ -115,7 +117,6 @@ export class TelegramGateway {
   private senderAllowed(chatId: number, fromId?: number) {
     return !this.isUserForbidden(fromId) && (fromId === undefined || fromId === chatId);
   }
-
   private async onUserText(chatId: number, text: string, updateId: number) {
     if (this.state.paused) return this.say(chatId, "⏸ Viper sedang dijeda. Ketik /resume untuk mengaktifkan lagi.");
     if (!text) return;
@@ -130,7 +131,6 @@ export class TelegramGateway {
     const users = this.deps.allowedUsers;
     return Boolean(users && users.size > 0 && (!fromId || !users.has(fromId)));
   }
-
   async syncCommands() {
     try { await this.deps.api.setCommands?.(BOT_COMMANDS); }
     catch (error) { this.log({ event: "telegram_set_commands_failed", error: message(error) }); }

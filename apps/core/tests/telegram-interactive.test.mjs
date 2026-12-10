@@ -39,7 +39,7 @@ async function until(check) {
   assert.fail("Expected Telegram update did not arrive");
 }
 
-function fixture(initial, initialMessages = []) {
+function fixture(initial, initialMessages = [], mode = "always_allow") {
   let snapshot = initial, messages = initialMessages, id = 0;
   let saved = { offset: 0, paused: false, chats: {} };
   const sent = [], edits = [], answers = [], submitted = [], cancels = [], documents = [], drafts = [], downloaded = [], started = [];
@@ -66,11 +66,58 @@ function fixture(initial, initialMessages = []) {
     downloadArtifact: async link => { downloaded.push(link); return { file: new Blob(["report"]), name: "report.pdf" }; },
   };
   const create = async () => new TelegramGateway({ api, client, store: { load: async () => structuredClone(saved), save: async s => { saved = structuredClone(s); } },
-    allowedChats: new Set([chatId]), maxAutoContinue: 0, readApprovalMode: async () => "always_allow", webUrl: "https://viper.example.test",
+    allowedChats: new Set([chatId]), maxAutoContinue: 0, readApprovalMode: async () => mode, webUrl: "https://viper.example.test",
     log: () => {}, follow: { pollMs: 10, timeoutMs: 4000 }, activity: { statusDelayMs: 15, statusUpdateMs: 100 } }).init();
   return { create, api, client, sent, edits, answers, submitted, cancels, documents, drafts, downloaded, started,
     update: (next, history = messages) => { snapshot = next; messages = history; } };
 }
+
+test("a Web answer closes the Telegram Ask while long polling and the run is still active", async () => {
+  const f = fixture(ask, [assistant(false)]);
+  f.api.updates = async (_offset, _timeout, signal) => delay(25_000, [], { signal });
+  const gateway = await f.create();
+  await gateway.handle(text("Buat laporan"));
+  await gateway.idle();
+  const card = f.sent[0];
+  const controller = new AbortController();
+  const poll = gateway.poll(25, controller.signal).catch(() => undefined);
+  try {
+    f.update({ status: "running", revision: 5 });
+    await until(() => f.edits.some(edit => edit.messageId === card.messageId && !edit.buttons));
+    await gateway.handle(press(card, card.buttons[0][0]));
+    assert.equal(f.submitted.length, 0);
+  } finally {
+    controller.abort();
+    await poll;
+    await gateway.close();
+  }
+});
+
+test("a Web approval clears only the decided Telegram card while another proposal still waits", async () => {
+  const item = id => ({ approvalId: id, revision: 2, status: "pending", expiresAt: Date.now() + 60_000,
+    arguments: {}, proposal: { runId, toolCallId: id, tool: { name: "write" } } });
+  const first = item("a1"), second = item("a2");
+  const waiting = { status: "waiting_for_approval", pendingApprovals: [first, second] };
+  const f = fixture(waiting, [], "ask");
+  f.api.updates = async (_offset, _timeout, signal) => delay(25_000, [], { signal });
+  const gateway = await f.create();
+  await gateway.handle(text("Buat laporan"));
+  await gateway.idle();
+  const [card1, card2] = f.sent;
+  const controller = new AbortController();
+  const poll = gateway.poll(25, controller.signal).catch(() => undefined);
+  try {
+    f.update({ ...waiting, pendingApprovals: [second] });
+    await until(() => f.edits.some(edit => edit.messageId === card1.messageId && !edit.buttons));
+    assert.ok(!f.edits.some(edit => edit.messageId === card2.messageId));
+    f.update({ status: "running" });
+    await until(() => f.edits.some(edit => edit.messageId === card2.messageId && !edit.buttons));
+  } finally {
+    controller.abort();
+    await poll;
+    await gateway.close();
+  }
+});
 
 test("Viper Ask single-choice can be answered using the persisted Telegram card", async () => {
   const f = fixture(ask, [assistant(false)]);

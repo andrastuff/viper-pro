@@ -1,52 +1,36 @@
-/**
- * Live answer text from `message.delta` frames (provisional, one segment per model call). The segment is
- * shown after the text the answer already has; `message.completed` replaces it with the final text.
- */
+import type { MessageDelta } from "@/lib/viper/client";
+
+/** Durable messages and provisional deltas can arrive out of order across model steps. */
 export class LiveText {
-  private call: string | null = null;
+  private readonly drafts = new Map<string, string>();
+  private readonly closed = new Set<string>();
   private base = "";
-  private text = "";
 
-  /** Adds a chunk; returns the whole text to display. `current` = what the message shows now. */
-  add(modelCallId: string, chunk: string, current: string): string {
-    if (this.call !== modelCallId) {
-      // A new model call: the previous live segment (if never completed) is dropped, not kept twice.
-      this.base = this.call === null ? current : this.base;
-      this.call = modelCallId;
-      this.text = "";
-    }
-    this.text += chunk;
-    return join(this.base, this.text);
+  accepts(delta: MessageDelta): boolean {
+    return !this.closed.has(delta.stepId ?? delta.modelCallId);
   }
 
-  /** Final text of the streamed segment, or null when this message was not streamed (use the typewriter). */
-  complete(final: string): string | null {
-    if (this.call === null) return null;
-    const full = join(this.base, final);
-    this.reset();
-    return full;
+  add(delta: MessageDelta, current: string): string {
+    const key = delta.stepId ?? delta.modelCallId;
+    if (!this.active) this.base = current;
+    this.drafts.set(key, (this.drafts.get(key) ?? "") + delta.delta);
+    return this.display();
   }
 
-  /**
-   * The streamed segment turned out to be narration (its message has tool calls): drop it from the answer.
-   * Returns the answer text before the segment, or null when nothing was streamed.
-   */
-  discard(): string | null {
-    if (this.call === null) return null;
-    const base = this.base;
-    this.reset();
-    return base;
+  complete(stepId: string | undefined, final: string): { text: string; draft: string } | null {
+    const key = stepId ?? this.drafts.keys().next().value;
+    const draft = this.drafts.get(key ?? "") ?? "";
+    if (key) { this.closed.add(key); this.drafts.delete(key); }
+    if (!draft && !this.active) return null;
+    this.base = join(this.base, final);
+    return { text: this.display(), draft };
   }
 
-  get active(): boolean {
-    return this.call !== null;
-  }
+  get active(): boolean { return this.drafts.size > 0; }
+  resetDrafts(): void { this.drafts.clear(); this.base = ""; }
+  reset(): void { this.resetDrafts(); this.closed.clear(); }
 
-  reset(): void {
-    this.call = null;
-    this.base = "";
-    this.text = "";
-  }
+  private display(): string { return [...this.drafts.values()].reduce(join, this.base); }
 }
 
 const join = (base: string, text: string) => (base === "" ? text : text === "" ? base : `${base}\n\n${text}`);

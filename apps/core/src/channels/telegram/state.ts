@@ -30,6 +30,10 @@ export interface GatewayState { offset: number; paused: boolean; chats: Record<s
 /** Where a gateway keeps its state: a JSON file (standalone) or the settings table (per-user bots in core). */
 export interface StateStore { load(): Promise<GatewayState>; save(state: GatewayState): Promise<void> }
 
+export function hasOpenCards(chat?: ChatState): boolean {
+  return Boolean(chat?.waitingRunId || Object.keys(chat?.approvalCards ?? {}).length);
+}
+
 export function parseGatewayState(raw: Partial<GatewayState> | null | undefined): GatewayState {
   return { offset: Number.isInteger(raw?.offset) ? raw!.offset! : 0, paused: raw?.paused === true,
     chats: raw?.chats && typeof raw.chats === "object" ? raw.chats : {} };

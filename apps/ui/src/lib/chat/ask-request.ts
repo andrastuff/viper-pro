@@ -11,13 +11,28 @@ import type { ChatState } from "./types";
 export async function loadAskRequest(api: ViperClient, getState: () => ChatState, set: (patch: Partial<ChatState>) => void): Promise<void> {
   const { conversationId, input } = getState();
   if (conversationId === null || input === null || input.request !== undefined) return;
+  const cached = displayedRequest(getState(), input.question);
+  if (cached) {
+    set({ input: { ...input, request: cached } });
+    return;
+  }
   try {
     const history = await api.conversation(conversationId);
     const last = [...history.messages].reverse().find((message) => message.role === "assistant");
     const request = last ? askRequestIn(last.content as readonly { type: string; data?: unknown }[]) : undefined;
-    const now = getState();
-    if (request && now.status === "waiting_for_input" && now.input?.question === input.question) set({ input: { ...now.input, request } });
+    if (request && isSameWaitingQuestion(getState(), conversationId, input)) {
+      set({ input: { ...input, request } });
+    }
   } catch { /* keep the plain-text question */ }
+}
+
+function displayedRequest(state: ChatState, text: string) {
+  const shown = state.messages.findLast(message => message.role === "assistant");
+  return shown?.text === text ? shown.askRequest : undefined;
+}
+
+function isSameWaitingQuestion(state: ChatState, id: string, input: NonNullable<ChatState["input"]>): boolean {
+  return state.conversationId === id && state.status === "waiting_for_input" && state.input === input;
 }
 
 /**
@@ -26,5 +41,6 @@ export async function loadAskRequest(api: ViperClient, getState: () => ChatState
  */
 export function shownAsCard(state: Pick<ChatState, "status" | "input" | "messages">, messageId: string): boolean {
   if (state.status !== "waiting_for_input" || !state.input?.request) return false;
-  return state.messages.findLast((message) => message.role === "assistant")?.id === messageId;
+  const question = state.messages.findLast((message) => message.role === "assistant" && message.askRequest);
+  return question?.id === messageId && question.askRequest?.question === state.input.request.question;
 }

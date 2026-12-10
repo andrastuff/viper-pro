@@ -89,6 +89,9 @@ export interface ChatMessage {
   /** Real engine notice ID when the displayed bubble merges several messages. */
   readonly limitMessageId?: string;
   readonly budgetClosing?: true | "step_limit";
+  readonly askRequest?: import("@/lib/ask-user/request").AskRequest;
+  /** Provisional commentary that preceded a structured question in this tab. */
+  readonly askPreludeFor?: string;
   readonly image?: AttachmentImagePayload;
   readonly images?: readonly AttachmentImagePayload[];
 }
@@ -107,6 +110,7 @@ export interface PendingApproval {
 /** The assistant needs more information before it can continue. */
 export interface PendingInput {
   readonly question: string;
+  readonly revision?: number;
   /** Structured form (options, recommendation) when Viper asked with viper_ask_user; absent = plain text question. */
   readonly request?: import("@/lib/ask-user/request").AskRequest;
 }

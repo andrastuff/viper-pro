@@ -211,7 +211,7 @@ export async function submitApprovalDecision(ctx: {
   }
 }
 
-export async function submitInputAnswer(ctx: {
+interface InputAnswerContext {
   readonly api: ViperClient;
   readonly text: string;
   readonly answer?: Readonly<Record<string, unknown>> | undefined;
@@ -227,7 +227,9 @@ export async function submitInputAnswer(ctx: {
   readonly follow: (runId: string, revision: number) => void;
   readonly refresh: (runId: string) => Promise<void>;
   readonly finishFailed: (error: ChatError) => void;
-}): Promise<void> {
+}
+
+export async function submitInputAnswer(ctx: InputAnswerContext): Promise<void> {
   const run = ctx.getRun();
   if (run === null || ctx.getStatus() !== "waiting_for_input" || ctx.text.trim() === "") return;
   const revision = run.revision;
@@ -243,7 +245,15 @@ export async function submitInputAnswer(ctx: {
     if (!ctx.hasWatcher()) ctx.follow(run.id, accepted.revision);
   } catch (error) {
     if (ctx.getRun() !== run) return;
-    if (isStaleDecision(error)) return ctx.refresh(run.id);
-    ctx.finishFailed(chatError(error));
+    return recoverInputAnswer(ctx, run.id, error);
   }
+}
+
+function recoverInputAnswer(ctx: InputAnswerContext, runId: string, error: unknown): Promise<void> | void {
+  if (isStaleDecision(error)) return ctx.refresh(runId);
+  if (isViperApiError(error) && error.code === "INVALID_REQUEST") {
+    ctx.set({ error: { kind: "unknown", retryable: false, message: "Jawaban tidak sesuai dengan pertanyaan. Periksa pilihan dan coba lagi." } });
+    return;
+  }
+  ctx.finishFailed(chatError(error));
 }

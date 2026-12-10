@@ -12,6 +12,18 @@ async function until(condition, ms = 5000) {
   return false;
 }
 
+function profileFixtureWork() {
+  const start = process.cpuUsage();
+  let value = 0;
+  let elapsed;
+  do {
+    for (let index = 0; index < 10_000; index += 1) value += Math.sqrt(value + 1);
+    const { user, system } = process.cpuUsage(start);
+    elapsed = user + system;
+  } while (elapsed < 150_000);
+  return value;
+}
+
 test("the profiler is off unless explicitly enabled", () => {
   assert.equal(cpuProfilerEnabled({}), false);
   assert.equal(cpuProfilerEnabled({ VIPER_CPU_PROFILE: "0" }), false);
@@ -34,18 +46,15 @@ test("start and stop trigger files produce one valid cpuprofile that shows a bus
     assert.ok(await until(() => trigger.running), "profile started");
     assert.equal(fs.existsSync(path.join(dir, "start")), false, "the trigger file is consumed");
 
-    const until_ = Date.now() + 150;
-    let x = 0;
-    while (Date.now() < until_) x += Math.sqrt(x + 1); // a deliberate 150 ms synchronous stretch
-    assert.ok(x > 0);
+    assert.ok(profileFixtureWork() > 0);
 
     fs.writeFileSync(path.join(dir, "stop"), "");
-    assert.ok(await until(() => fs.readdirSync(dir).some(name => name.endsWith(".cpuprofile"))), "profile written");
+    assert.ok(await until(() => events.some(event => event.state === "written")), "profile written");
     assert.equal(trigger.running, false);
     const file = fs.readdirSync(dir).find(name => name.endsWith(".cpuprofile"));
     const profile = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
-    assert.ok(Array.isArray(profile.nodes) && profile.nodes.length > 0);
-    assert.ok(profile.samples.length > 100 && profile.samples.length === profile.timeDeltas.length);
+    assert.ok(profile.nodes.some(node => node.callFrame.functionName === "profileFixtureWork"), "the busy function appears in the profile");
+    assert.ok(profile.samples.length > 0 && profile.samples.length === profile.timeDeltas.length);
     assert.deepEqual(events.map(event => event.state), ["started", "written"]);
     assert.ok(!JSON.stringify(events).includes(dir), "log lines name the file, not the directory");
   } finally { await trigger.end(); }

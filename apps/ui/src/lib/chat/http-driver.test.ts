@@ -177,6 +177,19 @@ describe("HttpChatDriver", () => {
     expect(state.messages.map((m) => m.text)).toEqual(["Halo", "Hai!"]);
   });
 
+  it("retries an expired cursor when its snapshot request fails and restores history before advancing the cursor", async () => {
+    const expired = new ViperApiError(410, "EVENT_CURSOR_EXPIRED", "expired");
+    const fake = fakeApi([expired, expired, [ev("run.completed", { revision: 7 })]]);
+    fake.raw.run.mockRejectedValueOnce(new ViperApiError(0, "NETWORK", "temporary outage"));
+    fake.raw.conversation.mockResolvedValueOnce({ conversationId: "c1", revision: 2, updatedAt: 2,
+      messages: [{ id: "u", role: "user", content: [{ type: "text", text: "Halo" }] }, assistant("Jawaban yang sempat terlewat.")] });
+    const driver = make(fake);
+    await driver.send("Halo");
+    const state = await settle(driver, (s) => s.status === "completed");
+    expect(state.messages.map((m) => m.text)).toEqual(["Halo", "Jawaban yang sempat terlewat."]);
+    expect(fake.calls.map((call) => call.cursor)).toEqual([undefined, undefined, "snap"]);
+  });
+
   it("failures: 401 becomes an auth error; a failed run shows a friendly message", async () => {
     const unauth = fakeApi([], { startRun: vi.fn(async () => { throw new ViperApiError(401, "AUTHENTICATION_REQUIRED", "x"); }) as never });
     const a = make(unauth);

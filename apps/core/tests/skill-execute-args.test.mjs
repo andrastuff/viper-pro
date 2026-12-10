@@ -13,7 +13,7 @@ import { registerSkillTools } from '../src/skills/mcp.ts';
  * appends options.args to argv) and skill_read must return the absolute skillDir/script paths so an agent can locate
  * scripts without guessing. A node fixture echoes process.argv so no Python/SSH dependency is needed.
  */
-async function fixture(t) {
+async function fixture(t, sql = false) {
   await fs.mkdir(path.resolve('artifacts'), { recursive: true });
   const skillsRoot = await fs.mkdtemp(path.resolve('artifacts/skill-args-'));
   const workspace = await fs.mkdtemp(path.resolve('artifacts/skill-args-ws-'));
@@ -23,6 +23,7 @@ async function fixture(t) {
     '---\nname: args-fixture\ndescription: Echo CLI args for the skill_execute args-channel test.\n---\n# SOP\nRun with args.\n');
   await fs.writeFile(path.join(skillDir, 'scripts', 'echo.mjs'),
     'console.log(JSON.stringify({ argv: process.argv.slice(2) }));\n');
+  if (sql) await fs.writeFile(path.join(skillDir, 'scripts', 'report.sql'), 'SELECT 1;\n');
   const engine = new SkillEngine(skillsRoot, { workspaceRoot: workspace });
   await engine.init();
   const skill = await engine.getSkill('args-fixture');
@@ -59,4 +60,12 @@ test('skill_execute forwards CLI args to a flag-based skill script', async t => 
   assert.equal(res.isError, false, JSON.stringify(res.structuredContent ?? res.content));
   assert.equal(res.structuredContent.exitCode, 0, res.structuredContent.stderr);
   assert.deepEqual(res.structuredContent.parsedOutput.argv, args, 'the script received the CLI args');
+});
+
+test('skill_execute refuses CLI arguments for SQL before launching the interpreter', async t => {
+  const { client, revision } = await fixture(t, true);
+  const res = await client.callTool({ name: 'skill_execute', arguments: {
+    skill: 'args-fixture', revision, script: 'scripts/report.sql', args: ['fixture'] } });
+  assert.equal(res.isError, true);
+  assert.match(JSON.stringify(res.content), /SQL skills do not accept CLI args/);
 });

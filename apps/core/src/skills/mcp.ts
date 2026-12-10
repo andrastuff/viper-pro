@@ -48,7 +48,7 @@ function registerCoreSkillTools(server: McpServer, engine: SkillEngine, requireD
   server.registerTool("skill_execute", { description: "Execute a reviewed skill revision after user approval. Native process, not a security sandbox. Pass `params` for skills that read VIPER_SKILL_PARAMS, or `args` (CLI argv appended after the script) for flag-based scripts such as ssh-remote-exec. Charts in parsedOutput render automatically; do not copy chart payload into chat.",
     inputSchema: z.object({ skill: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/), revision: z.string().regex(/^[0-9a-f]{64}$/),
       params: z.record(z.string(), z.unknown()).optional(), script: z.string().max(256).optional(),
-      args: z.array(z.string().max(1024)).max(64).optional(),
+      args: z.array(z.string().max(1024)).max(64).optional().describe("Arguments passed to the script. SQL skills do not support this field."),
       timeoutMs: z.number().int().min(1000).max(TOOL_TIMEOUT_MAX_MS).optional() }).strict(),
     annotations: { readOnlyHint: false, destructiveHint: true } }, async (args, extra) => {
     try {

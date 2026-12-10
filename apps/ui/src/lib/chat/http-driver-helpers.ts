@@ -109,16 +109,34 @@ export function createDurableEventHandlers(ctx: {
 }
 
 type RunCursor = Pick<WatchedRun, "revision" | "waitingSnapshotSequence"> & { cursor?: string | undefined };
-function syncRunCursor(run: RunCursor | null, snapshot: RunSnapshot): void {
-  if (!run) return;
-  recordWaitingSnapshot(run, snapshot);
-  run.cursor = snapshot.eventCursor ?? run.cursor;
-}
-
 function terminalRunError(snapshot: RunSnapshot): ChatError | null {
   if (snapshot.status !== "failed" && snapshot.status !== "partial") return null;
   const fallback = snapshot.status === "failed" ? "MODEL_FAILURE" : undefined;
   return endError(snapshot.finalMessage?.id, snapshot.reason ?? fallback);
+}
+
+interface ResyncOptions {
+  readonly signal?: AbortSignal | undefined;
+  readonly cursorExpired?: boolean | undefined;
+  readonly stillCurrent?: () => boolean;
+  readonly restore?: (id: string, signal: AbortSignal) => Promise<Partial<ChatState>>;
+}
+
+function snapshotSignal(lifetime?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(10_000);
+  return lifetime ? AbortSignal.any([lifetime, timeout]) : timeout;
+}
+
+async function restoreRunHistory(api: ViperClient, id: string, signal: AbortSignal, restore: ResyncOptions["restore"]): Promise<Partial<ChatState>> {
+  return restore ? restore(id, signal) : { messages: messagesFromHistory((await api.conversation(id, signal)).messages) };
+}
+
+function applyResyncHistory(run: RunCursor | null, snapshot: RunSnapshot, history: Partial<ChatState> | undefined, set: (patch: Partial<ChatState>) => void): void {
+  if (run) {
+    recordWaitingSnapshot(run, snapshot);
+    if (history) run.cursor = snapshot.eventCursor;
+  }
+  if (history) set(history);
 }
 
 export async function resyncRunSnapshot(
@@ -128,20 +146,25 @@ export async function resyncRunSnapshot(
   applyPending: (snapshot: RunSnapshot) => void,
   set: (patch: Partial<ChatState>) => void,
   finish: (status: RunStatus, error?: ChatError | null) => void,
-  restore = async (id: string): Promise<Partial<ChatState>> => ({ messages: messagesFromHistory((await api.conversation(id)).messages) }),
-  stillCurrent = () => true,
+  options?: ResyncOptions,
 ): Promise<boolean> {
-  const snapshot: RunSnapshot = await api.run(runId);
-  if (!stillCurrent()) return true;
-  if (run && snapshot.revision < run.revision) return false;
-  syncRunCursor(run, snapshot);
+  const opts = options ?? {};
+  const signal = snapshotSignal(opts.signal);
+  const snapshot = await api.run(runId, signal);
+  const current = () => !opts.signal?.aborted && (opts.stillCurrent?.() ?? true);
+  const stale = () => snapshot.revision < (run?.revision ?? 0);
+  if (!current()) return true;
+  signal.throwIfAborted();
+  if (stale()) return false;
+  const terminal = isTerminalStatus(snapshot.status);
+  const history = terminal || opts.cursorExpired ? await restoreRunHistory(api, snapshot.conversationId, signal, opts.restore) : undefined;
+  if (!current()) return true;
+  signal.throwIfAborted();
+  if (stale()) return false;
+  applyResyncHistory(run, snapshot, history, set);
   applyPending(snapshot);
-  if (!isTerminalStatus(snapshot.status)) return false;
-  const history = await restore(snapshot.conversationId);
-  if (!stillCurrent()) return true;
-  set(history);
-  finish(snapshot.status as RunStatus, terminalRunError(snapshot));
-  return true;
+  if (terminal) finish(snapshot.status as RunStatus, terminalRunError(snapshot));
+  return terminal;
 }
 
 export function startRecoveryWatch(

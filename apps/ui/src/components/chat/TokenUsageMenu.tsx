@@ -29,7 +29,10 @@ const MIN_STEP_LOAD_GAP_MS = 2_000;
 const POLL_BACKOFF_FACTOR = 3;
 
 function usageSignature(usage: ConversationTokenUsage | null): string {
-  return usage ? `${usage.run?.id ?? ""}:${usage.run?.active ? 1 : 0}:${usage.run?.calls ?? 0}:${usage.run?.tokens ?? 0}:${usage.conversation?.calls ?? 0}` : "none";
+  if (!usage) return "none";
+  const { run, conversation } = usage;
+  const runSignature = run ? `${run.id ?? ""}:${Number(Boolean(run.active))}:${run.calls ?? 0}:${run.tokens ?? 0}` : ":0:0:0";
+  return `${runSignature}:${conversation?.calls ?? 0}`;
 }
 
 function countSettledSteps(messages: readonly ChatMessage[]): number {

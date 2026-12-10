@@ -15,7 +15,7 @@ export interface RunWatchHooks {
   /** The run reached a terminal state (stop reading). */
   readonly isOver: () => boolean;
   /** Snapshot after a gap/expired cursor or early end of stream; true when the run is over. */
-  readonly resync: (runId: string) => Promise<boolean>;
+  readonly resync: (runId: string, signal: AbortSignal, cursorExpired?: boolean) => Promise<boolean>;
   readonly fail: (error: ChatError) => void;
   /** Connection lost and being re-established (true) or back (false); the run keeps going on the server meanwhile. */
   readonly reconnecting?: (on: boolean) => void;
@@ -51,12 +51,12 @@ async function watchEvents(runId: string, signal: AbortSignal, hooks: RunWatchHo
     try {
       const progressed = await readStream(runId, signal, hooks, connected, poll);
       connected();
-      if (hooks.isOver() || (await hooks.resync(runId))) return;
+      if (hooks.isOver() || (await hooks.resync(runId, signal))) return;
       if (progressed) attempt = 0;
     } catch (error) {
       if (signal.aborted) return;
       outage.since ??= Date.now();
-      if (await recover(error, runId, attempt, hooks, outage.since)) return;
+      if (await recover(error, runId, attempt, hooks, outage.since, signal)) return;
     }
     await wait(hooks.delays[Math.min(attempt, hooks.delays.length - 1)] ?? 1000);
   }
@@ -90,12 +90,15 @@ async function giveProbeHeadStart(probe?: Promise<void>): Promise<void> {
 }
 
 /** Returns true when watching must stop (auth lost, run over, or retries exhausted). */
-async function recover(error: unknown, runId: string, attempt: number, hooks: RunWatchHooks, outageSince: number): Promise<boolean> {
+async function recover(error: unknown, runId: string, attempt: number, hooks: RunWatchHooks, outageSince: number,
+  signal: AbortSignal): Promise<boolean> {
+  const recovery = await resyncExpiredCursor(error, runId, hooks, signal);
+  if (signal.aborted || recovery === null) return true;
+  error = recovery.error;
   if (isViperApiError(error) && error.status === 401) {
     hooks.fail(chatError(error));
     return true;
   }
-  if (isViperApiError(error) && error.status === 410 && (await hooks.resync(runId))) return true;
   if (ridingOut(error, outageSince)) { hooks.reconnecting?.(true); return false; }
   if (attempt < hooks.delays.length) return false;
   hooks.reconnecting?.(false);
@@ -104,7 +107,14 @@ async function recover(error: unknown, runId: string, attempt: number, hooks: Ru
   return true;
 }
 
+async function resyncExpiredCursor(error: unknown, runId: string, hooks: RunWatchHooks, signal: AbortSignal): Promise<{ error: unknown } | null> {
+  if (!isViperApiError(error) || error.status !== 410) return { error };
+  try { return await hooks.resync(runId, signal, true) ? null : { error }; }
+  catch (resyncError) { return { error: resyncError }; }
+}
+
 /** A backend outage (network, restart) within the reconnect budget is waited out, not reported as a failure. */
 function ridingOut(error: unknown, outageSince: number): boolean {
-  return isTransient(error) && Date.now() - outageSince < RECONNECT_BUDGET_MS;
+  return (isTransient(error) || (error instanceof Error && error.name === "TimeoutError"))
+    && Date.now() - outageSince < RECONNECT_BUDGET_MS;
 }

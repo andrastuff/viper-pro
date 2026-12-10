@@ -34,14 +34,17 @@ async function commitOffset(state: GatewayState, offset: number, persist: () => 
 }
 
 const permanentCoreInput = new Set(["INVALID_REQUEST", "PAYLOAD_TOO_LARGE", "NOT_FOUND", "IDEMPOTENCY_CONFLICT"]);
+const undeliverable = (error: unknown): boolean => error instanceof TelegramApiError && [400, 403].includes(error.status);
 
 export async function reportUpdateFailure(api: TelegramPort, update: TelegramUpdate, error: unknown): Promise<void> {
-  if (error instanceof TelegramApiError && [400, 403].includes(error.status)) return;
+  if (undeliverable(error)) return;
   if (!(error instanceof EngineClientFailure)) throw error;
   const notice = coreInputNotice(error);
   if (!notice) throw error;
   const chatId = update.message?.chat.id;
-  if (chatId !== undefined) await api.send(chatId, notice);
+  if (chatId === undefined) return;
+  try { await api.send(chatId, notice); }
+  catch (deliveryError) { if (!undeliverable(deliveryError)) throw deliveryError; }
 }
 
 function coreInputNotice(error: EngineClientFailure): string | undefined {

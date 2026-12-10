@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { executeProgram } from "../tools/os/shell.js";
+import { DetailedToolError } from "../tools/os/tool-error.js";
 import { workspacePath } from "../tools/os/workspace.js";
 import type { SkillDefinition, SkillExecutionOptions } from "./types.js";
 import { localVenvPython } from "../config/app-root.js";
@@ -11,8 +12,7 @@ export class SkillRunner {
   constructor(private readonly config: SkillRunnerConfig = {}) {}
   async execute(skill: SkillDefinition, options: SkillExecutionOptions) {
     const script = selectedScript(skill, options.script);
-    if (options.revision && options.revision !== skill.revision) throw new Error("Skill changed; read it again and approve a fresh revision");
-    const params = options.params ?? {}; validateParams(skill, params);
+    const params = skillParameters(skill, script.runtime, options);
     const scriptFile = await workspacePath(skill.skillDir, script.absolutePath);
     const workspace = this.config.workspaceRoot ?? process.cwd();
     const cwd = await workspacePath(workspace, options.cwd ?? ".");
@@ -39,10 +39,16 @@ function environment(config: SkillRunnerConfig, skill: SkillDefinition, workspac
 function executionOptions(options: SkillExecutionOptions, cwd: string, env: Record<string, string>) {
   return { cwd, env, timeoutMs: options.timeoutMs ?? 60000, maxBufferBytes: 65536, ...(options.signal ? { signal: options.signal } : {}) };
 }
-function validateParams(skill: SkillDefinition, params: Record<string, unknown>) {
+function skillParameters(skill: SkillDefinition, runtime: string, options: SkillExecutionOptions) {
+  if (options.revision && options.revision !== skill.revision) throw new Error("Skill changed; read it again and approve a fresh revision");
+  if (runtime === "sql" && options.args?.length) {
+    throw new DetailedToolError("Invalid skill arguments", "SQL skills do not accept CLI args. Omit args to run the reviewed SQL script.");
+  }
+  const params = options.params ?? {};
   if (Buffer.byteLength(JSON.stringify(params)) > 65536) throw new Error("Skill parameters exceed limit");
   const validate = new Ajv2020({ strict: false, validateFormats: false }).compile(skill.metadata.parameters ?? { type: "object" });
   if (!validate(params)) throw new Error("Parameters do not match the skill schema; use skill_read");
+  return params;
 }
 async function runtime(kind: string, file: string, python?: string) {
   const commands: Record<string, { binary: string; args: string[] }> = {

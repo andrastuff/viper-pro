@@ -16,10 +16,12 @@ export class ConversationWindow {
 
   get hasOlder(): boolean { return this.olderCursor !== undefined; }
 
-  async recent(id: string): Promise<ConversationSnapshot | undefined> {
+  async recent(id: string, signal?: AbortSignal): Promise<ConversationSnapshot | undefined> {
     if (this.unsupported || typeof this.api.conversationHistory !== "function") return undefined;
     try {
-      const snapshot = await this.api.conversationHistory(id, { mode: "recent" });
+      const snapshot = signal ? await this.api.conversationHistory(id, { mode: "recent" }, signal)
+        : await this.api.conversationHistory(id, { mode: "recent" });
+      signal?.throwIfAborted();
       this.olderCursor = snapshot.olderCursor;
       this.advance(snapshot);
       return snapshot;
@@ -30,12 +32,14 @@ export class ConversationWindow {
     }
   }
 
-  async changes(id: string, stillOpen: () => boolean) {
+  async changes(id: string, stillOpen: () => boolean, signal?: AbortSignal) {
     const cursor = this.historyCursor;
-    if (!cursor) return this.recent(id);
-    const status = await this.api.conversationHistory(id, { mode: "status" });
+    if (!cursor) return this.recent(id, signal);
+    const history = (query: Parameters<ViperClient["conversationHistory"]>[1]) => signal
+      ? this.api.conversationHistory(id, query, signal) : this.api.conversationHistory(id, query);
+    const status = await history({ mode: "status" });
     if (!stillOpen() || (status.revision === this.revision && status.activeRun?.id === this.activeRunId)) return null;
-    const page = await this.api.conversationHistory(id, { mode: "after", cursor });
+    const page = await history({ mode: "after", cursor });
     if (!stillOpen() || this.historyCursor !== cursor) return null;
     this.advance(page);
     return { ...page, messages: this.messages };

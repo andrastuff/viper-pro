@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
+import { EngineClientFailure } from "viper-engine";
 import { TelegramGateway } from "../src/channels/telegram/gateway.ts";
+import { TelegramApiError } from "../src/channels/telegram/api.ts";
+import { consumeUpdates, reportUpdateFailure } from "../src/channels/telegram/polling.ts";
 import { projectTelegramOrigin, telegramInput } from "../src/channels/telegram/origin.ts";
 
 const chatId = 145;
@@ -62,6 +65,19 @@ test("retries an undelivered Telegram message after restart with the same conver
   assert.deepEqual(attempts, [["conv-1", `tg-${chatId}-10`], ["conv-1", `tg-${chatId}-10`]]);
   assert.equal(f.sent.filter(message => message.text === "Laporan selesai.").length, 1);
   await gateway.close();
+});
+
+test("an undeliverable permanent Core error notice does not hold later Telegram updates", async () => {
+  const state = { offset: 0, paused: false, chats: {} };
+  const handled = [], offsets = [];
+  const api = { send: async () => { throw new TelegramApiError("bot blocked", 403); } };
+  await consumeUpdates(state, [text("removed conversation", 10), text("next message", 11)], new AbortController().signal,
+    async update => {
+      if (update.update_id === 10) throw new EngineClientFailure("NOT_FOUND");
+      handled.push(update.update_id);
+    }, async () => { offsets.push(state.offset); }, (update, error) => reportUpdateFailure(api, update, error));
+  assert.deepEqual(handled, [11]);
+  assert.deepEqual(offsets, [11, 12]);
 });
 
 test("a Telegram Ask reply that outlives its response is not replayed as a new task", async () => {

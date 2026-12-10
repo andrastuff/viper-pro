@@ -28,6 +28,17 @@ test('readCompletedResponse pulses once per SSE event and still returns only the
   assert.equal(pulses, 2);
 });
 
+test('response.completed resolves and closes the reader before transport EOF', { timeout: 2000 }, async () => {
+  let cancelled = false;
+  const stream = new ReadableStream({
+    start(controller) { controller.enqueue(new TextEncoder().encode(`data: ${completed}\n\n`)); },
+    cancel() { cancelled = true; },
+  });
+  const value = await readCompletedResponse(new Response(stream));
+  assert.equal(value.status, 'completed');
+  assert.equal(cancelled, true);
+});
+
 test('a live but slow ChatGPT stream is not aborted by the first-event timeout (P1-E2)', async () => {
   // First event arrives immediately, completion 300ms later. Without streaming pulses the resilient gateway sees no
   // event and cuts the call at firstEventTimeoutMs=100; with pulses the idle timer (500ms) covers the gap.

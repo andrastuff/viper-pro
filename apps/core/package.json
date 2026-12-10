@@ -35,7 +35,7 @@
     "tree-sitter-wasms": "^0.1.13",
     "turndown": "^7.2.5",
     "typescript": "5.9.3",
-    "viper-engine": "file:vendor/viper-engine-0.1.0-8ae3fb02024ed3a8.tgz",
+    "viper-engine": "file:vendor/viper-engine-0.1.0-7db97699ed37e6e5.tgz",
     "web-tree-sitter": "^0.20.8",
     "yaml": "2.9.1",
     "zod": "4.6.7"

@@ -47,12 +47,16 @@ export async function readCompletedResponse(response: Response, onEvent?: () => 
       if (state.bytes > MAX_STREAM_BYTES) throw new Error("Responses stream too large");
       state.buffer += decoder.decode(next.value, { stream: true });
       await consume(state, false, onEvent);
+      if (state.result !== undefined) return state.result;
     }
     state.buffer += decoder.decode();
     await consume(state, true, onEvent);
     if (state.result === undefined) throw new Error("Responses stream ended before completion");
     return state.result;
-  } finally { await reader.cancel().catch(() => undefined); }
+  } finally {
+    void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
 }
 
 async function consume(state: { buffer: string; result: unknown }, final = false, onEvent?: () => void | Promise<void>) {
@@ -61,6 +65,9 @@ async function consume(state: { buffer: string; result: unknown }, final = false
   if (final && state.buffer) { blocks.push(state.buffer); state.buffer = ""; }
   for (const block of blocks) {
     const event = parseEvent(block);
-    if (event) { state.result = complete(event) ?? state.result; await onEvent?.(); }
+    if (!event) continue;
+    state.result = complete(event);
+    await onEvent?.();
+    if (state.result !== undefined) return;
   }
 }

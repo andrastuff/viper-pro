@@ -220,7 +220,8 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   }
   private get watchHooks(): RunWatchHooks {
     return { events: this.api.events, delays: this.delays, cursor: () => this.run?.cursor, onItem: (item) => this.onStreamItem(item),
-      isOver: () => isTerminalStatus(this.getState().status), resync: (runId) => this.resync(runId), fail: (error) => this.finish("failed", error),
+      isOver: () => isTerminalStatus(this.getState().status), resync: (id, signal, expired) => this.resync(id, signal, expired),
+      fail: (error) => this.finish("failed", error),
       reconnecting: this.connectionHook, syncWaiting: (id, signal) => this.syncWaiting(id, signal) };
   }
 
@@ -235,9 +236,9 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private awaitApproval(view: ApprovalView): void {
     handleApprovalRequest(view, this.approvals, (p) => this.set(p), (fn) => this.updateAssistant(fn), (d) => this.decideApproval(d));
   }
-  private resync(runId: string): Promise<boolean> {
+  private resync(runId: string, signal?: AbortSignal, cursorExpired?: boolean): Promise<boolean> {
     return resyncRunSnapshot(this.api, runId, this.run, (s) => this.applyPending(s), (p) => this.set(p), (st, err) => this.finish(st, err),
-      id => this.observer.restore(id), () => this.run?.id === runId);
+      { signal, cursorExpired, restore: (id, recoverySignal) => this.observer.restore(id, recoverySignal), stillCurrent: () => this.run?.id === runId });
   }
   private applyPending(snapshot: RunSnapshot): void {
     applyPendingApprovals(snapshot, this.approvals, (v) => this.awaitApproval(v), (p) => this.set(p), this.getState());

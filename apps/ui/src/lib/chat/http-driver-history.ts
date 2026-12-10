@@ -226,13 +226,13 @@ export class ConversationObserver {
       });
   }
 
-  async restore(conversationId: string): Promise<Partial<ChatState>> {
+  async restore(conversationId: string, signal?: AbortSignal): Promise<Partial<ChatState>> {
     const window = this.window;
-    const stillOpen = () => this.window === window && this.opts.getState().conversationId === conversationId;
-    let page = await window.changes(conversationId, stillOpen);
-    while (page?.nextCursor && stillOpen()) page = await window.changes(conversationId, stillOpen);
+    const stillOpen = () => !signal?.aborted && this.window === window && this.opts.getState().conversationId === conversationId;
+    let page = await window.changes(conversationId, stillOpen, signal);
+    while (page?.nextCursor && stillOpen()) page = await window.changes(conversationId, stillOpen, signal);
     if (page === null || !stillOpen()) return {};
-    const saved = page ?? await this.api.conversation(conversationId);
+    const saved = page ?? await this.api.conversation(conversationId, signal);
     return { messages: reconcileHistory(messagesFromHistory(saved.messages), this.opts.getState().messages),
       hasOlderMessages: window.hasOlder };
   }

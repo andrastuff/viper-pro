@@ -6,6 +6,66 @@ Tanggal: 2026-12-10 · Target Utama: `viper-pro` (`D:\Development\App\viper-pro`
 
 ---
 
+## R1. Revisi Engine (2026-12-10) — Verdict, Gate & Urutan Baru
+
+> Ditulis setelah review terhadap source `viper-engine` (working tree 2026-12-10). Berlaku untuk item `engine-*`; item `pro-*` belum direview di revisi ini. Bila bertentangan dengan bagian di bawah, **bagian R1 ini yang berlaku**.
+
+**Verdict:** **LAYAK dikembangkan, dengan revisi.** Batch 1 (P1) dilanjutkan dengan urutan dan cakupan baru di bawah. **Wave 2 & Wave 3 untuk engine DITANGGUHKAN** sampai Gate R1-0 dan R1-1 lulus serta ada baseline terukur. Tidak ada item yang dibatalkan permanen kecuali dinyatakan di R1.3.
+
+### R1.0 Gate R1-0 — Wajib sebelum pekerjaan engine baru (BLOCKING)
+
+Temuan: `viper-engine` punya **60 file belum di-commit** (57 modified, 3 untracked, +981/−171) di atas commit `56e7595`. Paket terpasang `viper-engine-0.1.0-9b6e81db8f0b5486.tgz` dibangun dari tree kotor ini, sehingga Batch 0/Hang/P1 yang ditandai `[x]` belum reproducible dari git.
+
+- [ ] Pecah perubahan menjadi commit per track (`engine-runtime`, `engine-context`, `engine-models-stream`, `engine-durable-mcp`), pesan commit mengacu ID item plan.
+- [ ] Jalankan `npm run check` + `tests/integration/sqlite/*.test.ts` di tree bersih; catat angka.
+- [ ] Repack dari commit bersih; catat hash tgz baru + commit SHA di bagian 0.
+- [ ] Baru setelah itu boleh membuat worktree/branch per agent.
+
+### R1.1 Baseline & target terukur (wajib untuk menilai sukses)
+
+Baseline (ledger `viper_usage`, 2 hari s/d 2026-12-10): 1.101 model call, ~94,0 jt input token, ~0,77 jt output token; `qwen4-max` 650 call, rata-rata **~84 rb input token/call**, cache read ~94%.
+
+Target usulan (diukur dengan skenario benchmark yang sama, sebelum vs sesudah):
+
+| Metrik | Target |
+|---|---|
+| Token dihanguskan oleh reservasi `source: 'unavailable'` untuk call yang gagal sebelum byte pertama stream | 0 |
+| Rata-rata input token/call pada skenario multi-tool | turun ≥ 15% (tanpa menurunkan cache hit di bawah 90%) |
+| Cache hit ratio | tidak turun > 2 poin persen setelah perubahan discovery |
+| Query DB per event `persistEvent` | turun (angka absolut diukur dulu sebelum target ditetapkan) |
+
+Setiap PR engine wajib melampirkan angka sebelum/sesudah untuk metrik yang disentuh.
+
+### R1.2 Urutan prioritas engine yang baru
+
+1. **Gate R1-0** (di atas).
+2. **P1-A3** — akurasi `TokenBudget`/`RunControl`. Paling langsung berdampak ke keluhan token. Catatan desain: `token-budget.ts:41-43` sengaja menghitung reservasi penuh saat usage `unavailable`; ubah menjadi **refund hanya bila call gagal sebelum ada byte stream** (pasti tidak ditagih). Setelah stream dimulai, tetap konservatif. Wajib tes RED dulu.
+3. **P1-A1, P1-A4** — kecil, jelas, ada tes.
+4. **P1-D1** — prioritaskan lease fencing `createAgentPort`, penghapusan query paralel di satu `tx`, dan urutan `continueRun` (kebenaran). Penggabungan refresh lease ganda di `events.ts:14,20` = optimasi kecil, ikut di item ini.
+5. **P1-B1 (cakupan direvisi, lihat R1.3)** + bagian "urutan tool stabil" dari W1-B1.
+6. **P1-A2 (cakupan direvisi, lihat R1.3)**.
+7. **P1-C1 sisa, P1-D2 sisa** — kerjakan bila model/MCP terkait dipakai aktif.
+8. Setelah 1–7 lulus + baseline: buka kembali **W1-A1** (paralel read-only) dan **W3-D1** (journal inkremental), masing-masing dengan target dari R1.1.
+
+### R1.3 Perubahan cakupan per item
+
+- **P1-A2 — DIPERSEMPIT.** `discovery/controller.ts:103-111` sengaja mengizinkan pemanggilan langsung tool yang ada di katalog terotorisasi (discovery = hemat konteks, bukan izin). Jangan memblokir semua tool yang belum di-activate. Cakupan baru: tolak hanya tool yang **sebelumnya ditolak/di-drop/di luar katalog terotorisasi**; pertahankan auto-load untuk tool katalog yang sah. Tes kontrak harus mengunci kedua perilaku.
+- **P1-B1 — DIPERSEMPIT.** Batas jumlah & token tool aktif **sudah ada** (`activate()` menolak dengan `active_schema_budget`). Sisa: (a) perbaiki ekstraksi kata kunci `search.ts:32` (bukan `JSON.stringify(inputSchema)` mentah); (b) **eviksi LRU hanya jika terbukti menguntungkan**: eviksi mengubah daftar tool di prefix prompt dan dapat memecah prompt cache (cache hit saat ini ~94%). Putuskan berdasarkan pengukuran R1.1, bukan asumsi.
+- **W1-B1 — DIPECAH.** Ambil "static-first/stable tool ordering" ke langkah 5 R1.2. BM25F penuh ditunda sampai perbaikan `search.ts` diukur kurang memadai.
+- **W2-B1 — DITANGGUHKAN, mulai dari pengukuran.** Pro sudah memotong output tool > 12.288 byte dan menyimpan isi penuh ke `.viper/tmp/mcp-output-*`. Ukur dulu porsi tool output dalam input ~84 rb/call sebelum membangun artifact store di engine; jika porsinya kecil, sumber utama ada di system prompt/skema tool/histori (lihat P1-E3, W1-E1).
+- **W2-C1 (OpenAI Responses API) — DITANGGUHKAN.** Model aktif saat ini `qwen4-max` lewat endpoint kompatibel OpenAI Chat; tidak ada manfaat langsung. Buka kembali bila model OpenAI native menjadi model utama.
+- **W2-C3, W2-E1, W3-D3 — DITANGGUHKAN** sampai benchmark gate W3-F1 tersedia untuk membuktikan manfaat.
+- **W3-A1 — DIREVISI.** Parameter `tier` pada `agent_spawn` sudah tersedia; hapus dari cakupan. Sisa: `agent_message`, `CancelHub`.
+- **W3-D2 (`LISTEN/NOTIFY`) — TETAP, prioritas rendah.** Relevan karena Pro memakai `pg` (`apps/core/package.json`), tetapi kerjakan setelah W3-D1 dan setelah latensi wakeup polling terukur sebagai masalah.
+
+### R1.4 Aturan proses tambahan
+
+- Satu PR = satu item plan; perbaikan bug (Batch 1) tidak boleh dicampur dengan fitur Wave.
+- Setiap perubahan perilaku runtime dimulai dengan tes yang gagal (RED) di `tests/unit` atau `tests/contract`.
+- Repack engine hanya dari commit bersih; hash tgz + commit SHA dicatat di bagian 0.
+
+---
+
 ## 0. Status Baseline & Batasan Tetap
 
 ### Sudah Selesai & Terverifikasi (Fase 1 — Audit Awal GPT)
@@ -146,9 +206,9 @@ Enam agent dapat bekerja **bersamaan secara aman** dengan memilih track berbeda 
 - [ ] **P1-A1 — Penegakan `finalAnswerStop` & budget/schema untuk native + `client__*` tools**
   - `outcome.ts` + `hybrid-tools.ts:53` + `client-tools.ts`: ikutkan kegagalan native & client tool ke `finalAnswerStop` / pelacakan pemulihan.
   - `model-decision.ts` + `client-tools.ts`: pastikan tool `client__*` ikut melewati `RunBudget.propose` dan validasi skema JSON sebelum eksekusi.
-- [ ] **P1-A2 — Blokir bypass discovery oleh `index.find()` pada `withRepairedArguments` & `planCall`**
+- [ ] **P1-A2 — Blokir bypass discovery oleh `index.find()` pada `withRepairedArguments` & `planCall`** *(Revisi R1: cakupan dipersempit — lihat R1.3)*
   - `model-decision.ts`, `execution/plan-call.ts`, `discovery/controller.ts:108-112`: tolak pemanggilan tool yang belum di-activate atau sebelumnya ditolak/dropped alih-alih diam-diam menemukannya melalui `index.find()`.
-- [ ] **P1-A3 — Sinkronisasi akurat `RunControl`, `TokenBudget`, dan klasifikasi batas output**
+- [ ] **P1-A3 — Sinkronisasi akurat `RunControl`, `TokenBudget`, dan klasifikasi batas output** *(Revisi R1: prioritas engine #1 setelah Gate R1-0 — lihat R1.2)*
   - `control.ts:23,31`: jangan timpa stop reason `deadline_exceeded` bila `caller` signal abort menyusul kemudian.
   - `token-budget.ts` + `task-tokens.ts:73-75`: selesaikan bentrok `!tokens.enabled` (`MAX_SAFE_INTEGER`) dengan `sharedTaskTokenBudget` pada child run, dan jangan hanguskan kuota `reserved` permanen saat panggilan gagal (`source: 'unavailable'`).
   - `model-step.ts`: balik urutan atau perbaiki cek `assertOutputTokens` vs `workResult` (output yang di-clamp tidak boleh salah diklasifikasikan sebagai `model_output_limit`), tambahkan `total_output_limit` ke `closingCannotFinish`, panggil `transientRetryWait` di `finalStepDecision`, dan pastikan langkah selalu ditutup rapi saat `budget_boundary`.
@@ -158,7 +218,7 @@ Enam agent dapat bekerja **bersamaan secara aman** dengan memilih track berbeda 
 
 ### 3.2 Track B — `engine-context` (P1)
 
-- [ ] **P1-B1 — Hapus token noise `inputSchema` mentah & tambahkan batas eviksi `ToolDiscovery`**
+- [ ] **P1-B1 — Hapus token noise `inputSchema` mentah & tambahkan batas eviksi `ToolDiscovery`** *(Revisi R1: batas aktif sudah ada; eviksi bersyarat pengukuran — lihat R1.3)*
   - `discovery/search.ts:32`: ekstrak kata kunci dari `name`, `description`, nama properti (`properties` keys), dan deskripsi parameter daripada mentokenisasi `JSON.stringify(inputSchema)` mentah.
   - `discovery/controller.ts:132-146`: tambahkan batas maksimum tool aktif + eviksi LRU di `activate()` agar daftar definisi tool di akhir run panjang tidak membengkak tanpa kendali.
 
@@ -226,6 +286,8 @@ Enam agent dapat bekerja **bersamaan secara aman** dengan memilih track berbeda 
 
 ## 5. Wave 2 — SOTA AI Architecture: Adapters Modern, Live Streaming, Compaction & Hybrid Memory
 
+> **Revisi R1:** item engine di Wave 2 DITANGGUHKAN sampai Gate R1-0/R1-1 lulus. Lihat R1.3 untuk status per item.
+
 > Target: menjadikan kualitas penalaran, streaming UX, efisiensi konteks jangka panjang, dan memori Viper setara/melampaui agen AI modern.
 
 - [ ] **W2-C1 (`engine-models-stream` + koordinasi Pro binding) — OpenAI Responses API Adapter (`responses.stream`)**
@@ -266,6 +328,8 @@ Enam agent dapat bekerja **bersamaan secara aman** dengan memilih track berbeda 
 ---
 
 ## 6. Wave 3 — High-Throughput Worker, Multi-Agent Hidup & Protokol MCP vNext
+
+> **Revisi R1:** item engine di Wave 3 DITANGGUHKAN sampai Gate R1-0/R1-1 lulus, kecuali W3-D1 yang dibuka kembali di R1.2 langkah 8. `tier` pada W3-A1 sudah tersedia.
 
 > Target: menghilangkan latency polling, membuat delegasi antar-agen interaktif, dan mendukung kemampuan MCP terbaru.
 

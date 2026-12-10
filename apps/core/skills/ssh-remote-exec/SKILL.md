@@ -13,14 +13,18 @@ Pakai untuk menjalankan satu perintah atau satu skrip bash di server Linux milik
 1. `python_environment_prepare(project, ["paramiko"])` lalu pakai `revision` yang dikembalikan. Jangan instal global.
 2. Kunci privat pengguna ada di `~/.ssh`. Urutan pilihan: `--key`, lalu `IdentityFile` dari `~/.ssh/config`, lalu `id_ed25519`/`id_ecdsa`/`id_rsa` yang ada. Bila ssh-agent berjalan (macOS Keychain, `ssh-agent` di Linux, agent OpenSSH/Pageant di Windows), agent dipakai untuk login (tidak pernah di-forward ke server); `--no-agent` mematikannya. Tanpa agent, kunci ber-passphrase dibuka dengan `SSH_KEY_PASSPHRASE` di environment perintah (jangan di chat). Skrip tidak pernah mencetak isi kunci.
 3. Host key: default **RejectPolicy** (harus sudah ada di known_hosts). `--accept-new` hanya untuk koneksi pertama ke server yang diketahui pemilik; key-nya disimpan ke known_hosts sehingga koneksi berikutnya diverifikasi tanpa `--accept-new`.
-4. **Pakai alias dari `~/.ssh/config` milik pengguna** bila ada (`--host prod-web`): HostName, User, Port, IdentityFile diambil dari sana, termasuk dari file `Include` (mis. `~/.ssh/config.d/*`, config OrbStack/Colima); opsi CLI tetap menang. Viper tidak perlu menyimpan atau menyebut IP. `ProxyJump` belum didukung (skrip berhenti dengan pesan jelas).
+4. **Pakai alias dari `~/.ssh/config` milik pengguna** bila ada (`--host prod-web`): HostName, User, Port, IdentityFile diambil dari sana, termasuk dari file `Include` (mis. `~/.ssh/config.d/*`, config OrbStack/Colima); opsi CLI tetap menang. Viper tidak perlu menyimpan atau menyebut IP. `ProxyJump` belum didukung (skrip berhenti dengan pesan jelas). **Bila `~/.ssh/config` tidak ada atau alias belum didefinisikan**, jangan menebak alias (DNS akan gagal): tanyakan target ke pemilik, lalu pakai flag eksplisit `--host <HOST_IP> --user <USER> --key <KEY_PATH>` (placeholder; nilai nyata dari pemilik/`.env`, jangan ditulis di skill). Tanpa `--key`, hanya `id_ed25519`/`id_ecdsa`/`id_rsa` yang ada yang dipakai.
 
 ## Cara pakai (selalu lewat Python environment project — jangan `python` sistem)
-Ambil path interpreter dari `sys.executable` di `python_execute` (atau binary venv hasil `python_environment_prepare`) agar modul `paramiko` selalu terbaca:
+`skill_read` mengembalikan `skillDir` absolut dan `scripts[].absolutePath`; pakai path absolut itu karena cwd `python_execute` adalah workspace, bukan dir skill. Ambil interpreter dari `sys.executable` di `python_execute` (atau binary venv hasil `python_environment_prepare`) agar modul `paramiko` selalu terbaca:
 ```python
 import subprocess, sys
-subprocess.run([sys.executable, "scripts/ssh_exec.py", "--host", "prod-web", "--script", "audit.sh", "--out", "hasil.txt"], check=False)
+# skillDir dari skill_read; dengan alias ~/.ssh/config:
+subprocess.run([sys.executable, r"<skillDir>/scripts/ssh_exec.py", "--host", "prod-web", "--script", "audit.sh", "--out", "hasil.txt"], check=False)
+# Tanpa ~/.ssh/config: flag eksplisit (placeholder, nilai nyata dari pemilik):
+subprocess.run([sys.executable, r"<skillDir>/scripts/ssh_exec.py", "--host", "<HOST_IP>", "--user", "<USER>", "--key", "<KEY_PATH>", "--cmd", "uptime"], check=False)
 ```
+Alternatif: `skill_execute` dengan `args` (argv CLI yang diteruskan ke skrip) bila interpreter runner sudah punya `paramiko`; `params` hanya untuk skrip yang membaca `VIPER_SKILL_PARAMS` (skrip ini tidak).
 Opsi CLI yang tersedia:
 ```
 <venv-python> scripts/ssh_exec.py --host H|ALIAS [--user U] [--key FILE] [--port P] [--config FILE] [--no-agent]

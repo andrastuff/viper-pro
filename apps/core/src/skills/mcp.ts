@@ -39,14 +39,16 @@ function registerCoreSkillTools(server: McpServer, engine: SkillEngine, requireD
         const fileContent = await fs.readFile(filePath, "utf8");
         return json({ skill: skill.metadata.name, file: args.file, content: utf8Prefix(fileContent, 16000) });
       }
-      return json({ name: skill.metadata.name, revision: skill.revision, instructions: utf8Prefix(skill.instructions, 16000),
+      return json({ name: skill.metadata.name, revision: skill.revision, skillDir: skill.skillDir,
+        instructions: utf8Prefix(skill.instructions, 16000),
         truncated: Buffer.byteLength(skill.instructions) > 16000, parameters: skill.metadata.parameters,
-        scripts: skill.scripts.map(script => ({ name: script.name, path: script.relativePath, runtime: script.runtime })) });
+        scripts: skill.scripts.map(script => ({ name: script.name, path: script.relativePath, absolutePath: script.absolutePath, runtime: script.runtime })) });
     } catch (error) { return toolFailure(error); }
   });
-  server.registerTool("skill_execute", { description: "Execute a reviewed skill revision with parameters after user approval. Native process, not a security sandbox. Charts in parsedOutput render automatically; do not copy chart payload into chat.",
+  server.registerTool("skill_execute", { description: "Execute a reviewed skill revision after user approval. Native process, not a security sandbox. Pass `params` for skills that read VIPER_SKILL_PARAMS, or `args` (CLI argv appended after the script) for flag-based scripts such as ssh-remote-exec. Charts in parsedOutput render automatically; do not copy chart payload into chat.",
     inputSchema: z.object({ skill: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/), revision: z.string().regex(/^[0-9a-f]{64}$/),
       params: z.record(z.string(), z.unknown()).optional(), script: z.string().max(256).optional(),
+      args: z.array(z.string().max(1024)).max(64).optional(),
       timeoutMs: z.number().int().min(1000).max(TOOL_TIMEOUT_MAX_MS).optional() }).strict(),
     annotations: { readOnlyHint: false, destructiveHint: true } }, async (args, extra) => {
     try {

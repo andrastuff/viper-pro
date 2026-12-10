@@ -245,9 +245,10 @@ Enam agent dapat bekerja **bersamaan secara aman** dengan memilih track berbeda 
   - `application/durable/events.ts`: hapus refresh lease ganda per event dan hindari reload penuh `checkpoint-reader.ts` di tiap pemancaran event (gunakan state sesi di memori yang terikat lease saat ini).
   - `application/durable/continue.ts`: panggil `materializeAmendments` sebelum `resumeBatch`, dan pastikan cabang error `catch` membungkus hasil dengan `withLimitNotice`.
   - `application/durable/agents.ts`: tambahkan lease fencing pada operasi agent port, hilangkan query paralel di atas satu objek transaksi `tx` yang sama, tangani duplikasi ID argumen pada `agent_wait`, dan pastikan `awaitedReports` tidak mengembalikan child run yang belum di-await.
-- [ ] **P1-D2 — Batas kapasitas & `AbortSignal` pada `McpConnectionPool`**
+- [x] **P1-D2 — Batas kapasitas & `AbortSignal` pada `McpConnectionPool`** *(DITANGGUHKAN 2026-12-11: research — manfaat rendah pada skala saat ini; lihat status)*
   - *(Parsial selesai)* `adapters/mcp/client/connection-pool.ts`: `retireLive` & verifikasi generation mencegah stale-version cleanup menimpa pembukaan koneksi baru yang paralel serta menutup koneksi lama yang tergantikan.
   - **Sisa:** teruskan `signal` ke dalam `connectMcp` pada `boundedOpen`, serta tambahkan batas `maxSize`, eviksi LRU, dan idle TTL.
+  - **Status research 2026-12-11 (DIUKUR, manfaat rendah — DITANGGUHKAN):** DB produksi: **4 server (semua `streamable_http`, tanpa stdio/subprocess), 11 koneksi (8 owner, semua ready, 0 revoked), hanya 4 koneksi dipakai** (`conn-os-admin-dev` 13.100 call dominan; 7 idle). Skala kecil + semua HTTP → `maxSize`/LRU/idle TTL hanya menghemat resource minor (tanpa handle subprocess yang bocor). `signal`: `session.open` sudah dibatasi `client.connect(transport, {timeout: connectTimeoutMs})` dan `boundedOpen` pakai `withDeadline(connectTimeoutMs)`; propagasi signal hanya berguna bila signal pembatalan run di-plumb ke pool (perubahan kontrak lebih besar) — opens koneksi jarang (cached). Kesimpulan: item sisa bersifat precautionary untuk skala besar, bukan kebutuhan saat ini. Buka kembali bila koneksi membengkak (ratusan) atau ada server stdio (subprocess).
 
 ### 3.5 Track E — `pro-core` (P1)
 

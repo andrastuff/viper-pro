@@ -229,7 +229,7 @@ Enam agent dapat bekerja **bersamaan secara aman** dengan memilih track berbeda 
 
 ### 3.3 Track C — `engine-models-stream` (P1)
 
-- [ ] **P1-C1 — Perbaiki konfigurasi Anthropic (`BASE_URL`), `prompt-cache`, dan guard kemampuan model**
+- [x] **P1-C1 — Perbaiki konfigurasi Anthropic (`BASE_URL`), `prompt-cache`, dan guard kemampuan model** *(DITUTUP 2026-12-11 — keputusan owner: tidak perlu; parsial try/catch serialisasi sudah selesai)*
   - *(Parsial selesai)* `adapters/models/anthropic/gateway.ts`: `toAnthropicParams` sudah dipindah ke dalam `try/catch` agar error serialisasi menghasilkan typed `ModelResult`.
   - **Sisa:**
     - `bootstrap/model-config.ts:51-63`: baca `ANTHROPIC_BASE_URL` / override endpoint dari `models.json` dalam `parseModelConfig`.

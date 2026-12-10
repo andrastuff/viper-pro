@@ -10,7 +10,7 @@ import { contextCalibration } from "../models/context-calibration.js";
 import { isCompactedToolText } from "./observation-dedupe.js";
 import { canonicalMessages } from "./canonical-messages.js";
 import { sharedCompositionTracker } from "./context-composition.js";
-import { estimateRatio, sharedEventLoopMeter, sharedProjectionTimer } from "./context-telemetry.js";
+import { estimateRatio, sharedEventLoopMeter, sharedProjectionTimer, sharedSyncSections } from "./context-telemetry.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -53,15 +53,22 @@ export interface SmartGatewayHooks {
   readonly onPitfallRecovered?: (scope: TrustedScope, pitfall: RecoveredPitfall) => Promise<void> | void;
 }
 
+/**
+ * projection: how often/long the smart pipeline ran for this call. syncMs: hand-measured synchronous sections since the previous call
+ * (prefixProbe, composition, selfCheck, estimate). eventLoop: lag since the previous call; what syncMs does not explain comes from elsewhere.
+ */
+function timingFields(request: ModelRequest) {
+  return { projection: sharedProjectionTimer.take(String(request.modelCallId)) ?? null,
+    syncMs: sharedSyncSections.drain() ?? null, eventLoop: sharedEventLoopMeter.snapshot() ?? null };
+}
+
 function logComposition(request: ModelRequest, provider: string | undefined) {
   try {
     const prefix = sharedPrefixProbe.forRun(String(request.runId)).at(-1);
     const current = prefix?.modelCallId === String(request.modelCallId) ? prefix : undefined;
-    const record = sharedCompositionTracker.record(request, provider);
+    const record = sharedSyncSections.measure("composition", () => sharedCompositionTracker.record(request, provider));
     const prefixChange = current?.change ?? null;
-    // projection: how often/long the smart pipeline ran for this call; eventLoop: blocking since the previous call.
-    const projection = sharedProjectionTimer.take(String(request.modelCallId)) ?? null;
-    console.log(JSON.stringify({ ...record, prefixChange, toolsChanged: current?.toolsChanged ?? null, projection, eventLoop: sharedEventLoopMeter.snapshot() ?? null }));
+    console.log(JSON.stringify({ ...record, prefixChange, toolsChanged: current?.toolsChanged ?? null, ...timingFields(request) }));
     return { gapExceedsTtl: record.gapExceedsTtl, prefixChange };
   } catch { return undefined; /* measurement is optional */ }
 }
@@ -94,7 +101,7 @@ function projectObservations(messages: readonly Message[], request: ModelRequest
 }
 
 function observePrefix(request: ModelRequest, messages: readonly Message[]): void {
-  try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools); } catch { /* diagnostics must never break a model call */ }
+  try { sharedSyncSections.measure("prefixProbe", () => sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools)); } catch { /* diagnostics must never break a model call */ }
 }
 
 function notifyRecoveries(hooks: SmartGatewayHooks, request: ModelRequest, recovered: readonly RecoveredPitfall[], seen: Set<string>): void {
@@ -134,20 +141,20 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       const stable = stashed?.stable ?? fallback!.stable;
       const analysis = stashed?.analysis ?? fallback!.analysis;
       const selfCheck = sharedSelfCheck();
-      selfCheck.beforeCall(request, stable, analysis.steps);
+      sharedSyncSections.measure("selfCheckBefore", () => selfCheck.beforeCall(request, stable, analysis.steps));
       observePrefix(request, outbound.messages);
       notifyRecoveries(hooks, request, analysis.recoveredPitfalls, seenRecoveries);
       const callContext = logComposition(outbound, binding.provider);
       return inner.generate(outbound, options).then(result => {
         if (binding.provider && result.usage.source === "provider") {
-          const estimated = contextCalibration.observeRequest(binding.provider, outbound, result.usage.inputTokens);
+          const estimated = sharedSyncSections.measure("estimate", () => contextCalibration.observeRequest(binding.provider!, outbound, result.usage.inputTokens));
           const ratio = estimateRatio(estimated, result.usage.inputTokens);
           if (ratio !== null) {
             console.log(JSON.stringify({ event: "viper_context_estimate", runId: request.runId, modelCallId: request.modelCallId,
               provider: binding.provider, model: request.model, estimatedInputTokens: estimated, actualInputTokens: result.usage.inputTokens, ratio }));
           }
         }
-        selfCheck.afterCall(request, result, callContext);
+        sharedSyncSections.measure("selfCheckAfter", () => selfCheck.afterCall(request, result, callContext));
         return result;
       });
     },

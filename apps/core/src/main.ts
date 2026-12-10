@@ -2,6 +2,8 @@ import "./runtime/quiet-warnings.js"; // first: hides the node:sqlite Experiment
 import { runEngineHostUntilSignal } from "viper-engine";
 import { parseAppConfig } from "./config/env.js";
 import { startPro } from "./runtime/start.js";
+import { compactionCalibrationEnabled, contextCalibration } from "./models/context-calibration.js";
+import { FileCalibrationStore } from "./models/context-calibration-store.js";
 import { AdaptiveSandboxRunner } from "./sandbox/adaptive-runner.js";
 import { workspaceIsolation } from "./sandbox/isolation.js";
 
@@ -24,6 +26,8 @@ process.on("unhandledRejection", reason => {
 let runtime: Awaited<ReturnType<typeof startPro>> | undefined;
 try {
   const config = parseAppConfig(process.env);
+  // Before the first run resolves its budget: remembered provider/estimate ratios decide the compaction target from call one (opt-in).
+  if (compactionCalibrationEnabled()) contextCalibration.attachStore(FileCalibrationStore.forWorkspace(config.workspaceRoot));
   runtime = await startPro(config);
   console.log(JSON.stringify({ event: "viper_pro_listening", address: runtime.address, appId: config.appId,
     memory: config.userMemory, discovery: config.toolDiscovery.mode }));
@@ -35,5 +39,5 @@ try {
   console.error(JSON.stringify({ event: "viper_pro_failed", message: "Check Pro configuration, singleton lock and packaged schema readiness.", ...(reason ? { reason } : {}) }));
   process.exitCode = 1;
 } finally {
-  try { await runtime?.close(); } catch { process.exitCode = 1; }
+  try { await runtime?.close(); await contextCalibration.flush(); } catch { process.exitCode = 1; }
 }

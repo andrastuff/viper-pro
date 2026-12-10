@@ -1,7 +1,7 @@
 import type { ContextBudget } from "viper-engine";
 import { loadModelsConfig } from "./config-store.js";
 import STANDARD_MODELS from "./standard-models.json" with { type: "json" };
-import { contextCalibration } from "./context-calibration.js";
+import { compactionCalibrationEnabled, contextCalibration } from "./context-calibration.js";
 
 const DEFAULT_WINDOW = 1_000_000;
 
@@ -22,6 +22,17 @@ const CALIBRATED_INPUT_CEILING = 140_000;
 const ASSUMED_OUTPUT_RESERVE = 20_480;
 const TARGET_ESTIMATOR_MARGIN = 0.85;
 
+/**
+ * Real input tokens at which compaction should aim once the estimator is calibrated. With VIPER_COMPACTION_CALIBRATION on it can be
+ * lowered with VIPER_CALIBRATED_INPUT_CEILING (60k..400k); the target never exceeds the uncalibrated soft target, so a higher value only
+ * restores that cap.
+ */
+function calibratedInputCeiling(env: Readonly<Record<string, string | undefined>> = process.env): number {
+  if (!compactionCalibrationEnabled(env)) return CALIBRATED_INPUT_CEILING;
+  const configured = Number(env.VIPER_CALIBRATED_INPUT_CEILING?.trim());
+  return Number.isFinite(configured) && configured >= 60_000 && configured <= 400_000 ? Math.floor(configured) : CALIBRATED_INPUT_CEILING;
+}
+
 /** Pin an inexpensive compaction target for the run, while leaving room for indivisible input up to the model limit. */
 export function resolveModelContextBudget(provider: string, model: string): ContextBudget {
   const windowTokens = Math.min(2_000_000, Math.max(8_192, resolveModelContextWindow(provider, model)));
@@ -29,7 +40,7 @@ export function resolveModelContextBudget(provider: string, model: string): Cont
   const framingReserveTokens = Math.min(4096, Math.max(2048, Math.floor(windowTokens * 0.02)));
   const margin = contextCalibration.margin(provider, model, TARGET_ESTIMATOR_MARGIN);
   const softTarget = Math.floor(COMPACTION_TARGET * TARGET_ESTIMATOR_MARGIN);
-  const calibratedSoft = Math.floor(CALIBRATED_INPUT_CEILING * margin) + Math.min(ASSUMED_OUTPUT_RESERVE, Math.floor(windowTokens * 0.2));
+  const calibratedSoft = Math.floor(calibratedInputCeiling() * margin) + Math.min(ASSUMED_OUTPUT_RESERVE, Math.floor(windowTokens * 0.2));
   const windowCap = Math.floor(windowTokens * margin);
   const compactAtTokens = Math.max(framingReserveTokens + 1, Math.min(windowCap, softTarget, calibratedSoft));
   return {

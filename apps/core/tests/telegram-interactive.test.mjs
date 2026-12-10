@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { TelegramGateway } from "../src/channels/telegram/gateway.ts";
+import { projectTelegramOrigin, telegramInput } from "../src/channels/telegram/origin.ts";
 
 const chatId = 145;
 const runId = "fixture-run";
@@ -17,6 +18,17 @@ const assistant = (multiSelect, id = "ask", allowFreeText = true) => ({ id, role
 const ask = { status: "waiting_for_input", inputQuestion: question, revision: 4 };
 const completed = { status: "completed", revision: 5, lastEventSequence: 4,
   finalMessage: { role: "assistant", content: [{ type: "text", text: "Laporan selesai." }] } };
+
+test("Telegram provenance is projected as a short label without changing the stored text or normal Web inputs", () => {
+  const content = [{ type: "text", text: "Buat laporan" }];
+  const web = { id: "web", role: "user", content };
+  const telegram = { id: "tg", role: "user", content: telegramInput(content) };
+  const [unchanged, labeled] = projectTelegramOrigin([web, telegram]);
+  assert.equal(unchanged, web);
+  assert.deepEqual(labeled.content, [{ type: "text", text: "Via Telegram" }, ...content]);
+  assert.equal(telegram.content[0].text, "Buat laporan");
+  assert.equal(telegram.content.at(-1).type, "json");
+});
 
 async function until(check) {
   const deadline = Date.now() + 3000;

@@ -1,6 +1,6 @@
 import type { ApprovalView, EngineClientPort } from "viper-engine";
 import type { ApprovalMode } from "../../auth/approval-mode.js";
-import type { TelegramCallback, TelegramPort } from "./api.js";
+import { TelegramApiError, type TelegramCallback, type TelegramPort } from "./api.js";
 import { approvalButtons, approvalText, parseCallback } from "./format.js";
 import type { ChatState } from "./state.js";
 
@@ -24,7 +24,8 @@ export class TelegramApprovals {
   private readonly deciding = new Set<string>();
 
   constructor(private readonly api: TelegramPort, private readonly client: Client, private readonly persist: () => Promise<void>,
-    private readonly readMode?: (signal?: AbortSignal) => Promise<ApprovalMode>) {}
+    private readonly readMode?: (signal?: AbortSignal) => Promise<ApprovalMode>,
+    private readonly writeMode?: (mode: ApprovalMode) => Promise<void>) {}
 
   /** Web and Telegram submit the same exact approval revision and proposal to Engine. */
   private async decide(approval: ApprovalView, decision: Decision, signal: AbortSignal) {
@@ -66,11 +67,20 @@ export class TelegramApprovals {
     await this.closeCards(chatId, chat, CLOSED, (id, card) => open.get(id)?.revision !== card.revision);
     for (const [id, approval] of open) {
       if (signal.aborted) return;
-      if (cardFor(chat, id)?.revision === approval.revision) continue;
-      const { message_id: messageId } = await this.api.send(chatId, approvalText(approval), approvalButtons(id));
-      chat.approvalCards = { ...chat.approvalCards, [id]: { messageId, revision: approval.revision } };
-      await this.persist();
+      await this.publishCard(chatId, chat, id, approval);
     }
+  }
+
+  private async publishCard(chatId: number, chat: ChatState, id: string, approval: ApprovalView) {
+    const offersAlways = this.writeMode !== undefined;
+    const old = cardFor(chat, id);
+    if (old?.revision === approval.revision && (!offersAlways || old.offersAlways)) return;
+    const text = approvalText(approval), buttons = approvalButtons(id, offersAlways);
+    const edited = old && await this.api.edit(chatId, old.messageId, text, buttons)
+      .then(() => old.messageId, error => priorMessageId(error, old.messageId));
+    const messageId = edited ?? (await this.api.send(chatId, text, buttons)).message_id;
+    chat.approvalCards = { ...chat.approvalCards, [id]: { messageId, revision: approval.revision, offersAlways } };
+    await this.persist();
   }
 
   async respond(query: TelegramCallback, chatId: number, chat: ChatState, signal: AbortSignal) {
@@ -91,14 +101,27 @@ export class TelegramApprovals {
     const { approvalId, decision } = parsed;
     try {
       const snapshot = await this.client.run(runId, { signal });
-      const approval = snapshot.pendingApprovals?.find(item => item.approvalId === approvalId);
-      if (!approval || approval.revision !== card.revision || !eligible(approval, runId)) {
-        return { text: CLOSED, runId };
-      }
-      if (chat.activeRunId !== runId || !await this.decide(approval, decision, signal)) return { text: TRY_AGAIN };
+      const approval = currentApproval(snapshot, runId, approvalId, card.revision);
+      if (!approval) return { text: CLOSED, runId };
+      if (chat.activeRunId !== runId || signal.aborted) return { text: TRY_AGAIN };
+      if (decision === "always") return await this.enableAlways(card, runId);
+      if (!await this.decide(approval, decision, signal)) return { text: TRY_AGAIN };
       const text = decision === "accept" ? "✅ Disetujui" : "❌ Ditolak";
       return { text, runId };
     } catch { return { text: TRY_AGAIN }; }
+  }
+
+  private async enableAlways(card: Card, runId: string): Promise<Response> {
+    if (!card.offersAlways || !this.writeMode) return { text: "Ubah mode persetujuan di Pengaturan Web." };
+    await this.writeMode("always_allow");
+    return { text: "Selalu izinkan aktif untuk Web dan Telegram.", runId };
+  }
+
+  async resetMode(callbackId: string) {
+    if (!this.writeMode) return this.api.answer(callbackId, "Ubah mode persetujuan di Pengaturan Web.");
+    try { await this.writeMode("ask"); }
+    catch { return this.api.answer(callbackId, TRY_AGAIN); }
+    await this.api.answer(callbackId, "Tanya izin aktif untuk Web dan Telegram.");
   }
 
   async closeCards(chatId: number, chat: ChatState, label = CLOSED, shouldClose: (id: string, card: Card) => boolean = () => true) {
@@ -114,4 +137,17 @@ export class TelegramApprovals {
     await this.persist().catch(() => undefined);
     await this.api.edit(chatId, card.messageId, label).catch(() => undefined);
   }
+}
+
+function currentApproval(snapshot: Awaited<ReturnType<Client["run"]>>, runId: string, id: string, revision: number) {
+  if (snapshot.status !== "waiting_for_approval" || snapshot.cancelRequestedAt !== undefined) return undefined;
+  const approval = snapshot.pendingApprovals?.find(item => item.approvalId === id);
+  return approval?.revision === revision && eligible(approval, runId) ? approval : undefined;
+}
+
+function priorMessageId(error: unknown, messageId: number): number | undefined {
+  if (!(error instanceof TelegramApiError) || error.status !== 400) throw error;
+  if (/not modified/i.test(error.message)) return messageId;
+  if (/not found|can't be edited/i.test(error.message)) return undefined;
+  throw error;
 }

@@ -26,18 +26,26 @@ export function stopButton(runId?: string): InlineButton[] {
   return runId && stopRunId(`stop:${runId}`) ? [{ text: "⏹ Hentikan tugas ini", callback_data: `stop:${runId}` }] : [];
 }
 
-export function statusMessage(chat: ChatState, paused: boolean, maxAutoContinue: number, mode: ApprovalMode | undefined, webUrl?: string) {
+export const ASK_APPROVAL_MODE = "approval:ask";
+
+export function statusMessage(chat: ChatState, paused: boolean, maxAutoContinue: number, mode: ApprovalMode | undefined,
+  webUrl?: string, canChangeMode = false) {
   const modeLabel = mode === "always_allow" ? "Selalu izinkan" : mode === "ask" ? "Tanya izin" : "Belum dapat dibaca";
   const approvals = Object.keys(chat.approvalCards ?? {}).length;
   const settings = webChatLink(webUrl, undefined, true);
-  const buttons = [...stopButton(chat.activeRunId)];
-  if (settings) buttons.push({ text: "Buka pengaturan", url: settings });
   return {
     text: [paused ? "⏸ Viper dijeda" : "▶️ Viper aktif", activityLabel(chat, approvals), `Mode persetujuan: ${modeLabel}`,
       `Persetujuan menunggu: ${approvals}`, `Lanjut otomatis: maksimal ${maxAutoContinue} kali per permintaan.`,
-      ...(settings ? [] : ["Ubah mode persetujuan di Pengaturan Web → Umum."])].join("\n"),
-    buttons: buttons.length ? buttons.map(button => [button]) : undefined,
+      ...(settings || canChangeMode ? [] : ["Ubah mode persetujuan di Pengaturan Web → Umum."])].join("\n"),
+    buttons: statusButtons(chat.activeRunId, settings, canChangeMode && mode === "always_allow"),
   };
+}
+
+function statusButtons(runId: string | undefined, settings: string | undefined, canReset: boolean) {
+  const buttons = stopButton(runId);
+  if (canReset) buttons.push({ text: "Kembali ke Tanya izin", callback_data: ASK_APPROVAL_MODE });
+  if (settings) buttons.push({ text: "Buka pengaturan", url: settings });
+  return buttons.length ? buttons.map(button => [button]) : undefined;
 }
 
 function activityLabel(chat: ChatState, approvals: number): string {

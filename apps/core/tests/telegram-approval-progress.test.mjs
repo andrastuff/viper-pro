@@ -50,7 +50,7 @@ function fixtures(initial = { status: "running" }) {
       sent.push({ id, text, buttons, options, message_id });
       return { message_id };
     },
-    edit: async (id, messageId, text) => { edits.push({ id, messageId, text }); },
+    edit: async (id, messageId, text, buttons) => { edits.push({ id, messageId, text, buttons }); },
     remove: async (_id, messageId) => { removed.push(messageId); },
     typing: async id => { typing.push(id); },
     answer: async (_id, text) => { answers.push(text); },
@@ -67,10 +67,11 @@ function fixtures(initial = { status: "running" }) {
     cancel: async () => { snapshot = { status: "cancelled" }; return snapshot; },
     async *events() {},
   };
-  const create = () => new TelegramGateway({
+  const create = (managed = false) => new TelegramGateway({
     api, client, allowedChats: new Set([chat]), maxAutoContinue: 0, log: () => {},
     store: { load: async () => structuredClone(state), save: async value => { state = structuredClone(value); } },
     readApprovalMode: async () => mode,
+    ...(managed ? { writeApprovalMode: async next => { mode = next; } } : {}),
     activity: { typingDelayMs: 1, typingIntervalMs: 8, statusDelayMs: 12, statusUpdateMs: 12 },
     follow: { pollMs: 4, timeoutMs: 1000 },
   }).init();
@@ -100,6 +101,53 @@ test("approval mode is account-scoped and only a browser session can change it",
   assert.deepEqual((await call("vps_bob")).json(), { mode: "ask", configured: false });
   await call("vps_alice", "PUT", { mode: "ask" });
   assert.deepEqual((await call("vps_alice", "PUT", { mode: "always_allow", initialize: true })).json(), { mode: "ask", configured: true });
+});
+
+test("managed Telegram upgrades a pending approval card and saves Always Allow in the account", async () => {
+  const f = fixtures(waiting(approval(), approval("a-2")));
+  let gateway = await f.create();
+  await gateway.handle(update("Buat laporan"));
+  await gateway.idle();
+  const previous = f.sent[0];
+  assert.equal(previous.buttons.flat().length, 2);
+  gateway = await f.create(true);
+  await gateway.idle();
+  const upgraded = f.edits.find(edit => edit.messageId === previous.message_id);
+  const always = upgraded.buttons.flat().find(button => button.text.includes("Selalu izinkan"));
+  assert.ok(always);
+  const press = (id, data, actor = chat) => {
+    const base = callback(id, undefined, actor);
+    return { ...base, callback_query: { ...base.callback_query, data } };
+  };
+  await gateway.handle(press(previous.message_id, always.callback_data, chat + 1));
+  assert.equal(f.decisions.length, 0);
+  await gateway.handle(press(previous.message_id, always.callback_data));
+  await gateway.idle();
+  assert.equal(f.decisions.length, 2);
+  assert.ok(f.decisions.every(item => item.body.decision === "accept"));
+  await gateway.handle(update("/status", 2));
+  const status = f.sent.at(-1);
+  assert.match(status.text, /Mode persetujuan: Selalu izinkan/);
+  const revert = status.buttons.flat().find(button => button.text.includes("Tanya izin"));
+  await gateway.handle(press(status.message_id, revert.callback_data));
+  await gateway.handle(update("/status", 3));
+  assert.match(f.sent.at(-1).text, /Mode persetujuan: Tanya izin/);
+});
+
+test("a stale Always Allow card cannot change the account mode", async () => {
+  const original = approval();
+  const f = fixtures(waiting(original));
+  const gateway = await f.create(true);
+  await gateway.handle(update("Buat laporan"));
+  await gateway.idle();
+  const card = f.sent[0];
+  const old = callback(card.message_id);
+  f.snapshot(waiting({ ...original, revision: original.revision + 1 }));
+  await gateway.handle({ ...old, callback_query: { ...old.callback_query, data: `aa:${original.approvalId}` } });
+  await gateway.idle();
+  assert.equal(f.decisions.length, 0);
+  await gateway.handle(update("/status", 2));
+  assert.match(f.sent.at(-1).text, /Mode persetujuan: Tanya izin/);
 });
 
 test("Telegram uses the account's approval choice with exact engine revisions for multiple approvals", async () => {
@@ -312,6 +360,9 @@ function fileModel(_config, clock) {
       const call = (action, name, args) => ({ ok: true, usage, decision: { kind: "tool_calls", content: [],
         calls: [{ id: `fixture-${action}-${request.runId}`, name, arguments: args }] } });
       const input = request.messages[latest]?.content ?? [];
+      const origin = input.filter(block => block.type === "text" && block.text === "Via Telegram");
+      assert.equal(origin.length, 1);
+      assert.ok(!input.some(block => block.type === "json" && block.data?.kind === "viper_input_origin_v1"));
       const selection = input.find(block => block.type === "json" && block.data?.kind === "ask_user_answer");
       if (selection) return { ok: true, usage, decision: { kind: "final",
         content: [{ type: "text", text: `Format dipilih: ${selection.data.selected.join(",")}` }] } };
@@ -378,11 +429,14 @@ test("paired bot shares browser approvals, answers Engine Ask, streams text, and
     bot.queue.push(callback(card.messageId, data.slice(3)));
     await until(() => cards().length === 2, 12_000);
     const publish = cards()[1];
-    const publishData = publish.body.reply_markup.inline_keyboard[0][0].callback_data;
-    bot.queue.push({ ...callback(publish.messageId, publishData.slice(3)), update_id: 11 });
+    const always = publish.body.reply_markup.inline_keyboard.flat().find(button => button.callback_data.startsWith("aa:"));
+    assert.ok(always);
+    const changeMode = callback(publish.messageId).callback_query;
+    bot.queue.push({ update_id: 11, callback_query: { ...changeMode, data: always.callback_data } });
     await until(() => documents().length === 2, 12_000);
     assert.equal(cards().length, 2);
     assert.ok(bot.calls.some(call => call.method === "answerCallbackQuery" && /Disetujui/.test(call.body.text)));
+    assert.equal((await request("GET", modePath)).mode, "always_allow");
     bot.queue.push(update("Tanya format", 12));
     const askCard = () => bot.calls.find(call => call.method === "sendMessage"
       && call.body.reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data?.startsWith("ask:"));

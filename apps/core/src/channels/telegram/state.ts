@@ -16,7 +16,7 @@ export interface ChatState {
   workingMessageId?: number;
   deliveredParts?: number;
   deliveredDocuments?: string[];
-  approvalCards?: Record<string, { readonly messageId: number; readonly revision: number }>;
+  approvalCards?: Record<string, { readonly messageId: number; readonly revision: number; readonly offersAlways?: boolean }>;
 }
 export interface QuestionCard {
   readonly key: string;

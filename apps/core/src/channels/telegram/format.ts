@@ -37,13 +37,16 @@ export function approvalText(approval: ApprovalView): string {
   return `🔐 Persetujuan diperlukan\nTool: ${approval.proposal.tool.name}\n${args}\nBerlaku sampai ${until}.`;
 }
 
-export function approvalButtons(approvalId: string): InlineButton[][] {
-  return [[{ text: "✅ Setujui", callback_data: `ok:${approvalId}` }, { text: "❌ Tolak", callback_data: `no:${approvalId}` }]];
+export function approvalButtons(approvalId: string, offerAlways = false): InlineButton[][] {
+  const rows: InlineButton[][] = [[{ text: "✅ Setujui", callback_data: `ok:${approvalId}` }, { text: "❌ Tolak", callback_data: `no:${approvalId}` }]];
+  if (offerAlways) rows.push([{ text: "Selalu izinkan (Web dan Telegram)", callback_data: `aa:${approvalId}` }]);
+  return rows;
 }
 
-export function parseCallback(data: string | undefined): { decision: "accept" | "reject"; approvalId: string } | undefined {
-  const match = /^(ok|no):([A-Za-z0-9_-]{1,60})$/.exec(data ?? "");
-  return match ? { decision: match[1] === "ok" ? "accept" : "reject", approvalId: match[2]! } : undefined;
+const APPROVAL_ACTIONS = { ok: "accept", no: "reject", aa: "always" } as const;
+export function parseCallback(data: string | undefined) {
+  const match = /^(ok|no|aa):([A-Za-z0-9_-]{1,60})$/.exec(data ?? "");
+  return match ? { decision: APPROVAL_ACTIONS[match[1] as keyof typeof APPROVAL_ACTIONS], approvalId: match[2]! } : undefined;
 }
 
 export const BOT_COMMANDS: readonly BotCommand[] = [

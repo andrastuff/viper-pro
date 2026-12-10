@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { TrustedScope } from "viper-engine";
 import type { SecretBox } from "../../auth/crypto.js";
 import type { AuthStore } from "../../auth/store.js";
-import { accountApprovalMode } from "../../auth/approval-mode.js";
+import { accountApprovalMode, approvalModeKey } from "../../auth/approval-mode.js";
 import { TelegramApi } from "./api.js";
 import { TelegramConnections } from "./connections.js";
 import { registerTelegramRoutes } from "./routes.js";
@@ -34,6 +34,7 @@ export function createTelegramChannel(options: {
     apiFor: token => new TelegramApi(token),
     clientFor: viperToken => createTelegramClient(options.coreUrl, viperToken),
     readApprovalMode: async accountId => (await accountApprovalMode(options.store, accountId)).mode,
+    writeApprovalMode: (accountId, mode) => options.store.saveSetting(approvalModeKey(accountId), mode),
     maxAutoContinue: parseAutoContinue(env.VIPER_TELEGRAM_AUTO_CONTINUE),
     ...(webUrl ? { webUrl } : {}),
   });

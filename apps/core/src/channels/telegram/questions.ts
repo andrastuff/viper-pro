@@ -4,6 +4,7 @@ import { ASK_REPLY_HINT, pendingAskRequest, replyContent, type AskRequest } from
 import type { InlineButton, TelegramCallback, TelegramPort } from "./api.js";
 import { chunks } from "./format.js";
 import type { ChatState, QuestionCard } from "./state.js";
+import { telegramInput } from "./origin.js";
 
 type Client = Pick<EngineClientPort, "run" | "conversation" | "submitInput">;
 type Input = { readonly question: string; readonly revision: number };
@@ -119,7 +120,7 @@ export class TelegramQuestions {
   private async submit(chatId: number, chat: ChatState, runId: string, expectedRevision: number, inputId: string,
     content: ReturnType<typeof replyContent>, signal: AbortSignal, callbackId?: string) {
     signal.throwIfAborted();
-    const run = await this.client.submitInput(runId, { inputId, expectedRevision, input: { content } }, { signal });
+    const run = await this.client.submitInput(runId, { inputId, expectedRevision, input: { content: telegramInput(content) } }, { signal });
     chat.activeRunId = run.runId;
     if (callbackId) await this.api.answer(callbackId, "Jawaban dikirim.").catch(() => undefined);
     await this.close(chatId, chat, "✅ Jawaban dikirim ke Viper.");

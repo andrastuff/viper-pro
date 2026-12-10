@@ -9,8 +9,10 @@ memerlukan restart core.
 - Pilihan **Tanya izin** atau **Selalu izinkan** di chat Web maupun pengaturan Perilaku berlaku untuk akun Viper yang
   sama di Web dan Telegram. Untuk pilihan lama yang tersimpan di browser, buka chat Web dengan akun yang sama agar
   pilihan itu disalin sekali jika akun belum memiliki pengaturan.
-- Jika Viper perlu persetujuan saat mode **Tanya izin** aktif, Telegram mengirim tombol **Setujui** dan **Tolak**.
-  Keputusan otomatis dan manual tetap memakai validasi approval Engine untuk ID, revisi, proposal, dan masa berlaku.
+- Saat mode **Tanya izin** aktif, kartu menyediakan **Setujui** untuk satu tindakan dan **Tolak**. Bot yang
+  dikelola Core juga menyediakan **Selalu izinkan (Web dan Telegram)** untuk mengaktifkan persetujuan otomatis
+  pada akun yang sama. Gunakan **Kembali ke Tanya izin** di `/status` untuk mematikannya.
+  Keputusan otomatis dan manual memakai validasi Engine untuk ID, revisi, proposal, dan masa berlaku.
 - Viper menampilkan indikator mengetik selama bekerja. Setelah sekitar 15 detik, satu pesan status senyap muncul dan
   diperbarui di tempat tiap menit. Indikator berhenti saat Viper selesai, menunggu persetujuan atau jawaban, atau
   pekerjaan dihentikan.
@@ -27,6 +29,7 @@ Pola indikator mengetik dan satu pesan status yang diperbarui di tempat mengikut
 
 ## Viper Ask dan hasil pekerjaan
 
+- Viper menerima penanda **Via Telegram** pada input dari bot. Teks pesan pengguna disimpan seperti dikirim.
 - Untuk pertanyaan dengan satu pilihan, tekan tombol jawabannya. Untuk beberapa pilihan, tekan setiap pilihan
   yang diinginkan lalu **Konfirmasi pilihan**. Balasan teks juga bisa digunakan sesuai petunjuk kartu, termasuk
   nomor pilihan jika pertanyaan hanya menerima opsi yang tersedia.
@@ -54,7 +57,8 @@ VIPER_TELEGRAM_WEB_URL=https://viper.example.com
 ```
 
 Jalankan `npm --prefix apps/core run channel:telegram`. Daftar chat wajib diisi dan semua chat di dalam daftar memakai
-akun di balik token API tersebut. Token API dapat membaca mode persetujuan. Perubahan mode memerlukan sesi Web.
+akun di balik token API tersebut. Proses terpisah dapat membaca mode persetujuan akun. Untuk mengubah mode dari
+Telegram, gunakan bot yang dikelola Core dari pengaturan Plugins.
 
 ## Pemulihan
 

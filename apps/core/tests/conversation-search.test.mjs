@@ -122,8 +122,18 @@ test("real MCP: the active chat can recall evidence only with its owner's scoped
     await c.connect(new StreamableHTTPClientTransport(new URL(host.url), { requestInit: { headers: { authorization: "Bearer " + token } } })); return c; };
   try {
     const a = await connect(host.credentialForScope(alice));
-    const names = (await a.listTools()).tools.map(tool => tool.name);
+    const listed = (await a.listTools()).tools;
+    const names = listed.map(tool => tool.name);
     for (const name of ["conversation_recent", "conversation_search", "conversation_read"]) assert.ok(names.includes(name), name);
+    const searchProps = listed.find(tool => tool.name === "conversation_search")?.inputSchema?.properties ?? {};
+    assert.match(searchProps.query?.description ?? "", /keyword/i);
+    assert.match(searchProps.limit?.description ?? "", /1-10/);
+    assert.match(searchProps.since?.description ?? "", /ISO-8601/);
+    assert.match(searchProps.until?.description ?? "", /ISO-8601/);
+    assert.match(searchProps.role?.description ?? "", /user.*assistant/);
+    const readProps = listed.find(tool => tool.name === "conversation_read")?.inputSchema?.properties ?? {};
+    assert.match(readProps.conversationId?.description ?? "", /conversation_search/);
+    assert.match(readProps.messageId?.description ?? "", /same search hit|exact conversationId/);
     const read = (client, args) => client.callTool({ name: "conversation_read", arguments: { conversationId: "c-now", ...args } });
     const index = (await read(a, { includeToolIndex: true })).structuredContent.data;
     const messageId = index.messages.find(message => message.role === "tool").messageId;

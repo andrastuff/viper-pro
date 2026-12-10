@@ -19,16 +19,22 @@ function complete(event: ObjectValue): unknown {
   return event.type === "response.completed" ? event.response : undefined;
 }
 
+function safeErrorCode(value: unknown): string | undefined {
+  return typeof value === "string" && /^[a-z0-9_.-]{1,64}$/i.test(value) ? value : undefined;
+}
+
 function streamFailure(event: ObjectValue) {
   const response = event.response && typeof event.response === "object" ? event.response as ObjectValue : {};
-  const error = response.error && typeof response.error === "object" ? response.error as ObjectValue : {};
+  const error = response.error && typeof response.error === "object" ? response.error as ObjectValue
+    : event.error && typeof event.error === "object" ? event.error as ObjectValue : {};
   if (error.code === "subscription_sharing_usage_limit_exceeded" || error.code === "subscription_sharing_usage_unavailable")
     return new Error("ChatGPT plan usage limit reached");
-  return new Error("Responses request failed");
+  const code = safeErrorCode(error.code);
+  return new Error(code ? `Responses request failed (${code})` : "Responses request failed");
 }
 
 /** Read through response.completed; an interrupted stream must never dispatch partial tool calls. */
-export async function readCompletedResponse(response: Response): Promise<unknown> {
+export async function readCompletedResponse(response: Response, onEvent?: () => void | Promise<void>): Promise<unknown> {
   if (!response.ok) throw new Error(`Responses request failed (HTTP ${response.status})`);
   const reader = response.body?.getReader();
   if (!reader) throw new Error("Empty Responses stream");
@@ -40,21 +46,21 @@ export async function readCompletedResponse(response: Response): Promise<unknown
       state.bytes += next.value.byteLength;
       if (state.bytes > MAX_STREAM_BYTES) throw new Error("Responses stream too large");
       state.buffer += decoder.decode(next.value, { stream: true });
-      consume(state);
+      await consume(state, false, onEvent);
     }
     state.buffer += decoder.decode();
-    consume(state, true);
+    await consume(state, true, onEvent);
     if (state.result === undefined) throw new Error("Responses stream ended before completion");
     return state.result;
   } finally { await reader.cancel().catch(() => undefined); }
 }
 
-function consume(state: { buffer: string; result: unknown }, final = false) {
+async function consume(state: { buffer: string; result: unknown }, final = false, onEvent?: () => void | Promise<void>) {
   const blocks = state.buffer.split(/\r?\n\r?\n/);
   state.buffer = blocks.pop() ?? "";
   if (final && state.buffer) { blocks.push(state.buffer); state.buffer = ""; }
   for (const block of blocks) {
     const event = parseEvent(block);
-    if (event) state.result = complete(event) ?? state.result;
+    if (event) { state.result = complete(event) ?? state.result; await onEvent?.(); }
   }
 }

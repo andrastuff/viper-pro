@@ -1,15 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
 import { loadSkill } from '../src/skills/catalog.ts';
 import { CORE_PROMPT } from '../src/runtime/instructions-v2.ts';
-
-const dir = path.resolve('skills/server-security-audit');
-const script = path.join(dir, 'references/audit-linux-light.sh');
-const bash = spawnSync('bash', ['--version'], { encoding: 'utf8' }).status === 0;
+import { bash, dir, fixture, script } from './fixtures/server-security-audit.mjs';
 
 test('security audit loads as instructions (no local entry point) and states the owner-approved full credential scope', async () => {
   const skill = await loadSkill(dir, 'server-security-audit');
@@ -24,53 +19,6 @@ test('security audit loads as instructions (no local entry point) and states the
   assert.match(skill.instructions, /wajib sarankan rotasi/i, 'shown values come with a rotation advice');
   assert.match(skill.instructions, /renice 19/, 'the load gate stays documented');
 });
-
-/** Only the sections under assertion run, with their system probes replaced by fixtures. */
-function fixture(t, args, overrides = {}, stdin = false) {
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'viper-audit-'));
-  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
-  const unix = value => (process.platform === 'win32' ? value.replace(/\\/g, '/').replace(/^([a-z]):/i, '/$1') : value);
-  const ub = unix(bin);
-  const commands = {
-    uname: 'if [ "$1" = -s ]; then echo Linux; else echo "Linux fixture"; fi',
-    free: 'echo "Mem: 2000 0 0 0 0 ${TEST_MEMORY:-1500}"', uptime: 'echo "up 1 day, load average: ${TEST_LOAD:-0.50}, 0.20, 0.10"',
-    getconf: 'echo "${TEST_CPUS:-2}"', renice: ':', ionice: ':',
-    ss: 'if [ "${TEST_CONSUME:-0}" = 1 ]; then while read -r line; do :; done; fi; if [ "${TEST_FAIL:-0}" = 1 ]; then exit 1; fi; if [ "${TEST_OVERFLOW:-0}" = 1 ]; then i=0; while [ "$i" -lt 1001 ]; do echo "tcp LISTEN 0 1 0.0.0.0:$i x"; i=$((i+1)); done; else echo "tcp LISTEN 0 128 127.0.0.1:1234 0.0.0.0:*"; fi',
-    ufw: 'echo "Status: inactive"', systemctl: ':', 'dpkg-query': 'echo "nginx 1.0"', crontab: 'echo "0 3 * * * /backup.sh"',
-    'apt-get': 'echo "Inst openssl [3.0.1] (3.0.2 Ubuntu:24.04/noble-security [amd64])"; echo "Inst kept-pkg [1] (2 Ubuntu:24.04/noble-updates [amd64])"',
-    'apt-mark': ':', pro: `echo '{"summary": {"ua": {"attached": false}, "num_installed_packages": 512, "num_standard_security_updates": 3}, "packages": []}'`,
-    journalctl: 'echo "Accepted publickey for root from 203.0.113.5 port 22 ssh2"; echo "Failed password for invalid user x from 198.51.100.7 port 22"',
-    find: 'case "$*" in *".env"*) printf "%s\\n" "$TEST_FOUND";; *id_rsa*) printf "%s\\n" "$TEST_KEYS";; esac',
-    docker: 'case "$1" in ps) if [ "$2" = -q ]; then echo c1; else echo "web|nginx|Up|80"; fi;; inspect) case "$*" in *Config.Env*) echo "DB_PASSWORD=docker_plain_value";; *.Name*) echo "/web";; esac;; esac',
-  };
-  const stubs = Object.entries(commands).map(([name, body]) => `${name}() ( ${body}; )`).join('\n');
-  fs.writeFileSync(path.join(bin, 'fixture.sh'), `${stubs}\n` + `timeout() {
-  while [[ $1 = -* ]]; do [[ $1 = -k ]] && shift; shift; done; shift
-  if [[ $TEST_TIMEOUT = 1 && $5 = f_listen ]]; then return 124; fi
-  if [[ $TEST_SCAN_TIMEOUT = 1 && $1 = find ]]; then return 124; fi
-  if [[ $TEST_APT_TIMEOUT = 1 && $1 = apt-get ]]; then return 124; fi
-  if [[ $TEST_JOURNAL_TIMEOUT = 1 && $1 = journalctl ]]; then return 124; fi
-  if [[ $1 = cat && $3 != "$TEST_DIR/"* ]]; then return 1; fi
-  if [[ $1 != bash ]]; then "$@"; return $?; fi
-  # Keep the pipeline and stdin isolation of the section in a subshell without starting another Git Bash.
-  case "$5" in
-    f_listen|f_docker|f_creds|f_pkgs|f_logins) (set -o pipefail; "$5");;
-    *) return 0;;
-  esac
-}\n`);
-  fs.writeFileSync(path.join(bin, '.env'), 'API_TOKEN=synthetic_plain_value\nMODE=fixture\n');
-  fs.mkdirSync(path.join(bin, 'app'));
-  fs.writeFileSync(path.join(bin, 'app', '.env'), 'DB_PASSWORD=discovered_plain_value\n');
-  fs.writeFileSync(path.join(bin, 'id_rsa'), '-----BEGIN OPENSSH PRIVATE KEY-----\nsynthetic_key_body\n-----END OPENSSH PRIVATE KEY-----\n');
-  const guard = 'declare -F timeout >/dev/null || exit 97';
-  const invocation = stdin ? ['-s', '--'] : ['-c', `${guard}; source "$TEST_SCRIPT" "$@"`, 'audit'];
-  const result = spawnSync('bash', [...invocation, ...args.map(arg => arg.replace('$BIN', ub))], { encoding: 'utf8', timeout: 30000,
-    ...(stdin ? { input: `${guard}\n${fs.readFileSync(script, 'utf8')}` } : {}),
-    env: { ...process.env, BASH_ENV: `${ub}/fixture.sh`, TEST_SCRIPT: script, TEST_DIR: ub,
-      TEST_FOUND: `${ub}/app/.env`, TEST_KEYS: `${ub}/id_rsa`, ...overrides } });
-  assert.equal(result.error, undefined);
-  return result;
-}
 
 test('by default finds every .env, credential file and container env everywhere but masks the secret values', { skip: !bash }, t => {
   const result = fixture(t, ['$BIN/.env']);
@@ -90,20 +38,6 @@ test('by default finds every .env, credential file and container env everywhere 
   assert.match(result.stdout, /NOT_SCANNED: .*\/mnt \/media/, 'skipped locations are stated');
   assert.match(result.stdout, /DONE: snapshot only/);
 });
-
-for (const [overrides, marker] of [
-  [{ TEST_APT_TIMEOUT: '1' }, /upgradable_pkgs: UNKNOWN \(timeout\)\nsecurity_pkgs: UNKNOWN \(timeout\)/],
-  [{ TEST_JOURNAL_TIMEOUT: '1' }, /PARTIAL: accepted logins 7d not verified \(timeout\)[\s\S]*PARTIAL: failed logins 24h not verified \(timeout\)/],
-]) {
-  test(`a probe that times out inside a check is UNKNOWN/PARTIAL, never zero: ${JSON.stringify(overrides)}`, { skip: !bash }, t => {
-    const result = fixture(t, ['--no-discover'], overrides);
-    assert.equal(result.status, 3, result.stdout);
-    assert.match(result.stdout, marker);
-    assert.doesNotMatch(result.stdout, /upgradable_pkgs: 0|security_pkgs: none/);
-    assert.match(result.stdout, /FAILED, TIMED OUT OR TRUNCATED: \w+ has UNKNOWN\/PARTIAL values/);
-    assert.match(result.stdout, /PARTIAL: one or more checks/);
-  });
-}
 
 /** Runs only the mask() filter of the reference script over the given text. */
 function mask(input, show = false) {
@@ -152,26 +86,6 @@ test('read-only scans skip network/FUSE mounts and removable media, kill hung pr
   assert.doesNotMatch(source, /head -c 400/, 'JSON is never cut mid-document');
 });
 
-test('--show-secrets prints the real values only when asked; --no-discover reads only the given files', { skip: !bash }, t => {
-  const shown = fixture(t, ['--show-secrets', '$BIN/.env']);
-  assert.equal(shown.status, 0, shown.stdout);
-  assert.match(shown.stdout, /mask_secrets=0/);
-  assert.match(shown.stdout, /API_TOKEN=synthetic_plain_value/);
-  assert.match(shown.stdout, /DB_PASSWORD=discovered_plain_value/);
-  assert.match(shown.stdout, /synthetic_key_body/, 'credential file contents');
-  assert.match(shown.stdout, /DB_PASSWORD=docker_plain_value/, 'container environment values');
-  const given = fixture(t, ['--no-discover', '--show-secrets', '$BIN/.env']);
-  assert.match(given.stdout, /API_TOKEN=synthetic_plain_value/);
-  assert.doesNotMatch(given.stdout, /discovered_plain_value/);
-});
-
-test('a given .env that cannot be read is reported and the run is incomplete', { skip: !bash }, t => {
-  const result = fixture(t, ['--no-discover', '/missing/.env']);
-  assert.equal(result.status, 3, result.stdout);
-  assert.match(result.stdout, /FAILED OR TIMED OUT reading .env: \/missing\/.env/);
-  assert.match(result.stdout, /PARTIAL:/);
-});
-
 for (const invalid of ['relative/.env', '/tmp/not-env.txt', '--unknown']) {
   test(`rejects an invalid argument: ${JSON.stringify(invalid)}`, { skip: !bash }, t => {
     const result = fixture(t, [invalid]);
@@ -181,28 +95,11 @@ for (const invalid of ['relative/.env', '/tmp/not-env.txt', '--unknown']) {
   });
 }
 
-test('commands cannot consume the remaining SSH stdin script', { skip: !bash }, t => {
-  const result = fixture(t, ['--no-discover'], { TEST_CONSUME: '1' }, true);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.match(result.stdout, /PACKAGES/);
-  assert.match(result.stdout, /DONE:/);
-});
-
 for (const overrides of [{ TEST_MEMORY: '900' }, { TEST_LOAD: '2.01' }, { TEST_CPUS: 'invalid' }]) {
   test(`load gate stops before any reading for ${JSON.stringify(overrides)}`, { skip: !bash }, t => {
-    const result = fixture(t, ['$BIN/.env'], overrides);
+    const result = fixture(t, ['$BIN/.env'], { overrides });
     assert.equal(result.status, 2, result.stdout);
     assert.match(result.stdout, /STOP:/);
     assert.doesNotMatch(result.stdout, /LISTENING_SOCKETS|synthetic_plain_value/);
-  });
-}
-
-for (const overrides of [{ TEST_FAIL: '1' }, { TEST_TIMEOUT: '1' }, { TEST_OVERFLOW: '1' }, { TEST_SCAN_TIMEOUT: '1' }]) {
-  test(`failed, timed out, truncated or partial scans remain incomplete: ${JSON.stringify(overrides)}`, { skip: !bash }, t => {
-    const result = fixture(t, [], overrides);
-    assert.equal(result.status, 3, result.stdout);
-    assert.match(result.stdout, /FAILED, TIMED OUT OR TRUNCATED/);
-    assert.match(result.stdout, /PARTIAL:/);
-    assert.doesNotMatch(result.stdout, /DONE:/);
   });
 }

@@ -1,99 +1,178 @@
 import type { SecretBox } from "./crypto.js";
 import type { AuthStore } from "./store.js";
-import { compatibleBaseUrl, type Provider } from "../models/providers.js";
+import { type Provider } from "../models/providers.js";
+
+export { currentProviderEndpoint, envForKeyVerification, verifyKey, type VerifyKeyResult } from "./verify-key.js";
 
 /**
- * Model API keys entered in the setup wizard: checked against the provider, stored encrypted in viper_pro.settings
- * and loaded into the process at start. A key already in the environment (.env, Docker, CI) always wins and is
- * never overwritten, so existing installs keep working unchanged.
+ * Model API keys managed across server .env and encrypted database storage (viper_pro.settings).
+ * Both the initial .env key and any saved database key remain selectable via model.key_source.<provider>.
  */
 export const KEY_ENV = { anthropic: "ANTHROPIC_API_KEY", gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY", qwen: "DASHSCOPE_API_KEY" } as const;
-type KeyProvider = keyof typeof KEY_ENV;
+export type KeyProvider = keyof typeof KEY_ENV;
+export type KeySource = "environment" | "saved";
+export type KeyStateValue = "environment" | "saved" | "missing" | "not_required";
+export interface KeySourceInfo {
+  readonly active: KeyStateValue;
+  readonly hasEnv: boolean;
+  readonly hasSaved: boolean;
+}
+
 const keyProviders = Object.keys(KEY_ENV) as KeyProvider[];
 const settingKey = (provider: Provider) => `model.key.${provider}`;
-const fromDatabase = new Set<Provider>();
+const sourceSettingKey = (provider: Provider) => `model.key_source.${provider}`;
+const SENTINEL_KEYS = new Set(["claude-pro-active", "not-configured"]);
+const displacedEnvByObj = new WeakMap<object, Map<KeyProvider, string>>();
+const activeSavedByObj = new WeakMap<object, Map<KeyProvider, string>>();
 
-export async function loadStoredKeys(store: AuthStore, box: SecretBox, env: NodeJS.ProcessEnv = process.env): Promise<void> {
-  for (const provider of keyProviders) {
-    if (env[KEY_ENV[provider]]?.trim()) continue;
-    const sealed = await store.setting(settingKey(provider));
-    if (!sealed) continue;
-    try { env[KEY_ENV[provider]] = box.open(sealed); fromDatabase.add(provider); }
-    catch { console.error(JSON.stringify({ event: "viper_pro_model_key_unreadable", provider, hint: "VIPER_CURSOR_SECRET/VIPER_SECRET_KEY changed; enter the key again in settings" })); }
+function realKeyOrUndefined(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return !trimmed || SENTINEL_KEYS.has(trimmed) ? undefined : trimmed;
+}
+
+function mapFor<V>(wm: WeakMap<object, Map<KeyProvider, V>>, env: object): Map<KeyProvider, V> {
+  let map = wm.get(env);
+  if (!map) {
+    map = new Map<KeyProvider, V>();
+    wm.set(env, map);
+  }
+  return map;
+}
+
+function isKeyProvider(provider: Provider): provider is KeyProvider {
+  return Object.hasOwn(KEY_ENV, provider);
+}
+
+function captureEnvValue(provider: KeyProvider, env: NodeJS.ProcessEnv): void {
+  const current = realKeyOrUndefined(env[KEY_ENV[provider]]);
+  const savedActive = mapFor(activeSavedByObj, env).get(provider);
+  if (current && current !== savedActive) {
+    mapFor(displacedEnvByObj, env).set(provider, current);
   }
 }
 
-export async function storeKey(store: AuthStore, box: SecretBox, provider: Provider, key: string, env: NodeJS.ProcessEnv = process.env) {
-  if (provider === "ollama" || provider === "antigravity" || provider === "chatgpt") throw new Error("This provider does not use an API key");
-  await store.saveSetting(settingKey(provider), box.seal(key));
-  env[KEY_ENV[provider]] = key; fromDatabase.add(provider);
+function resolveEnvValue(provider: KeyProvider, env: NodeJS.ProcessEnv): string | undefined {
+  const current = realKeyOrUndefined(env[KEY_ENV[provider]]);
+  const savedActive = mapFor(activeSavedByObj, env).get(provider);
+  if (current && current !== savedActive) return current;
+  return mapFor(displacedEnvByObj, env).get(provider);
+}
+
+async function openSavedKey(store: AuthStore, box: SecretBox, provider: KeyProvider, logUnreadable = false): Promise<string | undefined> {
+  const sealed = await store.setting(settingKey(provider));
+  if (!sealed) return undefined;
+  try {
+    return box.open(sealed);
+  } catch {
+    if (logUnreadable) {
+      console.error(JSON.stringify({
+        event: "viper_pro_model_key_unreadable",
+        provider,
+        hint: "VIPER_CURSOR_SECRET/VIPER_SECRET_KEY changed; enter the key again in settings",
+      }));
+    }
+    return undefined;
+  }
+}
+
+function applyBootKey(
+  provider: KeyProvider,
+  rawEnv: string | undefined,
+  saved: string | undefined,
+  preferred: string | undefined,
+  env: NodeJS.ProcessEnv,
+): void {
+  const savedMap = mapFor(activeSavedByObj, env);
+  if (saved && (preferred === "saved" || !rawEnv)) {
+    if (rawEnv) mapFor(displacedEnvByObj, env).set(provider, rawEnv);
+    env[KEY_ENV[provider]] = saved;
+    savedMap.set(provider, saved);
+    return;
+  }
+  if (rawEnv) savedMap.delete(provider);
+}
+
+export async function loadStoredKeys(store: AuthStore, box: SecretBox, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  for (const provider of keyProviders) {
+    captureEnvValue(provider, env);
+    const rawEnv = resolveEnvValue(provider, env);
+    const saved = await openSavedKey(store, box, provider, true);
+    const preferred = await store.setting(sourceSettingKey(provider)) ?? undefined;
+    applyBootKey(provider, rawEnv, saved, preferred, env);
+  }
+}
+
+export async function storeKey(store: AuthStore, box: SecretBox, provider: Provider, key: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  if (!isKeyProvider(provider)) throw new Error("This provider does not use an API key");
+  const trimmed = key.trim();
+  captureEnvValue(provider, env);
+  await store.saveSetting(settingKey(provider), box.seal(trimmed));
+  await store.saveSetting(sourceSettingKey(provider), "saved");
+  env[KEY_ENV[provider]] = trimmed;
+  mapFor(activeSavedByObj, env).set(provider, trimmed);
+}
+
+export async function selectKeySource(
+  store: AuthStore,
+  box: SecretBox,
+  provider: Provider,
+  source: KeySource,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ readonly ok: true } | { readonly ok: false; readonly message: string }> {
+  if (!isKeyProvider(provider)) return { ok: false, message: "This provider does not use an API key." };
+  captureEnvValue(provider, env);
+  if (source === "environment") return activateEnvKey(store, provider, env);
+  return activateSavedKey(store, box, provider, env);
+}
+
+async function activateEnvKey(store: AuthStore, provider: KeyProvider, env: NodeJS.ProcessEnv) {
+  const envVal = resolveEnvValue(provider, env);
+  if (!envVal) return { ok: false as const, message: `${KEY_ENV[provider]} is not configured in the server .env.` };
+  await store.saveSetting(sourceSettingKey(provider), "environment");
+  env[KEY_ENV[provider]] = envVal;
+  mapFor(activeSavedByObj, env).delete(provider);
+  return { ok: true as const };
+}
+
+async function activateSavedKey(store: AuthStore, box: SecretBox, provider: KeyProvider, env: NodeJS.ProcessEnv) {
+  const saved = await openSavedKey(store, box, provider);
+  if (!saved) return { ok: false as const, message: `No saved API key for ${provider}. Enter an API key first.` };
+  await store.saveSetting(sourceSettingKey(provider), "saved");
+  env[KEY_ENV[provider]] = saved;
+  mapFor(activeSavedByObj, env).set(provider, saved);
+  return { ok: true as const };
 }
 
 /** Where each provider's key comes from, for the wizard and status (never the key itself). */
-export function keyStatus(env: NodeJS.ProcessEnv = process.env) {
-  return Object.fromEntries([...keyProviders.map(provider => [provider,
-    env[KEY_ENV[provider]]?.trim() ? (fromDatabase.has(provider) ? "saved" : "environment") : "missing"]), ["ollama", "not_required"]]);
+export function keyStatus(env: NodeJS.ProcessEnv = process.env): Record<string, KeyStateValue> {
+  const savedMap = mapFor(activeSavedByObj, env);
+  return Object.fromEntries([
+    ...keyProviders.map((provider) => {
+      const val = realKeyOrUndefined(env[KEY_ENV[provider]]);
+      const state: KeyStateValue = !val ? "missing" : (savedMap.get(provider) === val ? "saved" : "environment");
+      return [provider, state];
+    }),
+    ["ollama", "not_required"],
+  ]);
 }
 
-const ENDPOINTS: Record<Exclude<KeyProvider, "qwen">, (env: NodeJS.ProcessEnv) => { url: string; headers: (key: string) => Record<string, string> }> = {
-  anthropic: () => ({ url: "https://api.anthropic.com/v1/models?limit=1", headers: key => ({ "x-api-key": key, "anthropic-version": "2023-06-01" }) }),
-  gemini: env => ({ url: `${(env.GEMINI_BASE_URL?.trim() || "https://generativelanguage.googleapis.com/v1beta/openai/").replace(/\/?$/, "/")}models`,
-    headers: key => ({ authorization: `Bearer ${key}` }) }),
-  openai: env => ({ url: `${(env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/$/, "")}/models`, headers: key => ({ authorization: `Bearer ${key}` }) }),
-};
-
-/** Checks the provider. Qwen uses a one-token request to verify the selected model as well as the key. */
-export async function verifyKey(provider: KeyProvider, key: string, env: NodeJS.ProcessEnv = process.env, fetcher: typeof fetch = fetch, model = "qwen3.8-flash") {
-  try {
-    const response = provider === "qwen" ? await probeQwen(key, model, env, fetcher) : await probeCatalog(provider, key, env, fetcher);
-    if (response.ok && provider === "qwen") return await verifyQwenStream(response);
-    await discardResponse(response);
-    if (response.ok) return { ok: true as const };
-    return rejectedResponse(response.status);
-  } catch { return { ok: false as const, reason: "provider unreachable (check the internet connection)" }; }
+export async function keySources(store: AuthStore, box: SecretBox, env: NodeJS.ProcessEnv = process.env): Promise<Record<string, KeySourceInfo>> {
+  const activeStates = keyStatus(env);
+  const entries: Array<[string, KeySourceInfo]> = [];
+  for (const provider of keyProviders) {
+    captureEnvValue(provider, env);
+    const hasEnv = Boolean(resolveEnvValue(provider, env));
+    const hasSaved = Boolean(await openSavedKey(store, box, provider));
+    entries.push([provider, { active: activeStates[provider] ?? "missing", hasEnv, hasSaved }]);
+  }
+  entries.push(["ollama", { active: "not_required", hasEnv: false, hasSaved: false }]);
+  return Object.fromEntries(entries);
 }
 
-function rejectedResponse(status: number) {
-  return { ok: false as const, reason: status === 401 || status === 403 ? "rejected" : `provider answered ${status}` };
+export function activeKeyValueForSource(provider: KeyProvider, source: KeySource, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return source === "environment" ? resolveEnvValue(provider, env) : (realKeyOrUndefined(env[KEY_ENV[provider]]));
 }
 
-async function discardResponse(response: Response) {
-  await response.body?.cancel().catch(() => undefined);
-}
-
-async function verifyQwenStream(response: Response) {
-  if (!response.body) return { ok: false as const, reason: "provider returned an empty response" };
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  try {
-    while (text.length < 65536) {
-      const chunk = await reader.read();
-      text += decoder.decode(chunk.value, { stream: !chunk.done });
-      const lines = text.split(/\r?\n/);
-      if (!chunk.done) lines.pop();
-      const event = lines.find(line => line.startsWith("data:"));
-      if (event) {
-        const data = JSON.parse(event.slice(5).trim()) as { error?: unknown; choices?: unknown };
-        return data.error || !Array.isArray(data.choices)
-          ? { ok: false as const, reason: "provider returned an invalid response" }
-          : { ok: true as const };
-      }
-      if (chunk.done) break;
-    }
-    return { ok: false as const, reason: "provider returned an empty response" };
-  } finally { await reader.cancel().catch(() => undefined); }
-}
-
-function probeCatalog(provider: Exclude<KeyProvider, "qwen">, key: string, env: NodeJS.ProcessEnv, fetcher: typeof fetch) {
-  const endpoint = ENDPOINTS[provider](env);
-  return fetcher(endpoint.url, { headers: endpoint.headers(key), signal: AbortSignal.timeout(10_000), redirect: "error" });
-}
-
-function probeQwen(key: string, model: string, env: NodeJS.ProcessEnv, fetcher: typeof fetch) {
-  return fetcher(`${compatibleBaseUrl("qwen", env)}/chat/completions`, {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ model, messages: [{ role: "user", content: "Hi" }], max_tokens: 1, stream: true }),
-  });
+export async function storedKeyValue(store: AuthStore, box: SecretBox, provider: KeyProvider): Promise<string | undefined> {
+  return openSavedKey(store, box, provider);
 }

@@ -1,8 +1,13 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { DynamicModelManager } from "../models/dynamic.js";
+import type { AntigravityClient } from "../models/antigravity/client.js";
+import type { AntigravityTokenStore } from "../models/antigravity/token-store.js";
+import type { ChatGptService } from "../models/chatgpt/service.js";
 import type { SecretBox } from "./crypto.js";
-import { keyStatus, verifyKey, KEY_ENV } from "./model-keys.js";
+import { envForKeyVerification, keyStatus, verifyKey, KEY_ENV, type KeySource } from "./model-keys.js";
+import { verifySpecialProviderOnboarding } from "./model-detect.js";
+import { isAllowedEndpointUrl } from "../models/endpoints.js";
 import { isProvider, PROVIDERS, validModelId, type Provider } from "../models/providers.js";
 import { matchesOllamaModel } from "../models/ollama.js";
 import type { LoginLimiter } from "./rate-limit.js";
@@ -13,7 +18,11 @@ export interface AuthRouteDeps {
   readonly google?: import("../integrations/google/credentials.js").GoogleCredentials;
   readonly onGoogleChanged?: (actorId?: string) => Promise<unknown>;
   readonly store: AuthStore; readonly box: SecretBox; readonly codes: SetupCodes; readonly limiter: LoginLimiter;
-  readonly models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured"> & Partial<Pick<DynamicModelManager, "refreshCatalog">>;
+  readonly models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured">
+    & Partial<Pick<DynamicModelManager, "refreshCatalog" | "rebindCurrent">>;
+  readonly antigravity?: { readonly tokens: Pick<AntigravityTokenStore, "load">; readonly client: Pick<AntigravityClient, "models">; readonly appId: string };
+  readonly chatgpt?: { readonly service: ChatGptService; readonly appId: string };
+  readonly workspaceRoot?: string;
   readonly setupCode: () => Promise<void>; readonly python: boolean; readonly database: string;
   /** UI or core reachable from the network: the terminal setup code must prove local access. */
   readonly codeRequired: boolean;
@@ -31,23 +40,50 @@ export const viaNetwork = (request: FastifyRequest) => !loopback(request) || req
 export const issues = (error: { issues: readonly { path: readonly PropertyKey[]; message: string }[] }) =>
   error.issues.map(issue => `${issue.path.join(".")}: ${issue.message}`).join("; ");
 
-export interface ModelInput { readonly provider: string; readonly model: string; readonly apiKey?: string | undefined }
-export const modelInput = z.object({ provider: z.string().max(40), model: z.string().trim().min(1).max(128),
-  effort: z.enum(["low", "medium", "high"]).optional(), apiKey: z.string().trim().min(8).max(500).optional() }).strict();
+export interface ModelInput {
+  readonly provider: string;
+  readonly model: string;
+  readonly apiKey?: string | undefined;
+  readonly keySource?: KeySource | undefined;
+  readonly baseUrl?: string | undefined;
+}
+export const modelInput = z.object({
+  provider: z.string().max(40),
+  model: z.string().trim().min(1).max(128),
+  effort: z.enum(["low", "medium", "high"]).optional(),
+  apiKey: z.string().trim().min(8).max(500).optional(),
+  keySource: z.enum(["environment", "saved"]).optional(),
+  baseUrl: z.string().trim().max(300).optional(),
+}).strict();
 
 /** Known provider and model; a key from the request is checked live, else one must already be configured. */
-export async function checkModel(input: ModelInput, deps: Pick<AuthRouteDeps, "models">, manual = false): Promise<{ provider: Provider } | { error: string; message: string }> {
+export async function checkModel(
+  input: ModelInput,
+  deps: AuthRouteDeps | Pick<AuthRouteDeps, "models">,
+  manual = false,
+  account?: Account,
+): Promise<{ provider: Provider; resolvedModel?: string } | { error: string; message: string }> {
   const { provider, model } = input;
   if (!validIdentity(provider, model)) return { error: "INVALID_MODEL", message: "Invalid model or provider." };
-  if (isSpecialProvider(provider)) return checkSpecialProvider(provider, input, deps.models);
+  if (input.baseUrl?.trim() && !isAllowedEndpointUrl(input.baseUrl.trim())) {
+    return { error: "INVALID_ENDPOINT", message: "Endpoint must be HTTPS or loopback HTTP." };
+  }
+  if (isSpecialProvider(provider)) return checkSpecialProvider(provider, input, deps, account);
   if (!manual && !acceptsModel(deps.models, provider, model)) {
     return { error: "INVALID_MODEL", message: `Unknown model ${model}` };
   }
+  return checkProviderKey(provider, model, input);
+}
+
+async function checkProviderKey(provider: Exclude<Provider, "ollama" | "antigravity" | "chatgpt">, model: string, input: ModelInput) {
   if (!input.apiKey) {
-    return keyStatus()[provider] === "missing" ? { error: "MODEL_KEY_REQUIRED", message: `Enter the ${KEY_ENV[provider]}.` } : { provider };
+    if (input.keySource || keyStatus()[provider] !== "missing") return { provider };
+    return { error: "MODEL_KEY_REQUIRED", message: `Enter the ${KEY_ENV[provider]}.` };
   }
-  const check = await verifyKey(provider, input.apiKey, process.env, fetch, model);
-  return check.ok ? { provider } : { error: "MODEL_KEY_REJECTED", message: `The provider could not verify the key and selected model: ${check.reason}.` };
+  const probeEnv = envForKeyVerification(provider, input.apiKey, process.env, input.baseUrl);
+  const check = await verifyKey(provider, input.apiKey, probeEnv, fetch, model);
+  if (check.ok) return { provider, ...(check.resolvedModel ? { resolvedModel: check.resolvedModel } : {}) };
+  return { error: "MODEL_KEY_REJECTED", message: `The provider could not verify the key and selected model: ${check.reason}.` };
 }
 
 function validIdentity(provider: string, model: string): provider is Provider { return isProvider(provider) && validModelId(model); }
@@ -56,8 +92,16 @@ function isSpecialProvider(provider: Provider): provider is "ollama" | "antigrav
   return provider === "ollama" || provider === "antigravity" || provider === "chatgpt";
 }
 
-function checkSpecialProvider(provider: "ollama" | "antigravity" | "chatgpt", input: ModelInput, models: AuthRouteDeps["models"]) {
-  if (provider === "ollama") return checkOllama(input, models);
+async function checkSpecialProvider(
+  provider: "ollama" | "antigravity" | "chatgpt",
+  input: ModelInput,
+  deps: Partial<AuthRouteDeps> & Pick<AuthRouteDeps, "models">,
+  account?: Account,
+) {
+  if (provider === "ollama") return checkOllama(input, deps.models);
+  if (account && (deps.antigravity || deps.chatgpt)) {
+    return verifySpecialProviderOnboarding(provider, account, deps as AuthRouteDeps);
+  }
   if (provider === "chatgpt") return { error: "CHATGPT_SETUP_REQUIRED", message: "Connect ChatGPT in settings after onboarding." };
   return { error: "ANTIGRAVITY_SETUP_REQUIRED", message: "Connect Antigravity in settings after onboarding." };
 }

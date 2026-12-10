@@ -36,9 +36,11 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   return {
     telegram, email, elevenlabs, google, mcpOAuth,
     register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured" | "refreshCatalog" | "rebindCurrent">,
-      onGoogleChanged: (actorId?: string) => Promise<unknown>) {
+      onGoogleChanged: (actorId?: string) => Promise<unknown>,
+      oauth?: Pick<import("./http.js").AuthRouteDeps, "antigravity" | "chatgpt">) {
       registerAuthRoutes(app, { store: accounts, box, codes, limiter, models, setupCode,
-        python: config.workspacePython.enabled, database: config.database.driver, codeRequired, suggestedName: osUserName(), google, onGoogleChanged });
+        python: config.workspacePython.enabled, database: config.database.driver, codeRequired, suggestedName: osUserName(), google, onGoogleChanged,
+        workspaceRoot: config.workspaceRoot, ...oauth });
       telegram.register(app);
       email.register(app);
       elevenlabs.register(app);

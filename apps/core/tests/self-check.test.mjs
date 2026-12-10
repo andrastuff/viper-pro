@@ -193,3 +193,16 @@ test("ledger merges external disk resolutions/records without clobbering and tag
     await app.close();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("user cancellations and natural Anthropic cache TTL expiry (append-only) do not trigger false-alarm anomalies", () => {
+  const gate = new SelfCheckGate(new AnomalyLedger(), true);
+  gate.afterCall({ runId: "ttl-run", scope }, ok(140_000, 0, 140_000));
+  gate.afterCall({ runId: "ttl-run", scope }, ok(145_000, 19_000, 120_000), { gapExceedsTtl: true, prefixChange: "append" });
+  gate.afterCall({ runId: "cancel-run", scope }, { ok: false, error: { code: "cancelled" } });
+  gate.afterCall({ runId: "cancel-run", scope }, { ok: false, error: { code: "aborted" } });
+  assert.equal(gate.ledger.list(ownerKey).length, 0);
+
+  // Even if TTL expired, a replaced/rewritten prefix MUST still report cache_rewrite
+  gate.afterCall({ runId: "ttl-run", scope }, ok(150_000, 19_000, 125_000), { gapExceedsTtl: true, prefixChange: "replaced" });
+  assert.deepEqual(gate.ledger.list(ownerKey).map((a) => `${a.runId}:${a.key}`), ["ttl-run:cache_rewrite"]);
+});

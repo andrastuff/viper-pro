@@ -107,8 +107,26 @@ function buildUsageSql(sqlite: boolean) {
     CROSS JOIN (SELECT ${totalsCols("chat")} FROM settled) chat_usage`;
 }
 
-/** Primary run usage includes descendants. The last input refers to the primary agent's latest settled call. */
-export async function readConversationUsage(db: ProQuery, scope: TrustedScope, conversationId: string) {
+type ConversationUsage = Awaited<ReturnType<typeof queryConversationUsage>>;
+const inflightUsage = new WeakMap<ProQuery, Map<string, Promise<ConversationUsage>>>();
+
+/**
+ * Primary run usage includes descendants. The last input refers to the primary agent's latest settled call.
+ * Identical requests that arrive while the aggregate query is still running (several tabs, header pill + panel, step
+ * reloads) share that one query. Nothing is cached after it settles, so every answer is as fresh as before.
+ */
+export function readConversationUsage(db: ProQuery, scope: TrustedScope, conversationId: string): Promise<ConversationUsage> {
+  let perDb = inflightUsage.get(db);
+  if (!perDb) { perDb = new Map(); inflightUsage.set(db, perDb); }
+  const key = JSON.stringify([scope.actorId, scope.appId, scope.tenantId ?? "", conversationId]);
+  const running = perDb.get(key);
+  if (running) return running;
+  const started = queryConversationUsage(db, scope, conversationId).finally(() => { perDb.delete(key); });
+  perDb.set(key, started);
+  return started;
+}
+
+async function queryConversationUsage(db: ProQuery, scope: TrustedScope, conversationId: string) {
   const sql = buildUsageSql(isSqlite(db));
   const result = await db.query(sql, [scope.actorId, scope.appId, scope.tenantId ?? "", conversationId]);
   const row = result.rows[0] as Record<string, unknown> | undefined;

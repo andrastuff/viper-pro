@@ -59,7 +59,9 @@ export class FollowupStore {
     await checkScheduleDelivery(scope, input, this.delivery);
     return this.schedules.create(scope, input, async tx => {
       const caller = await this.callerRun(tx, scope, input.conversationId);
-      return { ...caller, model: await this.resolveFollowupModel(tx, caller.runId) };
+      const model = await this.resolveFollowupModel(tx, caller.runId);
+      if (input.kind === "recurring" && model?.provider === "chatgpt") throw new FollowupError("unavailable", "Recurring schedules are unavailable with ChatGPT plan models.");
+      return { ...caller, model };
     });
   }
 
@@ -103,7 +105,6 @@ export class FollowupStore {
 
   private async resolveFollowupModel(tx: ProQuery, runId: string | undefined) {
     const model = runId ? await this.runModel(tx, runId) : undefined;
-    if (model?.provider === "chatgpt") throw new FollowupError("unavailable", "Scheduled follow-ups are unavailable with ChatGPT plan models.");
     return model;
   }
 
@@ -224,7 +225,11 @@ export class FollowupStore {
       return "skipped";
     }
     if (await accountDisabled(tx, scope)) return this.failFollowup(tx, row.id, "account disabled");
-    if (row.provider === "chatgpt") return this.failFollowup(tx, row.id, "ChatGPT plan does not support scheduled follow-ups");
+    if (row.provider === "chatgpt") {
+      const recurring = await tx.query(`SELECT 1 FROM viper_pro.schedule_runs sr JOIN viper_pro.schedules s ON s.id=sr.schedule_id
+        WHERE sr.followup_id=$1 AND s.kind='recurring'`, [row.id]);
+      if (recurring.rows.length) return this.failFollowup(tx, row.id, "ChatGPT plan does not support recurring schedules");
+    }
     return this.enqueueFollowupRun(tx, row, scope);
   }
 

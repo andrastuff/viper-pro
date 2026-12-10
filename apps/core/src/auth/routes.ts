@@ -14,7 +14,32 @@ export type { AuthRouteDeps } from "./http.js";
  * Served without a bearer token (engine `publicRoutes`). Onboarding and logout check the session themselves: an
  * account that has not finished onboarding is refused by every other route, including the chat API.
  */
-export const PUBLIC_AUTH_ROUTES = ["/api/pro/setup/status", "/api/pro/setup", "/api/pro/auth/login", "/api/pro/auth/logout", ...ONBOARDING_ROUTES] as const;
+const OAUTH_ONBOARDING_ROUTES = [
+  "/api/pro/integrations/claude",
+  "/api/pro/integrations/claude/connect-pro",
+  "/api/pro/integrations/claude/switch-auth",
+  "/api/pro/integrations/claude/disconnect",
+  "/api/pro/integrations/claude/activate-model",
+  "/api/pro/integrations/antigravity",
+  "/api/pro/integrations/antigravity/connect",
+  "/api/pro/integrations/antigravity/connect-local",
+  "/api/pro/integrations/antigravity/disconnect",
+  "/api/pro/integrations/chatgpt",
+  "/api/pro/integrations/chatgpt/connect",
+  "/api/pro/integrations/chatgpt/select",
+  "/api/pro/integrations/chatgpt/cancel",
+  "/api/pro/integrations/chatgpt/disconnect",
+  "/api/pro/integrations/chatgpt/welcome",
+] as const;
+
+export const PUBLIC_AUTH_ROUTES = [
+  "/api/pro/setup/status",
+  "/api/pro/setup",
+  "/api/pro/auth/login",
+  "/api/pro/auth/logout",
+  ...ONBOARDING_ROUTES,
+  ...OAUTH_ONBOARDING_ROUTES,
+] as const;
 
 const email = z.string().trim().toLowerCase().max(254).regex(EMAIL, "a valid email address");
 const setupBody = z.object({ code: z.string().max(20).optional(), email, password: z.string().min(8, "at least 8 characters").max(200) }).strict();

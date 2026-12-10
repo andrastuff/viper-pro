@@ -47,9 +47,13 @@ export class RunContextMemory {
     const previous = this.latest.get(messageId) ?? initial;
     if (previous === text) return;
     if (anchorId) {
-      const delta = newLines(this.sent.get(messageId) ?? previous, text);
-      if (delta) this.boundedSet(this.updates, anchorId, delta);
-      this.boundedSet(this.sent, messageId, `${this.sent.get(messageId) ?? previous}\n${delta}`);
+      if (this.updates.has(anchorId)) return;
+      const seen = this.sent.get(messageId) ?? previous;
+      const delta = newLines(seen, text);
+      if (delta) {
+        this.boundedSet(this.updates, anchorId, delta);
+        this.boundedSet(this.sent, messageId, `${seen}\n${delta}`);
+      }
     } else {
       this.attached.set(messageId, text);
     }

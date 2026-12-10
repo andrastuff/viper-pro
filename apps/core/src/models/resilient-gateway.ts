@@ -24,13 +24,13 @@ export interface ResilienceOptions {
 const MIN_IDLE_MS = 10_000;
 const DEFAULT_IDLE_S = 120;
 const DEFAULT_FIRST_EVENT_S = 300;
-const DEFAULT_RETRIES = 2;
+const DEFAULT_RETRIES = 0;
 const MAX_RETRIES = 5;
 
 /**
  * VIPER_MODEL_IDLE_TIMEOUT_S (default 120, minimum 10), VIPER_MODEL_FIRST_EVENT_TIMEOUT_S (default 300: silence allowed
- * before the first event) and VIPER_MODEL_RETRIES (default 2, 0-5). Separate from the
- * engine's VIPER_MODEL_MAX_RETRIES, which retries inside the OpenAI SDK and never cuts off a stream that went silent.
+ * before the first event) and VIPER_MODEL_RETRIES (default 0, 0-5). Engine-managed runs disable gateway-internal retries
+ * (`retries: 0`) so Viper Engine is the single retry owner and accounts every attempt's token usage and call count.
  */
 /** Seconds from env as milliseconds (at least MIN_IDLE_MS); the default when unset or invalid. */
 function secondsMs(raw: string | undefined, fallbackSeconds: number): number {
@@ -71,7 +71,9 @@ function monitorIdle(controller: AbortController, options: Options, timeoutMs: n
       if (controller.signal.aborted) return;
       seen = true;
       arm();
-      if (event.type !== "usage") streamed = true;
+      const emptyText = event.type === "text_delta" && event.text === "";
+      const emptyTool = event.type === "tool_call_delta" && event.argumentsDelta === "";
+      if (event.type !== "usage" && event.type !== "reasoning_delta" && !emptyText && !emptyTool) streamed = true;
       await options.onEvent?.(event);
     },
   };
@@ -113,6 +115,10 @@ export class ResilientModelGateway implements Gateway {
   async generate(request: Request, options: Options = {}): Promise<Result> {
     for (let attempt = 0; ; attempt += 1) {
       const { result, streamed } = await this.attempt(request, options);
+      if (!result.ok && streamed) {
+        // Partial output already reached the caller: mark non-retryable so neither Core nor Engine repeats it.
+        return { ...result, error: { ...result.error, retryable: false } } as Result;
+      }
       if (!this.canRetry(result, streamed, attempt, options)) return result;
       const wait = this.options.backoffMs * 2 ** attempt * (1 + Math.random() * 0.25);
       if (request.deadlineAt !== undefined && this.clock.now() + wait >= request.deadlineAt) return result;

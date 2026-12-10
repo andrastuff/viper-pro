@@ -16,6 +16,7 @@ import { cacheRewrite, effectiveInput, modelFailure, readLoop, runBurn, toolFail
 interface RunState { calls: number; inputTotal: number; toolsKey?: string; toolsChanged: boolean }
 interface CallRequest { readonly runId: unknown; readonly scope: TrustedScope; readonly tools?: readonly { readonly name: string }[] }
 type CallResult = { readonly ok: true; readonly usage: CallUsage } | { readonly ok: false; readonly error: { readonly code: string } };
+export interface CallContext { readonly gapExceedsTtl?: boolean | null; readonly prefixChange?: string | null }
 
 const MAX_RUNS = 100;
 
@@ -33,6 +34,25 @@ function trackTools(state: RunState, request: CallRequest) {
 function runStart(messages: readonly Message[]): number {
   for (let index = messages.length - 1; index >= 0; index--) if (messages[index]!.role === "user") return index;
   return -1;
+}
+
+function expectedCacheRewrite(state: RunState, context?: CallContext): boolean {
+  if (state.toolsChanged) return true;
+  if (context?.gapExceedsTtl !== true) return false;
+  return context.prefixChange === undefined || context.prefixChange === null || context.prefixChange === "append";
+}
+
+function collectCallFindings(state: RunState, callIndex: number, result: CallResult, context?: CallContext): readonly Finding[] {
+  if (!result.ok) {
+    const failure = modelFailure(result.error.code);
+    return failure ? [failure] : [];
+  }
+  const previous = state.inputTotal;
+  state.inputTotal += effectiveInput(result.usage);
+  // A rewrite right after tool discovery or natural Anthropic TTL expiry (> assumedTtlMs with append-only prefix) is not a defect.
+  const rewrite = expectedCacheRewrite(state, context) ? undefined : cacheRewrite(callIndex, result.usage);
+  const burn = runBurn(state.inputTotal, previous);
+  return [rewrite, burn].filter((finding): finding is Finding => finding !== undefined);
 }
 
 export class SelfCheckGate {
@@ -53,20 +73,12 @@ export class SelfCheckGate {
   }
 
   /** Usage- and failure-based detection on what the provider returned. Never throws. */
-  afterCall(request: CallRequest, result: CallResult): void {
+  afterCall(request: CallRequest, result: CallResult, context?: CallContext): void {
     if (!this.enabled) return;
     try {
       const state = this.state(String(request.runId));
       const callIndex = state.calls++;
-      const findings: (Finding | undefined)[] = [];
-      if (!result.ok) findings.push(modelFailure(result.error.code));
-      else {
-        const previous = state.inputTotal;
-        state.inputTotal += effectiveInput(result.usage);
-        // A rewrite right after the tool list changed is tool discovery, not a defect (frequent tools are pinned instead).
-        findings.push(state.toolsChanged ? undefined : cacheRewrite(callIndex, result.usage), runBurn(state.inputTotal, previous));
-      }
-      for (const finding of findings) if (finding) this.add(request, finding);
+      for (const finding of collectCallFindings(state, callIndex, result, context)) this.add(request, finding);
     } catch { /* self-check must never break a model call */ }
   }
 

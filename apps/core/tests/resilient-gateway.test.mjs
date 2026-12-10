@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ResilientModelGateway, resilienceFromEnv } from "../src/models/resilient-gateway.ts";
-import { createProModelBinding } from "../src/models/binding.ts";
+import { createProModelBinding, parseProModelConfig } from "../src/models/binding.ts";
 import { DynamicModelManager } from "../src/models/dynamic.ts";
 import { ChatGptPlanGateway } from "../src/models/chatgpt/gateway.ts";
 import { sharedRateLimitTracker } from "../src/models/rate-limit-tracker.ts";
@@ -82,6 +82,7 @@ test("a failure after text was streamed is not retried (the user would see the a
   const result = await new ResilientModelGateway(scripted([streamedThenFailed, ok], calls), clock, fast({ retries: 3 }))
     .generate(request(), { onEvent: (event) => { seen.push(event.type); } });
   assert.equal(result.ok, false);
+  assert.equal(result.error.retryable, false, "streamed failure is marked non-retryable so Engine will not repeat it");
   assert.equal(calls.length, 1);
   assert.deepEqual(seen, ["text_delta"], "events still reach the caller");
 });
@@ -114,19 +115,25 @@ test("no retry is started past the run deadline", async () => {
 });
 
 test("configuration: defaults, explicit values and invalid input", () => {
-  assert.deepEqual(pick(resilienceFromEnv({})), { idleTimeoutMs: 120_000, retries: 2 });
-  assert.deepEqual(pick(resilienceFromEnv({ VIPER_MODEL_IDLE_TIMEOUT_S: "300", VIPER_MODEL_RETRIES: "0" })), { idleTimeoutMs: 300_000, retries: 0 });
+  assert.deepEqual(pick(resilienceFromEnv({})), { idleTimeoutMs: 120_000, retries: 0 });
+  assert.deepEqual(pick(resilienceFromEnv({ VIPER_MODEL_IDLE_TIMEOUT_S: "300", VIPER_MODEL_RETRIES: "2" })), { idleTimeoutMs: 300_000, retries: 2 });
   assert.deepEqual(pick(resilienceFromEnv({ VIPER_MODEL_IDLE_TIMEOUT_S: "abc", VIPER_MODEL_RETRIES: "99" })), { idleTimeoutMs: 120_000, retries: 5 });
   assert.equal(resilienceFromEnv({ VIPER_MODEL_IDLE_TIMEOUT_S: "1" }).idleTimeoutMs, 10_000, "too short is raised to the minimum");
 });
 const pick = ({ idleTimeoutMs, retries }) => ({ idleTimeoutMs, retries });
 
-test("Gemini and OpenAI-compatible bindings are protected; Anthropic keeps the engine's own handling", () => {
+test("Gemini, OpenAI-compatible, and Anthropic bindings are all protected by ResilientModelGateway", () => {
   const gemini = createProModelBinding({ provider: "gemini", apiKey: "k", model: "gemini-3.8-flash",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/", maxRetries: 0 }, clock);
   assert.ok(gemini.gateway instanceof ResilientModelGateway);
   const qwen = createProModelBinding({ provider: "openai", apiKey: "k", model: "qwen-plus", maxRetries: 0, compatibility: "qwen" }, clock);
   assert.ok(qwen.gateway instanceof ResilientModelGateway);
+  const anthropic = createProModelBinding(parseProModelConfig({
+    VIPER_MODEL_PROVIDER: "anthropic",
+    ANTHROPIC_API_KEY: "k",
+    VIPER_ANTHROPIC_MODEL: "claude-sonnet-5-5",
+  }), clock);
+  assert.ok(anthropic.gateway instanceof ResilientModelGateway);
 });
 
 test("a model that thinks silently before its first event is not cut off; after it, the idle timer applies (review 2026-11-30)", async () => {
@@ -193,22 +200,104 @@ test("non-streaming bridges are limited by the first-event budget, and the timeo
   assert.doesNotMatch(cut.error.message, /10 s/);
 });
 
-test("DynamicModelManager protects chatgpt and antigravity bridges with resilience and 429 tracking", async () => {
+test("DynamicModelManager protects chatgpt and antigravity bridges with resilience and 429 tracking without hidden retries", async () => {
   const saved = { ...process.env };
   try {
     process.env.VIPER_MODEL_PROVIDER = "chatgpt";
+    process.env.VIPER_MODEL_RETRIES = "3";
     const replay = { load: async () => null, capture: async () => null };
-    const chat = new ChatGptPlanGateway(async () => "tok", replay, async () => new Response("", { status: 429 }));
+    let chatCalls = 0;
+    const chat = new ChatGptPlanGateway(async () => "tok", replay, async () => {
+      chatCalls += 1;
+      return new Response("", { status: 429 });
+    });
     const anti = { capabilities: { toolCalling: true, streaming: false, structuredOutput: false, contentTypes: ["text"] },
       generate: async (_req, options) => options?.onEvent ? fail("unsupported", false) : ok };
     const manager = new DynamicModelManager(clock, undefined, anti, chat);
     const chatBinding = manager.resolveRunModel({ provider: "chatgpt", model: "gpt-6.1-terra" });
     assert.ok(chatBinding.gateway instanceof ResilientModelGateway);
+    const chatFailed = await chatBinding.gateway.generate(request());
+    assert.equal(chatFailed.ok, false);
+    assert.equal(chatCalls, 1, "gateway does not retry internally even when VIPER_MODEL_RETRIES is set");
     const antiBinding = manager.resolveRunModel({ provider: "antigravity", model: "gemini-4-hydrogen-sonar" });
     assert.ok(antiBinding.gateway instanceof ResilientModelGateway);
     assert.equal((await antiBinding.gateway.generate(request())).ok, true);
   } finally {
     sharedRateLimitTracker.clear("chatgpt");
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+  }
+});
+
+test("reasoning_delta keeps active thinking streams alive past idle timeout and stays retryable before output", async () => {
+  let attempt = 0;
+  const thinkingGateway = {
+    capabilities,
+    generate: async (_req, options) => {
+      attempt += 1;
+      for (let i = 0; i < 4; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        await options.onEvent?.({ type: "reasoning_delta", modelCallId: "mc_1" });
+      }
+      if (attempt === 1) return fail("transport", true);
+      await options.onEvent?.({ type: "text_delta", text: "OK" });
+      return ok;
+    },
+  };
+  const resilient = new ResilientModelGateway(thinkingGateway, clock, fast({ idleTimeoutMs: 45, firstEventTimeoutMs: 60, retries: 1 }));
+  const res = await resilient.generate(request());
+  assert.equal(res.ok, true);
+  assert.equal(attempt, 2, "reasoning_delta resets idle timer without blocking retry before visible text");
+});
+
+test("parseAppConfig uses raised default step limits (35 / 75 / 150)", async () => {
+  const { parseAppConfig } = await import("../src/config/env.ts");
+  const cfg = parseAppConfig({
+    VIPER_CURSOR_SECRET: "a".repeat(64),
+    VIPER_MODEL_PROVIDER: "anthropic",
+    ANTHROPIC_API_KEY: "test",
+  });
+  assert.equal(cfg.budgetProfiles.low.maxSteps, 35);
+  assert.equal(cfg.budgetProfiles.medium.maxSteps, 75);
+  assert.equal(cfg.budgetProfiles.high.maxSteps, 150);
+  assert.equal(cfg.limits.maxSteps, 150);
+});
+
+test("empty text_delta and empty tool_call_delta keep pre-output failures retryable", async () => {
+  let attempt = 0;
+  const emptyThenOk = {
+    capabilities,
+    generate: async (_req, options) => {
+      attempt += 1;
+      if (attempt === 1) {
+        await options.onEvent?.({ type: "text_delta", modelCallId: "mc_1", text: "" });
+        await options.onEvent?.({ type: "tool_call_delta", modelCallId: "mc_1", toolCallId: "tc_1", argumentsDelta: "" });
+        return fail("transport", true);
+      }
+      return ok;
+    },
+  };
+  const res = await new ResilientModelGateway(emptyThenOk, clock, fast({ retries: 1 })).generate(request());
+  assert.equal(res.ok, true);
+  assert.equal(attempt, 2);
+});
+
+test("DynamicModelManager.resolveRunModel reuses cached bindings across deliveries until rebindCurrent()", () => {
+  const saved = { ...process.env };
+  try {
+    process.env.VIPER_MODEL_PROVIDER = "anthropic";
+    process.env.ANTHROPIC_API_KEY = "test-key";
+    process.env.VIPER_ANTHROPIC_MODEL = "claude-sonnet-5-5";
+    const manager = new DynamicModelManager(clock);
+    const active1 = manager.resolveRunModel({ provider: "anthropic", model: "claude-sonnet-5-5" });
+    const active2 = manager.resolveRunModel({ provider: "anthropic", model: "claude-sonnet-5-5" });
+    assert.equal(active1, active2, "active pinned model preserves exact binding and replay cache");
+    const pinned1 = manager.resolveRunModel({ provider: "anthropic", model: "claude-opus-5-5" });
+    const pinned2 = manager.resolveRunModel({ provider: "anthropic", model: "claude-opus-5-5" });
+    assert.equal(pinned1, pinned2, "non-active pinned model is cached across resume deliveries");
+    manager.rebindCurrent();
+    assert.notEqual(manager.resolveRunModel({ provider: "anthropic", model: "claude-opus-5-5" }), pinned1, "rebindCurrent clears stale caches");
+  } finally {
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
     Object.assign(process.env, saved);
   }

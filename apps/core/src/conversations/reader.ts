@@ -116,7 +116,7 @@ export class ConversationHistoryReader {
       WHERE m.actor_id=$1 AND m.app_id=$2 AND m.tenant_key=$3 AND m.conversation_id=$4 AND m.id=$5
         AND ${d.alive} AND m.role IN ('user','assistant','tool')`, [...this.owner(scope), conversationId, messageId]);
     const row = result.rows[0] as Row | undefined;
-    if (!row) throw new Error("Message not found in this conversation");
+    if (!row) throw new Error("Message not found in this conversation (ensure conversationId and messageId come from the same result)");
     return { messageId, position: num(row, "position"), role: str(row, "role"), outcome: str(row, "outcome"),
       at: iso(num(row, "at_ms")), ...archivedMessage(row.content, offset, row.tool_calls), note: HISTORY_NOTE };
   }

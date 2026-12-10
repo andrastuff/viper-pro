@@ -94,36 +94,90 @@ export function messagesUpstreamPath(url: string | undefined): string {
   return /^\/v1\/messages(?:\/[a-z0-9_-]+){0,3}$/i.test(pathname) ? pathname : "/v1/messages";
 }
 
+const DEFAULT_PROXY_TIMEOUT_MS = 360_000;
+
+export interface ProxyRequestOptions {
+  readonly clientReq?: http.IncomingMessage;
+  readonly baseUrl?: string;
+  readonly timeoutMs?: number;
+}
+
+function writeProxyError(res: http.ServerResponse, status: number, type: string, message: string): void {
+  if (res.writableEnded || res.destroyed) return;
+  if (!res.headersSent) {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: { type, message } }));
+    return;
+  }
+  res.destroy();
+}
+
 export function proxyRequest(
   urlPath: string,
   method: string,
   headers: Record<string, string>,
   body: Buffer | null,
   clientRes: http.ServerResponse,
+  options: ProxyRequestOptions = {},
 ): void {
-  const targetPath = normalizeApiPath(urlPath);
-  const req = https.request(
+  const upstream = new URL(options.baseUrl ?? "https://api.anthropic.com");
+  const transport = upstream.protocol === "http:" ? http : https;
+  const req = transport.request(
     {
-      hostname: "api.anthropic.com",
-      port: 443,
-      path: targetPath,
+      hostname: upstream.hostname,
+      port: upstream.port ? Number(upstream.port) : upstream.protocol === "http:" ? 80 : 443,
+      path: normalizeApiPath(urlPath),
       method,
-      headers: {
-        ...headers,
-        ...(body ? { "content-length": String(body.length) } : {}),
-      },
+      headers: { ...headers, ...(body ? { "content-length": String(body.length) } : {}) },
     },
-    (proxyRes) => {
-      clientRes.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
-      proxyRes.pipe(clientRes);
-    },
+    (proxyRes) => handleUpstreamResponse(proxyRes, req, clientRes, cleanup),
   );
+  const abortUpstream = () => { if (!req.destroyed) req.destroy(); };
+  const onClientClose = () => { if (!clientRes.writableEnded) abortUpstream(); cleanup(); };
+  const cleanup = () => {
+    clientRes.off("close", onClientClose);
+    options.clientReq?.off("aborted", abortUpstream);
+  };
+  clientRes.on("close", onClientClose);
+  options.clientReq?.on("aborted", abortUpstream);
+  req.setTimeout(options.timeoutMs ?? DEFAULT_PROXY_TIMEOUT_MS, () => {
+    abortUpstream();
+    writeProxyError(clientRes, 504, "timeout_error", "Upstream request timed out");
+    cleanup();
+  });
   req.on("error", (err) => {
-    clientRes.writeHead(502, { "Content-Type": "application/json" });
-    clientRes.end(JSON.stringify({ error: { type: "proxy_error", message: err.message } }));
+    writeProxyError(clientRes, 502, "proxy_error", err.message);
+    cleanup();
   });
   if (body) req.write(body);
   req.end();
+}
+
+function handleUpstreamResponse(
+  proxyRes: http.IncomingMessage,
+  upstreamReq: http.ClientRequest,
+  clientRes: http.ServerResponse,
+  cleanup: () => void,
+): void {
+  if (clientRes.destroyed || clientRes.writableEnded) {
+    proxyRes.resume();
+    if (!upstreamReq.destroyed) upstreamReq.destroy();
+    cleanup();
+    return;
+  }
+  clientRes.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
+  proxyRes.on("error", () => {
+    if (!upstreamReq.destroyed) upstreamReq.destroy();
+    writeProxyError(clientRes, 502, "proxy_error", "Upstream stream interrupted");
+    cleanup();
+  });
+  proxyRes.on("aborted", () => {
+    if (!upstreamReq.destroyed) upstreamReq.destroy();
+    if (!clientRes.writableEnded && !clientRes.destroyed) clientRes.destroy();
+    cleanup();
+  });
+  proxyRes.on("end", cleanup);
+  proxyRes.pipe(clientRes);
 }
 
 export async function handleMessagesRoute(
@@ -163,5 +217,5 @@ export async function handleMessagesRoute(
     "anthropic-dangerous-direct-browser-access": "true",
     accept: typeof req.headers.accept === "string" ? req.headers.accept : "application/json",
   };
-  proxyRequest(messagesUpstreamPath(req.url), "POST", headers, modifiedBuffer, res);
+  proxyRequest(messagesUpstreamPath(req.url), "POST", headers, modifiedBuffer, res, { clientReq: req });
 }

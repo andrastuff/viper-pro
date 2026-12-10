@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { TrustedScope } from "viper-engine";
 import { pitfallCandidates, reliability, type LedgerRow } from "../learning/candidates.js";
 import { behaviorHintLine, type BehaviorReport } from "../learning/behavior.js";
@@ -234,7 +235,7 @@ export function distillPitfallRule(tool: string, errorSnippet: string, recoveryS
 
 /** Auto-records a concise recovered tool pitfall into project memory (idempotent upsert, 7-day TTL). */
 export async function recordRecoveredPitfall(
-  memory: Pick<ProjectMemoryStore, "save">,
+  memory: Pick<ProjectMemoryStore, "save"> & Partial<Pick<ProjectMemoryStore, "search">>,
   scope: TrustedScope,
   tool: string,
   errorSnippet: string,
@@ -242,20 +243,36 @@ export async function recordRecoveredPitfall(
 ): Promise<boolean> {
   if (!isAutoPitfallMemoryEnabled()) return false;
   if (unlearnablePitfallReason(errorSnippet) || SECRET_TEXT.test(errorSnippet) || SECRET_TEXT.test(recoverySnippet)) return false;
-  const rule = distillPitfallRule(tool, errorSnippet, recoverySnippet);
+  const normTool = tool.includes("__") ? tool.slice(tool.lastIndexOf("__") + 2) : tool;
+  const rule = distillPitfallRule(normTool, errorSnippet, recoverySnippet);
   if (!rule) return false;
+  const hash = createHash("sha256").update(rule).digest("hex").slice(0, 6);
+  const title = `Auto-pitfall: ${normTool} [${hash}]`;
   const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
   try {
+    const existing = await findPitfallRevision(memory, title);
     await memory.save(scope, {
       project: "workspace",
       kind: "pitfall",
-      title: `Auto-pitfall: ${tool}`,
+      title,
       body: rule,
-      tags: ["auto-learned", "compacted", tool.toLowerCase().slice(0, 36)],
+      tags: ["auto-learned", "compacted", normTool.toLowerCase().slice(0, 36)],
       expiresAt,
+      ...(existing !== undefined ? { expectedRevision: existing } : {}),
     });
     return true;
   } catch {
     return false;
   }
+}
+
+async function findPitfallRevision(
+  memory: Pick<ProjectMemoryStore, "save"> & Partial<Pick<ProjectMemoryStore, "search">>,
+  title: string,
+): Promise<number | undefined> {
+  if (!memory.search) return undefined;
+  const matches = await memory.search(title, { project: "workspace", kind: "pitfall", limit: 20 });
+  const needle = title.trim().toLowerCase();
+  const hit = matches.items.find(item => item.title.trim().toLowerCase() === needle);
+  return hit?.revision;
 }

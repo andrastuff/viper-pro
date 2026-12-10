@@ -90,8 +90,14 @@ test("fetchRemoteModels parses Gemini models response", async () => {
       ok: true,
       json: async () => ({
         data: [
-          { id: "gemini-2.5-flash" },
-          { id: "gemini-2.5-pro" },
+          { id: "models/gemini-2.5-flash" },
+          { id: "models/gemini-2.5-pro" },
+          { id: "models/gemini-3.8-flash-tts" },
+          { id: "models/gemini-3.8-live" },
+          { id: "models/gemini-nano-banana-2.1" },
+          { id: "models/gemini-robotics-er-2-preview" },
+          { id: "models/gemini-decision-1" },
+          { id: "models/gemini-omni-1.2-flash" },
         ],
       }),
     };
@@ -99,5 +105,5 @@ test("fetchRemoteModels parses Gemini models response", async () => {
   const result = await fetchRemoteModels("gemini", env, fakeFetcher);
   assert.ok(result);
   assert.equal(result.length, 2);
-  assert.equal(result[0].id, "gemini-2.5-flash");
+  assert.deepEqual(result.map(m => m.id), ["gemini-2.5-flash", "gemini-2.5-pro"]);
 });

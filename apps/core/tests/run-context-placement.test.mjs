@@ -103,3 +103,12 @@ test("across turns within visible history, repeated topic lines are omitted from
   const req3 = place(memory, sharedTopic, compacted);
   assert.match(req3.find(m => m.id === "u3").content[0].text, /PYTHON: rule line 1/);
 });
+
+test("repeated context updates anchored on the same tool result do not overwrite the already-sent prefix", () => {
+  const memory = new RunContextMemory();
+  memory.remember("u1", "ctx v1");
+  memory.update("u1", "ctx v1\nextra 1", "t1");
+  memory.update("u1", "ctx v1\nextra 1\nextra 2", "t1");
+  assert.equal(memory.updateFor("u1"), undefined);
+  assert.equal(memory.updateFor("t1"), "extra 1");
+});

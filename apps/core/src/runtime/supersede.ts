@@ -25,8 +25,9 @@ export function isTrackableCodeFile(filePath: string, root?: string): boolean {
 }
 
 export function isVerificationCommand(step: ToolStepRecord): boolean {
-  if (step.call.name === "os_project_check") return step.logicalOk;
-  if ((step.call.name !== "os_shell_exec" && step.call.name !== "sandbox_exec") || !step.logicalOk) return false;
+  const name = baseToolName(step.call.name);
+  if (name === "os_project_check") return step.logicalOk;
+  if ((name !== "os_shell_exec" && name !== "sandbox_exec") || !step.logicalOk) return false;
   const cmd = String(step.call.arguments.command ?? "");
   return /\b(typecheck|tsc|vitest|pytest|eslint|mypy|ruff|flake8|py_compile|node\s+--check|node\s+.*--test|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|typecheck|lint|build)|cargo\s+(?:test|check)|go\s+(?:test|vet|build))\b/i.test(cmd);
 }
@@ -42,7 +43,7 @@ const LANGUAGE_CHECKS: readonly (readonly [RegExp, RegExp])[] = [
 /** Removes the files a passing verification step covers. Call only when isVerificationCommand(step) is true. */
 export function clearVerified(dirty: Set<string>, step: ToolStepRecord): void {
   const command = String(step.call.arguments.command ?? "");
-  const scope = step.call.name === "os_project_check" ? undefined : LANGUAGE_CHECKS.find(([check]) => check.test(command))?.[1];
+  const scope = baseToolName(step.call.name) === "os_project_check" ? undefined : LANGUAGE_CHECKS.find(([check]) => check.test(command))?.[1];
   if (scope === undefined) { dirty.clear(); return; }
   for (const file of [...dirty]) if (scope.test(file)) dirty.delete(file);
 }

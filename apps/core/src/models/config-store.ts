@@ -2,8 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { appPath } from "../config/app-root.js";
-import type { ModelInfo, ProviderInfo } from "./catalog.js";
-import type { Provider } from "./providers.js";
+import type { ModelInfo } from "./catalog.js";
+import {
+  DEFAULT_ENDPOINTS,
+  fillDefaultEndpoints,
+  isAllowedEndpointUrl,
+  type EndpointKey,
+} from "./endpoints.js";
 
 export const modelItemSchema = z.object({
   id: z.string().trim().min(1).max(128),
@@ -13,7 +18,21 @@ export const modelItemSchema = z.object({
   contextWindow: z.number().int().min(4096).max(10_000_000).optional(),
 });
 
+const endpointUrlSchema = z.string().trim().min(1).max(300).refine(isAllowedEndpointUrl, {
+  message: "Endpoint harus berupa URL HTTPS atau HTTP loopback yang valid",
+});
+
+export const providerEndpointsSchema = z.object({
+  anthropic: endpointUrlSchema.optional(),
+  gemini: endpointUrlSchema.optional(),
+  openai: endpointUrlSchema.optional(),
+  qwen: endpointUrlSchema.optional(),
+  qwenTokenPlan: endpointUrlSchema.optional(),
+  ollama: endpointUrlSchema.optional(),
+}).strict();
+
 export const modelsConfigFileSchema = z.object({
+  endpoints: providerEndpointsSchema.optional().default({ ...DEFAULT_ENDPOINTS }),
   providers: z.record(z.string(), z.array(modelItemSchema)).optional().default({}),
 });
 
@@ -27,21 +46,48 @@ export function getModelsConfigPath(): string {
 export function loadModelsConfig(): ModelsConfigFile {
   const filePath = getModelsConfigPath();
   try {
-    if (!fs.existsSync(filePath)) return { providers: {} };
+    if (!fs.existsSync(filePath)) return { endpoints: { ...DEFAULT_ENDPOINTS }, providers: {} };
     const content = fs.readFileSync(filePath, "utf8");
     const parsed = JSON.parse(content);
     const result = modelsConfigFileSchema.safeParse(parsed);
-    return result.success ? result.data : { providers: {} };
+    return result.success
+      ? { ...result.data, endpoints: fillDefaultEndpoints(result.data.endpoints) }
+      : { endpoints: { ...DEFAULT_ENDPOINTS }, providers: {} };
   } catch {
-    return { providers: {} };
+    return { endpoints: { ...DEFAULT_ENDPOINTS }, providers: {} };
   }
 }
 
 export async function saveModelsConfig(config: ModelsConfigFile): Promise<void> {
   const filePath = getModelsConfigPath();
   const dir = path.dirname(filePath);
+  const normalized: ModelsConfigFile = {
+    endpoints: fillDefaultEndpoints(config.endpoints),
+    providers: config.providers ?? {},
+  };
   await fs.promises.mkdir(dir, { recursive: true });
-  await fs.promises.writeFile(filePath, JSON.stringify(config, null, 2) + "\n", "utf8");
+  await fs.promises.writeFile(filePath, JSON.stringify(normalized, null, 2) + "\n", "utf8");
+}
+
+export async function ensureDefaultEndpointsConfig(): Promise<ModelsConfigFile> {
+  const current = loadModelsConfig();
+  const filePath = getModelsConfigPath();
+  const filled = fillDefaultEndpoints(current.endpoints);
+  const needsWrite = !fs.existsSync(filePath)
+    || Object.keys(filled).some((k) => current.endpoints?.[k as EndpointKey]?.trim() !== filled[k as EndpointKey]);
+  const next: ModelsConfigFile = { ...current, endpoints: filled };
+  if (needsWrite) await saveModelsConfig(next);
+  return next;
+}
+
+export async function setEndpointInConfig(key: EndpointKey, url: string): Promise<ModelsConfigFile> {
+  const current = loadModelsConfig();
+  const next: ModelsConfigFile = {
+    ...current,
+    endpoints: { ...fillDefaultEndpoints(current.endpoints), [key]: url },
+  };
+  await saveModelsConfig(next);
+  return next;
 }
 
 export function getRawModelsConfig(): string {

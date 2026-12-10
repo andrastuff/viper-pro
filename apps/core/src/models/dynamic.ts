@@ -3,11 +3,18 @@ import path from "node:path";
 import type { Clock, RunEffortLookup, EngineModel } from "viper-engine";
 import { createProModelBinding, parseProModelConfig, withRateLimitTracking } from "./binding.js";
 import { getProviderCatalog, type ModelCatalog, type ModelInfo } from "./catalog.js";
+import { ensureDefaultEndpointsConfig, loadModelsConfig, setEndpointInConfig } from "./config-store.js";
+import {
+  DEFAULT_ENDPOINTS,
+  ENDPOINT_ENV,
+  resolveAllEndpoints,
+  type EndpointKey,
+} from "./endpoints.js";
 import { firstExisting } from "../config/app-root.js";
 import { listOllamaModels, matchesOllamaModel } from "./ollama.js";
 import { isProvider, providerFrom, providerModel, PROVIDERS, validModelId, type Provider } from "./providers.js";
 import { fetchRemoteModels } from "./remote.js";
-import { ResilientModelGateway } from "./resilient-gateway.js";
+import { resilienceFromEnv, ResilientModelGateway } from "./resilient-gateway.js";
 
 export type SupportedProvider = Provider;
 export type SupportedEffort = "low" | "medium" | "high";
@@ -60,6 +67,7 @@ export class DynamicModelManager {
   private refreshPromise: Promise<void> | undefined;
   private catalogExpiresAt = 0;
   private pendingWrite = Promise.resolve();
+  private readonly pinnedBindings = new Map<string, ModelBinding>();
 
   constructor(clock: Clock, runEffort?: RunEffortLookup | undefined, private readonly antigravity?: EngineModel["gateway"],
     private readonly chatgpt?: EngineModel["gateway"]) {
@@ -69,6 +77,7 @@ export class DynamicModelManager {
     this.activeEffort = (process.env.VIPER_MODEL_EFFORT?.trim() as SupportedEffort) || "medium";
     this.activeModel = providerModel(this.activeProvider, process.env);
     this.currentBinding = this.instantiateBinding(this.activeProvider, this.activeModel);
+    void ensureDefaultEndpointsConfig().catch(() => undefined);
   }
 
   /** Provider API key present for the active provider (false = model calls fail until a key is set). */
@@ -83,7 +92,7 @@ export class DynamicModelManager {
 
   private bridgeBinding(provider: "chatgpt" | "antigravity", model: string, bridge: EngineModel["gateway"] | undefined, label: string): ModelBinding {
     if (!bridge) throw new Error(`${label} is not configured`);
-    return { provider, model, gateway: new ResilientModelGateway(withRateLimitTracking(provider, bridge), this.clock) };
+    return { provider, model, gateway: new ResilientModelGateway(withRateLimitTracking(provider, bridge), this.clock, { ...resilienceFromEnv(), retries: 0 }) };
   }
 
   private instantiateBinding(provider: SupportedProvider, model: string): ModelBinding {
@@ -106,6 +115,7 @@ export class DynamicModelManager {
   }
 
   public rebindCurrent(): void {
+    this.pinnedBindings.clear();
     this.currentBinding = this.instantiateBinding(this.activeProvider, this.activeModel);
   }
 
@@ -166,7 +176,10 @@ export class DynamicModelManager {
 
   private applyModelSelection(prov: SupportedProvider, mod: string, eff: SupportedEffort): ModelSelectionResult {
     try {
-      const newBinding = this.instantiateBinding(prov, mod);
+      const targetKey = `${prov}:${mod}`;
+      const newBinding = this.pinnedBindings.get(targetKey) ?? this.instantiateBinding(prov, mod);
+      this.pinnedBindings.delete(targetKey);
+      this.cachePinnedBinding(`${this.activeProvider}:${this.activeModel}`, this.currentBinding);
       this.activeProvider = prov;
       this.activeModel = mod;
       this.activeEffort = eff;
@@ -194,15 +207,34 @@ export class DynamicModelManager {
     };
   }
 
+  private cachePinnedBinding(key: string, binding: ModelBinding): void {
+    this.pinnedBindings.delete(key);
+    this.pinnedBindings.set(key, binding);
+    while (this.pinnedBindings.size > 16) {
+      const oldest = this.pinnedBindings.keys().next().value;
+      if (oldest === undefined) break;
+      this.pinnedBindings.delete(oldest);
+    }
+  }
+
   public resolveRunModel(pinned?: { readonly provider: string; readonly model: string }): ModelBinding {
     if (!pinned) return this.currentBinding;
     if (!isProvider(pinned.provider)) throw new Error("Provider checkpoint tidak didukung");
-    return this.instantiateBinding(pinned.provider, pinned.model);
+    if (pinned.provider === this.activeProvider && pinned.model === this.activeModel) {
+      return this.currentBinding;
+    }
+    const key = `${pinned.provider}:${pinned.model}`;
+    const existing = this.pinnedBindings.get(key);
+    if (existing) return existing;
+    const created = this.instantiateBinding(pinned.provider, pinned.model);
+    this.cachePinnedBinding(key, created);
+    return created;
   }
 }
 
 async function persistEnvSelection(provider: Provider, model: string, effort?: string): Promise<void> {
   try {
+    await ensureDefaultEndpointsConfig();
     const envPath = firstExisting(".env"); // the .env that was loaded: app root first (monorepo), then cwd
     if (!envPath) return;
     const modelKey = PROVIDERS[provider].modelEnv;
@@ -210,7 +242,36 @@ async function persistEnvSelection(provider: Provider, model: string, effort?: s
     content = setEnvLine(content, "VIPER_MODEL_PROVIDER", provider);
     content = setEnvLine(content, modelKey, model);
     if (effort) content = setEnvLine(content, "VIPER_MODEL_EFFORT", effort);
+    content = ensureEndpointEnvLines(content);
     await fs.promises.writeFile(envPath, content, "utf8");
+  } catch {
+    // Non-fatal if .env cannot be rewritten
+  }
+}
+
+function ensureEndpointEnvLines(content: string): string {
+  const effectiveEnv: Record<string, string | undefined> = { ...process.env };
+  if (effectiveEnv.ANTHROPIC_API_KEY === "claude-pro-active") delete effectiveEnv.ANTHROPIC_BASE_URL;
+  const resolved = resolveAllEndpoints(effectiveEnv, loadModelsConfig().endpoints);
+  let next = content;
+  for (const key of Object.keys(DEFAULT_ENDPOINTS) as EndpointKey[]) {
+    const envKey = ENDPOINT_ENV[key];
+    if (!new RegExp(`^${envKey}=[^\\r\\n]*`, "m").test(next)) {
+      next = setEnvLine(next, envKey, resolved[key]);
+    }
+  }
+  return next;
+}
+
+export async function persistProviderEndpoint(key: EndpointKey, url: string): Promise<void> {
+  await setEndpointInConfig(key, url);
+  const envKey = ENDPOINT_ENV[key];
+  process.env[envKey] = url;
+  try {
+    const envPath = firstExisting(".env");
+    if (!envPath) return;
+    const content = await fs.promises.readFile(envPath, "utf8");
+    await fs.promises.writeFile(envPath, setEnvLine(content, envKey, url), "utf8");
   } catch {
     // Non-fatal if .env cannot be rewritten
   }

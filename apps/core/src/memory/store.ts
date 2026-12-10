@@ -74,6 +74,17 @@ function invalidateIndex(pool: ProPool, workspaceId: string) {
   poolIndexCache.get(pool)?.delete(workspaceId);
 }
 
+function isRevisionConflict(
+  existing: Record<string, unknown> | undefined,
+  expectedRevision: number | undefined,
+  now: string,
+): boolean {
+  const revision = Number(existing?.revision ?? 0);
+  if (expectedRevision !== undefined) return revision !== expectedRevision;
+  const expired = existing != null && existing.expires_at != null && iso(existing.expires_at) <= now;
+  return Boolean(existing && !expired);
+}
+
 /** Shared transactional write path for reviewed proposals and normal project-memory saves. */
 export async function saveProjectMemoryInTransaction(pool: ProPool, tx: ProQuery, workspaceId: string,
   scope: TrustedScope, input: MemoryInput) {
@@ -86,7 +97,7 @@ export async function saveProjectMemoryInTransaction(pool: ProPool, tx: ProQuery
     [workspaceId, value.project, key]);
   const existing = matches.rows[0] as Record<string, unknown> | undefined;
   const revision = Number(existing?.revision ?? 0), id = existing ? String(existing.id) : randomUUID();
-  if (revision !== (value.expectedRevision ?? 0)) throw new Error("Project memory revision conflict");
+  if (isRevisionConflict(existing, value.expectedRevision, now)) throw new Error("Project memory revision conflict");
   const fields = [value.kind, value.title, value.body, JSON.stringify(tags), scope.actorId, now];
   await updateOrInsert(tx, workspaceId, existing, id, fields, expiry, value.project, key);
   return { id, revision: revision + 1, updated: Boolean(existing), project: value.project, kind: value.kind, title: value.title };

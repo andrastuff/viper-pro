@@ -177,3 +177,52 @@ test("bridge forwards the client's /v1/messages sub-route (count_tokens is not t
   assert.equal(messagesUpstreamPath("/v1/other"), "/v1/messages");
   assert.equal(messagesUpstreamPath(undefined), "/v1/messages");
 });
+
+test("bridge proxy aborts silent upstreams on timeout, propagates client close, and survives upstream reset after headers", async (t) => {
+  const { proxyRequest } = await import("../src/integrations/claude/bridge-proxy.ts");
+  let mode = "hang";
+  let upstreamClosed = false;
+  const upstream = http.createServer((req, res) => {
+    req.on("close", () => { upstreamClosed = true; });
+    if (mode === "hang") return;
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write("data: {}\n\n");
+    setTimeout(() => req.socket?.destroy(), 15);
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  t.after(() => upstream.close());
+  const upstreamUrl = `http://127.0.0.1:${upstream.address().port}`;
+
+  const proxy = http.createServer((req, res) => {
+    const timeoutMs = req.url?.includes("fast-timeout") ? 40 : 5000;
+    proxyRequest("/v1/messages", "POST", {}, Buffer.from("{}"), res, { clientReq: req, baseUrl: upstreamUrl, timeoutMs });
+  });
+  await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  t.after(() => proxy.close());
+  const proxyUrl = `http://127.0.0.1:${proxy.address().port}`;
+
+  const timedOut = await raw(`${proxyUrl}/fast-timeout`, { method: "POST" });
+  assert.equal(timedOut.status, 504);
+
+  upstreamClosed = false;
+  await new Promise((resolve) => {
+    const cReq = http.request(`${proxyUrl}/cancel`, { method: "POST" });
+    cReq.on("error", () => resolve());
+    cReq.write("{}");
+    cReq.end();
+    setTimeout(() => { cReq.destroy(); setTimeout(resolve, 40); }, 25);
+  });
+  assert.equal(upstreamClosed, true, "closing the bridge client aborts the upstream request");
+
+  mode = "reset-after-headers";
+  await new Promise((resolve) => {
+    const req = http.request(`${proxyUrl}/stream-reset`, { method: "POST" }, (res) => {
+      res.on("data", () => {});
+      res.on("end", resolve);
+      res.on("close", resolve);
+      res.on("error", resolve);
+    });
+    req.on("error", resolve);
+    req.end();
+  });
+});

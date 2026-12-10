@@ -4,9 +4,11 @@ import type { ConfiguredModel, RunEffortLookup } from "viper-engine";
 import { GeminiModelGateway } from "./gemini/gateway.js";
 import { parseGeminiModelConfig } from "./gemini/config.js";
 import type { GeminiModelConfig } from "./gemini/types.js";
-import { compatibleBaseUrl, providerFrom, providerModel, validModelId } from "./providers.js";
+import { compatibleBaseUrl, providerEndpoint, providerFrom, providerModel, validModelId } from "./providers.js";
 import { sharedRateLimitTracker } from "./rate-limit-tracker.js";
-import { ResilientModelGateway } from "./resilient-gateway.js";
+import { resilienceFromEnv, ResilientModelGateway } from "./resilient-gateway.js";
+
+const engineGuardOptions = () => ({ ...resilienceFromEnv(), retries: 0 });
 
 type Gateway = EngineModel["gateway"];
 
@@ -30,6 +32,15 @@ type CompatibleModel = Extract<ConfiguredModel, { provider: "openai" }> & { comp
 type BridgeModel = { readonly provider: "antigravity"; readonly model: string } | { readonly provider: "chatgpt"; readonly model: string };
 export type ProModelConfig = ConfiguredModel | GeminiModelConfig | CompatibleModel | BridgeModel;
 
+function parseStandardProviderConfig(provider: "anthropic" | "openai", env: Readonly<Record<string, string | undefined>>) {
+  const endpointKey = provider === "openai" ? "OPENAI_BASE_URL" : "ANTHROPIC_BASE_URL";
+  return parseConfiguredModelConfig({
+    ...env,
+    VIPER_MODEL_PROVIDER: provider,
+    [endpointKey]: providerEndpoint(provider, env),
+  });
+}
+
 export function parseProModelConfig(env: Readonly<Record<string, string | undefined>>): ProModelConfig {
   const provider = providerFrom(env);
   if (provider === "antigravity" || provider === "chatgpt") {
@@ -37,9 +48,7 @@ export function parseProModelConfig(env: Readonly<Record<string, string | undefi
     if (!validModelId(model)) throw new Error("Invalid bridge model");
     return { provider, model };
   }
-  if (provider === "gemini") {
-    return parseGeminiModelConfig(env);
-  }
+  if (provider === "gemini") return parseGeminiModelConfig(env);
   if (provider === "qwen" || provider === "ollama") {
     const config = parseConfiguredModelConfig({
       VIPER_MODEL_PROVIDER: "openai", VIPER_OPENAI_MODEL: providerModel(provider, env),
@@ -50,24 +59,24 @@ export function parseProModelConfig(env: Readonly<Record<string, string | undefi
     const compatible: CompatibleModel = { ...config, compatibility: provider };
     return compatible;
   }
-  return parseConfiguredModelConfig({ ...env, VIPER_MODEL_PROVIDER: provider });
+  return parseStandardProviderConfig(provider, env);
 }
 
 export function createProModelBinding(config: ProModelConfig, clock: Clock, runEffort?: RunEffortLookup) {
-  // OpenAI-compatible endpoints (Gemini, Qwen, Ollama, OpenAI) get an idle timeout and retries (resilient-gateway.ts).
-  // Anthropic keeps the engine's own gateway, which already has model fallbacks and retries.
+  // All provider gateways (including Anthropic) get idle/first-event timeouts and streamed-output guards via
+  // ResilientModelGateway (`retries: 0`: Viper Engine owns retries so every attempt is accounted).
   if (config.provider === "antigravity" || config.provider === "chatgpt") throw new Error("Bridge models require their scoped gateway");
   if (config.provider === "gemini") {
     const tracked = withRateLimitTracking("gemini", new GeminiModelGateway(config, clock));
     return Object.freeze({
       provider: "gemini",
       model: config.model,
-      gateway: new ResilientModelGateway(tracked, clock),
+      gateway: new ResilientModelGateway(tracked, clock, engineGuardOptions()),
     });
   }
   const binding = createConfiguredModelBinding(config, clock, runEffort);
   const provider = "compatibility" in config && config.compatibility ? config.compatibility : binding.provider;
   const tracked = withRateLimitTracking(provider, binding.gateway);
-  const gateway = config.provider === "anthropic" ? tracked : new ResilientModelGateway(tracked, clock);
+  const gateway: Gateway = new ResilientModelGateway(tracked, clock, engineGuardOptions());
   return Object.freeze({ ...binding, provider, gateway });
 }

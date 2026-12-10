@@ -321,3 +321,39 @@ test('gateway failures record a safe diagnostic without leaking credentials', as
   assert.equal(failed.error.diagnostic, 'HTTP 502');
   assert.doesNotMatch(JSON.stringify(failed), /secret-token|sensitive/);
 });
+
+test('trimmed batched calls keep reasoning/executed call during replay and replay errors fail fast', async () => {
+  const values = new Map();
+  const store = new ChatGptReplayStore({ setting: async key => values.get(key) ?? null,
+    saveSetting: async (key, value) => values.set(key, value) }, new SecretBox('a-test-secret-that-is-long-enough'));
+  const scope = { actorId: 'alice', appId: 'app' }, conversationId = 'conversation-subset';
+  const original = { status: 'completed', output: [
+    { type: 'reasoning', id: 'r1', encrypted_content: 'opaque' },
+    { type: 'function_call', namespace: 'viper', name: 'viper__search_tools', call_id: 'call-search', arguments: '{}' },
+    { type: 'function_call', namespace: 'viper', name: 'lookup', call_id: 'call-extra', arguments: '{}' },
+  ] };
+  const captured = await store.capture(scope, conversationId, original);
+  const decision = interpretPlanResponse(captured, true).decision;
+  assert.equal(decision.kind, 'tool_calls');
+  const searchCall = decision.calls[0];
+  const request = { scope, conversationId, model: 'model', tools: [], messages: [
+    { role: 'assistant', content: [], toolCalls: [searchCall] },
+    { role: 'tool', toolCallId: searchCall.id, outcome: 'success', content: [{ type: 'text', text: 'found' }] },
+  ] };
+  const body = await createReplayPlanRequest(request, store);
+  assert.deepEqual(body.input.slice(0, 2), original.output.slice(0, 2));
+  assert.equal(body.input[2].type, 'function_call_output');
+  assert.equal(body.input[2].call_id, 'call-search');
+
+  const gateway = new ChatGptPlanGateway(async () => 'secret-token', {
+    load: async () => { throw new Error('ChatGPT replay mismatch'); },
+    capture: async (_scope, _conversation, value) => value,
+  }, async () => assert.fail('must not call network'));
+  const mismatch = await gateway.generate({ ...request, messages: [
+    { role: 'assistant', content: [], toolCalls: [searchCall] },
+  ] });
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.error.code, 'invalid_response');
+  assert.equal(mismatch.error.retryable, false);
+  assert.equal(mismatch.error.diagnostic, 'ChatGPT replay mismatch');
+});

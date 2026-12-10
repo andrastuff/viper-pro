@@ -110,6 +110,13 @@ test("project memory persists per workspace on SQLite: upsert, search, read, for
       assert.equal((await app.inject({ method: "PUT", url, headers: as("vps_owner"), payload })).statusCode, 409);
       assert.equal((await app.inject({ method: "DELETE", url: `${url}?revision=2`, headers: as("vps_owner") })).statusCode, 204);
     } finally { await app.close(); }
+
+    const { recordRecoveredPitfall } = await import("../src/runtime/proactive-context.ts");
+    assert.equal(await recordRecoveredPitfall(mine, owner, "os__os_shell_exec", "Unexpected && token", "Use ;"), true);
+    assert.equal(await recordRecoveredPitfall(mine, owner, "os__os_shell_exec", "Unexpected && token", "Use ;"), true, "updating same pitfall supplies expectedRevision");
+    assert.equal(await recordRecoveredPitfall(mine, owner, "os__os_shell_exec", "Cannot bind parameter", "Fix syntax"), true, "distinct error on same tool creates separate pitfall");
+    const renewed = await mine.save(owner, { project: "viper-pro", kind: "fact", title: "Short-lived token policy", body: "Renewed after expiration.", tags: [] });
+    assert.equal(renewed.revision, 2, "expired row can be cleanly re-saved without revision conflict");
   } finally { await db.end(); await rm(root, { recursive: true, force: true }); }
 });
 

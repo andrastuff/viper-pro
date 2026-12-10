@@ -154,7 +154,7 @@ export class ClaudeBridgeServer {
     };
     const body = await readBridgeBody(req, res);
     if (body === null) return;
-    proxyRequest(url, req.method ?? "GET", headers, body.length > 0 ? body : null, res);
+    proxyRequest(url, req.method ?? "GET", headers, body.length > 0 ? body : null, res, { clientReq: req });
   }
 
   public async stop(): Promise<void> {

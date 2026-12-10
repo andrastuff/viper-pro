@@ -30,9 +30,7 @@ Gunakan untuk server yang diminta atau diizinkan pemiliknya. Audit ini tidak mem
 
 1. Tentukan server, waktu, akses, ruang lingkup. Catat progres (progress_update) untuk tugas bertahap.
 2. `skill_read` `references/audit-linux-light.sh`, simpan salinan **tanpa perubahan** di workspace, tinjau, lalu kirim lewat stdin dalam satu koneksi.
-3. Dari PowerShell (redirect `<` tidak berlaku): baca file, hapus `\r`, simpan UTF-8 tanpa BOM, lalu pipe ke ssh:
-   `$t=[IO.File]::ReadAllText($f) -replace "`r",""; $t | ssh -o BatchMode=yes USER@HOST "timeout 600 bash -s -- [--show-secrets] [--no-discover] [/abs/.env]"`
-   Dari Bash: `ssh -o BatchMode=yes USER@HOST 'timeout 600 bash -s' < audit-linux-light.sh`. Jangan mematikan verifikasi host key permanen; `StrictHostKeyChecking=accept-new` hanya untuk koneksi pertama yang diketahui pemiliknya.
+3. **Di Windows (utama): selalu gunakan skill `ssh-remote-exec` (`paramiko`)** karena `ssh.exe` dari tool shell Windows sering gagal senyap (exit 255). Dari Bash (Linux/macOS): `ssh -o BatchMode=yes USER@HOST 'timeout 600 bash -s' < audit-linux-light.sh`. Jangan mematikan verifikasi host key permanen; `--accept-new` / `StrictHostKeyChecking=accept-new` hanya untuk koneksi pertama yang diketahui pemiliknya.
 4. Skrip memeriksa: OS/reboot, disk, user/grup berbahaya dan isi sudoers, sshd efektif, isi authorized_keys, login 7 hari dan sesi, listening sockets, firewall/fail2ban, unit gagal, versi paket dan update, sysctl, cron semua user, izin file penting, Docker (privileged/root/mount/docker.sock dan nilai env container), Nginx/PHP, Redis/Vault, memori, tools keamanan, isi file kredensial di seluruh filesystem, kebocoran di folder public, serta isi semua `.env`.
 5. Tambahkan pemeriksaan terarah sesuai temuan (read-only, sempit). Uji port dari luar hanya pada sedikit port spesifik dari mesin operator dan sebutkan lokasi pengujian; jangan menilai eksposur internet hanya dari `ss`.
 6. Catat: teramati, belum diperiksa, error/timeout, keterbatasan hak akses, output terpotong. Nilai risiko dari kontrol yang benar-benar diuji; jangan menganggap versi upstream lama rentan tanpa cek backport distribusi.

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectThrashing } from "../src/runtime/thrashing-guard.ts";
+import { collectRecoveredPitfalls, detectThrashing } from "../src/runtime/thrashing-guard.ts";
+import { clearVerified, isVerificationCommand } from "../src/runtime/supersede.ts";
 
 function step(index, name, args, logicalOk, text = "") {
   return {
@@ -37,4 +38,32 @@ test("detectThrashing does not alert when an edit or success breaks the shell fa
     step(3, "os_shell_exec", { command: "cmd3" }, false, "fail 2"),
   ];
   assert.equal(detectThrashing(withSuccess), undefined);
+});
+
+test("MCP-prefixed os__* tool names work uniformly in thrashing guard, pitfall collection, and supersede verification", () => {
+  const thrashed = [
+    step(1, "os__os_file_edit", { path: "src/a.ts", oldText: "1" }, true, "ok"),
+    step(2, "os__os_project_check", { path: "a" }, false, "TS2322"),
+    step(3, "os__os_file_edit", { path: "src/a.ts", oldText: "2" }, true, "ok"),
+    step(4, "os__os_project_check", { path: "b" }, false, "TS2322"),
+    step(5, "os__os_file_edit", { path: "src/a.ts", oldText: "3" }, true, "ok"),
+  ];
+  assert.match(detectThrashing(thrashed) ?? "", /diedit 3x sambil gagal verifikasi 2x/);
+
+  const pitfalls = collectRecoveredPitfalls([
+    step(1, "os__os_shell_exec", { command: "bad" }, false, "Unexpected token"),
+    step(2, "os__os_file_edit", { path: "src/a.ts" }, true, "edit breaks shell-only blame"),
+    step(3, "os__os_shell_exec", { command: "good" }, true, "ok"),
+    step(4, "os__os_grep", { query: "foo" }, false, "bad regex"),
+    step(5, "os__os_project_check", {}, true, "ignore check"),
+    step(6, "os__os_grep", { query: "bar" }, true, "ok"),
+  ]);
+  assert.equal(pitfalls.length, 1);
+  assert.equal(pitfalls[0].tool, "os_grep");
+
+  const dirty = new Set(["src/a.ts"]);
+  const checkStep = step(7, "os__os_project_check", {}, true, "ok");
+  assert.equal(isVerificationCommand(checkStep), true);
+  clearVerified(dirty, checkStep);
+  assert.equal(dirty.size, 0);
 });

@@ -20,11 +20,17 @@ export interface ClaudeRouteDeps {
 
 type Handler = (account: Account, request: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
+function isAllowedAccountSession(account: Account | null | undefined, token: string): account is Account {
+  if (!account) return false;
+  if (account.onboarded) return true;
+  return account.role === "owner" && token.startsWith("vps_");
+}
+
 function withAuth(deps: ClaudeRouteDeps, handler: Handler, sessionOnly = true) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const token = bearer(request) ?? "";
     const account = await deps.store.identify(token);
-    if (!account?.onboarded) return fail(reply, 401, "AUTHENTICATION_REQUIRED", "Sign in again.");
+    if (!isAllowedAccountSession(account, token)) return fail(reply, 401, "AUTHENTICATION_REQUIRED", "Sign in again.");
     if (sessionOnly && !token.startsWith("vps_")) {
       return fail(reply, 403, "SESSION_REQUIRED", "Only a signed-in browser session can do this.");
     }

@@ -179,15 +179,50 @@ test("PostgreSQL workers claim a recurring occurrence only once", { skip: !proce
   } finally { await db?.end(); await admin.query(`DROP DATABASE IF EXISTS "${database}"`); await admin.end(); }
 });
 
-test("previously queued ChatGPT plan follow-ups fail closed", async () => {
-  const { db, store, cleanup } = await setup();
+test("ChatGPT one-shot follow-ups retain the source model across later model switches", async () => {
+  const { db, clock, store, cleanup } = await setup();
   try {
     const scope = scopeOf("actor-chatgpt");
     const conv = await conversation(db, scope, "conversation-chatgpt");
     const caller = await run(db, scope, conv);
+    await db.query(`INSERT INTO viper_engine.run_steps (run_id,step_index,id,actor_id,app_id,tenant_key,started_at_ms)
+      VALUES ($1,1,'step-model',$2,$3,'',1)`, [caller, scope.actorId, scope.appId]);
+    const addModel = (id, provider, model, at) => db.query(`INSERT INTO viper_engine.model_calls
+      (id,run_id,step_id,actor_id,app_id,tenant_key,attempt,provider,model,usage_source,outcome,started_at_ms)
+      VALUES ($1,$2,$3,$4,$5,'',$8,$6,$7,'provider','succeeded',$8)`,
+    [id, caller, 'step-model', scope.actorId, scope.appId, provider, model, at]);
+    await addModel("call-chatgpt", "chatgpt", "plan-model", 30);
     const created = await store.create(scope, { prompt: "continue later" });
-    await db.query("UPDATE viper_pro.followups SET provider=$2, model=$3 WHERE id=$1", [created.id, "chatgpt", "model"]);
+    const scheduled = await store.createSchedule(scope, { kind: "once", runAt: "2026-11-27T10:01Z", timezone: "UTC", prompt: "once later" });
+    await assert.rejects(store.createSchedule(scope, { kind: "recurring", cron: "* * * * *", timezone: "UTC", prompt: "recurring" }), { code: "unavailable" });
+    await addModel("call-switched", "openai", "other-model", 40);
     await db.query("UPDATE viper_engine.runs SET status='completed' WHERE id=$1", [caller]);
+    assert.equal(await store.enqueueDue(), 1);
+    const first = (await store.list(scope)).find(item => item.id === created.id);
+    assert.equal(first.status, "started");
+    const payload = async id => (await db.query("SELECT payload FROM viper_engine.run_events WHERE run_id=$1 AND sequence=1", [id])).rows[0].payload;
+    const parsed = value => typeof value === "string" ? JSON.parse(value) : value;
+    assert.deepEqual(parsed(await payload(first.runId)).queuedModel, { provider: "chatgpt", model: "plan-model" });
+    await db.query("UPDATE viper_engine.runs SET status='completed' WHERE id=$1", [first.runId]);
+    clock.now += 60_000;
+    assert.equal(await store.enqueueDue(), 1);
+    const occurrence = (await store.list(scope)).find(item => item.id !== created.id);
+    assert.deepEqual(parsed(await payload(occurrence.runId)).queuedModel, { provider: "chatgpt", model: "plan-model" });
+    assert.equal((await store.schedules.list(scope, 10)).find(item => item.id === scheduled.id).status, "done");
+    assert.equal(await store.enqueueDue(), 0);
+  } finally { await cleanup(); }
+});
+
+test("previously stored ChatGPT recurring occurrences still fail closed", async () => {
+  const { db, clock, store, cleanup } = await setup();
+  try {
+    const scope = scopeOf("actor-chatgpt-recurring");
+    const conv = await conversation(db, scope, "conversation-chatgpt-recurring");
+    const caller = await run(db, scope, conv);
+    const schedule = await store.createSchedule(scope, { kind: "recurring", cron: "* * * * *", timezone: "UTC", prompt: "recurring" });
+    await db.query("UPDATE viper_pro.schedules SET provider='chatgpt', model='plan-model' WHERE id=$1", [schedule.id]);
+    await db.query("UPDATE viper_engine.runs SET status='completed' WHERE id=$1", [caller]);
+    clock.now += 60_000;
     assert.equal(await store.enqueueDue(), 0);
     assert.equal((await store.list(scope))[0].status, "failed");
     assert.equal((await runsOf(db, conv)).length, 1);

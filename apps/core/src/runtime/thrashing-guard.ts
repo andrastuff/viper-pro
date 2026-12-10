@@ -19,12 +19,6 @@ const FILE_WRITE_TOOLS = new Set(["os_file_write", "os_file_edit"]);
 const VERIFY_FAIL_TOOLS = new Set(["os_shell_exec", "os_project_check"]);
 const SHELL_EXEC_TOOLS = new Set(["os_shell_exec", "sandbox_exec"]);
 
-function hasTool(set: ReadonlySet<string>, name: string): boolean {
-  if (set.has(name)) return true;
-  const sep = name.indexOf("__");
-  return sep !== -1 && set.has(name.slice(sep + 2));
-}
-
 /** MCP-style aliases ("os__os_file_read") follow the same rules as the plain name. */
 export const baseToolName = (name: string) => { const at = name.lastIndexOf("__"); return at === -1 ? name : name.slice(at + 2); };
 
@@ -46,8 +40,9 @@ function errorSignature(text: string): string {
 function detectRepeatedCall(recent: readonly ToolStepRecord[]): string | undefined {
   const counts = new Map<string, { count: number; failures: number; name: string }>();
   for (const step of recent) {
-    const key = `${step.call.name}:${stableArgs(step.call.arguments as Record<string, unknown>)}`;
-    const entry = counts.get(key) ?? { count: 0, failures: 0, name: step.call.name };
+    const name = baseToolName(step.call.name);
+    const key = `${name}:${stableArgs(step.call.arguments as Record<string, unknown>)}`;
+    const entry = counts.get(key) ?? { count: 0, failures: 0, name };
     entry.count += 1;
     if (!step.logicalOk) entry.failures += 1;
     counts.set(key, entry);
@@ -61,11 +56,11 @@ function detectRepeatedCall(recent: readonly ToolStepRecord[]): string | undefin
 }
 
 function detectEditThrashing(recent: readonly ToolStepRecord[]): string | undefined {
-  const verifyFailures = recent.filter(step => !step.logicalOk && VERIFY_FAIL_TOOLS.has(step.call.name)).length;
+  const verifyFailures = recent.filter(step => !step.logicalOk && VERIFY_FAIL_TOOLS.has(baseToolName(step.call.name))).length;
   if (verifyFailures < 2) return undefined;
   const editsByFile = new Map<string, number>();
   for (const step of recent) {
-    if (!FILE_WRITE_TOOLS.has(step.call.name)) continue;
+    if (!FILE_WRITE_TOOLS.has(baseToolName(step.call.name))) continue;
     const file = normalizedPath(step.call.arguments.path);
     if (!file) continue;
     const next = (editsByFile.get(file) ?? 0) + 1;
@@ -78,9 +73,9 @@ function detectEditThrashing(recent: readonly ToolStepRecord[]): string | undefi
 function detectConsecutiveErrors(recent: readonly ToolStepRecord[]): string | undefined {
   const tail = recent.slice(-3);
   if (tail.length < 3 || tail.some(step => step.logicalOk)) return undefined;
-  const sigs = new Set(tail.map(step => `${step.call.name}:${errorSignature(step.text)}`));
+  const sigs = new Set(tail.map(step => `${baseToolName(step.call.name)}:${errorSignature(step.text)}`));
   if (sigs.size === 1) {
-    return `3 langkah terakhir pada '${tail[0]!.call.name}' menghasilkan kegagalan identik. Hentikan pengulangan dan diagnosa penyebabnya.`;
+    return `3 langkah terakhir pada '${baseToolName(tail[0]!.call.name)}' menghasilkan kegagalan identik. Hentikan pengulangan dan diagnosa penyebabnya.`;
   }
   return undefined;
 }
@@ -88,7 +83,7 @@ function detectConsecutiveErrors(recent: readonly ToolStepRecord[]): string | un
 function detectShellFailureStreak(recent: readonly ToolStepRecord[]): string | undefined {
   const tail = recent.slice(-3);
   if (tail.length < 3) return undefined;
-  if (tail.every(step => !step.logicalOk && hasTool(SHELL_EXEC_TOOLS, step.call.name))) {
+  if (tail.every(step => !step.logicalOk && SHELL_EXEC_TOOLS.has(baseToolName(step.call.name)))) {
     const multiLineHint = process.platform === "win32"
       ? "here-string (@' ... '@ | node --input-type=module -)"
       : "heredoc (node --input-type=module - <<'EOF' ... EOF)";
@@ -109,17 +104,18 @@ export function collectRecoveredPitfalls(steps: readonly ToolStepRecord[]): Reco
   const firstFail = new Map<string, ToolStepRecord>();
   const out: RecoveredPitfall[] = [];
   for (const step of steps) {
-    if (FILE_WRITE_TOOLS.has(step.call.name) && step.logicalOk) { firstFail.clear(); continue; }
-    if (step.call.name === "os_project_check") continue;
+    const tool = baseToolName(step.call.name);
+    if (FILE_WRITE_TOOLS.has(tool) && step.logicalOk) { firstFail.clear(); continue; }
+    if (tool === "os_project_check") continue;
     if (!step.logicalOk) {
-      if (!firstFail.has(step.call.name)) firstFail.set(step.call.name, step);
+      if (!firstFail.has(tool)) firstFail.set(tool, step);
       continue;
     }
-    const failed = firstFail.get(step.call.name);
+    const failed = firstFail.get(tool);
     if (!failed) continue;
-    firstFail.delete(step.call.name);
+    firstFail.delete(tool);
     out.push({
-      tool: step.call.name,
+      tool,
       errorSnippet: failed.text.slice(0, 180),
       recoverySnippet: stableArgs(step.call.arguments as Record<string, unknown>).slice(0, 180),
     });

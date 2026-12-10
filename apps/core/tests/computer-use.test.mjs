@@ -56,3 +56,28 @@ test("Windows capture reports the virtual-screen origin so image coordinates can
   assert.match(script, /origin = @\(\$vs\.Left, \$vs\.Top\)/);
   assert.match(script, /CopyFromScreen\(\$vs\.Left, \$vs\.Top, 0, 0/);
 });
+
+test("computer_use schema emits OpenAPI/JSON-Schema object items (not Draft-07 tuple array) for coordinate", async () => {
+  const { createOsMcpServerInstance } = await import("../src/server/os-mcp-server.ts");
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const mcpServer = createOsMcpServerInstance();
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await mcpServer.connect(serverTransport);
+  const client = new Client({ name: "test", version: "1.0" });
+  await client.connect(clientTransport);
+  try {
+    const { tools } = await client.listTools();
+    const def = tools.find(t => t.name === "computer_use");
+    assert.ok(def);
+    const coord = def.inputSchema?.properties?.coordinate;
+    assert.equal(coord?.type, "array");
+    assert.equal(Array.isArray(coord?.items), false);
+    assert.equal(coord?.items?.type, "number");
+    assert.equal(coord?.minItems, 2);
+    assert.equal(coord?.maxItems, 2);
+  } finally {
+    await client.close();
+    await mcpServer.close();
+  }
+});

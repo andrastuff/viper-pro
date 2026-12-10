@@ -1,5 +1,5 @@
-import type { EngineModel, TrustedScope } from "viper-engine";
-import { applySmartContext, projectRepeatedObservations, type RecoveredPitfall } from "./smart-context.js";
+import type { EngineModel, Message, TrustedScope } from "viper-engine";
+import { applySmartContext, type ContextAnalysis, type RecoveredPitfall } from "./smart-context.js";
 import { sharedPrefixProbe } from "./prefix-probe.js";
 import { placeRunContextAtRunStart, runContextPlacementEnabled, RUN_CONTEXT_ID, sharedRunContextMemory } from "./run-context-placement.js";
 import { compactionStabilizerEnabled, sharedCompactionStabilizer } from "./compaction-stabilizer.js";
@@ -56,15 +56,60 @@ function logComposition(request: ModelRequest, provider: string | undefined) {
   try {
     const prefix = sharedPrefixProbe.forRun(String(request.runId)).at(-1);
     const current = prefix?.modelCallId === String(request.modelCallId) ? prefix : undefined;
-    console.log(JSON.stringify({ ...sharedCompositionTracker.record(request, provider),
-      prefixChange: current?.change ?? null, toolsChanged: current?.toolsChanged ?? null }));
-  } catch { /* measurement is optional */ }
+    const record = sharedCompositionTracker.record(request, provider);
+    const prefixChange = current?.change ?? null;
+    console.log(JSON.stringify({ ...record, prefixChange, toolsChanged: current?.toolsChanged ?? null }));
+    return { gapExceedsTtl: record.gapExceedsTtl, prefixChange };
+  } catch { return undefined; /* measurement is optional */ }
 }
 
 /**
- * Wraps any EngineModel gateway so outbound requests deduplicate exact observations,
- * thrashing/verification notes attached to the tool result that caused them, and pitfall recovery notifications.
- * Cache-safe: the system messages and all but the newest batch of messages stay identical between steps.
+ * The whole smart pipeline runs in the engine's projectObservations hook, i.e. BEFORE prepareContext estimates the
+ * tokens and TokenBudget.reserve reserves them, so run-context placement, steering notes, dynamic guidance and recall
+ * hints are budgeted instead of being added after the reservation (P1-E2). The pre-injection analysis is stashed per
+ * model call so generate can feed self-check/pitfall detection the same history it saw before injection.
+ */
+interface SmartState { readonly stable: readonly Message[]; readonly analysis: ContextAnalysis; }
+const pendingAnalysis = new Map<string, SmartState>();
+const MAX_PENDING = 256;
+
+function smartPipeline(request: ModelRequest, messages: readonly Message[]) {
+  const stable = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), messages) : messages;
+  const smart = applySmartContext(stable);
+  const placed = placeContext(defuseToolOutput(smart.messages));
+  const projected = canonicalMessages(withRecallHint(request, addDynamicToolGuidance(placed.messages, placed.memory)));
+  return { projected, stable, analysis: smart.analysis };
+}
+
+function projectObservations(messages: readonly Message[], request: ModelRequest): readonly Message[] {
+  const { projected, stable, analysis } = smartPipeline(request, messages);
+  const key = String(request.modelCallId);
+  pendingAnalysis.delete(key);
+  pendingAnalysis.set(key, { stable, analysis });
+  while (pendingAnalysis.size > MAX_PENDING) pendingAnalysis.delete(pendingAnalysis.keys().next().value as string);
+  return projected;
+}
+
+function observePrefix(request: ModelRequest, messages: readonly Message[]): void {
+  try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools); } catch { /* diagnostics must never break a model call */ }
+}
+
+function notifyRecoveries(hooks: SmartGatewayHooks, request: ModelRequest, recovered: readonly RecoveredPitfall[], seen: Set<string>): void {
+  if (!hooks.onPitfallRecovered || recovered.length === 0) return;
+  for (const item of recovered) {
+    const dedupeKey = `${request.runId}:${item.tool}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    if (seen.size > 200) seen.clear();
+    void Promise.resolve(hooks.onPitfallRecovered(request.scope, item)).catch(() => undefined);
+  }
+}
+
+/**
+ * Wraps any EngineModel gateway so outbound requests deduplicate exact observations, attach thrashing/verification
+ * notes to the tool result that caused them, and report pitfall recoveries. Cache-safe: the system messages and all
+ * but the newest batch stay identical between steps. Message transformation happens in projectObservations (budgeted);
+ * generate only runs side effects and forwards the already-projected request.
  */
 export function wrapSmartModel<B extends EngineModel & { readonly provider?: string; readonly model?: string }>(
   binding: B,
@@ -75,34 +120,26 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
 
   const gateway: Gateway = {
     get capabilities() { return inner.capabilities; },
-    projectObservations: projectRepeatedObservations,
+    projectObservations,
     generate: (request: ModelRequest, options?: ModelCallOptions) => {
-      // Reuse unchanged summaries without extending the engine's cut.
-      const stable = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), request.messages) : request.messages;
-      const smart = applySmartContext(stable);
-      const analysis = smart.analysis;
-      // Tool output is untrusted: defuse Viper's own markers in it before the real run-context and advice notes are added.
-      const placed = placeContext(defuseToolOutput(smart.messages));
+      const key = String(request.modelCallId);
+      const stashed = pendingAnalysis.get(key);
+      pendingAnalysis.delete(key);
+      // Engine paths arrive already projected (stash hit); a direct call without projection falls back to the pipeline.
+      const fallback = stashed === undefined ? smartPipeline(request, request.messages) : undefined;
+      const outbound = stashed !== undefined ? request : { ...request, messages: fallback!.projected };
+      const stable = stashed?.stable ?? fallback!.stable;
+      const analysis = stashed?.analysis ?? fallback!.analysis;
       const selfCheck = sharedSelfCheck();
       selfCheck.beforeCall(request, stable, analysis.steps);
-      const messages = canonicalMessages(withRecallHint(request, addDynamicToolGuidance(placed.messages, placed.memory)));
-      try { sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools); } catch { /* diagnostics must never break a model call */ }
-      if (hooks.onPitfallRecovered && analysis.recoveredPitfalls.length > 0) {
-        for (const item of analysis.recoveredPitfalls) {
-          const dedupeKey = `${request.runId}:${item.tool}`;
-          if (seenRecoveries.has(dedupeKey)) continue;
-          seenRecoveries.add(dedupeKey);
-          if (seenRecoveries.size > 200) seenRecoveries.clear();
-          void Promise.resolve(hooks.onPitfallRecovered(request.scope, item)).catch(() => undefined);
-        }
-      }
-      const outbound = { ...request, messages };
-      logComposition(outbound, binding.provider);
+      observePrefix(request, outbound.messages);
+      notifyRecoveries(hooks, request, analysis.recoveredPitfalls, seenRecoveries);
+      const callContext = logComposition(outbound, binding.provider);
       return inner.generate(outbound, options).then(result => {
         if (binding.provider && result.usage.source === "provider") {
           contextCalibration.observeRequest(binding.provider, outbound, result.usage.inputTokens);
         }
-        selfCheck.afterCall(request, result);
+        selfCheck.afterCall(request, result, callContext);
         return result;
       });
     },

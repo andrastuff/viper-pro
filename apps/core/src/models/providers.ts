@@ -26,19 +26,32 @@ export function providerModel(provider: Provider, env: ModelEnvironment): string
   return env[entry.modelEnv]?.trim() || entry.defaultModel;
 }
 
-function isAllowedUrl(url: URL): boolean {
-  if (url.username || url.password || url.hash || url.search) return false;
-  if (url.protocol === "https:") return true;
-  const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
-  return url.protocol === "http:" && local;
-}
+import { loadModelsConfig } from "./config-store.js";
+import {
+  DEFAULT_ENDPOINTS,
+  isDashScopeTokenPlanKey,
+  resolveEndpointEntry,
+  resolveQwenEndpointForKey,
+} from "./endpoints.js";
+
+export const QWEN_STANDARD_BASE_URL = DEFAULT_ENDPOINTS.qwen;
+export const QWEN_TOKEN_PLAN_BASE_URL = DEFAULT_ENDPOINTS.qwenTokenPlan;
+export { isDashScopeTokenPlanKey };
 
 export function compatibleBaseUrl(provider: "qwen" | "ollama", env: ModelEnvironment): string {
-  const configured = provider === "qwen" ? env.DASHSCOPE_BASE_URL : env.OLLAMA_BASE_URL;
-  const fallback = provider === "qwen" ? "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" : "http://127.0.0.1:11434/v1";
-  const url = new URL(configured?.trim() || fallback);
-  if (!isAllowedUrl(url)) {
-    throw new Error("Model endpoint must be HTTPS or loopback HTTP, without credentials, query or fragment");
+  const configured = loadModelsConfig().endpoints;
+  if (provider === "qwen") {
+    return resolveQwenEndpointForKey(env.DASHSCOPE_API_KEY, env, configured);
   }
-  return url.href.replace(/\/$/, "");
+  return resolveEndpointEntry("ollama", env, configured);
+}
+
+export function providerEndpoint(provider: "anthropic" | "gemini" | "openai" | "qwen" | "ollama", env: ModelEnvironment = process.env): string {
+  const configured = loadModelsConfig().endpoints;
+  if (provider === "qwen") return resolveQwenEndpointForKey(env.DASHSCOPE_API_KEY, env, configured);
+  return resolveEndpointEntry(provider, env, configured);
+}
+
+export function qwenBaseUrlForKey(key: string | undefined, env: ModelEnvironment = process.env): string {
+  return resolveQwenEndpointForKey(key, env, loadModelsConfig().endpoints);
 }

@@ -15,7 +15,7 @@ export interface ComputerUseArgs {
   readonly action: "capture" | "click" | "double_click" | "right_click" | "type" | "key" | "scroll" | "wait" | "list_apps" | "list_windows" | "focus_app" | "open_url";
   readonly app?: string;
   readonly url?: string;
-  readonly coordinate?: readonly [number, number];
+  readonly coordinate?: readonly number[];
   readonly element?: number;
   readonly text?: string;
   readonly keys?: string;
@@ -130,7 +130,7 @@ export function buildMacClickSwift(x: number, y: number, kind: "click" | "double
  * Every capture now resets the element cache and the origin; image coordinates are translated on click/scroll.
  */
 let captureOrigin: readonly [number, number] = [0, 0];
-const toScreen = ([x, y]: readonly [number, number]): readonly [number, number] => [x + captureOrigin[0], y + captureOrigin[1]];
+const toScreen = (coord: readonly number[]): readonly [number, number] => [(coord[0] ?? 0) + captureOrigin[0], (coord[1] ?? 0) + captureOrigin[1]];
 
 /** The model sees a capture only through a small JPEG preview (image-result.ts); os_image_read makes it. */
 async function withPreview<T extends { ok: boolean; path?: string }>(res: T): Promise<T> {
@@ -172,10 +172,13 @@ async function captureAction(mode?: ComputerUseArgs["mode"]) {
 }
 
 function resolveClickCoordinate(
-  coordinate?: readonly [number, number],
+  coordinate?: readonly number[],
   element?: number,
 ): readonly [number, number] | { error: string } {
-  if (coordinate) return toScreen(coordinate);
+  if (coordinate) {
+    if (coordinate.length < 2) return { error: "coordinate must contain [x, y]" };
+    return toScreen(coordinate);
+  }
   if (typeof element === "number") {
     const cached = lastCapturedElements.get(element);
     if (cached) return cached;
@@ -185,7 +188,7 @@ function resolveClickCoordinate(
 }
 
 async function clickAction(
-  coordinate?: readonly [number, number],
+  coordinate?: readonly number[],
   kind: "click" | "double_click" | "right_click" = "click",
   element?: number,
 ) {
@@ -205,9 +208,9 @@ async function clickAction(
   }
 }
 
-async function scrollAction(deltaY = -240, coordinate?: readonly [number, number]) {
+async function scrollAction(deltaY = -240, coordinate?: readonly number[]) {
   const platform = os.platform();
-  if (platform === "win32") return winScroll(deltaY, coordinate ? toScreen(coordinate) : undefined);
+  if (platform === "win32") return winScroll(deltaY, coordinate && coordinate.length >= 2 ? toScreen(coordinate) : undefined);
   return unsupported(platform, "scroll");
 }
 
@@ -281,7 +284,7 @@ export const computerUseTools = [
       action: z.enum(["capture", "click", "double_click", "right_click", "type", "key", "scroll", "wait", "list_apps", "list_windows", "focus_app", "open_url"]),
       app: z.string().max(256).optional(),
       url: z.string().max(2048).optional(),
-      coordinate: z.tuple([z.number(), z.number()]).optional(),
+      coordinate: z.array(z.number()).min(2).max(2).optional(),
       element: z.number().int().optional(),
       text: z.string().max(4096).optional(),
       keys: z.string().max(128).optional(),

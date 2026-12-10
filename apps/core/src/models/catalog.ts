@@ -80,35 +80,38 @@ function providerModels(id: Exclude<Provider, "ollama">, dynamic: Partial<Record
   return custom && custom.length > 0 ? custom : DEFAULT_MODELS[id];
 }
 
+function apiProviderEntry(
+  id: "anthropic" | "gemini" | "openai" | "qwen",
+  name: string,
+  enabled: boolean,
+  disabledReason: string,
+  dynamic: Partial<Record<Provider, readonly ModelInfo[]>>,
+  fallback: readonly ModelInfo[],
+): ProviderInfo {
+  const live = dynamic[id];
+  return {
+    id,
+    name,
+    enabled,
+    customModel: false,
+    ...(enabled ? {} : { disabledReason }),
+    models: live && live.length > 0 ? live : fallback,
+  };
+}
+
 function staticProviders(
   keys: { readonly anthropic: boolean; readonly gemini: boolean; readonly openai: boolean; readonly qwen: boolean },
   dynamic: Partial<Record<Provider, readonly ModelInfo[]>> = {},
 ): ProviderInfo[] {
   return [
-    {
-      id: "anthropic", name: "Anthropic Claude", enabled: keys.anthropic, customModel: false,
-      ...(!keys.anthropic ? { disabledReason: "ANTHROPIC_API_KEY belum dikonfigurasi di .env" } : {}),
-      models: STANDARD_MODELS.anthropic,
-    },
-    {
-      id: "gemini", name: "Google Gemini", enabled: keys.gemini, customModel: false,
-      ...(!keys.gemini ? { disabledReason: "GEMINI_API_KEY belum dikonfigurasi di .env" } : {}),
-      models: STANDARD_MODELS.gemini,
-    },
+    apiProviderEntry("anthropic", "Anthropic Claude", keys.anthropic, "ANTHROPIC_API_KEY belum dikonfigurasi di .env", dynamic, STANDARD_MODELS.anthropic),
+    apiProviderEntry("gemini", "Google Gemini", keys.gemini, "GEMINI_API_KEY belum dikonfigurasi di .env", dynamic, STANDARD_MODELS.gemini),
     { id: "antigravity", name: "Antigravity · Google AI Pro", enabled: false, customModel: true,
       requiresApiKey: false, disabledReason: "Hubungkan akun Antigravity terlebih dahulu", models: [] },
     { id: "chatgpt", name: "ChatGPT plan", enabled: false, customModel: true,
       requiresApiKey: false, disabledReason: "Hubungkan akun ChatGPT terlebih dahulu", models: [] },
-    {
-      id: "openai", name: "OpenAI", enabled: keys.openai, customModel: false,
-      ...(!keys.openai ? { disabledReason: "OPENAI_API_KEY belum dikonfigurasi di .env" } : {}),
-      models: STANDARD_MODELS.openai,
-    },
-    {
-      id: "qwen", name: "Qwen · DashScope", enabled: keys.qwen, customModel: false,
-      ...(!keys.qwen ? { disabledReason: "DASHSCOPE_API_KEY belum dikonfigurasi" } : {}),
-      models: STANDARD_MODELS.qwen,
-    },
+    apiProviderEntry("openai", "OpenAI", keys.openai, "OPENAI_API_KEY belum dikonfigurasi di .env", dynamic, STANDARD_MODELS.openai),
+    apiProviderEntry("qwen", "Qwen · DashScope", keys.qwen, "DASHSCOPE_API_KEY belum dikonfigurasi", dynamic, STANDARD_MODELS.qwen),
   ];
 }
 
@@ -133,6 +136,29 @@ const EFFORTS: readonly EffortInfo[] = [
 
 export type CatalogDynamicInput = Partial<Record<Provider, readonly ModelInfo[]>> | readonly string[] | null;
 
+function splitDynamicInput(dynamicInput: CatalogDynamicInput) {
+  if (Array.isArray(dynamicInput)) {
+    return { dynamicMap: {} as Partial<Record<Provider, readonly ModelInfo[]>>, ollama: dynamicInput as readonly string[] };
+  }
+  const dynamicMap = (dynamicInput ?? {}) as Partial<Record<Provider, readonly ModelInfo[]>>;
+  const ollama = dynamicMap.ollama?.map(model => model.id) ?? null;
+  return { dynamicMap, ollama };
+}
+
+function buildProviderEntry(
+  provider: ProviderInfo,
+  rawCustom: readonly import("./config-store.js").CustomModelItem[] | undefined,
+  liveModels: readonly ModelInfo[] | undefined,
+): ProviderInfo {
+  const liveIds = liveModels?.length ? new Set(liveModels.map(model => model.id)) : null;
+  const customModels = liveIds && provider.id !== "ollama" ? rawCustom?.filter(model => liveIds.has(model.id)) : rawCustom;
+  const models = mergeProviderModels(provider.models, customModels).map((model) => ({
+    ...model,
+    contextWindow: resolveModelContextWindow(provider.id, model.id),
+  }));
+  return { ...provider, customModel: PROVIDERS[provider.id].customModel, models };
+}
+
 export function getProviderCatalog(
   currentProvider: Provider,
   currentModel: string,
@@ -146,22 +172,9 @@ export function getProviderCatalog(
     qwen: Boolean(process.env.DASHSCOPE_API_KEY?.trim()),
   };
   const config = loadModelsConfig();
-  // Ollama models arrive either as a plain list or inside the per-provider map.
-  const ollama = Array.isArray(dynamicInput) ? dynamicInput as readonly string[]
-    : (dynamicInput as Partial<Record<Provider, readonly ModelInfo[]>> | null)?.ollama?.map(model => model.id) ?? null;
-  const rawProviders = [...staticProviders(keys), ollamaProvider(ollama)];
-  const providers = rawProviders.map((provider) => {
-    const customModels = config.providers?.[provider.id];
-    const models = mergeProviderModels(provider.models, customModels).map((model) => ({
-      ...model,
-      contextWindow: resolveModelContextWindow(provider.id, model.id),
-    }));
-    return {
-      ...provider,
-      customModel: PROVIDERS[provider.id].customModel,
-      models,
-    };
-  });
+  const { dynamicMap, ollama } = splitDynamicInput(dynamicInput);
+  const rawProviders = [...staticProviders(keys, dynamicMap), ollamaProvider(ollama)];
+  const providers = rawProviders.map((provider) => buildProviderEntry(provider, config.providers?.[provider.id], dynamicMap[provider.id]));
   return {
     current: {
       provider: currentProvider,
@@ -172,5 +185,15 @@ export function getProviderCatalog(
     },
     providers,
     efforts: EFFORTS,
+  };
+}
+
+/** Strips unconfigured fallback model lists from API-key providers so UI never offers dead models before key/OAuth setup. */
+export function hideUnconfiguredModels(catalog: ModelCatalog): ModelCatalog {
+  return {
+    ...catalog,
+    providers: catalog.providers.map((provider) =>
+      provider.enabled || provider.requiresApiKey === false ? provider : { ...provider, models: [] },
+    ),
   };
 }

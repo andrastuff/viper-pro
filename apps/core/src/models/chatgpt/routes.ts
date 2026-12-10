@@ -12,7 +12,8 @@ function session(deps: Deps, action: Action) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     reply.header("Cache-Control", "private, no-store");
     const token = bearer(request) ?? "", account = await deps.accounts.identify(token);
-    if (!account?.onboarded) return fail(reply, 401, "AUTHENTICATION_REQUIRED", "Sign in again.");
+    const onboardingOwner = Boolean(account && !account.onboarded && account.role === "owner" && token.startsWith("vps_"));
+    if (!account || (!account.onboarded && !onboardingOwner)) return fail(reply, 401, "AUTHENTICATION_REQUIRED", "Sign in again.");
     if (!token.startsWith("vps_")) return fail(reply, 403, "SESSION_REQUIRED", "Browser session required.");
     return action(account, request, reply);
   };

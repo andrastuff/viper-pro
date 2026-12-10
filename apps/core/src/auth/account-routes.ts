@@ -2,9 +2,21 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { verifyPassword } from "./crypto.js";
 import { bearer, checkModel, fail, issues, modelInput, publicAccount, type AuthRouteDeps } from "./http.js";
-import { keyStatus, storeKey } from "./model-keys.js";
+import { keySources, keyStatus, selectKeySource, storeKey, type KeySource } from "./model-keys.js";
+import {
+  detectInput,
+  detectModelsForRequest,
+  enrichCatalogForAccount,
+  readConfiguredEndpoints,
+  saveEndpointIfProvided,
+  syncClaudeBridgeForSource,
+} from "./model-detect.js";
+import { hideUnconfiguredModels } from "../models/catalog.js";
 import { TERMS_VERSION } from "./onboarding-routes.js";
 import type { Account } from "./store.js";
+import type { Provider } from "../models/providers.js";
+import { pickPreferredQwenModel } from "../models/qwen-catalog.js";
+import { syncProviderModels } from "../models/sync.js";
 
 /**
  * Settings of the signed-in account (PLAN-AUTH-ONBOARDING): profile, password, API tokens, AI model and the risk
@@ -56,6 +68,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     return { terms: { version: TERMS_VERSION, accepted: true } };
   }));
   app.post("/api/pro/account/model", withAccount(deps, changeModel(deps)));
+  app.post("/api/pro/account/model/detect", withAccount(deps, detectAccountModel(deps)));
   registerSessionRoutes(app, deps);
 }
 
@@ -75,10 +88,14 @@ async function accountView(account: Account, deps: AuthRouteDeps) {
   const raw = await deps.store.setting(`terms.${account.id}`);
   const accepted = raw ? (JSON.parse(raw) as { version?: string; acceptedAt?: string }) : null;
   await deps.models.refreshCatalog?.();
-  const catalog = deps.models.getCatalog();
+  const baseCatalog = hideUnconfiguredModels(deps.models.getCatalog());
+  const { catalog, oauth } = await enrichCatalogForAccount(baseCatalog, account, deps);
   return { account: publicAccount(account),
     terms: { version: TERMS_VERSION, accepted: accepted?.version === TERMS_VERSION, acceptedAt: accepted?.acceptedAt ?? null },
     model: { current: catalog.current, configured: deps.models.configured(), keys: keyStatus(),
+      keySources: await keySources(deps.store, deps.box),
+      endpoints: readConfiguredEndpoints(),
+      oauth,
       providers: catalog.providers,
       efforts: catalog.efforts.map(e => ({ id: e.id, name: e.name })) },
     about: { database: deps.database, python: deps.python } };
@@ -99,21 +116,95 @@ function changePassword(deps: AuthRouteDeps): Handler {
   };
 }
 
+function detectAccountModel(deps: AuthRouteDeps): Handler {
+  return async (account, request, reply) => {
+    if (account.role !== "owner") return fail(reply, 403, "ACCESS_DENIED", "Only the owner can inspect server model keys.");
+    const body = detectInput.safeParse(request.body);
+    if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));
+    const res = await detectModelsForRequest(body.data, account, deps);
+    if (!res.ok) return fail(reply, 400, res.code, res.message);
+    return res;
+  };
+}
+
 function changeModel(deps: AuthRouteDeps): Handler {
   return async (account, request, reply) => {
     if (account.role !== "owner") return fail(reply, 403, "ACCESS_DENIED", "Only the owner can change server model settings.");
     const body = modelInput.extend({ keyOnly: z.literal(true).optional() }).safeParse(request.body);
     if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));
-    if (body.data.keyOnly && !body.data.apiKey) return fail(reply, 400, "INVALID_INPUT", "Enter an API key.");
-    const model = await checkModel(body.data, deps, body.data.keyOnly);
-    if ("error" in model) return fail(reply, 400, model.error, model.message);
-    if (body.data.apiKey) await storeKey(deps.store, deps.box, model.provider, body.data.apiKey);
-    if (body.data.keyOnly) return { current: deps.models.getCatalog().current };
-    return modelSelectionResponse(reply, deps.models.selectModel(model.provider, body.data.model, body.data.effort));
+    return applyModelChange(reply, account, deps, body.data);
   };
 }
 
-function modelSelectionResponse(reply: FastifyReply, selected: ReturnType<AuthRouteDeps["models"]["selectModel"]>) {
+async function applyModelChange(
+  reply: FastifyReply,
+  account: Account,
+  deps: AuthRouteDeps,
+  data: z.infer<typeof modelInput> & { keyOnly?: true | undefined },
+) {
+  const keyChanged = hasKeyMutation(data);
+  if (data.keyOnly && !keyChanged) return fail(reply, 400, "INVALID_INPUT", "Enter an API key or select a source.");
+  const model = await checkModel(data, deps, Boolean(data.keyOnly || keyChanged), account);
+  if ("error" in model) return fail(reply, 400, model.error, model.message);
+  const applied = await applyKeyChange(deps, model.provider, data);
+  if (applied) return fail(reply, 400, applied.code, applied.message);
+  const resolvedModel = resolveEffectiveModel(deps, model.provider, model.resolvedModel ?? data.model, keyChanged);
+  if (data.keyOnly) return buildKeyOnlyResponse(deps, resolvedModel);
+  const selected = (model.provider === "antigravity" || model.provider === "chatgpt")
+    ? deps.models.selectModel(model.provider, resolvedModel, data.effort, true, true)
+    : deps.models.selectModel(model.provider, resolvedModel, data.effort);
+  return modelSelectionResponse(reply, deps, selected, resolvedModel);
+}
+
+function hasKeyMutation(data: { apiKey?: string | undefined; keySource?: KeySource | undefined; baseUrl?: string | undefined }): boolean {
+  return Boolean(data.apiKey || data.keySource || data.baseUrl?.trim());
+}
+
+async function applyKeyChange(deps: AuthRouteDeps, provider: Provider, data: { apiKey?: string | undefined; keySource?: KeySource | undefined; baseUrl?: string | undefined }) {
+  await syncClaudeBridgeForSource(provider, data.keySource, Boolean(data.apiKey), deps);
+  await saveEndpointIfProvided(provider, data.apiKey, data.baseUrl);
+  if (data.apiKey) {
+    await storeKey(deps.store, deps.box, provider, data.apiKey);
+  } else if (data.keySource) {
+    const switched = await selectKeySource(deps.store, deps.box, provider, data.keySource);
+    if (!switched.ok) return { code: "MODEL_KEY_REQUIRED", message: switched.message };
+  } else if (!data.baseUrl?.trim()) {
+    return null;
+  }
+  deps.models.rebindCurrent?.();
+  await syncProviderModels(provider, undefined, { replace: true }).catch(() => undefined);
+  await deps.models.refreshCatalog?.(true);
+  return null;
+}
+
+function resolveEffectiveModel(deps: AuthRouteDeps, provider: Provider, requested: string, keyChanged: boolean): string {
+  if (!keyChanged) return requested;
+  const ids = (deps.models.getCatalog().providers.find(p => p.id === provider)?.models ?? []).map(m => m.id);
+  if (!ids.length || ids.includes(requested)) return requested;
+  return provider === "qwen" ? (pickPreferredQwenModel(ids) ?? ids[0]!) : ids[0]!;
+}
+
+async function buildKeyOnlyResponse(deps: AuthRouteDeps, resolvedModel: string) {
+  const catalog = deps.models.getCatalog();
+  return {
+    current: catalog.current,
+    resolvedModel,
+    keys: keyStatus(),
+    keySources: await keySources(deps.store, deps.box),
+  };
+}
+
+async function modelSelectionResponse(
+  reply: FastifyReply,
+  deps: AuthRouteDeps,
+  selected: ReturnType<AuthRouteDeps["models"]["selectModel"]>,
+  resolvedModel: string,
+) {
   if (!selected.ok) return fail(reply, 400, selected.code ?? "INVALID_MODEL", selected.message ?? "The model could not be selected.");
-  return { current: selected.current };
+  return {
+    current: selected.current,
+    resolvedModel,
+    keys: keyStatus(),
+    keySources: await keySources(deps.store, deps.box),
+  };
 }

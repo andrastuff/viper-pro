@@ -89,7 +89,10 @@ interface RouteDeps {
 }
 function registerProRoutes(deps: RouteDeps) {
   registerArtifactRoute(deps.app, { signer: deps.artifacts, authenticate: deps.authenticate, rootFor: deps.rootFor, log: e => console.log(JSON.stringify(e)) });
-  deps.accountRuntime.register(deps.app, deps.modelManager, deps.onGoogleChanged);
+  deps.accountRuntime.register(deps.app, deps.modelManager, deps.onGoogleChanged, {
+    antigravity: { tokens: deps.antigravity.service.tokens, client: deps.antigravity.service.client, appId: deps.antigravity.appId },
+    chatgpt: { service: deps.chatgpt.service, appId: deps.chatgpt.appId },
+  });
   const skillLoader = new SkillLoader(deps.skillsDir);
   registerSkillsRoutes(deps.app, skillLoader, deps.onSkillsChanged);
   registerGitHubSkillRoutes(deps.app, { loader: skillLoader, authenticate: deps.authenticate,

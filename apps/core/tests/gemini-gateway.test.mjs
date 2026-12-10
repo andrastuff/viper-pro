@@ -38,3 +38,22 @@ test('Gemini compatible gateway rejects malformed calls and honors output limits
     assert.throws(()=>parseGeminiModelConfig({GEMINI_API_KEY:'fixture',GEMINI_BASE_URL:'file:///private',VIPER_MODEL_MAX_RETRIES:'bad'}));
   }finally{for(const socket of sockets)socket.destroy();await new Promise(resolve=>server.close(resolve));}
 });
+
+test('Gemini gateway injects skip_thought_signature_validator for generativelanguage.googleapis.com multi-turn tool calls', async () => {
+  const { toOpenAIParams } = await import('viper-engine/dist/adapters/models/openai/to-request.js').catch(() => import('../../../../viper-engine/dist/adapters/models/openai/to-request.js'));
+  const { parseGeminiModelConfig } = await import('../src/models/gemini/config.ts');
+  const cfg = parseGeminiModelConfig({ GEMINI_API_KEY: 'fixture' });
+  assert.match(cfg.baseUrl, /generativelanguage\.googleapis\.com/);
+  const params = toOpenAIParams({
+    scope: request.scope, conversationId: 'conversation', runId: 'run', stepId: 'step', modelCallId: 'model-call',
+    model: 'gemini-3.5-flash', maxOutputTokens: 128,
+    messages: [
+      { id: 'm1', role: 'user', content: [{ type: 'text', text: 'hi' }] },
+      { id: 'm2', role: 'assistant', content: [], toolCalls: [{ id: 'tc_1', name: 'calc', arguments: {} }] },
+      { id: 'm3', role: 'tool', toolCallId: 'tc_1', outcome: 'success', content: [{ type: 'text', text: '42' }] },
+    ],
+    tools: [],
+  }, { thoughtSignatureFallback: 'skip_thought_signature_validator' });
+  const assistantMsg = params.messages.find(m => m.role === 'assistant');
+  assert.equal(assistantMsg.tool_calls[0].extra_content?.google?.thought_signature, 'skip_thought_signature_validator');
+});

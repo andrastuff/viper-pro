@@ -19,7 +19,10 @@ export const READ_LOOP_ALERT = 6;
 
 const kilo = (value: number) => `${Math.round(value / 1000)} ribu`;
 
-export function modelFailure(code: string): Finding {
+const CANCELLED_ERROR = /^(?:cancelled|aborted|user_cancelled)$/i;
+
+export function modelFailure(code: string): Finding | undefined {
+  if (CANCELLED_ERROR.test(code.trim())) return undefined;
   const auth = /auth|401|permission|credential/i.test(code);
   return { kind: "model_error", key: `model_error:${code}`, severity: auth ? "critical" : "warn",
     summary: auth ? `Model menolak autentikasi (${code}): kunci/login provider tidak valid atau kedaluwarsa.`

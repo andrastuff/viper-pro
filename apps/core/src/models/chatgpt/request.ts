@@ -63,7 +63,14 @@ async function replayAssistant(message: Extract<Message, { role: "assistant" }>,
   const calls = message.toolCalls ?? [];
   const record = await replay.load(request.scope, request.conversationId, calls[0]!.id);
   if (!record) return undefined;
-  const local = new Set(record.mapping.map(item => item.local));
-  if (local.size !== calls.length || calls.some(call => !local.has(call.id))) throw new Error("ChatGPT replay mismatch");
-  return record.output as Item[];
+  const originals = new Map(record.mapping.map(item => [item.local, item.original]));
+  const kept = new Set(calls.map(call => {
+    const original = originals.get(call.id);
+    if (!original) throw new Error("ChatGPT replay mismatch");
+    return original;
+  }));
+  const output = record.output as Item[];
+  // searchAlone strips extra batched calls around tool search; drop unexecuted function_call items so replay stays 1:1 with tool outputs.
+  return kept.size === record.mapping.length ? output
+    : output.filter(item => item.type !== "function_call" || (typeof item.call_id === "string" && kept.has(item.call_id)));
 }

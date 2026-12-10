@@ -7,6 +7,7 @@ const OPEN = "[Viper]";
 const PUBLISHED = "Publikasi terkonfirmasi untuk downloads[]; publikasikan file lain yang belum berhasil.";
 const NOT_PUBLISHED = "Publikasi belum terkonfirmasi; errors[]: jangan klaim file gagal sebagai lampiran.";
 const LATE_PYTHON = "PYTHON: pakai revision environment project; simpan hasil, tutup kernel; patuhi installPolicy, jangan instal global.";
+const DEFERRED_BATCH = "Tool ini tertunda karena ada tool lain di langkah yang sama menunggu persetujuan. Jalankan pencarian memori/sub-agen terpisah sebelum atau sesudah tool yang butuh persetujuan.";
 
 /** Only Viper's own tool namespace can trigger trusted runtime advice. */
 function localName(name: string): string | undefined {
@@ -92,10 +93,18 @@ export function addDynamicToolGuidance(messages: readonly Message[], memory?: Ru
   });
 }
 
+function isDeferredForApproval(result: ToolResultMessage): boolean {
+  if (result.outcome !== "error") return false;
+  return result.content.some(block => block.type === "json" && block.data && typeof block.data === "object" && !Array.isArray(block.data)
+    && typeof (block.data as Record<string, unknown>)['error'] === "string"
+    && String((block.data as Record<string, unknown>)['error']).includes("awaits approval"));
+}
+
 function withGuidance(message: ToolResultMessage, call: ToolCall | undefined, seen: Set<string>): ToolResultMessage {
   const name = call && localName(call.name);
   if (!name || !call) return message;
   const notes = guidanceFor(name, seen);
+  if (isDeferredForApproval(message)) notes.push(DEFERRED_BATCH);
   if (publishReminderDue(name, call, seen)) notes.push(PUBLISH_REMINDER);
   if (name === "artifact_publish") { seen.delete(REMINDED); notes.push(published(message) ? PUBLISHED : NOT_PUBLISHED); }
   return notes.length ? { ...message, content: [...message.content, { type: "text", text: `${OPEN}\n${notes.join("\n")}` }] } : message;

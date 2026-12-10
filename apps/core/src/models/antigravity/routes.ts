@@ -25,7 +25,8 @@ function authorized(deps: Deps, action: (account: Account, request: FastifyReque
   return async (request: FastifyRequest, reply: FastifyReply) => {
     reply.header("Cache-Control", "private, no-store");
     const token = bearer(request) ?? "", account = await deps.accounts.identify(token);
-    if (!account?.onboarded) return fail(reply, 401, "AUTHENTICATION_REQUIRED", "Sign in again.");
+    const onboardingOwner = Boolean(account && !account.onboarded && account.role === "owner" && token.startsWith("vps_"));
+    if (!account || (!account.onboarded && !onboardingOwner)) return fail(reply, 401, "AUTHENTICATION_REQUIRED", "Sign in again.");
     if (!token.startsWith("vps_") || account.role !== "owner") return fail(reply, 403, "OWNER_SESSION_REQUIRED", "Owner browser session required.");
     return action(account, request, reply);
   };

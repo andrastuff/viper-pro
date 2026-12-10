@@ -8,7 +8,7 @@ import { ReconnectAbortedError, withReconnect } from "./resilience";
 import type { SessionHistory } from "./session-history";
 import type { InputQueue } from "./steering";
 import { hasContent } from "./timeline";
-import { isAlwaysAllowEnabled } from "../prefs";
+import { automaticApproval } from "../auth/approval-mode";
 import { BUSY_STATUSES, type ApprovalDecision, type ChatError, type ChatMessage, type ChatState, type RunStatus, type SendOptions } from "./types";
 
 export async function startNewRun(ctx: {
@@ -77,13 +77,18 @@ export function handleApprovalRequest(
 ): void {
   const current = approvals.offer(view);
   if (current === null) return;
-  if (isAlwaysAllowEnabled()) {
+  const allowed = automaticApproval();
+  if (allowed === true) {
     set({ status: "waiting_for_approval", approval: null });
     void decideApproval("accept");
     return;
   }
   updateAssistant((m) => ({ ...m, streaming: false }));
   set({ status: "waiting_for_approval", approval: approvalFrom(current) });
+  if (allowed === false) return;
+  void allowed.then(confirmed => {
+    if (confirmed && approvals.current === current) return decideApproval("accept");
+  });
 }
 
 export function runAutoResumeWatch(ctx: {

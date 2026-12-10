@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { updatePrefs, usePrefs } from "@/lib/prefs";
+import { setApprovalMode } from "@/lib/auth/approval-mode";
 import { openSettingsTab, type SettingsTab } from "@/lib/settings/navigation";
 import {
   findMatchingCommands,
@@ -45,7 +46,7 @@ function runSlashAction(
   if (id === "send-agent") { onSendToAgent?.(); return; }
   if (id === "mode") { updatePrefs({ effort: NEXT_EFFORT[prefs.effort] }); return; }
   if (id === "allow") {
-    updatePrefs({ approvalMode: prefs.approvalMode === "always_allow" ? "ask" : "always_allow" });
+    void setApprovalMode(prefs.approvalMode === "always_allow" ? "ask" : "always_allow");
     return;
   }
   if (id === "delegation") {

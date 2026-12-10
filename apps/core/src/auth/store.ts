@@ -217,6 +217,11 @@ export class AuthStore {
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`, [key, value, iso(this.now())]);
   }
 
+  async initializeSetting(key: string, value: string): Promise<void> {
+    await this.pool.query(`INSERT INTO viper_pro.settings(key, value, updated_at) VALUES ($1, $2, $3)
+      ON CONFLICT (key) DO NOTHING`, [key, value, iso(this.now())]);
+  }
+
   async deleteSetting(key: string): Promise<boolean> {
     const result = await this.pool.query("DELETE FROM viper_pro.settings WHERE key = $1", [key]);
     return (result.rowCount ?? 0) > 0;

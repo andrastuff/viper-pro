@@ -17,6 +17,7 @@ import type { Account } from "./store.js";
 import type { Provider } from "../models/providers.js";
 import { pickPreferredQwenModel } from "../models/qwen-catalog.js";
 import { syncProviderModels } from "../models/sync.js";
+import { accountApprovalMode, approvalModeKey, APPROVAL_MODE_ROUTE } from "./approval-mode.js";
 
 /**
  * Settings of the signed-in account (PLAN-AUTH-ONBOARDING): profile, password, API tokens, AI model and the risk
@@ -70,6 +71,22 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   app.post("/api/pro/account/model", withAccount(deps, changeModel(deps)));
   app.post("/api/pro/account/model/detect", withAccount(deps, detectAccountModel(deps)));
   registerSessionRoutes(app, deps);
+  registerApprovalModeRoutes(app, deps);
+}
+
+const approvalModeBody = z.object({ mode: z.enum(["ask", "always_allow"]), initialize: z.literal(true).optional() }).strict();
+
+function registerApprovalModeRoutes(app: FastifyInstance, deps: AuthRouteDeps) {
+  const { store } = deps;
+  app.get(APPROVAL_MODE_ROUTE, withAccount(deps, async account => accountApprovalMode(store, account.id)));
+  app.put(APPROVAL_MODE_ROUTE, withAccount(deps, async (account, request, reply) => {
+    const body = approvalModeBody.safeParse(request.body);
+    if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));
+    const key = approvalModeKey(account.id);
+    if (body.data.initialize) await store.initializeSetting(key, body.data.mode);
+    else await store.saveSetting(key, body.data.mode);
+    return accountApprovalMode(store, account.id);
+  }, true));
 }
 
 /** Signed-in browsers: list, sign out one, sign out all others (the current one signs out through logout). */

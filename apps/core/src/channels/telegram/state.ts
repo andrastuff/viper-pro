@@ -6,7 +6,15 @@ import { randomUUID } from "node:crypto";
  * Per chat: the Viper conversation it continues, automatic continues used since the last real request, and the run
  * waiting for this chat's answer to Viper's question (the next plain message answers it instead of starting a run).
  */
-export interface ChatState { conversationId?: string; activeRunId?: string; autoContinues?: number; waitingRunId?: string }
+export interface ChatState {
+  conversationId?: string;
+  activeRunId?: string;
+  autoContinues?: number;
+  waitingRunId?: string;
+  workingMessageId?: number;
+  deliveredParts?: number;
+  approvalCards?: Record<string, { readonly messageId: number; readonly revision: number }>;
+}
 /** Persisted gateway state. `paused` is the kill switch: no new runs until /resume. */
 export interface GatewayState { offset: number; paused: boolean; chats: Record<string, ChatState> }
 
@@ -24,9 +32,8 @@ export class GatewayStateStore implements StateStore {
   async load(): Promise<GatewayState> {
     try {
       const raw = JSON.parse(await fs.readFile(this.file, "utf8")) as Partial<GatewayState>;
-      return { offset: Number.isInteger(raw.offset) ? raw.offset! : 0, paused: raw.paused === true,
-        chats: raw.chats && typeof raw.chats === "object" ? raw.chats : {} };
-    } catch { return { offset: 0, paused: false, chats: {} }; }
+      return parseGatewayState(raw);
+    } catch { return parseGatewayState(null); }
   }
 
   async save(state: GatewayState): Promise<void> {

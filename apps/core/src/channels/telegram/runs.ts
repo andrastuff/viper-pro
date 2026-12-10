@@ -1,4 +1,5 @@
 import type { ApprovalView, DurableEventView, EngineClientPort } from "viper-engine";
+import { setTimeout as delay } from "node:timers/promises";
 import { messageText } from "./format.js";
 
 const TERMINAL = new Set(["completed", "partial", "failed", "cancelled"]);
@@ -20,13 +21,11 @@ export interface FollowOptions {
   readonly now?: () => number;
 }
 
-const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-
 type Snapshot = Awaited<ReturnType<EngineClientPort["run"]>>;
 
 /** What a snapshot means for the chat, or undefined while the run is still working. */
 export function outcomeOf(snapshot: Snapshot): RunOutcome | undefined {
-  const approvals = snapshot.pendingApprovals ?? [];
+  const approvals = snapshot.pendingApprovals?.filter(approval => approval.status === "pending") ?? [];
   if (snapshot.status === "waiting_for_approval" && approvals.length) return { kind: "approval", approvals };
   if (snapshot.status === "waiting_for_input") return { kind: "input", question: snapshot.inputQuestion ?? "Viper membutuhkan masukan Anda." };
   if (TERMINAL.has(snapshot.status)) return { kind: "final", status: snapshot.status, text: messageText(snapshot.finalMessage?.content), confirmedLimit: false };
@@ -40,10 +39,10 @@ function continuableLimit(event: DurableEventView, status: string): boolean {
     && "limit" in reason && typeof reason.limit === "string" && CONTINUABLE_LIMITS.has(reason.limit);
 }
 
-async function readConfirmedLimit(client: RunClient, snapshot: Snapshot, cursor?: string): Promise<boolean> {
+async function readConfirmedLimit(client: RunClient, snapshot: Snapshot, cursor: string | undefined, stop: AbortSignal): Promise<boolean> {
   if (snapshot.status !== "partial" && snapshot.status !== "failed") return false;
   if (snapshot.cancelRequestedAt !== undefined) return false;
-  const signal = AbortSignal.timeout(5_000);
+  const signal = AbortSignal.any([stop, AbortSignal.timeout(5_000)]);
   // Resume from the previous poll when available. A run that ended before the first poll can be replayed from its start.
   for await (const { event } of client.events(snapshot.runId, { signal, ...(cursor ? { cursor } : {}) })) {
     if (event.sequence >= snapshot.lastEventSequence) {
@@ -53,19 +52,38 @@ async function readConfirmedLimit(client: RunClient, snapshot: Snapshot, cursor?
   return false;
 }
 
-/** Polls the run snapshot until it ends, needs an approval or input, or the timeout passes. */
-export async function followRun(client: RunClient, runId: string, options: FollowOptions = {}): Promise<RunOutcome> {
-  const { pollMs = 1500, sleep = wait, now = Date.now, timeoutMs = 30 * 60_000 } = options;
+interface FollowHooks {
+  readonly signal: AbortSignal;
+  readonly active: () => void;
+  readonly approve: (approvals: readonly ApprovalView[]) => Promise<boolean>;
+}
+
+const unobserved: FollowHooks = { signal: new AbortController().signal, active: () => undefined, approve: async () => false };
+
+async function followedOutcome(client: RunClient, snapshot: Snapshot, cursor: string | undefined, hooks: FollowHooks) {
+  const outcome = outcomeOf(snapshot);
+  if (outcome?.kind === "final") {
+    const confirmedLimit = await readConfirmedLimit(client, snapshot, cursor, hooks.signal).catch(() => false);
+    return { ...outcome, confirmedLimit };
+  }
+  if (outcome?.kind === "approval" && await hooks.approve(outcome.approvals)) return undefined;
+  return outcome;
+}
+
+/** A successful auto-approval stays within the same follow window and leaves the run id intact. */
+export async function followRun(client: RunClient, runId: string, options: FollowOptions = {}, hooks = unobserved): Promise<RunOutcome> {
+  const { signal, active } = hooks;
+  const pause = (ms: number) => delay(ms, undefined, { signal });
+  const { pollMs = 1500, sleep = pause, now = Date.now, timeoutMs = 30 * 60_000 } = options;
   const deadline = now() + timeoutMs;
   let cursor: string | undefined;
   while (now() < deadline) {
-    const snapshot = await client.run(runId);
-    const outcome = outcomeOf(snapshot);
-    if (outcome?.kind === "final") {
-      const confirmedLimit = await readConfirmedLimit(client, snapshot, cursor).catch(() => false);
-      return { ...outcome, confirmedLimit };
-    }
+    signal.throwIfAborted();
+    const snapshot = await client.run(runId, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
+    signal.throwIfAborted();
+    const outcome = await followedOutcome(client, snapshot, cursor, hooks);
     if (outcome) return outcome;
+    active();
     cursor = snapshot.eventCursor;
     await sleep(pollMs);
   }

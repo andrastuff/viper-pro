@@ -5,7 +5,7 @@
  * scripts only ever see the placeholder "session", which proxy.ts swaps for the real token (see session-cookie.ts).
  */
 import { TOKEN_COOKIES, readBrowserToken } from "./session";
-import { updatePrefs } from "@/lib/prefs";
+import { resetSessionApproval } from "@/lib/prefs";
 import type { ModelProviderId } from "@/lib/viper/types";
 
 export type KeyState = "environment" | "saved" | "missing" | "not_required";
@@ -99,7 +99,7 @@ async function credential(action: "login" | "setup", body: unknown, fetcher: typ
   const result = await request<{ token?: string; expiresAt?: string | null; account?: PublicAccount }>("POST", "", null, body, fetcher, `/api/auth/${action}`);
   if (!result.ok) return result;
   const auth = toAuthResult(200, result.data);
-  if (auth.ok && typeof window !== "undefined") updatePrefs({ approvalMode: "ask" });
+  if (auth.ok && typeof window !== "undefined") resetSessionApproval();
   return auth;
 }
 
@@ -122,7 +122,7 @@ export const completeOnboarding = (token: string, displayName: string, acceptedT
 /** Revokes the session in core and removes the cookies (the Next server does both; the token never reaches JS). */
 export async function signOut(_token?: string | null, fetcher: typeof fetch = fetch): Promise<void> {
   await fetcher("/api/auth/logout", { method: "POST", cache: "no-store" }).catch(() => undefined);
-  if (typeof window !== "undefined") updatePrefs({ approvalMode: "ask" });
+  if (typeof window !== "undefined") resetSessionApproval();
   clearSession();
 }
 

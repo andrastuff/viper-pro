@@ -8,7 +8,7 @@ export interface TelegramMessage {
 export interface TelegramCallback {
   readonly id: string;
   readonly from: { readonly id: number };
-  readonly message?: { readonly message_id: number; readonly chat: { readonly id: number }; readonly text?: string };
+  readonly message?: { readonly message_id: number; readonly chat: { readonly id: number; readonly type?: string }; readonly text?: string };
   readonly data?: string;
 }
 export interface TelegramUpdate { readonly update_id: number; readonly message?: TelegramMessage; readonly callback_query?: TelegramCallback }
@@ -16,12 +16,15 @@ export interface InlineButton { readonly text: string; readonly callback_data: s
 export interface TelegramBot { readonly id: number; readonly username: string; readonly first_name?: string }
 
 export interface BotCommand { readonly command: string; readonly description: string }
+interface SendOptions { readonly silent?: boolean }
 export interface TelegramPort {
-  updates(offset: number, timeoutSec?: number): Promise<readonly TelegramUpdate[]>;
+  updates(offset: number, timeoutSec?: number, signal?: AbortSignal): Promise<readonly TelegramUpdate[]>;
   /** Registers the `/` autocomplete menu. Optional so test doubles stay small. */
   setCommands?(commands: readonly BotCommand[]): Promise<unknown>;
-  send(chatId: number, text: string, buttons?: readonly (readonly InlineButton[])[]): Promise<{ message_id: number }>;
+  send(chatId: number, text: string, buttons?: readonly (readonly InlineButton[])[], options?: SendOptions): Promise<{ message_id: number }>;
   edit(chatId: number, messageId: number, text: string): Promise<unknown>;
+  typing?(chatId: number, signal?: AbortSignal): Promise<unknown>;
+  remove?(chatId: number, messageId: number): Promise<unknown>;
   answer(callbackId: string, text: string): Promise<unknown>;
 }
 /** Calls used only when a user connects a bot in Settings. */
@@ -42,9 +45,11 @@ export class TelegramApi implements TelegramPort, TelegramAdminPort {
     if (!BOT_TOKEN.test(token)) throw new Error("Invalid Telegram bot token");
   }
 
-  private async call<T>(method: string, body: Record<string, unknown>, timeoutMs = 15000): Promise<T> {
+  private async call<T>(method: string, body: Record<string, unknown>, timeoutMs = 15000, signal?: AbortSignal): Promise<T> {
+    const timeout = AbortSignal.timeout(timeoutMs);
     const response = await this.fetcher(`${this.base}/bot${this.token}/${method}`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     const json = await response.json().catch(() => ({ ok: false })) as { ok: boolean; result?: T; description?: string; error_code?: number };
     if (!json.ok) {
@@ -53,15 +58,18 @@ export class TelegramApi implements TelegramPort, TelegramAdminPort {
     return json.result as T;
   }
 
-  updates(offset: number, timeoutSec = 25) {
-    return this.call<TelegramUpdate[]>("getUpdates", { offset, timeout: timeoutSec, allowed_updates: ["message", "callback_query"] }, (timeoutSec + 10) * 1000);
+  updates(offset: number, timeoutSec = 25, signal?: AbortSignal) {
+    return this.call<TelegramUpdate[]>("getUpdates", { offset, timeout: timeoutSec, allowed_updates: ["message", "callback_query"] }, (timeoutSec + 10) * 1000, signal);
   }
-  send(chatId: number, text: string, buttons?: readonly (readonly InlineButton[])[]) {
-    return this.call<{ message_id: number }>("sendMessage", { chat_id: chatId, text, ...(buttons ? { reply_markup: { inline_keyboard: buttons } } : {}) });
+  send(chatId: number, text: string, buttons?: readonly (readonly InlineButton[])[], options?: SendOptions) {
+    return this.call<{ message_id: number }>("sendMessage", { chat_id: chatId, text,
+      ...(buttons ? { reply_markup: { inline_keyboard: buttons } } : {}), ...(options?.silent ? { disable_notification: true } : {}) });
   }
   edit(chatId: number, messageId: number, text: string) {
-    return this.call<unknown>("editMessageText", { chat_id: chatId, message_id: messageId, text });
+    return this.call<unknown>("editMessageText", { chat_id: chatId, message_id: messageId, text, reply_markup: { inline_keyboard: [] } });
   }
+  typing(chatId: number, signal?: AbortSignal) { return this.call<unknown>("sendChatAction", { chat_id: chatId, action: "typing" }, 3_000, signal); }
+  remove(chatId: number, messageId: number) { return this.call<unknown>("deleteMessage", { chat_id: chatId, message_id: messageId }, 5_000); }
   answer(callbackId: string, text: string) {
     return this.call<unknown>("answerCallbackQuery", { callback_query_id: callbackId, text: text.slice(0, 190) });
   }

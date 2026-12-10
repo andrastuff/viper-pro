@@ -4,7 +4,7 @@ import * as React from "react";
 import { Clock, ShieldCheck, Zap } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
-import { updatePrefs } from "@/lib/prefs";
+import { setApprovalMode } from "@/lib/auth/approval-mode";
 import { Button } from "@/components/ui/button";
 import { SkillProposalApproval } from "./SkillProposalApproval";
 
@@ -55,10 +55,12 @@ function ApprovalActionButtons({
   submitting,
   expired,
   onDecide,
+  onAlwaysAllow,
 }: {
   readonly submitting: boolean;
   readonly expired: boolean;
   readonly onDecide: (decision: "accept" | "reject") => void;
+  readonly onAlwaysAllow: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -68,10 +70,7 @@ function ApprovalActionButtons({
         variant="ghost"
         size="sm"
         disabled={submitting || expired}
-        onClick={() => {
-          updatePrefs({ approvalMode: "always_allow" });
-          onDecide("accept");
-        }}
+        onClick={onAlwaysAllow}
         className="text-xs font-medium text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/10 hover:text-[var(--brand-viper)]"
         title={t.approval.modeAlwaysAllowDesc}
       >
@@ -128,10 +127,13 @@ export function ApprovalCard() {
 
   if (approval === null) return null;
 
-  const decide = async (decision: "accept" | "reject") => {
+  const decide = async (decision: "accept" | "reject", alwaysAllow = false) => {
     if (submitting) return;
     setSubmitting(true);
-    try { await driver.decideApproval(decision); } finally { setSubmitting(false); }
+    try {
+      if (alwaysAllow) await setApprovalMode("always_allow");
+      if (driver.getState().approval?.approvalId === approval.approvalId) await driver.decideApproval(decision);
+    } finally { setSubmitting(false); }
   };
 
   if (approval.toolName === "skill_propose" || approval.toolTitle === "skill_propose") {
@@ -155,7 +157,8 @@ export function ApprovalCard() {
         <GenericApprovalView summary={approval.summary} entries={entries} args={approval.arguments} />
       </div>
 
-      <ApprovalActionButtons submitting={submitting} expired={expired} onDecide={(d) => void decide(d)} />
+      <ApprovalActionButtons submitting={submitting} expired={expired} onDecide={(d) => void decide(d)}
+        onAlwaysAllow={() => void decide("accept", true)} />
     </div>
   );
 }

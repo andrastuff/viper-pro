@@ -15,7 +15,8 @@ export function chunks(text: string, size = LIMIT): string[] {
   while (rest.length > size) {
     const window = rest.slice(0, size);
     const cut = Math.max(window.lastIndexOf("\n\n"), window.lastIndexOf("\n"));
-    const at = cut > size / 2 ? cut : size;
+    const edge = cut > size / 2 ? cut : size;
+    const at = edge > 1 && /[\uD800-\uDBFF]/.test(rest[edge - 1]!) ? edge - 1 : edge;
     parts.push(rest.slice(0, at).trim());
     rest = rest.slice(at).trim();
   }
@@ -24,7 +25,8 @@ export function chunks(text: string, size = LIMIT): string[] {
 }
 
 function redact(value: unknown, depth = 0): unknown {
-  if (depth > 4 || value === null || typeof value !== "object") return typeof value === "string" && value.length > 300 ? value.slice(0, 300) + "…" : value;
+  if (value === null || typeof value !== "object") return typeof value === "string" && value.length > 300 ? value.slice(0, 300) + "…" : value;
+  if (depth > 4) return "…";
   if (Array.isArray(value)) return value.slice(0, 20).map(item => redact(item, depth + 1));
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, SECRET_KEY.test(key) ? "***" : redact(item, depth + 1)]));
 }
@@ -62,3 +64,12 @@ export const HELP = [
   "/status  status saat ini",
   "/id  tampilkan chat ID Anda",
 ].join("\n");
+
+export function refusalText(id: number, restrictUsers: boolean, canPair: boolean): string {
+  if (restrictUsers) {
+    return `⛔ Akses ditolak. User ID Telegram Anda: ${id}.\nHubungi pemilik bot untuk memeriksa daftar pengguna yang diizinkan.`;
+  }
+  return canPair
+    ? 'Chat ini belum terhubung. Buka Viper → Pengaturan → Plugins → Telegram, lalu tekan "Buka di Telegram".'
+    : `Akses ditolak. Chat ID Anda: ${id}. Minta pemilik Viper menambahkannya ke VIPER_TELEGRAM_ALLOWED_CHAT_IDS.`;
+}

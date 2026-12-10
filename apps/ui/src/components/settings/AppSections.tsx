@@ -6,6 +6,7 @@ import { useChat } from "@/lib/chat/use-chat";
 import { useI18n, type Locale } from "@/lib/i18n";
 import { AUTO_CONTINUE_DEFAULT, updatePrefs, usePrefs, type Theme } from "@/lib/prefs";
 import { readBrowserToken, standaloneAuth } from "@/lib/auth/session";
+import { setApprovalMode, useApprovalModeSaveError } from "@/lib/auth/approval-mode";
 import { AUTO_CONTINUE_CHOICES } from "@/lib/chat/auto-continue";
 import { Button } from "@/components/ui/button";
 import { ConfirmModal } from "@/components/ui/modal";
@@ -127,6 +128,7 @@ function AppearanceGroup() {
 function BehaviorGroup() {
   const { t, locale } = useI18n();
   const { autoContinue, approvalMode } = usePrefs();
+  const approvalSaveFailed = useApprovalModeSaveError();
   const continues = AUTO_CONTINUE_CHOICES.map((count) => ({ value: String(count), label: count === 0 ? t.settings.autoContinueOff : t.settings.autoContinueTimes(count) }));
   const continueValue = AUTO_CONTINUE_CHOICES.includes(autoContinue as (typeof AUTO_CONTINUE_CHOICES)[number]) ? String(autoContinue) : String(AUTO_CONTINUE_DEFAULT);
   return (
@@ -135,7 +137,9 @@ function BehaviorGroup() {
       <Row label={t.settings.autoContinue}>
         <Segmented label={t.settings.autoContinue} value={continueValue} options={continues} onChange={(value) => updatePrefs({ autoContinue: Number(value) })} />
       </Row>
-      <Row label={t.approval.title} description={t.approval.modeAskDesc}>
+      <Row label={t.approval.title} description={standaloneAuth()
+        ? (locale === "id" ? "Berlaku di Web dan Telegram yang terhubung ke akun ini." : "Applies on the web and in Telegram linked to this account.")
+        : t.approval.modeAskDesc}>
         <Segmented
           label={t.approval.title}
           value={approvalMode}
@@ -143,9 +147,12 @@ function BehaviorGroup() {
             { value: "ask", label: t.approval.modeAsk, icon: <ShieldCheck className="size-3.5 text-amber-500" /> },
             { value: "always_allow", label: t.approval.modeAlwaysAllow, icon: <Zap className="size-3.5 text-[var(--brand-viper)]" /> },
           ]}
-          onChange={(value) => updatePrefs({ approvalMode: value })}
+          onChange={(value) => void setApprovalMode(value)}
         />
       </Row>
+      {approvalSaveFailed ? <p role="alert" className="text-sm text-destructive">{locale === "id"
+        ? "Pengaturan persetujuan gagal disimpan. Pilih ulang untuk mencoba lagi."
+        : "Approval settings could not be saved. Select the mode again to retry."}</p> : null}
     </SectionGroup>
   );
 }

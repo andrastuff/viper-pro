@@ -1,7 +1,9 @@
 import { TelegramApiError, type TelegramPort } from "./api.js";
+import { setTimeout as delay } from "node:timers/promises";
 import type { TelegramConnection, TelegramConnections } from "./connections.js";
 import { TelegramGateway, type TelegramEngineClient } from "./gateway.js";
 import type { FollowOptions } from "./runs.js";
+import type { ApprovalMode } from "../../auth/approval-mode.js";
 
 export type BotState = "running" | "stopped" | "token_revoked" | "conflict" | "error";
 export interface BotStatus { readonly state: BotState; readonly lastError: string | null; readonly lastActivityAt: string | null }
@@ -12,6 +14,7 @@ export interface SupervisorDeps {
   /** Engine client acting as the account (its internal API token). */
   readonly clientFor: (viperToken: string) => TelegramEngineClient;
   readonly maxAutoContinue: number;
+  readonly readApprovalMode?: (accountId: string) => Promise<ApprovalMode>;
   readonly follow?: FollowOptions;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly pollTimeoutSec?: number;
@@ -20,10 +23,7 @@ export interface SupervisorDeps {
 
 interface Runner { readonly gateway: TelegramGateway; readonly abort: AbortController; readonly chats: Set<number>; status: BotStatus; done: Promise<void> }
 
-const pause = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
-  const timer = setTimeout(resolve, ms);
-  signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
-});
+const pause = (ms: number, signal: AbortSignal) => delay(ms, undefined, { signal }).catch(() => undefined);
 
 /**
  * One long-poll loop per connected bot (PLAN-CHANNELS). Each loop acts only as its own account and only for the one
@@ -47,6 +47,7 @@ export class BotSupervisor {
       api: this.deps.apiFor(connection.botToken), client: this.deps.clientFor(connection.viperToken),
       store: this.deps.connections.stateStore(accountId), allowedChats: chats, allowedUsers,
       maxAutoContinue: this.deps.maxAutoContinue,
+      ...(this.deps.readApprovalMode ? { readApprovalMode: () => this.deps.readApprovalMode!(accountId) } : {}),
       pair: (chatId, code, username) => this.pair(accountId, chats, chatId, code, username),
       pairUser: (chatId, userId, username) => this.pairUser(accountId, chats, chatId, userId, username),
       ...(this.deps.follow ? { follow: this.deps.follow } : {}), log: event => this.log({ ...event, accountId }),
@@ -63,8 +64,7 @@ export class BotSupervisor {
     if (!runner) return;
     this.runners.delete(accountId);
     runner.abort.abort();
-    await runner.done;
-    await runner.gateway.idle();
+    await Promise.all([runner.done, runner.gateway.close()]);
   }
 
   async stopAll() { await Promise.all([...this.runners.keys()].map(id => this.stop(id))); }
@@ -100,6 +100,7 @@ export class BotSupervisor {
   }
 
   private async pairUser(accountId: string, chats: Set<number>, chatId: number, _userId: number, username?: string) {
+    if (chats.size > 0) return false;
     await this.deps.connections.pairChat(accountId, chatId, username);
     chats.add(chatId);
     return true;
@@ -109,11 +110,12 @@ export class BotSupervisor {
     const sleep = this.deps.sleep ?? pause;
     while (!runner.abort.signal.aborted) {
       try {
-        await runner.gateway.poll(this.deps.pollTimeoutSec ?? 25);
+        await runner.gateway.poll(this.deps.pollTimeoutSec ?? 25, runner.abort.signal);
         runner.status = { state: "running", lastError: null, lastActivityAt: runner.status.lastActivityAt };
       } catch (error) {
+        if (runner.abort.signal.aborted) return;
         const wait = this.failed(accountId, runner, error);
-        if (wait === undefined) return;
+        if (wait === undefined) { await runner.gateway.close(); return; }
         await sleep(wait, runner.abort.signal);
       }
     }

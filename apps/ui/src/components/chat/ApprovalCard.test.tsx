@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { ApprovalCard } from "./ApprovalCard";
 import { ChatProvider } from "@/lib/chat/use-chat";
@@ -93,7 +93,7 @@ describe("ApprovalCard UI", () => {
     expect(driver.decideApproval).toHaveBeenCalledWith("accept");
   });
 
-  it("triggers always allow and approves when Selalu Izinkan is clicked", () => {
+  it("triggers always allow and approves when Selalu Izinkan is clicked", async () => {
     const driver = new MockDriver();
     driver.patch({
       approval: {
@@ -110,6 +110,6 @@ describe("ApprovalCard UI", () => {
     const alwaysAllowBtn = screen.getByRole("button", { name: /Selalu Izinkan/ });
     expect(alwaysAllowBtn).toBeDefined();
     fireEvent.click(alwaysAllowBtn);
-    expect(driver.decideApproval).toHaveBeenCalledWith("accept");
+    await waitFor(() => expect(driver.decideApproval).toHaveBeenCalledWith("accept"));
   });
 });

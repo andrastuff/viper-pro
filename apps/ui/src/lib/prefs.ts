@@ -23,7 +23,7 @@ export interface Prefs {
   readonly pinned: readonly string[];
   /** Max automatic "lanjut" in a row when a run stops at a limit (0 = always ask). */
   readonly autoContinue: number;
-  /** Tool execution approval mode: "ask" (prompt every time) or "always_allow" (auto-approve). */
+  /** Browser mirror of the account approval mode in standalone Pro. */
   readonly approvalMode: ApprovalMode;
   /** Compact repetitive shell output (RTK-style) to save context tokens. */
   readonly compactShellOutput: boolean;
@@ -43,6 +43,7 @@ export const DEFAULT_PREFS: Prefs = Object.freeze({
 
 const listeners = new Set<() => void>();
 let current: Prefs | null = null;
+let approvalSession = 0;
 
 function read(): Prefs {
   if (current) return current;
@@ -84,6 +85,12 @@ export function isAlwaysAllowEnabled(): boolean {
   return read().approvalMode === "always_allow";
 }
 
+export function approvalSessionVersion(): number { return approvalSession; }
+
+export function resetSessionApproval(): void {
+  approvalSession += 1;
+  updatePrefs({ approvalMode: "ask" });
+}
 export function updatePrefs(patch: Partial<Prefs>): void {
   current = sanitize({ ...read(), ...patch });
   try { window.localStorage.setItem(KEY, JSON.stringify(current)); } catch { /* storage blocked: keep in memory */ }

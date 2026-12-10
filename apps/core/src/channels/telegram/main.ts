@@ -12,6 +12,7 @@ import { TelegramGateway } from "./gateway.js";
 import { GatewayStateStore } from "./state.js";
 import { parseAutoContinue } from "../continue.js";
 import { appRoot } from "../../config/app-root.js";
+import { APPROVAL_MODE_ROUTE, type ApprovalMode } from "../../auth/approval-mode.js";
 
 export function parseTelegramConfig(env: NodeJS.ProcessEnv) {
   const required = (name: string) => { const value = env[name]?.trim(); if (!value) throw new Error(`${name} is required`); return value; };
@@ -31,18 +32,31 @@ async function main() {
   const config = parseTelegramConfig(process.env);
   const client = createEngineClient({ baseUrl: config.baseUrl, getToken: async () => config.viperToken });
   const gateway = await new TelegramGateway({ api: new TelegramApi(config.botToken), client, store: new GatewayStateStore(config.stateFile),
-    allowedChats: config.allowedChats, maxAutoContinue: config.maxAutoContinue }).init();
-  let running = true;
-  const stop = () => { running = false; };
+    allowedChats: config.allowedChats, maxAutoContinue: config.maxAutoContinue,
+    readApprovalMode: signal => legacyApprovalMode(config, signal) }).init();
+  const lifetime = new AbortController();
+  const stop = () => { lifetime.abort(); };
   process.on("SIGINT", stop); process.on("SIGTERM", stop);
   console.log(JSON.stringify({ event: "telegram_gateway_started", core: config.baseUrl, chats: config.allowedChats.size, autoContinue: config.maxAutoContinue }));
-  while (running) {
-    try { await gateway.poll(); } catch (error) {
+  while (!lifetime.signal.aborted) {
+    try { await gateway.poll(25, lifetime.signal); } catch (error) {
+      if (lifetime.signal.aborted) break;
       console.log(JSON.stringify({ event: "telegram_poll_failed", error: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
       await new Promise(resolve => setTimeout(resolve, 5000));
     }
   }
-  await gateway.idle();
+  await gateway.close();
+}
+
+async function legacyApprovalMode(config: ReturnType<typeof parseTelegramConfig>, stop?: AbortSignal): Promise<ApprovalMode> {
+  const timeout = AbortSignal.timeout(5_000);
+  const signal = stop ? AbortSignal.any([stop, timeout]) : timeout;
+  const response = await fetch(`${config.baseUrl.replace(/\/$/, "")}${APPROVAL_MODE_ROUTE}`, {
+    headers: { authorization: `Bearer ${config.viperToken}` }, redirect: "error", signal,
+  });
+  if (!response.ok) return "ask";
+  const status = await response.json() as { mode?: unknown };
+  return status?.mode === "always_allow" ? "always_allow" : "ask";
 }
 
 if (process.argv[1] && /channels[\\/]telegram[\\/]main\.(ts|js)$/.test(process.argv[1])) {

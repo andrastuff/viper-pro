@@ -1,0 +1,102 @@
+import { ASK_REPLY_HINT } from "../ask-reply.js";
+import { CONTINUE_TEXT, continueDecision } from "../continue.js";
+import { TelegramActivity, type ActivityOptions } from "./activity.js";
+import type { TelegramApprovals } from "./approvals.js";
+import type { TelegramPort } from "./api.js";
+import { chunks } from "./format.js";
+import { followRun, type FollowOptions, type RunOutcome } from "./runs.js";
+import type { ChatState } from "./state.js";
+
+type Final = Extract<RunOutcome, { kind: "final" }>;
+interface Delivery {
+  readonly api: TelegramPort;
+  readonly client: Parameters<typeof followRun>[0];
+  readonly approvals: TelegramApprovals;
+  readonly chat: ChatState;
+  readonly chatId: number;
+  readonly runId: string;
+  readonly signal: AbortSignal;
+  readonly follow?: FollowOptions | undefined;
+  readonly activity?: ActivityOptions | undefined;
+  readonly showActivity: boolean;
+  readonly maxAutoContinue: number;
+  readonly persist: () => Promise<void>;
+  readonly notify: (text: string) => Promise<void>;
+  readonly forgetNotice: () => void;
+  readonly startNext: (text: string, key: string, count: number) => Promise<void>;
+}
+
+/** The typing loop stops before delivering an answer, approval, clarification or failure. */
+export async function deliverRun(ctx: Delivery): Promise<void> {
+  const { api, client, approvals, chat, chatId, runId, signal } = ctx;
+  const activity = new TelegramActivity(api, chatId, chat, ctx.persist, ctx.activity);
+  if (ctx.showActivity) activity.start();
+  const attempted = new Set<string>();
+  let outcome: RunOutcome | undefined;
+  try {
+    outcome = await followRun(client, runId, ctx.follow, { signal, active: () => activity.start(),
+      approve: pending => approvals.auto(chatId, chat, runId, pending, attempted, signal) });
+  } finally {
+    await activity.stop(activityStatus(outcome)).catch(() => undefined);
+  }
+  if (!current(ctx)) return;
+  if (outcome.kind === "approval") return approvals.publish(chatId, chat, runId, outcome.approvals, signal);
+  await approvals.closeCards(chatId, chat);
+  if (!current(ctx)) return;
+  if (outcome.kind === "input") return askInput(ctx, outcome.question);
+  if (outcome.kind === "timeout") return ctx.notify("⏳ Viper masih bekerja. Hasil akan dikirim di sini saat siap.");
+  return finish(ctx, outcome);
+}
+
+function current({ signal, chat, runId }: Delivery) { return !signal.aborted && chat.activeRunId === runId; }
+
+async function askInput(ctx: Delivery, question: string) {
+  if (ctx.chat.waitingRunId === ctx.runId) return;
+  for (const part of chunks(`❓ ${question}\n\n${ASK_REPLY_HINT}`)) {
+    if (!current(ctx)) return;
+    await ctx.api.send(ctx.chatId, part);
+  }
+  if (!current(ctx)) return;
+  ctx.chat.waitingRunId = ctx.runId;
+  await ctx.persist();
+}
+
+async function finish(ctx: Delivery, outcome: Final) {
+  const { chat, api, chatId, runId, maxAutoContinue: max } = ctx;
+  const used = chat.autoContinues ?? 0;
+  const decision = continueDecision(outcome.confirmedLimit, used, max);
+  if (decision === "continue") {
+    await ctx.notify(`⏳ Batas pengerjaan tercapai. Lanjut otomatis (${used + 1}/${max})…`);
+    if (current(ctx)) await ctx.startNext(CONTINUE_TEXT, `${runId}-continue`, used + 1);
+    ctx.forgetNotice();
+    return;
+  }
+  const text = decision === "exhausted" ? '⏸ Batas pengerjaan tercapai. Ketik "lanjut" untuk meneruskan.' : finalText(outcome);
+  const parts = chunks(text);
+  for (let index = chat.deliveredParts ?? 0; index < parts.length; index += 1) {
+    if (!current(ctx)) return;
+    await api.send(chatId, parts[index]!);
+    if (!current(ctx)) return;
+    chat.deliveredParts = index + 1;
+    await ctx.persist();
+  }
+  ctx.forgetNotice();
+  delete chat.activeRunId;
+  delete chat.waitingRunId;
+  delete chat.deliveredParts;
+  await ctx.persist();
+}
+
+function activityStatus(outcome: RunOutcome | undefined) {
+  if (outcome?.kind === "approval") return "🔐 Viper menunggu persetujuan.";
+  if (outcome?.kind === "input") return "❓ Viper menunggu jawaban.";
+  return "Status pekerjaan sudah diperbarui.";
+}
+
+function finalText({ status, text }: Final): string {
+  if (status === "cancelled") return "⏹ Pekerjaan dibatalkan.";
+  if (text) return text;
+  if (status === "failed") return "⚠️ Pekerjaan gagal. Detail ada di UI.";
+  if (status === "partial") return "⏸ Pekerjaan belum selesai. Detail ada di UI.";
+  return "Selesai.";
+}

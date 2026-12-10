@@ -4,6 +4,7 @@ import type { TrustedScope } from "viper-engine";
 import { createEngineClient } from "viper-engine";
 import type { SecretBox } from "../../auth/crypto.js";
 import type { AuthStore } from "../../auth/store.js";
+import { accountApprovalMode } from "../../auth/approval-mode.js";
 import { TelegramApi } from "./api.js";
 import { TelegramConnections } from "./connections.js";
 import { registerTelegramRoutes } from "./routes.js";
@@ -30,6 +31,7 @@ export function createTelegramChannel(options: {
     connections,
     apiFor: token => new TelegramApi(token),
     clientFor: viperToken => createEngineClient({ baseUrl: options.coreUrl, getToken: async () => viperToken }),
+    readApprovalMode: async accountId => (await accountApprovalMode(options.store, accountId)).mode,
     maxAutoContinue: parseAutoContinue(env.VIPER_TELEGRAM_AUTO_CONTINUE),
   });
   return {

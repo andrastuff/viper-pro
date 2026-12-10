@@ -35,7 +35,7 @@ function fakeClient(scripts) {
       runs.set(runId, [...(scripts.shift() ?? [{ status: 'completed', text: 'ok' }])]); return { runId, status: 'queued' };
     },
     run: async (runId) => {
-      const steps = runs.get(runId); const step = steps.length > 1 ? steps.shift() : steps[0];
+      const steps = runs.get(runId); const step = steps[0]?.status !== 'waiting_for_approval' && steps.length > 1 ? steps.shift() : steps[0];
       return { runId, status: step.status, pendingApprovals: step.approvals, eventCursor: step.cursor, lastEventSequence: 2,
         finalMessage: step.text === undefined ? undefined : { role: 'assistant', content: [{ type: 'text', text: step.text }] } };
     },
@@ -48,7 +48,7 @@ function fakeClient(scripts) {
       } } };
     },
     cancel: async (runId) => { cancelled.push(runId); runs.set(runId, [{ status: 'cancelled' }]); return {}; },
-    decideApproval: async (id, body) => { decisions.push({ id, ...body }); return {}; } };
+    decideApproval: async (id, body) => { decisions.push({ id, ...body }); runs.get(body.proposal.runId).shift(); return {}; } };
 }
 
 async function gateway(scripts, options = {}) {
@@ -112,7 +112,7 @@ test('approvals arrive as buttons; accepting decides with the engine revision an
   const card = api.sent.at(-1);
   assert.match(card.text, /os_shell_exec/); assert.ok(!card.text.includes('secret'), 'secret argument redacted');
   assert.equal(card.buttons[0][0].callback_data, 'ok:appr-1');
-  await gw.handle({ update_id: 5, callback_query: { id: 'cb', from: { id: OWNER }, data: 'ok:appr-1', message: { message_id: 9, chat: { id: OWNER }, text: card.text } } });
+  await gw.handle({ update_id: 5, callback_query: { id: 'cb', from: { id: OWNER }, data: 'ok:appr-1', message: { message_id: api.sent.length, chat: { id: OWNER }, text: card.text } } });
   await gw.idle();
   assert.deepEqual(client.decisions[0], { id: 'appr-1', expectedRevision: 3, proposal: approval.proposal, decision: 'accept' });
   assert.match(api.edits[0].text, /Disetujui/);

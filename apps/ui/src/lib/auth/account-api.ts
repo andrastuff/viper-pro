@@ -13,6 +13,7 @@ import {
   type PublicAccount,
 } from "./pro-auth";
 import { readBrowserToken } from "./session";
+import type { ApprovalMode } from "@/lib/prefs";
 
 export type { DetectModelsResponse, KeySourceInfo, KeyState, OAuthSummary } from "./pro-auth";
 export type KeySource = "environment" | "saved";
@@ -34,16 +35,18 @@ export interface AccountView {
 export interface ApiToken { readonly id: string; readonly label: string | null; readonly createdAt: string; readonly lastUsedAt: string | null }
 export interface BrowserSession extends ApiToken { readonly current: boolean }
 export type Result<T> = { readonly ok: true; readonly data: T } | Failure;
+interface ApprovalModeView { readonly mode: ApprovalMode; readonly configured: boolean }
 
 const base = () => (process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api").replace(/\/$/, "");
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<Result<T>> {
+async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Result<T>> {
   try {
     const token = readBrowserToken();
     const response = await fetch(`${base()}/api/pro/account${path}`, {
       method, cache: "no-store",
       headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(signal ? { signal } : {}),
     });
     if (response.status === 204) return { ok: true, data: undefined as T };
     const json = (await response.json().catch(() => ({}))) as T & Parameters<typeof failureOf>[1];
@@ -62,6 +65,9 @@ export const accountApi = {
   revokeSession: (id: string) => call<void>("DELETE", `/sessions/${encodeURIComponent(id)}`),
   revokeOtherSessions: () => call<{ revoked: number }>("POST", "/sessions/revoke-others", {}),
   acceptTerms: (version: string) => call<{ terms: { accepted: true } }>("POST", "/terms", { version }),
+  approvalMode: () => call<ApprovalModeView>("GET", "/approval-mode", undefined, AbortSignal.timeout(6_000)),
+  setApprovalMode: (mode: ApprovalMode, initialize = false) =>
+    call<ApprovalModeView>("PUT", "/approval-mode", { mode, ...(initialize ? { initialize: true } : {}) }, AbortSignal.timeout(6_000)),
   saveModel: (input: {
     provider: string;
     model: string;

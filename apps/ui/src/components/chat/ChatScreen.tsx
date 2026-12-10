@@ -14,6 +14,7 @@ import { RiskAcknowledgementGate } from "./RiskAcknowledgement"; import { IconBu
 import { Thread } from "./Thread"; import { ArtifactPanel } from "./ArtifactPanel"; import { SkillsDialog } from "./SkillsDialog";
 import { SystemStatusDialog } from "./SystemStatusDialog"; import { AboutDialog } from "./AboutDialog"; import { TokenUsageMenu } from "./TokenUsageMenu";
 import { PageFileDropOverlay } from "./PageFileDropOverlay"; import { EmptyHero } from "./EmptyHero";
+import { useApprovalModeSaveError, useApprovalModeSync } from "@/lib/auth/approval-mode";
 
 export interface ChatScreenProps {
   /** `page` = full page (/chat), `embed` = narrow panel inside another app (/embed). */
@@ -21,6 +22,7 @@ export interface ChatScreenProps {
 }
 
 export function ChatScreen({ variant }: ChatScreenProps) {
+  useApprovalModeSync(variant === "page");
   return (
     <ChatProvider>
       <I18nProvider>
@@ -46,10 +48,15 @@ function useSuggestion(compact = false) {
 }
 
 function Dock({ compact }: { readonly compact: boolean }) {
+  const failed = useApprovalModeSaveError();
+  const { locale } = useI18n();
   return (
     <div className={cn("mx-auto flex w-full shrink-0 flex-col gap-2 bg-background", compact
       ? "px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "max-w-3xl px-4 pb-4")}>
       <ChatErrorBanner />
+      {failed ? <p role="alert" className="text-sm text-destructive">{locale === "id"
+        ? "Pengaturan persetujuan gagal disimpan. Pilih ulang untuk menyinkronkan Telegram."
+        : "Approval settings could not be saved. Select the mode again to sync Telegram."}</p> : null}
       <ApprovalCard />
       <ClarificationBox />
       <Composer compact={compact} />

@@ -3,7 +3,8 @@
 import * as React from "react";
 import { ShieldCheck, Zap } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { updatePrefs, usePrefs, type ApprovalMode } from "@/lib/prefs";
+import { usePrefs, type ApprovalMode } from "@/lib/prefs";
+import { setApprovalMode } from "@/lib/auth/approval-mode";
 import { Menu, MenuItem, MenuLabel } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 
@@ -50,7 +51,7 @@ export function ApprovalModePicker({ disabled }: { readonly disabled?: boolean }
           icon={ICONS[mode]}
           description={mode === "always_allow" ? t.approval.modeAlwaysAllowDesc : t.approval.modeAskDesc}
           checked={mode === approvalMode}
-          onSelect={() => updatePrefs({ approvalMode: mode })}
+          onSelect={() => void setApprovalMode(mode)}
         >
           {mode === "always_allow" ? t.approval.modeAlwaysAllow : t.approval.modeAsk}
         </MenuItem>

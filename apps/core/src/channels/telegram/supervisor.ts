@@ -29,6 +29,18 @@ interface Runner { readonly gateway: TelegramGateway; readonly abort: AbortContr
 
 const pause = (ms: number, signal: AbortSignal) => delay(ms, undefined, { signal }).catch(() => undefined);
 
+/** Network errors surface as a bare "fetch failed"; the real reason (ETIMEDOUT, ECONNRESET, ...) lives in error.cause. */
+function describeCause(error: unknown): string | undefined {
+  const cause = error instanceof Error ? (error as { cause?: unknown }).cause : undefined;
+  if (!cause || typeof cause !== "object") return undefined;
+  const item = cause as { code?: unknown; message?: unknown; errors?: unknown };
+  const own = typeof item.code === "string" ? item.code : typeof item.message === "string" ? item.message.slice(0, 80) : "";
+  const nested = Array.isArray(item.errors)
+    ? item.errors.map(entry => (entry as { code?: unknown })?.code).filter((code): code is string => typeof code === "string")
+    : [];
+  return [own, ...nested].filter(Boolean).join(",").slice(0, 160) || undefined;
+}
+
 /**
  * One long-poll loop per connected bot (PLAN-CHANNELS). Each loop acts only as its own account and only for the one
  * paired private chat. Telegram 401 (token revoked) stops the loop; 409 (another poller on the same bot, e.g. the old
@@ -134,7 +146,8 @@ export class BotSupervisor {
     const message = error instanceof Error ? error.message.slice(0, 200) : "unknown error";
     const state: BotState = status === 401 || status === 404 ? "token_revoked" : status === 409 ? "conflict" : "error";
     runner.status = { state, lastError: message, lastActivityAt: runner.status.lastActivityAt };
-    this.log({ event: "telegram_poll_failed", accountId, state, error: message });
+    const cause = describeCause(error);
+    this.log({ event: "telegram_poll_failed", accountId, state, error: message, ...(cause ? { cause } : {}) });
     if (state === "token_revoked") return undefined;
     return state === "conflict" ? 30_000 : 5_000;
   }

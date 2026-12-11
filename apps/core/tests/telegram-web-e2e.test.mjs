@@ -79,8 +79,8 @@ function fixtureModel(waitForBrowser, beforeAskReturns) {
   };
 }
 
-function mockBot(runId, conversationId) {
-  let state = { offset: 0, paused: false, chats: { [chat]: { conversationId, activeRunId: runId, autoContinues: 0 } } };
+function mockBot(conversationId) {
+  let state = { offset: 0, paused: false, chats: { [chat]: { conversationId, runCursor: 0, autoContinues: 0 } } };
   const messages = [], edits = [], receipts = [];
   const api = {
     updates: async () => [], send: async (_chat, text, buttons) => {
@@ -94,7 +94,7 @@ function mockBot(runId, conversationId) {
   };
   const store = { load: async () => structuredClone(state), save: async next => { state = structuredClone(next); } };
   return { messages, edits, receipts, connect: client => new TelegramGateway({ client, api, store,
-    allowedChats: new Set([chat]), maxAutoContinue: 0, readApprovalMode: async () => "ask",
+    allowedChats: new Set([chat]), maxAutoContinue: 0, adoptPollMs: 20, readApprovalMode: async () => "ask",
     follow: { pollMs: 30, timeoutMs: waitMs }, log: () => {},
   }).init() };
 }
@@ -186,7 +186,7 @@ test("browser SSE reconnect and Telegram Ask/approval survive Core restarts with
     await boot();
     const { conversationId } = await browser.createConversation();
     const { runId } = await browser.startRun(conversationId, { input: { content: [{ type: "text", text: "Buat laporan." }] } }, "browser-fixture");
-    bot = mockBot(runId, conversationId);
+    bot = mockBot(conversationId);
     gateway = await bot.connect(createTelegramClient(host.address, token));
     const cursor = await disconnectDuringDelta(host.address, token, runId, subscribed.resolve);
     disconnected.resolve();

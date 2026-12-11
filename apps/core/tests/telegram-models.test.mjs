@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { TelegramGateway } from "../src/channels/telegram/gateway.ts";
+import { prepareTelegramRun } from "../src/channels/telegram/start-run.ts";
+import { rememberRunDelivery } from "../src/channels/telegram/adopt.ts";
 
 const modelsOf = (count) => Array.from({ length: count }, (_, i) => ({ id: `q${i + 1}`, name: `Model ${i + 1}` }));
 const owner = 100;
@@ -24,9 +26,54 @@ async function setup(models) {
   const gateway = await new TelegramGateway({ api, client, allowedChats: new Set([owner]), allowedUsers: new Set([owner]), maxAutoContinue: 0, log: () => {},
     store: { load: async () => structuredClone(state), save: async value => { state = structuredClone(value); } } }).init();
   const command = (text, id) => gateway.handle({ update_id: id, message: { message_id: id, chat: { id: owner, type: "private" }, from: { id: owner }, text } });
-  const tap = (data, id) => gateway.handle({ update_id: id, callback_query: { id: `cb${id}`, from: { id: owner }, data, message: { message_id: 1, chat: { id: owner, type: "private" } } } });
+  const tap = (data, id, messageId = 1) => gateway.handle({ update_id: id, callback_query: { id: `cb${id}`, from: { id: owner }, data, message: { message_id: messageId, chat: { id: owner, type: "private" } } } });
   return { sent, answers, command, tap, gateway };
 }
+
+test("/mode marks the current effort and only the current menu can update the shared preference", async t => {
+  const selected = [];
+  const f = await setup({ catalog: async () => catalog, select: async choice => { selected.push(choice); return { ok: true }; } });
+  t.after(() => f.gateway.close());
+  await f.command("/mode", 1);
+  assert.deepEqual(f.sent[0].buttons.map(row => row[0].text), ["Cepat", "Seimbang", "✓ Mendalam"]);
+  await f.command("/effort", 2);
+  await f.tap("mde:high", 3, 1);
+  assert.match(f.answers.at(-1), /kedaluwarsa/);
+  await f.tap("mde:low", 4, 2);
+  assert.deepEqual(selected, [{ effort: "low" }]);
+  assert.match(f.answers.at(-1), /Cepat disimpan/);
+  await f.tap("mde:high", 5, 2);
+  assert.deepEqual(selected, [{ effort: "low" }]);
+});
+
+test("retrying a Telegram start after a Web preference change preserves the original effort", async () => {
+  let effort = "low";
+  let state = { conversationId: "conv" };
+  const sent = [];
+  const client = { models: { currentEffort: async () => effort },
+    startRun: async (_conversation, body) => {
+      sent.push(body);
+      if (sent.length === 1) throw new Error("connection lost");
+      return { runId: "run" };
+    } };
+  const start = chat => prepareTelegramRun(client, chat, "Halo", "telegram-key", 0,
+    async () => { state = structuredClone(chat); }, AbortSignal.timeout(1000));
+  await assert.rejects(start(structuredClone(state)), /connection lost/);
+  effort = "high";
+  assert.equal(await start(structuredClone(state)), "run");
+  assert.deepEqual(sent[0], sent[1]);
+  assert.equal(sent[1].options.effort, "low");
+  assert.equal(state.pendingStart, undefined);
+});
+
+test("an accepted Telegram start can be adopted after a lost response without redelivery on retry", async () => {
+  const chat = { conversationId: "conv", adoptedRunId: "run", pendingStart: { key: "retry", effort: "high" } };
+  rememberRunDelivery(chat, "run");
+  const client = { models: { currentEffort: async () => "low" }, startRun: async () => ({ runId: "run" }) };
+  assert.equal(await prepareTelegramRun(client, chat, "Halo", "retry", 0, async () => {}, AbortSignal.timeout(1000), 4), undefined);
+  assert.equal(chat.activeRunId, undefined);
+  assert.equal(chat.lastTextUpdateId, 4);
+});
 
 test("/model lists enabled models, marks the current one and switches on tap", async () => {
   const selected = [];

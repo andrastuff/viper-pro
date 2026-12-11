@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import type { ModelEffort } from "./models.js";
 
 /**
  * Per chat: the Viper conversation it continues, automatic continues used since the last real request, and the run
@@ -9,6 +10,10 @@ import { randomUUID } from "node:crypto";
 export interface ChatState {
   conversationId?: string;
   activeRunId?: string;
+  pendingStart?: { readonly key: string; readonly effort?: ModelEffort; readonly deliveredRunIds?: readonly string[] };
+  runCursor?: number;
+  adoptedRunId?: string;
+  deliveredRunIds?: string[];
   autoContinues?: number;
   waitingRunId?: string;
   waitingRevision?: number;

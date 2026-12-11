@@ -67,6 +67,12 @@ function registerRoutes(app: FastifyInstance, options: ProEngineHostOptions, pre
     return reply.code(200).send(await preferences.catalog(scopeFromAuthenticatedIdentity(actor)));
   });
 
+  app.get("/api/v1/models/current", async (request, reply) => {
+    const actor = await identity(request);
+    if (!actor) return reply.code(401).send();
+    return reply.send(await preferences.current(scopeFromAuthenticatedIdentity(actor)));
+  });
+
   app.post("/api/v1/models", async (request, reply) => {
     const parsed = selection.safeParse(request.body);
     if (!parsed.success) {

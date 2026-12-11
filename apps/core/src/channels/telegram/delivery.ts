@@ -28,6 +28,7 @@ interface Delivery {
   readonly persist: () => Promise<void>;
   readonly notify: (text: string) => Promise<void>;
   readonly forgetNotice: () => void;
+  readonly markDelivered?: () => void;
   readonly startNext: (text: string, key: string, count: number) => Promise<void>;
 }
 
@@ -75,7 +76,10 @@ async function finish(ctx: Delivery, outcome: Final) {
     await sendRunDocuments(ctx, outcome.evidence);
     if (!current(ctx)) return;
     await ctx.notify(`⏳ Batas pengerjaan tercapai. Lanjut otomatis (${used + 1}/${max})…`);
-    if (current(ctx)) await ctx.startNext(CONTINUE_TEXT, `${runId}-continue`, used + 1);
+    if (current(ctx)) {
+      ctx.markDelivered?.();
+      await ctx.startNext(CONTINUE_TEXT, `${runId}-continue`, used + 1);
+    }
     ctx.forgetNotice();
     return;
   }
@@ -85,6 +89,7 @@ async function finish(ctx: Delivery, outcome: Final) {
   if (outcome.status === "completed" || outcome.status === "partial") await sendRunDocuments(ctx, outcome.evidence);
   if (!current(ctx)) return;
   ctx.forgetNotice();
+  ctx.markDelivered?.();
   delete chat.activeRunId;
   delete chat.waitingRunId;
   delete chat.deliveredParts;

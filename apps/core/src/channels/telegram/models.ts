@@ -1,6 +1,8 @@
 import type { InlineButton, TelegramCallback, TelegramPort } from "./api.js";
 
 export interface ModelChoice { readonly provider: string; readonly model: string }
+const EFFORT_LABELS = { low: "Cepat", medium: "Seimbang", high: "Mendalam" } as const;
+export type ModelEffort = keyof typeof EFFORT_LABELS;
 export interface ModelCatalogView {
   readonly current: ModelChoice & { readonly effort?: string };
   readonly providers: readonly { readonly id: string; readonly name: string; readonly enabled: boolean;
@@ -9,14 +11,16 @@ export interface ModelCatalogView {
 /** Talks to the same per-account model preference the Web UI uses (GET/POST /api/v1/models). */
 export interface ModelsPort {
   catalog(signal: AbortSignal): Promise<ModelCatalogView>;
-  select(choice: ModelChoice, signal: AbortSignal): Promise<{ readonly ok: boolean; readonly message?: string }>;
+  select(choice: ModelChoice | { readonly effort: ModelEffort }, signal: AbortSignal): Promise<{ readonly ok: boolean; readonly message?: string }>;
+  currentEffort?(signal: AbortSignal): Promise<ModelEffort | undefined>;
 }
 
 const PAGE = 20; // DashScope alone serves ~68 chat models: page them instead of truncating the list.
 const PROVIDER = /^mdp:(\d{1,3})$/;
 const NAV = /^mdn:(\d{1,3}):(\d{1,3})$/;
 const MODEL = /^mdm:(\d{1,3})$/;
-export const isModelCallback = (data?: string) => PROVIDER.test(data ?? "") || NAV.test(data ?? "") || MODEL.test(data ?? "");
+const EFFORT = /^mde:(low|medium|high)$/;
+export const isModelCallback = (data?: string) => PROVIDER.test(data ?? "") || NAV.test(data ?? "") || MODEL.test(data ?? "") || EFFORT.test(data ?? "");
 type View = ModelCatalogView["providers"][number];
 interface Listing { readonly providers: readonly View[]; readonly current: ModelCatalogView["current"]; models: readonly ModelChoice[] }
 
@@ -26,6 +30,7 @@ interface Listing { readonly providers: readonly View[]; readonly current: Model
  */
 export class TelegramModels {
   private readonly listed = new Map<number, Listing>();
+  private readonly effortMenus = new Map<number, number>();
   constructor(private readonly api: TelegramPort, private readonly models: ModelsPort | undefined, private readonly signal: () => AbortSignal) {}
 
   async show(chatId: number) {
@@ -42,12 +47,40 @@ export class TelegramModels {
 
   async choose(query: TelegramCallback, chatId: number) {
     const data = query.data ?? "", listing = this.listed.get(chatId);
+    const effort = EFFORT.exec(data)?.[1] as ModelEffort | undefined;
+    if (effort) return this.pickEffort(query, chatId, effort);
     if (!listing || !this.models) return this.api.answer(query.id, "Daftar kedaluwarsa. Ketik /model lagi.");
     const provider = PROVIDER.exec(data), nav = NAV.exec(data), chosen = MODEL.exec(data);
     if (provider) return this.provider(query, chatId, listing, Number(provider[1]));
     if (nav) return this.page(query, chatId, listing, Number(nav[1]), Number(nav[2]));
     if (chosen) return this.pick(query, chatId, listing, Number(chosen[1]));
     return this.api.answer(query.id, "Daftar kedaluwarsa. Ketik /model lagi.");
+  }
+
+  async showEffort(chatId: number) {
+    if (!this.models) return this.api.send(chatId, "Ganti mode belum didukung pada koneksi ini. Gunakan Pengaturan Web.");
+    const catalog = await this.models.catalog(this.signal()).catch(() => undefined);
+    if (!catalog) return this.api.send(chatId, "Mode aktif belum dapat dibaca. Coba lagi sebentar lagi.");
+    const rows = (Object.keys(EFFORT_LABELS) as ModelEffort[]).map(effort => [{
+      text: `${catalog.current.effort === effort ? "✓ " : ""}${EFFORT_LABELS[effort]}`, callback_data: `mde:${effort}`,
+    }]);
+    const message = await this.api.send(chatId, "Pilih mode berpikir untuk tugas berikutnya.", rows);
+    this.effortMenus.set(chatId, message.message_id);
+  }
+
+  private async pickEffort(query: TelegramCallback, chatId: number, effort: ModelEffort) {
+    const id = this.effortMenus.get(chatId);
+    if (!this.models || id === undefined || id !== query.message?.message_id) {
+      return this.api.answer(query.id, "Menu kedaluwarsa. Ketik /mode lagi.");
+    }
+    this.effortMenus.delete(chatId);
+    const result = await this.models.select({ effort }, this.signal()).catch(() => ({ ok: false, message: "Gagal menghubungi Viper." }));
+    if (!result.ok) {
+      if (!this.effortMenus.has(chatId)) this.effortMenus.set(chatId, id);
+      return this.api.answer(query.id, (result.message ?? "Mode tidak dapat dipilih.").slice(0, 190));
+    }
+    await this.api.answer(query.id, `Mode ${EFFORT_LABELS[effort]} disimpan.`);
+    await this.api.edit(chatId, id, `✓ Mode ${EFFORT_LABELS[effort]} disimpan untuk tugas berikutnya.`, []);
   }
 
   private async pick(query: TelegramCallback, chatId: number, listing: Listing, index: number) {

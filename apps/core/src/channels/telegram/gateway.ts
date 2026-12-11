@@ -15,13 +15,12 @@ import { prepareTelegramRun } from "./start-run.js";
 import { TelegramGroups } from "./group-router.js";
 import { isGroupType, textOf } from "./groups.js";
 import { hasAttachment, promptWithAttachment } from "./inbound-media.js";
-import { startAdopter } from "./adopt.js";
+import { rememberRunDelivery, startAdopter } from "./adopt.js";
 import { isModelCallback, TelegramModels } from "./models.js";
 import { callbackGate } from "./callback-gate.js";
 interface Follower { readonly stop: AbortController; readonly task: Promise<void> }
 export type { GatewayDeps, TelegramEngineClient } from "./deps.js";
 
-/** Durable runs are followed in the background so Telegram can still receive messages and commands. */
 export class TelegramGateway {
   private state: GatewayState = { offset: 0, paused: false, chats: {} };
   private pendingSave = Promise.resolve();
@@ -30,6 +29,7 @@ export class TelegramGateway {
   private readonly cleanup: TelegramCardCleanup;
   private readonly followers = new Map<string, Follower>();
   private readonly cancelling = new Set<string>();
+  private readonly starting = new Set<number>();
   private readonly lifetime = new AbortController();
   private readonly notified = new Set<string>();
   private work = new AbortController();
@@ -41,7 +41,8 @@ export class TelegramGateway {
     this.groups = new TelegramGroups({ deps, state: () => this.state, chat: id => this.chat(id), persist: () => this.persist(), say: (id, text) => this.say(id, text),
       forbidden: id => this.isUserForbidden(id), paused: () => this.state.paused, log: event => this.log(event), cancel: id => this.cancelChat(id),
       userText: (id, text, updateId, label) => this.onUserText(id, text, updateId, label), attach: (msg, text) => this.withAttachment(msg, text), newChat: (id, chat) => this.newChat(id, chat),
-      resume: async () => { await this.setPaused(false); this.reconcile(); }, mode: (id, mode, queryId) => this.setMode(id, mode, queryId, "group") });
+      resume: async () => { await this.setPaused(false); this.reconcile(); }, mode: (id, mode, queryId) => this.setMode(id, mode, queryId, "group"),
+      effort: id => this.models.showEffort(id) });
     this.cleanup = new TelegramCardCleanup(deps.api, () => this.persist());
     this.models = new TelegramModels(deps.api, deps.client.models, () => this.inputSignal());
     // One account-wide mode for Web, DM and groups; in a group only the owner may switch it (see TelegramGroups).
@@ -52,8 +53,8 @@ export class TelegramGateway {
   async init() {
     this.state = await this.deps.store.load();
     this.reconcile();
-    if (this.deps.adoptPollMs) this.stopAdopting = startAdopter({ client: this.deps.client, signal: this.lifetime.signal, allowed: this.deps.allowedChats, paused: () => this.state.paused,
-      eligible: id => !this.groups.isGroup(id) && !this.isUserForbidden(id), chat: id => this.state.chats[String(id)], followed: runId => this.followers.has(runId),
+    if (this.deps.adoptPollMs && this.deps.client.discoverRun) this.stopAdopting = startAdopter({ client: this.deps.client, signal: this.lifetime.signal, allowed: this.deps.allowedChats, paused: () => this.state.paused,
+      eligible: id => !this.groups.isGroup(id) && !this.isUserForbidden(id) && !this.starting.has(id), chat: id => this.state.chats[String(id)], followed: runId => this.followers.has(runId),
       persist: () => this.persist(), log: event => this.log(event), follow: (chatId, runId) => this.follow(chatId, runId) }, this.deps.adoptPollMs);
     return this;
   }
@@ -106,16 +107,13 @@ export class TelegramGateway {
     if (text.startsWith("/")) return this.command(chatId, text.split(/[\s@]/)[0]!.toLowerCase());
     return this.onUserText(chatId, await this.withAttachment(msg, text), updateId);
   }
-
   private async tryPair(msg: NonNullable<TelegramUpdate["message"]>, text: string) {
     if (!await pairChat(this.deps, msg, text, event => this.log(event))) return this.refuse(msg.chat.id, msg.from?.id);
     void this.syncCommands();
   }
-
   private withAttachment(msg: NonNullable<TelegramUpdate["message"]>, text: string) {
     return promptWithAttachment(this.deps.api, this.deps.inboundDir, msg, text, this.inputSignal(), report => this.say(msg.chat.id, report));
   }
-
   private senderAllowed(chatId: number, fromId?: number) {
     return !this.isUserForbidden(fromId) && (fromId === undefined || fromId === chatId);
   }
@@ -125,7 +123,7 @@ export class TelegramGateway {
     const chat = this.chat(chatId);
     if (chat.lastTextUpdateId === updateId) { this.reconcile(); return; }
     if (await this.questions.answerText(chatId, chat, text, updateId, this.inputSignal())) return;
-    if (chat.activeRunId) return this.busy(chatId);
+    if (chat.activeRunId || this.starting.has(chatId)) return this.busy(chatId);
     await this.start(chatId, label ? `${label} ${text}` : text, telegramUpdateKey(chatId, updateId), 0, updateId);
   }
 
@@ -145,27 +143,25 @@ export class TelegramGateway {
     if (name === "/resume") { await this.setPaused(false); this.reconcile(); return this.say(chatId, "▶️ Viper aktif lagi."); }
     if (name === "/status") return this.status(chatId, chat);
     if (name === "/model") return this.models.show(chatId);
+    if (name === "/mode" || name === "/effort") return this.models.showEffort(chatId);
     const mode = MODE_COMMANDS[name];
     if (mode) return this.setMode(chatId, mode);
     return this.say(chatId, name === "/id" ? `Chat ID: ${chatId}` : HELP);
   }
 
-  /** One account-wide approval mode for Web and Telegram; groups may only be changed by the owner. */
   async setMode(chatId: number, mode: ApprovalMode | undefined, queryId?: string, scope: "dm" | "group" = "dm") {
     await changeApprovalMode(chatId, this.modeDeps(), mode, queryId, scope);
   }
-
   private modeDeps() {
     return { ...this.deps, log: (event: Record<string, unknown>) => this.log(event) };
   }
-
   private async status(chatId: number, chat: ChatState) {
     await sendStatus(chatId, chat, this.state.paused, this.modeDeps(), this.inputSignal());
   }
-
   private async newChat(chatId: number, chat: ChatState) {
-    if (chat.activeRunId) return this.busy(chatId);
+    if (chat.activeRunId || this.starting.has(chatId)) return this.busy(chatId);
     delete chat.conversationId; clearWaiting(chat); chat.autoContinues = 0;
+    delete chat.runCursor; delete chat.adoptedRunId; delete chat.deliveredRunIds; delete chat.pendingStart;
     await this.persist();
     return this.say(chatId, "🆕 Percakapan baru dimulai.");
   }
@@ -184,11 +180,13 @@ export class TelegramGateway {
 
   private async start(chatId: number, text: string, key: string, autoContinues: number, updateId?: number) {
     const work = this.work.signal;
-    const runId = await prepareTelegramRun(this.deps.client, this.chat(chatId), text, key, autoContinues,
-      () => this.persist(), AbortSignal.any([work, this.lifetime.signal]), updateId);
-    if (!runId) return;
-    if (work.aborted) { await this.cancelChat(chatId); return; }
-    this.follow(chatId, runId, true);
+    this.starting.add(chatId);
+    try {
+      const runId = await prepareTelegramRun(this.deps.client, this.chat(chatId), text, key, autoContinues,
+        () => this.persist(), AbortSignal.any([work, this.lifetime.signal]), updateId);
+      if (runId && work.aborted) await this.cancelChat(chatId);
+      else if (runId) this.follow(chatId, runId, true);
+    } finally { this.starting.delete(chatId); }
   }
 
   private follow(chatId: number, runId: string, showActivity = false) {
@@ -197,7 +195,8 @@ export class TelegramGateway {
     const signal = AbortSignal.any([this.work.signal, this.lifetime.signal, stop.signal]);
     const task = deliverRun({ ...this.deps, chat: this.chat(chatId), chatId, runId, signal, showActivity, approvals: this.approvals, questions: this.questions,
       persist: () => this.persist(), notify: text => this.notifyOnce(chatId, runId, text),
-      forgetNotice: () => this.notified.delete(runId), startNext: (text, key, count) => this.start(chatId, text, key, count) })
+      forgetNotice: () => this.notified.delete(runId), startNext: (text, key, count) => this.start(chatId, text, key, count),
+      markDelivered: () => this.markDelivered(chatId, runId) })
       .catch(error => this.followFailed(chatId, runId, signal, error))
       .finally(() => { this.followers.delete(runId); this.groups.reopen(chatId); });
     this.followers.set(runId, { stop, task });
@@ -251,12 +250,10 @@ export class TelegramGateway {
     this.log({ event: "telegram_refused", chatId, fromId: id });
     return this.say(chatId, refusalText(id, (this.deps.allowedUsers?.size ?? 0) > 0, this.deps.pair !== undefined));
   }
-
   private async cancelAll() {
     const stopped = await Promise.all(this.groups.chatIds().map(chatId => this.cancelChat(chatId)));
     return stopped.filter(result => result === "cancelled");
   }
-
   private async cancelChat(chatId: number, expectedRunId?: string): Promise<"cancelled" | "finished" | undefined> {
     const chat = this.chat(chatId), runId = chat.activeRunId;
     if (!runId || (expectedRunId && runId !== expectedRunId) || this.cancelling.has(runId)) return undefined;
@@ -281,7 +278,7 @@ export class TelegramGateway {
 
   private async clearRun(chatId: number, chat: ChatState, runId: string) {
     if (chat.activeRunId !== runId) return;
-    delete chat.activeRunId;
+    this.markDelivered(chatId, runId); delete chat.activeRunId;
     delete chat.deliveredParts; delete chat.deliveredDocuments; this.notified.delete(runId);
     await this.questions.close(chatId, chat, "⏹ Pekerjaan dibatalkan.");
     await this.approvals.closeCards(chatId, chat, "⏹ Pekerjaan dibatalkan.");
@@ -289,6 +286,9 @@ export class TelegramGateway {
   }
 
   private chat(chatId: number): ChatState { return this.state.chats[String(chatId)] ??= {}; }
+  private markDelivered(chatId: number, runId: string) {
+    if (this.deps.adoptPollMs && this.deps.client.discoverRun && this.deps.allowedChats.has(chatId)) rememberRunDelivery(this.chat(chatId), runId);
+  }
   private persist() {
     const saved = this.pendingSave.then(() => this.deps.store.save(this.state));
     this.pendingSave = saved.catch(() => undefined);

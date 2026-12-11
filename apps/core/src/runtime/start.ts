@@ -39,6 +39,7 @@ import { recommendSkills } from "../skills/recommend.js";
 import { telegramLiveStatus } from "./telegram-status.js";
 import { claudeAuthSource, initClaudeIntegration } from "../integrations/claude/routes.js";
 import { userModelSelection } from "../models/user-selection.js";
+import { registerTelegramRunDiscovery } from "../channels/telegram/run-discovery.js";
 import type { TrustedScope } from "viper-engine";
 import { upgradeSchema } from "./schema-upgrade.js";
 import { loadMcpHub } from "../integrations/mcp/config.js";
@@ -270,7 +271,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
         mcpHub: { store: accounts, hub, oauth: accountRuntime.mcpOAuth, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
         ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}), followups });
     host = await startProEngineHost(pool, { listen: config.listen, modelManager, antigravity, chatgpt, canManageModels,
-      routes: app => { routes(app); registerUsageRoutes(app, pool, authenticate); dreaming?.register(app); },
+      routes: app => { routes(app); registerUsageRoutes(app, pool, authenticate); registerTelegramRunDiscovery(app, pool, auth.authenticate); dreaming?.register(app); },
       notifySchedule: createScheduleNotifier({ accounts, telegram: accountRuntime.telegram, email: accountRuntime.email }),
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]), engine: {
         ...createProEngineAdapters({ config, osMcpUrl: os.url, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope,

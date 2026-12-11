@@ -16,17 +16,40 @@ export async function prepareTelegramRun(
   if (!chat.conversationId) {
     const conversation = await client.createConversation({ title: telegramConversationTitle(text) }, { signal });
     chat.conversationId = conversation.conversationId;
+    chat.runCursor = 0;
     // The run's idempotency key is scoped to this conversation, including retries after restart.
     try { await persist(); }
-    catch (error) { delete chat.conversationId; throw error; }
+    catch (error) { delete chat.conversationId; delete chat.runCursor; throw error; }
   }
   if (signal.aborted) return undefined;
-  const run = await client.startRun(chat.conversationId, { input: { content: telegramInput([{ type: "text", text }]) } }, key);
+  const effort = await pinEffort(client, chat, key, persist, signal);
+  if (signal.aborted) return undefined;
+  const body = { input: { content: telegramInput([{ type: "text", text }]) }, ...(effort ? { options: { effort } } : {}) };
+  const run = await client.startRun(chat.conversationId, body, key);
+  const delivered = chat.pendingStart?.deliveredRunIds?.includes(run.runId);
+  delete chat.pendingStart;
+  if (updateId !== undefined) chat.lastTextUpdateId = updateId;
+  if (delivered) { await persist(); return undefined; }
   chat.activeRunId = run.runId;
   chat.autoContinues = autoContinues;
-  if (updateId !== undefined) chat.lastTextUpdateId = updateId;
   delete chat.deliveredParts;
   delete chat.deliveredDocuments;
   await persist();
   return run.runId;
+}
+
+/** Preserve the request body for Engine idempotency when Web changes the account default before a retry. */
+async function pinEffort(client: TelegramEngineClient, chat: ChatState, key: string, persist: () => Promise<void>, signal: AbortSignal) {
+  if (!client.models?.currentEffort) return undefined;
+  if (chat.pendingStart?.key === key) return chat.pendingStart.effort;
+  const effort = await client.models.currentEffort(signal);
+  const previous = chat.pendingStart;
+  chat.pendingStart = { key, ...(effort ? { effort } : {}) };
+  try { await persist(); }
+  catch (error) {
+    if (previous) chat.pendingStart = previous;
+    else delete chat.pendingStart;
+    throw error;
+  }
+  return effort;
 }

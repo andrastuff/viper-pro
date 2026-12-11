@@ -24,6 +24,7 @@ export interface GroupHost {
   resume(): Promise<unknown>;
   /** Account-wide approval mode; in a group only the owner reaches `mode` (see `command`). */
   mode(chatId: number, mode?: ApprovalMode, queryId?: string): Promise<unknown>;
+  effort(chatId: number): Promise<unknown>;
   log(event: Record<string, unknown>): void;
 }
 
@@ -132,6 +133,8 @@ export class TelegramGroups {
       "/resume": () => owner ? host.resume().then(() => host.say(chatId, "▶️ Viper aktif lagi.")) : undefined,
       "/status": () => host.say(chatId, this.status(chat)),
       "/id": () => host.say(chatId, `Chat ID: ${chatId}`),
+      "/mode": () => owner ? host.effort(chatId) : host.say(chatId, "Hanya pemilik yang bisa mengubah mode berpikir."),
+      "/effort": () => owner ? host.effort(chatId) : host.say(chatId, "Hanya pemilik yang bisa mengubah mode berpikir."),
       ...Object.fromEntries(Object.entries(MODE_COMMANDS).map(([name, value]) => [name,
         () => owner ? host.mode(chatId, value) : host.say(chatId, "Hanya pemilik yang bisa mengubah mode persetujuan.")])),
       "/aktifkan": () => host.say(chatId, "Viper sudah aktif di grup ini."),

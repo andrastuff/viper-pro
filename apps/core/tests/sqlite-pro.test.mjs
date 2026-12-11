@@ -7,6 +7,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { migrateDatabase, parseId, scopeFromAuthenticatedIdentity } from "viper-engine";
 import { SecretBox } from "../src/auth/crypto.ts";
 import { AuthStore } from "../src/auth/store.ts";
+import { createTelegramClient } from "../src/channels/telegram/core-client.ts";
+import { prepareTelegramRun } from "../src/channels/telegram/start-run.ts";
 import { TERMS_VERSION } from "../src/auth/onboarding-routes.ts";
 import { parseAppConfig } from "../src/config/env.ts";
 import { EvolutionStore } from "../src/evolution/store.ts";
@@ -177,18 +179,32 @@ test("Viper Pro boots from empty SQLite, resumes onboarding and persists chats a
       const view = await request(third, `/api/v1/conversations/${chat.id}`, undefined, chat.token);
       assert.match(JSON.stringify(view.messages), /Viper Pro SQLite fixture/);
       await request(third, `/api/v1/conversations/${chat.id}`, undefined, memberToken, 404);
+      const telegram = createTelegramClient(third.address, chat.token);
+      const outsider = createTelegramClient(third.address, memberToken);
+      const unread = await telegram.discoverRun(chat.id, 0, AbortSignal.timeout(5_000));
+      assert.ok(unread?.runId, "a completed run is discoverable after the persisted cursor");
+      assert.deepEqual(await telegram.discoverRun(chat.id, undefined, AbortSignal.timeout(5_000)), { position: unread.position });
+      assert.equal(await outsider.discoverRun(chat.id, 0, AbortSignal.timeout(5_000)), null);
       for (const [token, model] of [[chat.token, "owner-model"], [memberToken, "member-model"]]) {
         await request(third, "/api/v1/models", { provider: "openai", model, addModels: [`${model}-extra`, model] }, token);
+        if (token === chat.token) assert.equal((await telegram.models.select({ effort: "high" }, AbortSignal.timeout(5_000))).ok, true);
         const conversation = await request(third, "/api/v1/conversations", { title: model }, token, 201);
-        const run = await request(third, `/api/v1/conversations/${conversation.conversationId}/runs`,
-          { input: { content: [{ type: "text", text: "Hi" }] } }, token, 202, { "idempotency-key": model });
+        const runId = token === chat.token
+          ? await prepareTelegramRun(telegram, conversation, "Hi", model, 0, async () => {}, AbortSignal.timeout(5_000))
+          : (await request(third, `/api/v1/conversations/${conversation.conversationId}/runs`,
+            { input: { content: [{ type: "text", text: "Hi" }] }, options: { effort: "low" } },
+            token, 202, { "idempotency-key": model })).runId;
+        assert.ok(runId);
         const db = await openProDatabase(config.database);
         try {
-          const events = await db.query("SELECT payload FROM viper_engine.run_events WHERE run_id = $1 AND type = 'run.queued'", [run.runId]);
+          const events = await db.query("SELECT payload FROM viper_engine.run_events WHERE run_id = $1 AND type = 'run.queued'", [runId]);
           assert.equal(JSON.parse(events.rows[0].payload).queuedModel.model, model);
+          const stored = await db.query("SELECT effort FROM viper_engine.runs WHERE id=$1", [runId]);
+          assert.equal(stored.rows[0].effort, token === chat.token ? "high" : "low");
         } finally { await db.end(); }
       }
       assert.equal((await request(third, "/api/v1/models", undefined, chat.token)).current.model, "owner-model");
+      assert.equal((await request(third, "/api/v1/models", undefined, chat.token)).current.effort, "high");
       await request(third, "/api/v1/models", { provider: "openai", model: "owner-model-extra" }, chat.token);
     } finally { await third.close(); }
     const reopened = await start();
@@ -196,6 +212,7 @@ test("Viper Pro boots from empty SQLite, resumes onboarding and persists chats a
       const catalog = await request(reopened, "/api/v1/models", undefined, chat.token);
       const ids = catalog.providers.find(provider => provider.id === "openai").models.map(model => model.id);
       assert.equal(catalog.current.model, "owner-model-extra");
+      assert.equal(catalog.current.effort, "high");
       assert.equal(ids.filter(id => id === "owner-model").length, 1);
       assert.ok(ids.includes("owner-model-extra"));
       assert.ok(!ids.some(id => id.startsWith("member-model")));

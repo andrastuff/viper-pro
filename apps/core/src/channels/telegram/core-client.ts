@@ -4,6 +4,7 @@ import type { TelegramDocument } from "./api.js";
 import type { TelegramEngineClient } from "./gateway.js";
 import { validDownloadPath } from "./documents.js";
 import type { ModelCatalogView, ModelsPort } from "./models.js";
+import { TELEGRAM_RUN_DISCOVERY, type DiscoveredRun } from "./run-discovery.js";
 
 export interface LiveTextChunk { readonly modelCallId: string; readonly delta: string }
 const MAX_UPLOAD_BYTES = 50_000_000; // Telegram Bot API sendDocument limit.
@@ -18,11 +19,17 @@ export function createTelegramClient(baseUrl: string, viperToken: string, fetche
     liveText: (runId: string, signal: AbortSignal) => liveText(authorized, runId, signal),
     downloadArtifact: (path: string, signal: AbortSignal) => downloadArtifact(authorized, path, signal),
     models: modelsPort(base, viperToken, fetcher),
+    discoverRun: async (conversationId: string, after: number | undefined, signal: AbortSignal) => {
+      const query = new URLSearchParams({ conversationId, ...(after === undefined ? {} : { after: String(after) }) });
+      const response = await authorized(`${TELEGRAM_RUN_DISCOVERY}?${query}`, AbortSignal.any([signal, AbortSignal.timeout(5_000)]));
+      if (!response.ok) throw new Error(`Telegram run discovery HTTP ${response.status}`);
+      return ((await response.json()) as { next: DiscoveredRun | null }).next;
+    },
   });
 }
 
 function modelsPort(base: string, token: string, fetcher: typeof fetch): ModelsPort {
-  const call = (init: RequestInit, signal: AbortSignal) => fetcher(new URL("/api/v1/models", base), {
+  const call = (init: RequestInit, signal: AbortSignal, suffix = "") => fetcher(new URL("/api/v1/models" + suffix, base), {
     redirect: "error", ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
     headers: { authorization: `Bearer ${token}`, ...(init.body ? { "content-type": "application/json" } : {}) } });
   return {
@@ -30,6 +37,13 @@ function modelsPort(base: string, token: string, fetcher: typeof fetch): ModelsP
       const response = await call({}, signal);
       if (!response.ok) throw new Error(`models ${response.status}`);
       return await response.json() as ModelCatalogView;
+    },
+    async currentEffort(signal) {
+      const response = await call({}, signal, "/current");
+      if (response.status === 404) return undefined; // standalone gateway connected to an earlier Core
+      if (!response.ok) throw new Error(`current model ${response.status}`);
+      const { effort } = await response.json() as { effort?: unknown };
+      return effort === "low" || effort === "medium" || effort === "high" ? effort : undefined;
     },
     async select(choice, signal) {
       const response = await call({ method: "POST", body: JSON.stringify(choice) }, signal);

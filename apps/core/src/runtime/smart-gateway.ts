@@ -129,7 +129,6 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
 ): B {
   const seenRecoveries = new Set<string>();
   const inner = binding.gateway;
-  const slimTools = binding.provider === "anthropic" && process.env.VIPER_ANTHROPIC_SLIM_TOOL_SCHEMAS === "true";
 
   const gateway: Gateway = {
     get capabilities() { return inner.capabilities; },
@@ -141,7 +140,9 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       // Engine paths arrive already projected (stash hit); a direct call without projection falls back to the pipeline.
       const fallback = stashed === undefined ? smartPipeline(request, request.messages) : undefined;
       const projected = fallback === undefined ? request : { ...request, messages: fallback.projected };
-      const outbound = slimTools ? { ...projected, tools: slimAnthropicMcpTools(projected.tools) } : projected;
+      const outbound = binding.provider === "anthropic"
+        ? { ...projected, tools: slimAnthropicMcpTools(projected.tools) }
+        : projected;
       const stable = stashed?.stable ?? fallback!.stable;
       const analysis = stashed?.analysis ?? fallback!.analysis;
       const selfCheck = sharedSelfCheck();

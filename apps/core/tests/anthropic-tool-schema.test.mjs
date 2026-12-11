@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { wrapSmartModel } from "../src/runtime/smart-gateway.ts";
 
-const setting = "VIPER_ANTHROPIC_SLIM_TOOL_SCHEMAS";
 const constraints = {
   type: "object",
   additionalProperties: false,
@@ -25,39 +24,30 @@ const request = { scope: { actorId: "schema-test", appId: "fixture" }, conversat
   messages: [{ id: "u1", role: "user", content: [{ type: "text", text: "Find release notes." }] }], tools,
   maxOutputTokens: 250 };
 
-async function sentTools(provider, enabled, projected = false) {
-  const previous = process.env[setting];
-  try {
-    if (enabled) process.env[setting] = "true";
-    else delete process.env[setting];
-    let captured;
-    const binding = wrapSmartModel({ provider, gateway: { capabilities: {}, async generate(value) {
-      captured = value;
-      return { ok: true, decision: { kind: "final", content: [{ type: "text", text: "ok" }] },
-        usage: { source: "provider", inputTokens: 1, outputTokens: 1, totalTokens: 2 } };
-    } } });
-    const messages = projected ? binding.gateway.projectObservations(request.messages, request) : request.messages;
-    await binding.gateway.generate({ ...request, messages });
-    assert.equal(captured.stableToolCount, 2);
-    return captured.tools;
-  } finally {
-    if (previous === undefined) delete process.env[setting];
-    else process.env[setting] = previous;
-  }
+async function sentTools(provider, projected = false) {
+  let captured;
+  const binding = wrapSmartModel({ provider, gateway: { capabilities: {}, async generate(value) {
+    captured = value;
+    return { ok: true, decision: { kind: "final", content: [{ type: "text", text: "ok" }] },
+      usage: { source: "provider", inputTokens: 1, outputTokens: 1, totalTokens: 2 } };
+  } } });
+  const messages = projected ? binding.gateway.projectObservations(request.messages, request) : request.messages;
+  await binding.gateway.generate({ ...request, messages });
+  assert.equal(captured.stableToolCount, 2);
+  return captured.tools;
 }
 
-test("Anthropic opt-in preserves semantic constraints, order, original and third-party schemas", async () => {
-  const outbound = await sentTools("anthropic", true, true);
+test("Anthropic uses compact schemas by default and preserves constraints, order, and third-party schemas", async () => {
+  const outbound = await sentTools("anthropic", true);
   assert.deepEqual(outbound.map(tool => tool.name), tools.map(tool => tool.name));
   assert.deepEqual(outbound[0].inputSchema, constraints);
   assert.notEqual(outbound[0].description, tools[0].description);
   assert.equal(outbound[1], tools[1]);
   assert.equal(outbound[2], tools[2]);
   assert.equal(tools[0].inputSchema.$schema, "http://json-schema.org/draft-07/schema#");
-  assert.deepEqual(outbound, await sentTools("anthropic", true));
+  assert.deepEqual(outbound, await sentTools("anthropic"));
 });
 
-test("omitted flag and a different provider send the existing catalog", async () => {
-  assert.equal(await sentTools("anthropic", false), tools);
+test("other providers receive the original catalog", async () => {
   assert.equal(await sentTools("qwen", true), tools);
 });

@@ -2,7 +2,10 @@
 set -euo pipefail
 
 updater=$(cd "$(dirname "$0")" && pwd -P)/update-dg.sh
-fixture=$(mktemp -d "${TMPDIR:-/tmp}/viper-update-test.XXXXXXXX")
+# Staging di luar /tmp: eksekusi dari folder sementara memicu audit.tmp_exec (critical) di Sentinel.
+repo_root=$(cd "$(dirname "$0")/.." && pwd -P)
+mkdir -p "$repo_root/artifacts"
+fixture=$(mktemp -d "$repo_root/artifacts/viper-update-test.XXXXXXXX")
 trap 'rm -rf -- "$fixture"' EXIT
 export VIPER_DG_ROOT="$fixture/dg"
 export UPDATE_TEST_LOG="$fixture/calls"

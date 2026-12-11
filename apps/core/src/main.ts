@@ -1,4 +1,5 @@
 import "./runtime/quiet-warnings.js"; // first: hides the node:sqlite ExperimentalWarning
+import "./runtime/network-tuning.js"; // longer connect budget per address (see file)
 import { runEngineHostUntilSignal } from "viper-engine";
 import { parseAppConfig } from "./config/env.js";
 import { startPro } from "./runtime/start.js";

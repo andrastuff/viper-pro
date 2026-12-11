@@ -76,6 +76,13 @@ describe("ActivityTimeline", () => {
     expect(screen.getByText("Berpikir…")).toBeTruthy();
   });
 
+  it("shows a provisional preparation phase without creating a tool card", () => {
+    mount(new FakeDriver(), <ActivityTimeline message={{ ...working, tools: [], timeline: [],
+      activity: { startedAt: Date.now(), steps: 1, thinking: true, modelPhase: "tool_call" } }} />);
+    expect(screen.getByText("Menyiapkan panggilan tool…")).toBeTruthy();
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  });
+
   it("marks an ended partial run as paused", () => {
     mount(new FakeDriver(), <ActivityTimeline message={{ ...working, streaming: false,
       text: "Pekerjaan dihentikan karena mencapai batas token untuk mode ini. Ketik **lanjut** untuk melanjutkan.",

@@ -145,6 +145,7 @@ export const id: Dictionary = {
     deferred: "ditunda",
     unknown: "hasil tidak pasti",
     thinking: "Berpikir…",
+    preparingTool: "Menyiapkan panggilan tool…",
     analyzing: "Menganalisis kode & konteks…",
     reviewing: "Meninjau perubahan berkas…",
     evaluating: "Mengevaluasi hasil eksekusi…",

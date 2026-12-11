@@ -198,8 +198,9 @@ function HeaderIcon({ live, failed, paused }: { readonly live: boolean; readonly
   return <CircleCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />;
 }
 
-function livePhaseText(tools: readonly ToolActivity[], labels: ReturnType<typeof useI18n>["t"]["activity"]): string {
-  if (tools.length === 0) return labels.thinking;
+function livePhaseText({ tools, activity }: ChatMessage, labels: ActivityLabels): string {
+  if (activity?.modelPhase === "tool_call") return labels.preparingTool;
+  if (activity?.modelPhase === "reasoning") return labels.thinking;
   const last = tools.at(-1)?.name ?? "";
   if (/^(os_file_read|os_grep|os_glob|os_directory_list|search_web|read_page|skill_read)/.test(last)) {
     return labels.analyzing;
@@ -222,12 +223,12 @@ function LiveStatus({ message }: { readonly message: ChatMessage }) {
   if (latest && state.status === "waiting_for_input") return <WaitingLine text={t.activity.waitingInput} />;
   if (message.tools.some((tool) => tool.status === "running")) return null;
   if (message.text !== "" && !message.activity?.thinking) return null;
-  const phase = livePhaseText(message.tools, t.activity);
+  const phase = livePhaseText(message, t.activity);
 
   return (
     <li className="relative pl-7">
       <StepNode tone="live" pulse><span className="size-1.5 rounded-full bg-current" /></StepNode>
-      <span className="viper-shimmer py-0.5 font-medium text-foreground/90">{phase}</span>
+      <span aria-live="polite" className="viper-shimmer py-0.5 font-medium text-foreground/90">{phase}</span>
     </li>
   );
 }

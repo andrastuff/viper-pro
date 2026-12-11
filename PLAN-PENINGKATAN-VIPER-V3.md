@@ -235,9 +235,10 @@ Enam agent dapat bekerja **bersamaan secara aman** dengan memilih track berbeda 
     - `bootstrap/model-config.ts:51-63`: baca `ANTHROPIC_BASE_URL` / override endpoint dari `models.json` dalam `parseModelConfig`.
     - `adapters/models/anthropic/to-request.ts:125-127`: hanya kirim `thinking: { type: 'adaptive' }` dan `output_config.effort` jika model target mendukung.
     - `adapters/models/anthropic/prompt-cache.ts:23-26,40`: tangani aman saat `stableToolCount === 0` atau blok teks kosong.
-- [ ] **P1-C2 — Perbaiki streaming delta (`reasoning_delta` / `tool_call_delta`), `monitorIdle`, & urutan SSE**
+- [x] **P1-C2 — Perbaiki streaming delta (`reasoning_delta` / `tool_call_delta`), `monitorIdle`, & urutan SSE**
   - *(Sebagian besar selesai)* `pro/apps/core/src/models/resilient-gateway.ts:74` (`monitorIdle` mengabaikan `text_delta`/`tool_call_delta` kosong), `anthropic/gateway.ts` (relay `thinking_delta`/`signature_delta` sebagai `reasoning_delta`), `bootstrap/streaming-model.ts` (chunking >16KB aman UTF-16 tanpa memotong surrogate), `adapters/http-client/events.ts` + `codec.ts` (dekode `client_tool.request`), dan `entrypoints/http/sse/handler.ts` (`subscribeLiveDeltas` sebelum `replay.open` + guard `writableEnded`).
-  - **Sisa (jika UI butuh progress live sebelum jawaban teks):** desain event ephemeral opsional atau perluasan `DeltaBus`/`MessageDelta` untuk `reasoning_delta` / `tool_call_delta` tanpa melanggar kontrak `MessageDelta`.
+  - **Progres Web.** Web meminta frame sementara `run.progress` lewat header `X-Viper-Run-Progress: 1`. Frame berkorelasi dengan langkah model dan membawa fase berpikir atau menyiapkan panggilan tool. Teks jawaban, argumen eksekusi, dan cursor replay tetap mengikuti kontrak masing-masing. Potongan stream kosong tidak memperpanjang timer idle.
+  - **Verifikasi.** 545 tes unit dan 179 tes kontrak Engine lulus. Tes integrasi SSE PostgreSQL memverifikasi akses, opt-in, dan replay. `npm run verify` di Viper Pro mencatat 0 pelanggaran sumber, 484 tes Web lulus, 738 tes Core lulus, dan 15 tes launcher lulus.
 
 ### 3.4 Track D — `engine-durable-mcp` (P1)
 

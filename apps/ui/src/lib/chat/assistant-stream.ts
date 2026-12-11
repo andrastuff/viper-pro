@@ -1,11 +1,13 @@
 import type { MessageDelta } from "@/lib/viper/client";
+import type { RunProgress } from "@/lib/viper/run-progress";
 import type { DurableEvent, PublicMessage } from "@/lib/viper/types";
 import { assistantReplyFlags, textOf, toolActivity, withToolResult, withToolStatus } from "./http-mapping";
 import { LiveText } from "./live-text";
+import { ModelProgress } from "./model-progress";
 import { ChatStore } from "./store";
 import { hasContent, hasTool, patchTool, withActivity, withActivityEnd, withNote, withTools } from "./timeline";
 import { Typewriter } from "./typewriter";
-import type { ChatMessage } from "./types";
+import type { ChatMessage, ChatState } from "./types";
 import { maskSecrets } from "./mask-secrets";
 import { askRequestIn } from "@/lib/ask-user/request";
 
@@ -18,6 +20,7 @@ type Update = (message: ChatMessage) => ChatMessage;
 export abstract class AssistantStream extends ChatStore {
   protected assistantId: string | null = null;
   protected readonly live = new LiveText();
+  protected readonly modelProgress = new ModelProgress();
   protected readonly typewriter: Typewriter;
 
   protected constructor(protected readonly newId: () => string, streamDelayMs: number) {
@@ -27,6 +30,13 @@ export abstract class AssistantStream extends ChatStore {
       setText: (id, text) => this.updateMessage(id, (m) => ({ ...m, text })),
       endStreaming: (id) => this.updateMessage(id, (m) => ({ ...m, streaming: false })),
     });
+  }
+
+  protected override set(patch: Partial<ChatState>): void {
+    if (patch.status === "waiting_for_input" || patch.status === "waiting_for_approval") this.clearModelProgress(true);
+    if (patch.connection === "reconnecting") this.clearModelProgress(false);
+    if (patch.status === "waiting_for_input") this.endAssistant();
+    super.set(patch);
   }
 
   protected beginAssistant(): void {
@@ -60,8 +70,14 @@ export abstract class AssistantStream extends ChatStore {
   private readonly activityHandlers: Readonly<Record<string, (event: DurableEvent, at: number, id: string) => void>> = {
     "run.queued": (_e, at) => this.updateAssistant((m) => withActivity(m, { startedAt: at }, at)),
     "run.started": (_e, at) => this.updateAssistant((m) => withActivity(m, { startedAt: at }, at)),
-    "step.started": (e, at) => this.updateAssistant((m) => withActivity(m, { steps: Number(e.payload.index ?? 0), thinking: true }, at)),
-    "tool.started": (e, at, id) => this.toolStarted(id, String((e.payload.tool as { name?: string } | undefined)?.name ?? "tool"), at),
+    "step.started": (e, at) => {
+      const modelPhase = this.modelProgress.begin(e.stepId);
+      this.updateAssistant((m) => withActivity(m, { steps: Number(e.payload.index ?? 0), thinking: true, modelPhase }, at));
+    },
+    "tool.started": (e, at, id) => {
+      this.modelProgress.close(e.stepId);
+      this.toolStarted(id, String((e.payload.tool as { name?: string } | undefined)?.name ?? "tool"), at);
+    },
     "tool.completed": (_e, at, id) => this.updateTool(id, (m) => patchTool(withToolStatus(m, id, "succeeded"), id, { endedAt: at })),
     "tool.failed": (e, at, id) => this.updateTool(id, (m) =>
       patchTool(withToolStatus(m, id, e.payload.outcome === "unknown" ? "unknown" : "failed"), id, { endedAt: at })),
@@ -71,7 +87,22 @@ export abstract class AssistantStream extends ChatStore {
   protected applyDelta(delta: MessageDelta): void {
     if (!delta.delta || !this.live.accepts(delta)) return;
     if (!this.live.active) this.typewriter.flush();
-    this.updateAssistant((m) => ({ ...withActivity(m, { thinking: false }), streaming: true, text: this.live.add(delta, m.text) }));
+    this.updateAssistant((m) => ({ ...withActivity(m, { thinking: false, modelPhase: null }), streaming: true, text: this.live.add(delta, m.text) }));
+  }
+
+  protected applyProgress(progress: RunProgress): void {
+    const modelPhase = this.modelProgress.receive(progress);
+    if (modelPhase === undefined || this.assistantId === null) return;
+    const assistant = this.getState().messages.find(message => message.id === this.assistantId);
+    if (assistant?.activity?.modelPhase === modelPhase) return;
+    this.updateMessage(this.assistantId, message => withActivity(message, { modelPhase, thinking: true }));
+  }
+
+  private clearModelProgress(close: boolean): void {
+    if (close) this.modelProgress.close();
+    this.modelProgress.discardPending();
+    const assistant = this.getState().messages.find(message => message.id === this.assistantId);
+    if (assistant?.activity?.modelPhase) this.updateMessage(assistant.id, message => withActivity(message, { modelPhase: null }));
   }
 
   /** Stops the bubble (run over or handed to a new bubble); keeps text still being revealed. */
@@ -105,7 +136,7 @@ export abstract class AssistantStream extends ChatStore {
   private toolStarted(id: string, name: string, at: number): void {
     const known = this.getState().messages.some((m) => m.role === "assistant" && hasTool(m, id));
     if (!known) this.updateAssistant((m) => withTools(m, [toolActivity(id, name)]));
-    this.updateTool(id, (m) => withActivity(patchTool(m, id, { startedAt: at, status: "running" }), { thinking: false }, at));
+    this.updateTool(id, (m) => withActivity(patchTool(m, id, { startedAt: at, status: "running" }), { thinking: false, modelPhase: null }, at));
   }
 
   private assistantMessage(message: PublicMessage, at: number, stepId?: string): void {
@@ -115,6 +146,7 @@ export abstract class AssistantStream extends ChatStore {
       return;
     }
     if (message.role !== "assistant") return;
+    this.modelProgress.close(stepId);
     const text = textOf(message.content);
     const calls = message.toolCalls ?? [];
     const askRequest = askRequestIn(message.content);
@@ -122,7 +154,7 @@ export abstract class AssistantStream extends ChatStore {
     if (calls.length > 0) {
       const before = this.live.complete(stepId, "");
       const tools = calls.map((call) => ({ ...toolActivity(call.id, call.name), arguments: maskSecrets(call.arguments) }));
-      this.updateAssistant((m) => withTools(withNote({ ...withActivity(m, { thinking: false }), text: before?.text ?? m.text },
+      this.updateAssistant((m) => withTools(withNote({ ...withActivity(m, { thinking: false, modelPhase: null }), text: before?.text ?? m.text },
         message.id, text || before?.draft || ""), tools));
       return;
     }
@@ -130,7 +162,7 @@ export abstract class AssistantStream extends ChatStore {
   }
 
   private completeAnswer(message: PublicMessage, text: string, stepId?: string): void {
-    this.updateAssistant((m) => withActivity({ ...m, ...assistantReplyFlags(message, text) }, { thinking: false }));
+    this.updateAssistant((m) => withActivity({ ...m, ...assistantReplyFlags(message, text) }, { thinking: false, modelPhase: null }));
     const live = this.live.complete(stepId, text);
     if (live) this.updateAssistant((m) => withNote({ ...m, text: live.text }, `draft-${message.id}`,
       text.startsWith(live.draft.trim()) ? "" : live.draft));

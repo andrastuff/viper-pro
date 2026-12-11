@@ -6,6 +6,8 @@
 
 Komponen tampilan berada di `src/components` dan `src/app`; logika chat dan driver berada di `src/lib/chat`. Komponen memakai `useChat()` dan kontrak di `types.ts`; driver HTTP menangani API dan event, sementara driver mock dipakai untuk skenario tanpa backend. Loader embed berada di `loader/` dan protokolnya di `src/lib/embed/`.
 
+Web meminta fase model sementara dengan `X-Viper-Run-Progress: 1` saat membuka SSE. Fase berpikir dan persiapan panggilan tool mengikuti ID langkah model. Setelah teks, keputusan, atau status menunggu diterima, timeline mengikuti event jawaban dan tool yang berlaku. Cursor replay dan riwayat mengikuti event durable.
+
 ## Riwayat dan pemeriksaan proyek
 
 Driver mulai dari 30 pesan terbaru. Halaman sebelumnya dimuat dari cursor saat pengguna menggulir atau menekan tombol riwayat. Driver menyatukan bagian dari giliran yang sama jika suatu halaman memisahkan panggilan tool dan hasilnya. Saat idle, driver mengecek revisi dan status run, lalu mengambil pesan baru hanya bila diperlukan. SSE masih menyuplai aktivitas run yang sedang berjalan.

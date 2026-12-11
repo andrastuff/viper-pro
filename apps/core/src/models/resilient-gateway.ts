@@ -69,11 +69,12 @@ function monitorIdle(controller: AbortController, options: Options, timeoutMs: n
     limitMs: () => (seen ? timeoutMs : firstEventMs),
     onEvent: async (event: Event) => {
       if (controller.signal.aborted) return;
-      seen = true;
-      arm();
       const emptyText = event.type === "text_delta" && event.text === "";
       const emptyTool = event.type === "tool_call_delta" && event.argumentsDelta === "";
-      if (event.type !== "usage" && event.type !== "reasoning_delta" && !emptyText && !emptyTool) streamed = true;
+      if (emptyText || emptyTool) return;
+      seen = true;
+      arm();
+      if (event.type !== "usage" && event.type !== "reasoning_delta") streamed = true;
       await options.onEvent?.(event);
     },
   };

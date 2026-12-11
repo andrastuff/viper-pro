@@ -69,6 +69,20 @@ describe("viper client", () => {
     expect(fetchMock.mock.calls[0]![0]).toBe("/viper-api/api/v1/runs/r1/events?cursor=cur0");
   });
 
+  it("opts in to progress and discards malformed or cursor-bearing progress frames", async () => {
+    const data = JSON.stringify({ schemaVersion: 1, type: "run.progress", runId: "r1", stepId: "s1", occurredAt: 50,
+      phase: "tool_call", arguments: "ignored" });
+    const fetchMock = vi.fn<typeof fetch>(async () => sseBody(
+      `event: run.progress\ndata: broken\n\nid: wrong\nevent: run.progress\ndata: ${data}\n\nevent: run.progress\ndata: ${data}\n\n`));
+    const client = createViperClient({ baseUrl: "", getToken: () => null, fetch: fetchMock });
+    const items = [];
+    for await (const item of client.events("r1", "old", new AbortController().signal)) items.push(item);
+    expect(new Headers(fetchMock.mock.calls[0]![1]?.headers).get("x-viper-run-progress")).toBe("1");
+    expect(items).toEqual([{ cursor: undefined, open: true }, { cursor: undefined, progress: {
+      runId: "r1", stepId: "s1", occurredAt: 50, phase: "tool_call",
+    } }]);
+  });
+
   it("serializes multiple image blocks in startRun user input content", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ runId: "r2", conversationId: "c1", status: "queued", revision: 1 }, { status: 202 }));
     const client = createViperClient({ baseUrl: "/viper-api", getToken: () => "tok", fetch: fetchMock });

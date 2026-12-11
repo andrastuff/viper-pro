@@ -58,6 +58,7 @@ export interface RunActivity {
   readonly steps: number;
   /** True between `step.started` and the step's first output: the model is thinking. */
   readonly thinking?: boolean;
+  readonly modelPhase?: "reasoning" | "tool_call" | null;
 }
 
 /** A message typed while Viper was working: steered into the run, or queued for after it. */

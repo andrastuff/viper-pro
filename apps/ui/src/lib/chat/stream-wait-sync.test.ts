@@ -15,6 +15,9 @@ const event = (sequence: number, type: string, payload: Record<string, unknown>,
 const delta = (stepId: string, text: string): EventStreamItem => ({
   cursor: undefined, delta: { runId: "r1", modelCallId: `m-${stepId}`, stepId, delta: text },
 });
+const phase = (stepId: string, runId = "r1"): EventStreamItem => ({
+  cursor: undefined, progress: { runId, stepId, occurredAt: Date.now(), phase: "tool_call" },
+});
 const snapshot = (status: RunSnapshot["status"], revision: number, lastEventSequence = revision): RunSnapshot => ({
   runId: "r1", conversationId: "c1", status, revision, lastEventSequence,
 });
@@ -34,6 +37,57 @@ function fixture(events: (signal: AbortSignal) => AsyncIterable<EventStreamItem>
 }
 
 const rendered = (driver: HttpChatDriver) => driver.getState().messages.filter(message => message.role === "assistant");
+
+it("applies early tool progress after its step starts and clears it on Ask without overwriting text", async () => {
+  const answerGate = Promise.withResolvers<void>();
+  const { driver } = fixture(async function* (signal) {
+    yield phase("s1", "another-run");
+    yield phase("s1");
+    yield event(1, "step.started", { index: 1 }, "s1");
+    await answerGate.promise;
+    yield delta("s1", "Saya sudah memeriksa data.");
+    yield event(2, "message.completed", { message: question }, "s1");
+    yield event(3, "run.input_required", { question: "Format yang mana?", revision: 3 }, "s1");
+    yield phase("s1");
+    await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+  });
+  try {
+    await driver.send("Buat laporan");
+    await vi.waitFor(() => expect(rendered(driver).at(-1)?.activity?.modelPhase).toBe("tool_call"));
+    expect(rendered(driver).at(-1)?.text).toBe("");
+    expect(rendered(driver).at(-1)?.tools).toEqual([]);
+    answerGate.resolve();
+    await vi.waitFor(() => expect(driver.getState().status).toBe("waiting_for_input"));
+    expect(rendered(driver).map(message => message.text)).toEqual(["Saya sudah memeriksa data.", "Format yang mana?"]);
+    expect(rendered(driver).some(message => message.activity?.modelPhase)).toBe(false);
+  } finally { answerGate.resolve(); driver.reset(); }
+});
+
+it("keeps the durable cursor and drops provisional progress across reconnects", async () => {
+  let connections = 0;
+  const resumed = Promise.withResolvers<void>();
+  const { driver, raw } = fixture(async function* () {
+    if (++connections === 1) {
+      yield event(1, "run.started", { revision: 1 });
+      yield phase("s2");
+      throw new ViperApiError(0, "NETWORK", "Disconnected", true);
+    }
+    yield event(2, "step.started", { index: 2 }, "s2");
+    await resumed.promise;
+    yield event(3, "message.completed", { message: assistant("final", "Selesai.") }, "s2");
+    yield event(4, "run.completed", { revision: 4 });
+  });
+  const sockets = vi.spyOn(raw, "events");
+  try {
+    await driver.send("Cek laporan");
+    await vi.waitFor(() => expect(rendered(driver).at(-1)?.activity?.steps).toBe(2), { timeout: 4000 });
+    expect(sockets.mock.calls[1]?.[1]).toBe("c1");
+    expect(rendered(driver).at(-1)?.activity?.modelPhase).toBeNull();
+    resumed.resolve();
+    await vi.waitFor(() => expect(driver.getState().status).toBe("completed"));
+    expect(rendered(driver).at(-1)?.text).toBe("Selesai.");
+  } finally { resumed.resolve(); driver.reset(); }
+});
 
 it("reconciles the matching draft step and ignores delayed chunks after that step is finalized", async () => {
   const { driver } = fixture(async function* () {

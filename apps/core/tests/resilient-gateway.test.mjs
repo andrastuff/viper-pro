@@ -282,6 +282,21 @@ test("empty text_delta and empty tool_call_delta keep pre-output failures retrya
   assert.equal(attempt, 2);
 });
 
+test("an empty stream cannot defer the first-event timeout", async () => {
+  const silent = {
+    capabilities,
+    generate: async (_req, options) => new Promise(resolve => {
+      const interval = setInterval(() => void options.onEvent?.({ type: "text_delta", modelCallId: "mc_1", text: "" }), 5);
+      const complete = setTimeout(() => { clearInterval(interval); resolve(ok); }, 150);
+      options.signal.addEventListener("abort", () => { clearInterval(interval); clearTimeout(complete); resolve(fail("cancelled", false)); }, { once: true });
+    }),
+  };
+  const result = await new ResilientModelGateway(silent, clock, fast({ firstEventTimeoutMs: 45 })).generate(request());
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "timeout");
+  assert.equal(result.error.retryable, true);
+});
+
 test("DynamicModelManager.resolveRunModel reuses cached bindings across deliveries until rebindCurrent()", () => {
   const saved = { ...process.env };
   try {

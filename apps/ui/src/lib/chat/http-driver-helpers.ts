@@ -184,6 +184,7 @@ type StreamItemContext = {
   readonly getStatus: () => RunStatus;
   readonly set: (patch: Partial<ChatState>) => void;
   readonly applyDelta: (delta: NonNullable<EventStreamItem["delta"]>) => void;
+  readonly applyProgress: (progress: Extract<EventStreamItem, { progress: unknown }>["progress"]) => void;
   readonly handleClientRequest: (req: NonNullable<EventStreamItem["clientRequest"]>) => void;
   readonly applyActivity: (event: DurableEvent) => void;
   readonly awaitApproval: (view: ApprovalView) => void;
@@ -220,8 +221,15 @@ function supersededWait(event: DurableEvent, run: WatchedRun): boolean {
   return typeof revision === "number" && revision < run.revision;
 }
 
+function acceptProgress(progress: Parameters<StreamItemContext["applyProgress"]>[0], ctx: StreamItemContext): false {
+  const status = ctx.getStatus();
+  if (ctx.run?.id === progress.runId && (status === "running" || status === "queued")) ctx.applyProgress(progress);
+  return false;
+}
+
 export function processStreamItem(item: EventStreamItem, ctx: StreamItemContext): boolean {
   if ("open" in item) return false;
+  if ("progress" in item) return acceptProgress(item.progress, ctx);
   if (item.delta) {
     if (ctx.run?.id === item.delta.runId) ctx.applyDelta(item.delta);
     return false;

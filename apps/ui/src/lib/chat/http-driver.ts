@@ -117,7 +117,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
       follow: (id, rev) => this.follow(id, rev), refresh: id => this.syncWaiting(id), finishFailed: (e) => this.finish("failed", e) });
   }
 
-  protected override set(patch: Partial<ChatState>): void { if (patch.status === "waiting_for_input") this.endAssistant(); super.set(patch); if (patch.input && !patch.input.request) void loadAskRequest(this.api, () => this.getState(), (p) => super.set(p)); } // a question ends the asking turn (spinner/clock stop; the answer starts a new turn) and loads its choice card
+  protected override set(patch: Partial<ChatState>): void { super.set(patch); if (patch.input && !patch.input.request) void loadAskRequest(this.api, () => this.getState(), (p) => super.set(p)); }
   async stop(): Promise<void> {
     if (this.recoveryWatcher) {
       this.cancelRecovery(); this.startAbort?.abort(); this.cancelRequested = false;
@@ -213,7 +213,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
 
   private follow(runId: string, revision: number): void {
     this.watcher?.abort();
-    if (this.run?.id !== runId) { this.run = { id: runId, revision, cursor: undefined, lastSequence: 0 }; this.live.reset(); this.answer.reset(); this.acceptedTurn = this.turnKey(); }
+    if (this.run?.id !== runId) { this.run = { id: runId, revision, cursor: undefined, lastSequence: 0 }; this.live.reset(); this.modelProgress.reset(); this.answer.reset(); this.acceptedTurn = this.turnKey(); }
     const controller = new AbortController();
     this.watcher = controller;
     void watchRun(runId, controller.signal, this.watchHooks).finally(() => { if (this.watcher === controller) this.watcher = null; });
@@ -228,7 +228,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   /** Live deltas and client-tool requests are provisional (no cursor, never progress); durable events apply once. */
   private onStreamItem(item: EventStreamItem): boolean {
     return processStreamItem(item, { run: this.run, handlers: this.handlers, approvals: this.approvals, answer: this.answer,
-      getStatus: () => this.getState().status, set: (p) => this.set(p), applyDelta: (d) => this.applyDelta(d),
+      getStatus: () => this.getState().status, set: (p) => this.set(p), applyDelta: (d) => this.applyDelta(d), applyProgress: (phase) => this.applyProgress(phase),
       handleClientRequest: (r) => this.clientTools?.handle(r), applyActivity: (e) => this.applyActivity(e), awaitApproval: (v) => this.awaitApproval(v) });
   }
   private readonly handlers = createDurableEventHandlers({ applyActivity: (e) => this.applyActivity(e), set: (p) => this.set(p),
@@ -294,7 +294,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
     this.openGeneration += 1; this.cancelRecovery();
     this.cancelRequested = false; this.startAbort?.abort(); this.startAbort = null;
     this.observer.reset();
-    this.typewriter.cancel(); this.live.reset(); this.watcher?.abort();
+    this.typewriter.cancel(); this.live.reset(); this.modelProgress.reset(); this.watcher?.abort();
     this.watcher = null; this.run = null; this.assistantId = null; this.approvals.clear();
   }
 }

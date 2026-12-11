@@ -2,6 +2,7 @@ import { SseParser } from "./sse"; import { branchClient } from "./branch-client
 import { conversationOps, type Requester } from "./conversation-client";
 import { memoryClient } from "@/lib/memory/client";
 import { skillsClient } from "@/lib/skills/client";
+import { parseRunProgress, type RunProgress } from "./run-progress";
 import type {
   ApiErrorBody, ApprovalBinding, DurableEvent,
   ModelCatalogResponse, ModelConfigResponse, ModelSyncResponse, RunAccepted, RunSnapshot,
@@ -37,6 +38,7 @@ export type EventStreamItem =
   | { readonly cursor: string | undefined; readonly event: DurableEvent; readonly delta?: undefined; readonly clientRequest?: undefined }
   | { readonly cursor: undefined; readonly event?: undefined; readonly delta: MessageDelta; readonly clientRequest?: undefined }
   | { readonly cursor: undefined; readonly event?: undefined; readonly delta?: undefined; readonly clientRequest: ClientToolRequest }
+  | { readonly cursor: undefined; readonly progress: RunProgress; readonly event?: undefined; readonly delta?: undefined; readonly clientRequest?: undefined }
   /** The stream is open (sent once, before any event): a paused run may send nothing else for a long time. */
   | { readonly cursor: undefined; readonly open: true; readonly event?: undefined; readonly delta?: undefined; readonly clientRequest?: undefined };
 
@@ -113,7 +115,7 @@ async function openEventStream(
   let response: Response;
   try {
     response = await fetchImpl(`${base}/api/v1/runs/${encodeURIComponent(runId)}/events${query}`, {
-      headers: { Accept: "text/event-stream", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { Accept: "text/event-stream", "X-Viper-Run-Progress": "1", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       signal,
     });
   } catch (error) {
@@ -151,7 +153,10 @@ async function* streamEvents(
     for (;;) {
       const chunk = await readEventChunk(reader, signal);
       if (chunk.done) return;
-      for (const frame of parser.feed(chunk.value)) yield streamItem(frame);
+      for (const frame of parser.feed(chunk.value)) {
+        const item = streamItem(frame);
+        if (item !== undefined) yield item;
+      }
     }
   } finally {
     reader.releaseLock();
@@ -258,7 +263,11 @@ async function apiError(response: Response): Promise<ViperApiError> {
   return new ViperApiError(response.status, code, body?.error?.message ?? response.statusText, body?.error?.retryable ?? false);
 }
 
-function streamItem(frame: { readonly id?: string; readonly event?: string; readonly data: string }): EventStreamItem {
+function streamItem(frame: { readonly id?: string; readonly event?: string; readonly data: string }): EventStreamItem | undefined {
+  if (frame.event === "run.progress") {
+    const progress = frame.id === undefined ? parseRunProgress(frame.data) : undefined;
+    return progress && { cursor: undefined, progress };
+  }
   if (frame.event === "message.delta") return { cursor: undefined, delta: JSON.parse(frame.data) as MessageDelta };
   if (frame.event === "client_tool.request") return { cursor: undefined, clientRequest: JSON.parse(frame.data) as ClientToolRequest };
   return { cursor: frame.id, event: JSON.parse(frame.data) as DurableEvent };

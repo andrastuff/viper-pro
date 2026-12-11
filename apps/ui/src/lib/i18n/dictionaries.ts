@@ -135,6 +135,7 @@ export interface Dictionary {
     readonly deferred: string;
     readonly unknown: string;
     readonly thinking: string;
+    readonly preparingTool: string;
     readonly analyzing: string;
     readonly reviewing: string;
     readonly evaluating: string;

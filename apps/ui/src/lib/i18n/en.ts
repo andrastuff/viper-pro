@@ -145,6 +145,7 @@ export const en: Dictionary = {
     deferred: "deferred",
     unknown: "outcome unknown",
     thinking: "Thinking…",
+    preparingTool: "Preparing a tool call…",
     analyzing: "Analyzing code & context…",
     reviewing: "Reviewing file changes…",
     evaluating: "Evaluating execution output…",

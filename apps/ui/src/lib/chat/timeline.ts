@@ -72,7 +72,7 @@ export function withActivity(message: ChatMessage, patch: Partial<RunActivity>, 
 /** Closes the clock once (the first terminal time wins) and stops "thinking". */
 export function withActivityEnd(message: ChatMessage, at = Date.now()): ChatMessage {
   if (message.activity === undefined) return message;
-  return { ...message, activity: { ...message.activity, endedAt: message.activity.endedAt ?? at, thinking: false } };
+  return { ...message, activity: { ...message.activity, endedAt: message.activity.endedAt ?? at, thinking: false, modelPhase: null } };
 }
 
 /** Text and JSON blocks of a tool result as readable text, bounded. */

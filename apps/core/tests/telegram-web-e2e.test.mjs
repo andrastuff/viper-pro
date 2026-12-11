@@ -59,6 +59,9 @@ function fixtureModel(waitForBrowser, beforeAskReturns) {
         if (!selection) {
           assert.ok(!input.some(block => block.type === "text" && block.text === "Via Telegram"));
           await waitForBrowser;
+          await options.onEvent?.({ type: "reasoning_delta", modelCallId: request.modelCallId });
+          await options.onEvent?.({ type: "tool_call_delta", modelCallId: request.modelCallId,
+            toolCallId: "fixture-tool", argumentsDelta: '{"fixture":"PRIVATE_PROVIDER_FRAGMENT"}' });
           await options.onEvent?.({ type: "text_delta", modelCallId: request.modelCallId, text: explanation });
           await beforeAskReturns;
           return call("viper_ask_user", { question: "Format mana?", allowFreeText: false,
@@ -125,7 +128,7 @@ const press = (gateway, card, prefix, event) => gateway.handle({ update_id: even
 async function disconnectDuringDelta(address, token, runId, start) {
   const lifetime = new AbortController();
   const response = await fetch(address + "/api/v1/runs/" + runId + "/events", {
-    headers: { authorization: "Bearer " + token, accept: "text/event-stream" },
+    headers: { authorization: "Bearer " + token, accept: "text/event-stream", "X-Viper-Run-Progress": "1" },
     signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(waitMs)]),
   });
   try {
@@ -133,14 +136,21 @@ async function disconnectDuringDelta(address, token, runId, start) {
     const frames = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream());
     const reader = frames.getReader();
     let cursor;
+    const progress = [];
     try {
       for (;;) {
         const { done, value } = await reader.read();
         assert.equal(done, false, "the browser must receive a live delta");
         if (value.id) cursor = value.id;
         if (value.event === "step.started") start();
+        if (value.event === "run.progress") {
+          assert.equal(value.id, undefined);
+          assert.ok(!value.data.includes("PRIVATE_PROVIDER_FRAGMENT"));
+          progress.push(JSON.parse(value.data).phase);
+        }
         if (value.event === "message.delta") {
           assert.equal(JSON.parse(value.data).delta, explanation);
+          assert.deepEqual(progress, ["reasoning", "tool_call"]);
           assert.ok(cursor);
           return cursor;
         }

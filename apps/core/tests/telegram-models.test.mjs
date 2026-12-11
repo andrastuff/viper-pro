@@ -72,6 +72,21 @@ test("a transient Core rejection retains the update and effort for retry", async
   assert.equal(f.state().chats[owner].pendingStart.effort, "high");
 });
 
+test("/model can open a menu and save a choice while work is paused", async t => {
+  const selected = [];
+  const f = await setup({
+    catalog: async signal => { signal.throwIfAborted(); return catalog; },
+    select: async (choice, signal) => { signal.throwIfAborted(); selected.push(choice); return { ok: true }; },
+  });
+  t.after(() => f.gateway.close());
+  await f.command("/stop", 1);
+  await f.command("/model", 2);
+  await f.tap(f.sent.at(-1).buttons[0][0].callback_data, 3);
+  await f.tap(f.sent.at(-1).buttons[1][0].callback_data, 4);
+  assert.equal(f.state().paused, true);
+  assert.deepEqual(selected, [{ provider: "anthropic", model: "m2" }]);
+});
+
 test("/mode marks the current effort and only the current menu can update the shared preference", async t => {
   const selected = [];
   const f = await setup({ catalog: async () => catalog, select: async choice => { selected.push(choice); return { ok: true }; } });

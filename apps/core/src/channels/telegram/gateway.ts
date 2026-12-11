@@ -44,7 +44,7 @@ export class TelegramGateway {
       resume: async () => { await this.setPaused(false); this.reconcile(); }, mode: (id, mode, queryId) => this.setMode(id, mode, queryId, "group"),
       effort: id => this.models.showEffort(id), models: id => this.models.show(id) });
     this.cleanup = new TelegramCardCleanup(deps.api, () => this.persist());
-    this.models = new TelegramModels(deps.api, deps.client.models, () => this.inputSignal());
+    this.models = new TelegramModels(deps.api, deps.client.models, () => this.controlSignal());
     // One account-wide mode for Web, DM and groups; in a group only the owner may switch it (see TelegramGroups).
     this.approvals = new TelegramApprovals(deps.api, deps.client, () => this.persist(), this.cleanup, deps.readApprovalMode, deps.writeApprovalMode);
     this.questions = new TelegramQuestions(deps.api, deps.client, () => this.persist(), this.cleanup, (chatId, runId) => this.resumeFollow(chatId, runId));
@@ -156,7 +156,7 @@ export class TelegramGateway {
     return { ...this.deps, log: (event: Record<string, unknown>) => this.log(event) };
   }
   private async status(chatId: number, chat: ChatState) {
-    await sendStatus(chatId, chat, this.state.paused, this.modeDeps(), this.inputSignal());
+    await sendStatus(chatId, chat, this.state.paused, this.modeDeps(), this.controlSignal());
   }
   private async newChat(chatId: number, chat: ChatState) {
     if (chat.activeRunId || this.starting.has(chatId)) return this.busy(chatId);
@@ -235,8 +235,8 @@ export class TelegramGateway {
     const result = await this.approvals.respond(query, chat.id, this.chat(chat.id), signal);
     if (result) this.resumeFollow(chat.id, result);
   }
-
-  private inputSignal() { return AbortSignal.any([this.work.signal, this.lifetime.signal, AbortSignal.timeout(7_000)]); }
+  private controlSignal() { return AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(7_000)]); }
+  private inputSignal() { return AbortSignal.any([this.work.signal, this.controlSignal()]); }
   private async stopCurrent(query: TelegramCallback, chatId: number, runId: string) {
     if (this.chat(chatId).activeRunId !== runId) return this.deps.api.answer(query.id, "Tugas ini sudah tidak aktif.");
     await this.deps.api.answer(query.id, "Mengirim permintaan penghentian…").catch(() => undefined);

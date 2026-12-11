@@ -52,7 +52,7 @@ Setiap PR engine wajib melampirkan angka sebelum/sesudah untuk metrik yang disen
 - **P1-A2 — DIPERSEMPIT.** `discovery/controller.ts:103-111` sengaja mengizinkan pemanggilan langsung tool yang ada di katalog terotorisasi (discovery = hemat konteks, bukan izin). Jangan memblokir semua tool yang belum di-activate. Cakupan baru: tolak hanya tool yang **sebelumnya ditolak/di-drop/di luar katalog terotorisasi**; pertahankan auto-load untuk tool katalog yang sah. Tes kontrak harus mengunci kedua perilaku.
 - **P1-B1 — DIPERSEMPIT.** Batas jumlah & token tool aktif **sudah ada** (`activate()` menolak dengan `active_schema_budget`). Sisa: (a) perbaiki ekstraksi kata kunci `search.ts:32` (bukan `JSON.stringify(inputSchema)` mentah); (b) **eviksi LRU hanya jika terbukti menguntungkan**: eviksi mengubah daftar tool di prefix prompt dan dapat memecah prompt cache (cache hit saat ini ~94%). Putuskan berdasarkan pengukuran R1.1, bukan asumsi.
 - **W1-B1 — DIPECAH.** Ambil "static-first/stable tool ordering" ke langkah 5 R1.2. BM25F penuh ditunda sampai perbaikan `search.ts` diukur kurang memadai.
-- **W2-B1 — Ukur lewat pilot terbatas.** Riset pada bagian 8 mengukur hasil tool sebesar **82,8% dari byte riwayat tersimpan** pada sampel Qwen, dan **84,9%** pada cek ulang ledger. Pro sudah memotong output tool > 12.288 byte dan menyimpan isi penuh ke `.viper/tmp/mcp-output-*`. Uji dulu preview teks sekitar 4 KB dengan locator yang bisa dibuka kembali, lalu ukur kualitas, token input provider, cache read/write, dan biaya per tugas. Hasil pilot menjadi dasar keputusan artifact store di Engine.
+- **W2-B1 — Pilot opt-in tersedia.** Riset pada bagian 8 mengukur hasil tool sebesar **82,8% dari byte riwayat tersimpan** pada sampel Qwen, dan **84,9%** pada cek ulang ledger. Preview Pro 4 KiB menghasilkan estimasi biaya **33,1% lebih rendah per tugas sukses** pada A/B sintetik dengan model nyata (§8.8). Ukur dampak produksi dan cache write Anthropic sebelum memutuskan default serta artifact store di Engine.
 - **W2-C1 (OpenAI Responses API) — DITANGGUHKAN.** Model aktif saat ini `qwen4-max` lewat endpoint kompatibel OpenAI Chat; tidak ada manfaat langsung. Buka kembali bila model OpenAI native menjadi model utama.
 - **W2-C3, W2-E1, W3-D3 — DITANGGUHKAN** sampai benchmark gate W3-F1 tersedia untuk membuktikan manfaat.
 - **W3-A1 — DIREVISI.** Parameter `tier` pada `agent_spawn` sudah tersedia; hapus dari cakupan. Sisa: `agent_message`, `CancelHub`.
@@ -457,9 +457,32 @@ Besarnya porsi hasil tool dalam riwayat mendukung pilot preview dan retrieval. U
 
 ### 8.7 Urutan eksperimen
 
-1. **Pilot preview teks 4 KB dengan retrieval.** Pakai gate kualitas dan biaya di §8.5 sebagai bagian dari benchmark berpasangan W3-F1.
+1. **Pilot preview teks 4 KiB dengan retrieval.** Hasil awal ada di §8.8. Pakai gate kualitas dan biaya di §8.5 saat memperluas benchmark berpasangan W3-F1.
 2. **Bandingkan pemilihan model per jenis tugas.** Ukur biaya per tugas sukses pada kualitas yang setara.
 3. **Kurangi loop berulang.** Temukan panggilan model dan tool yang berulang pada run panjang, lalu ukur perubahan pada tugas yang sama.
 4. **Pertahankan recall JSON sebagai opt-in.** Ukur cakupan ulang setiap kali aturan recall diperluas.
 
 Artefak pembanding: `artifacts/codex-compaction-ab-live-no-thinking.json`, `artifacts/codex-compaction-matrix-live-no-thinking.json`, `artifacts/codex-compaction-real-engine-live.json`, `artifacts/codex-compaction-real-engine-switch-live.json`, dan `artifacts/codex-v3-canary-coverage.json`.
+
+### 8.8 Hasil pilot W2-B1 — preview 4 KiB
+
+Pilot Pro diaktifkan lewat `VIPER_MCP_TEXT_PREVIEW_WORKSPACE_ID` untuk satu workspace private. Pilot mencakup `os_grep`, `os_directory_list`, dan pembacaan awal default `os_file_read`. Pemanggilan dengan rentang, opsi tampilan eksplisit, atau locator hasil sebelumnya memakai batas normal. Hasil utuh disimpan di `.viper/tmp/mcp-preview/` dengan nama berdasarkan SHA-256 isi. Penyimpanan per workspace dibatasi ke 128 hasil. Saat menyimpan hasil baru, Viper membersihkan artefak yang berumur lebih dari 24 jam sejak terakhir disimpan. Jika penyimpanan gagal, penuh, atau isi melebihi jendela baca 2 MiB, Viper memakai batas normal.
+
+A/B live tanggal 11 Desember 2026 menggunakan DeepSeek V4.1 Flash di Alibaba Cloud Model Studio. Empat skenario sintetik dengan hasil awal `os_grep` dijalankan berpasangan, masing-masing dua giliran, dengan urutan baseline dan pilot bergantian. Skenario mencakup fakta yang langsung terlihat, fakta dekat batas preview, fakta di tengah yang harus dibuka dari locator, dan pergantian tujuan. Pengukuran mencakup 33 panggilan model.
+
+| Metrik | Baseline | Pilot 4 KiB |
+| --- | ---: | ---: |
+| Tugas sukses | 8/8 | 8/8 |
+| Fakta dengan kode dan nomor baris benar | 13/13 | 13/13 |
+| Byte hasil awal dikirim | 59.265 | 20.480 |
+| Token input provider | 83.137 | 43.311 |
+| Token cache read | 59.904 | 30.464 |
+| Token input tanpa cache | 23.233 | 12.847 |
+| Token output | 1.048 | 1.426 |
+| Panggilan model | 16 | 17 |
+| Panggilan retrieval | 11 | 13 |
+| Estimasi biaya per tugas sukses | US$0,001073 | US$0,000719 |
+
+Input turun **47,9%** dan estimasi biaya per tugas sukses turun **33,1%** pada sampel ini. Empat panggilan pertama per varian mencatat nol cache hit dan memakai **16.222 → 7.273** token input. Semua panggilan berikutnya mencatat cache hit. Dua pembacaan tambahan muncul ketika fakta dekat batas keluar dari preview. Skenario yang bergantung pada artefak untuk membaca fakta di tengah mencatat penghematan biaya terkecil, **9,2%**. Uji HTTP terautentikasi juga memvalidasi locator hasil daftar direktori, pembacaan baris tengah artefak, dan kelanjutan pembacaan file. Cache write Anthropic dan dampak pada trafik produksi masih perlu diukur sebelum mengubah default atau memutuskan penyimpanan artefak di Engine.
+
+Estimasi memakai tarif peak Singapore International. Skrip dan hasil per tugas tersedia di `artifacts/codex-w2-b1-live.mjs` dan `artifacts/codex-w2-b1-live.json`. [Tarif resmi Alibaba Cloud Model Studio](https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash).

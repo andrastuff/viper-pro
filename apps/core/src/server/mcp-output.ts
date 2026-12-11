@@ -3,6 +3,8 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { clipFileRead, type FileReadPage } from "../tools/os/files/read-page.js";
 import { utf8Prefix } from "../tools/os/files/read-source.js";
+import { MCP_PREVIEW_PILOT_BYTES } from "./mcp-output-pilot.js";
+import { saveMcpPreviewArtifact } from "./mcp-output-pilot-store.js";
 
 export const MAX_MCP_RESULT_BYTES = 12_288;
 export const MAX_MCP_DISPLAY_CEILING_BYTES = 32_768;
@@ -90,10 +92,11 @@ function filePagePreview(
   return { ...result, ...page, totalBytes, ...(fullOutputPath ? { fullOutputPath } : {}), warning };
 }
 
-function boundPreview(text: string, limitBytes: number, fullOutputPath?: string): Record<string, unknown> {
+function boundPreview(text: string, limitBytes: number, fullOutputPath?: string, pilot = false): Record<string, unknown> {
   const bytes = Buffer.from(text, "utf8");
+  const tools = pilot ? "os_grep or os_file_read startLine/endLine" : "os_file_read startLine/endLine";
   const hint = fullOutputPath
-    ? `Full output saved at ${fullOutputPath} (inspect with os_file_read startLine/endLine) or narrow your query.`
+    ? `Full output saved at ${fullOutputPath} (inspect with ${tools}) or narrow your query.`
     : "Narrow the query; this is not a complete result.";
   const metadata = { truncated: true, totalBytes: bytes.length, ...(fullOutputPath ? { fullOutputPath } : {}),
     warning: `Result exceeds ${limitBytes} byte display limit. ${hint}` };
@@ -120,14 +123,24 @@ export async function boundMcpResult(
   result: Record<string, unknown>,
   workspaceRoot?: string,
   limitBytes = MAX_MCP_RESULT_BYTES,
+  pilot = false,
 ): Promise<Record<string, unknown>> {
   const text = JSON.stringify(result);
   const totalBytes = Buffer.byteLength(text, "utf8");
+  if (pilot && workspaceRoot && limitBytes > MCP_PREVIEW_PILOT_BYTES && totalBytes > MCP_PREVIEW_PILOT_BYTES) {
+    const artifact = await saveMcpPreviewArtifact(workspaceRoot, result);
+    if (artifact) return previewResult(result, text, totalBytes, MCP_PREVIEW_PILOT_BYTES, artifact, true);
+  }
   if (totalBytes <= limitBytes) return result;
   const fullOutputPath = workspaceRoot ? await saveOverflowFile(workspaceRoot, result, text) : undefined;
+  return previewResult(result, text, totalBytes, limitBytes, fullOutputPath);
+}
+
+function previewResult(result: Record<string, unknown>, text: string, totalBytes: number,
+  limitBytes: number, fullOutputPath?: string, pilot = false): Record<string, unknown> {
   if (isFileChunkResult(result)) {
     const clean = trimFileChunkResult(result, totalBytes, limitBytes, fullOutputPath);
     if (clean) return clean;
   }
-  return boundPreview(text, limitBytes, fullOutputPath);
+  return boundPreview(text, limitBytes, fullOutputPath, pilot);
 }

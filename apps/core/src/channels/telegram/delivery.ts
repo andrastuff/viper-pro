@@ -1,8 +1,8 @@
 import { CONTINUE_TEXT, continueDecision } from "../continue.js";
 import { TelegramActivity, type ActivityOptions } from "./activity.js";
 import type { TelegramApprovals } from "./approvals.js";
-import type { TelegramPort } from "./api.js";
-import { chunks } from "./format.js";
+import { TelegramApiError, type TelegramPort } from "./api.js";
+import { richChunks, type RichPart } from "./markdown.js";
 import { followRun, type FollowOptions, type RunOutcome } from "./runs.js";
 import type { ChatState } from "./state.js";
 import type { TelegramEngineClient } from "./gateway.js";
@@ -94,13 +94,23 @@ async function finish(ctx: Delivery, outcome: Final) {
 
 async function sendAnswer(ctx: Delivery, text: string) {
   const { chat, api, chatId } = ctx;
-  const parts = chunks(text);
+  const parts = richChunks(text);
   for (let index = chat.deliveredParts ?? 0; index < parts.length; index += 1) {
     if (!current(ctx)) return;
-    await api.send(chatId, parts[index]!);
+    await sendRich(api, chatId, parts[index]!);
     if (!current(ctx)) return;
     chat.deliveredParts = index + 1;
     await ctx.persist();
+  }
+}
+
+/** Sends formatted; if Telegram rejects the entities (400) the same part goes out as plain Markdown text. */
+async function sendRich(api: TelegramPort, chatId: number, part: RichPart) {
+  if (!part.entities.length) { await api.send(chatId, part.text); return; }
+  try { await api.send(chatId, part.text, undefined, { entities: part.entities }); }
+  catch (error) {
+    if (!(error instanceof TelegramApiError) || error.status !== 400) throw error;
+    await api.send(chatId, part.raw);
   }
 }
 

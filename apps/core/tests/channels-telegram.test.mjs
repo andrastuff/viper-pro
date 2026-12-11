@@ -99,7 +99,7 @@ test('quoted limit notices, unknown outcomes, and an unavailable event stream do
     await gw.handle(text(OWNER, `periksa kasus ${index + 1}`, index + 1));
     await gw.idle();
     assert.equal(client.started.length, index + 1);
-    assert.equal(api.sent.at(-1).text, item.text);
+    assert.equal(api.sent.at(-1).text, item.text.replaceAll('**', '')); // **lanjut** is sent as a bold entity, not literal asterisks
   }
   assert.deepEqual(client.eventReads.map(read => read.runId), ['run-2', 'run-3', 'run-4']);
 });

@@ -49,7 +49,11 @@ export interface TelegramDocument { readonly name: string; readonly file: Blob }
 export interface TelegramDownload { readonly bytes: Uint8Array; readonly filePath: string }
 
 export interface BotCommand { readonly command: string; readonly description: string }
-interface SendOptions { readonly silent?: boolean }
+export interface SendOptions {
+  readonly silent?: boolean;
+  /** Formatting as Telegram entities (offsets in UTF-16 units). Used instead of parse_mode, so no escaping is needed. */
+  readonly entities?: readonly { readonly type: string; readonly offset: number; readonly length: number; readonly url?: string; readonly language?: string }[];
+}
 export interface TelegramPort {
   updates(offset: number, timeoutSec?: number, signal?: AbortSignal): Promise<readonly TelegramUpdate[]>;
   /** Registers the `/` autocomplete menu. Optional so test doubles stay small. */
@@ -109,7 +113,8 @@ export class TelegramApi implements TelegramPort, TelegramAdminPort {
   }
   send(chatId: number, text: string, buttons?: readonly (readonly InlineButton[])[], options?: SendOptions) {
     return this.call<{ message_id: number }>("sendMessage", { chat_id: chatId, text,
-      ...(buttons ? { reply_markup: { inline_keyboard: buttons } } : {}), ...(options?.silent ? { disable_notification: true } : {}) });
+      ...(buttons ? { reply_markup: { inline_keyboard: buttons } } : {}), ...(options?.silent ? { disable_notification: true } : {}),
+      ...(options?.entities?.length ? { entities: options.entities } : {}) });
   }
   edit(chatId: number, messageId: number, text: string, buttons: readonly (readonly InlineButton[])[] = []) {
     return this.call<unknown>("editMessageText", { chat_id: chatId, message_id: messageId, text, reply_markup: { inline_keyboard: buttons } });

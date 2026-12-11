@@ -62,8 +62,15 @@ test("parallel isolated worktree workers + Auto-Verifier + checkpointed merge", 
 
   // Verify viper-engine allows parallel worktree_worker spawns while still serializing implementer
   const children = [];
+  const lease = { workerId: "fixture-worker", fence: 1 };
   const fakeStores = {
     agents: {
+      lockParent: async (_scope, runId, token, at) => {
+        assert.equal(runId, "run-root");
+        assert.deepEqual(token, lease);
+        assert.equal(at, 1000);
+        return { ok: true };
+      },
       findSpawn: async (_s, _r, key) => children.find(c => c.spawnKey === key),
       treeCounts: async () => ({ live: children.length, total: children.length }),
       liveProfiles: async () => children.map(c => c.profile),
@@ -87,6 +94,7 @@ test("parallel isolated worktree workers + Auto-Verifier + checkpointed merge", 
     run: { runId: "run-root", rootRunId: "run-root", depth: 0 },
     ids: { next: kind => `${kind}-${++seq}` },
     now: () => 1000,
+    lease,
   });
   await port.spawn({ key: "wt-1", profile: "worktree_worker", task: "Edit module A" });
   await port.spawn({ key: "wt-2", profile: "worktree_worker", task: "Edit module B" });

@@ -93,6 +93,7 @@ test("PostgreSQL upgrade supports scoped memory and persistent agent enqueue", {
   const pool = createDatabasePool({ ...settings, database: name, ssl: false, maxConnections: 4 });
   try {
     await migrateDatabase(pool); await migrateProDatabase(pool);
+    const pristine = await pool.query("SELECT version FROM viper_pro.schema_version ORDER BY version");
     await pool.query("DROP TABLE viper_pro.project_memory");
     await pool.query("DELETE FROM viper_pro.schema_version WHERE version = 4");
     await assert.rejects(assertProSchema(pool), /not migrated/);
@@ -100,7 +101,7 @@ test("PostgreSQL upgrade supports scoped memory and persistent agent enqueue", {
     assert.equal(result.auto, true);
     await assertProSchema(pool);
     const versions = await pool.query("SELECT version FROM viper_pro.schema_version ORDER BY version");
-    assert.deepEqual(versions.rows.map(row => row.version), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    assert.deepEqual(versions.rows, pristine.rows);
     const scope = scopeFromAuthenticatedIdentity({ actorId: parseId("actor", "fixture"), appId: parseId("app", "viper-pro") });
     const workspace = await new WorkspaceStore(pool).personal(scope);
     const memory = new ProjectMemoryStore(pool, workspace.id);

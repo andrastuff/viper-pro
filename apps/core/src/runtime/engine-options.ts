@@ -81,6 +81,11 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
     contextForModel: ({ provider, model }) => ({ ...resolveModelContextBudget(provider ?? "", model),
       ...(config.conversationHistory ? { inheritedHistoryTokens: 20_000 } : {}) }),
     onEvent: event => {
+      if (event.type === "model_call_started" && event.contextCheckpoint?.report.toolRecall) {
+        const { report } = event.contextCheckpoint;
+        console.log(JSON.stringify({ event: "viper_context_recall", modelCallId: event.modelCallId,
+          ...report.toolRecall, beforeTokens: report.beforeTokens, afterTokens: report.afterTokens }));
+      }
       if (event.type === "run_stopped") {
         const failure = "modelFailure" in event ? (event as { modelFailure?: unknown }).modelFailure : undefined;
         console.log(JSON.stringify({ event: "pro_run_stopped", status: event.status, reason: event.reason, ...(failure ? { failure } : {}) }));

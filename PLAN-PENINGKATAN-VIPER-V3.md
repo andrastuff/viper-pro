@@ -52,7 +52,7 @@ Setiap PR engine wajib melampirkan angka sebelum/sesudah untuk metrik yang disen
 - **P1-A2 — DIPERSEMPIT.** `discovery/controller.ts:103-111` sengaja mengizinkan pemanggilan langsung tool yang ada di katalog terotorisasi (discovery = hemat konteks, bukan izin). Jangan memblokir semua tool yang belum di-activate. Cakupan baru: tolak hanya tool yang **sebelumnya ditolak/di-drop/di luar katalog terotorisasi**; pertahankan auto-load untuk tool katalog yang sah. Tes kontrak harus mengunci kedua perilaku.
 - **P1-B1 — DIPERSEMPIT.** Batas jumlah & token tool aktif **sudah ada** (`activate()` menolak dengan `active_schema_budget`). Sisa: (a) perbaiki ekstraksi kata kunci `search.ts:32` (bukan `JSON.stringify(inputSchema)` mentah); (b) **eviksi LRU hanya jika terbukti menguntungkan**: eviksi mengubah daftar tool di prefix prompt dan dapat memecah prompt cache (cache hit saat ini ~94%). Putuskan berdasarkan pengukuran R1.1, bukan asumsi.
 - **W1-B1 — DIPECAH.** Ambil "static-first/stable tool ordering" ke langkah 5 R1.2. BM25F penuh ditunda sampai perbaikan `search.ts` diukur kurang memadai.
-- **W2-B1 — DITANGGUHKAN, mulai dari pengukuran.** Pro sudah memotong output tool > 12.288 byte dan menyimpan isi penuh ke `.viper/tmp/mcp-output-*`. Ukur dulu porsi tool output dalam input ~84 rb/call sebelum membangun artifact store di engine; jika porsinya kecil, sumber utama ada di system prompt/skema tool/histori (lihat P1-E3, W1-E1).
+- **W2-B1 — Ukur lewat pilot terbatas.** Riset pada bagian 8 mengukur hasil tool sebesar **82,8% dari byte riwayat tersimpan** pada sampel Qwen, dan **84,9%** pada cek ulang ledger. Pro sudah memotong output tool > 12.288 byte dan menyimpan isi penuh ke `.viper/tmp/mcp-output-*`. Uji dulu preview teks sekitar 4 KB dengan locator yang bisa dibuka kembali, lalu ukur kualitas, token input provider, cache read/write, dan biaya per tugas. Hasil pilot menjadi dasar keputusan artifact store di Engine.
 - **W2-C1 (OpenAI Responses API) — DITANGGUHKAN.** Model aktif saat ini `qwen4-max` lewat endpoint kompatibel OpenAI Chat; tidak ada manfaat langsung. Buka kembali bila model OpenAI native menjadi model utama.
 - **W2-C3, W2-E1, W3-D3 — DITANGGUHKAN** sampai benchmark gate W3-F1 tersedia untuk membuktikan manfaat.
 - **W3-A1 — DIREVISI.** Parameter `tier` pada `agent_spawn` sudah tersedia; hapus dari cakupan. Sisa: `agent_message`, `CancelHub`.
@@ -324,6 +324,7 @@ Enam agent dapat bekerja **bersamaan secara aman** dengan memilih track berbeda 
   - **Verifikasi:** Tes contract streaming end-to-end (SSE emitting text + reasoning + tool call progress delta) & Vitest UI untuk render delta bertahap.
 
 - [ ] **W2-B1 (`engine-context` + `pro-core`) — LLM-Assisted Structured Compaction & Tool-Output Artifact Store**
+  - **Status riset:** mulai dari pilot teks dan pengukuran pada §8.5–8.6.
   - **File:** `viper-engine/src/agent/context/summary.ts`, `prepare.ts`, port summarizer opsional di `contracts/*` / `agent/context/*`, plus store artifact di `viper-pro/apps/core/src/runtime/*` atau `viper-engine/src/application/durable/*`.
   - **Desain:**
     1. Saat output tool melebihi ambang aman (mis. > 8 KB log/diff/file), simpan payload utuh ke **Artifact Store** ber-ID dan sisipkan ringkasan + head/tail + ID artifact di riwayat agar agen tetap bisa membuka rentang baris tertentu on-demand tanpa membanjiri konteks.
@@ -415,3 +416,50 @@ npm run claims -- release <nama-agent> engine-repack
 ```
 
 > **Catatan Akhir Pelaporan Agent:** Sesuai `AGENTS.md`, tugas **belum selesai** sebelum agent menjalankan perintah verifikasi relevan setelah edit terakhir dan mengutip hasil aktual (jumlah `# pass`, `# fail`, `# skipped`, atau output `check` tanpa mengarang angka), lalu melepas klaim `npm run claims -- release`.
+
+---
+
+## 8. Riset biaya loop dan konteks (2026-12-11)
+
+Rangkuman riset `qwen-loop-cost` dari [artefak lokal](artifacts/loop-cost-research-verdict.md), dengan cek ulang agregat SQLite dan hasil replay. Angka byte riwayat, estimasi konteks, dan usage provider berasal dari sampel yang disebutkan.
+
+### 8.1 Sumber volume riwayat dan input
+
+- Pada snapshot Qwen, **hasil tool menyumbang 82,8% dari byte riwayat**. Sampel mencakup 1.230 run dan 10.620 panggilan, rata-rata 8,63 panggilan per run. Sonnet dan Opus menyumbang sekitar **73% input di luar cache read** pada snapshot itu (134 juta dari 182 juta token).
+- Cek ulang ledger baca-saja menemukan **62,82 MB dari 73,96 MB (84,9%)** untuk hasil tool di antara pesan user, assistant, dan tool. Ledger pada saat cek mencatat 1.385 run, 11.629 panggilan, **1,312 miliar token input**, dan 253,84 juta token di luar cache read. Seluruh model Anthropic menyumbang **61,6%** dari kelompok terakhir pada snapshot ini.
+- Untuk menilai biaya, pisahkan input biasa, cache read, cache write, dan output. Konversi ke biaya per tugas dengan tarif provider dan model yang berlaku pada eksperimen.
+
+### 8.2 Target kompaksi dan recall JSON
+
+- Pada checkpoint sintetis sekitar 94k, baseline 102k menjawab **5/5** fakta benar. Target 85k mengompak 22 hasil tool dan mendapat **0/5**. Uji kualitas perlu memeriksa nilai fakta pada jawaban, termasuk fakta di tengah hasil tool.
+- Recall JSON pada replay tersanitasi meningkat dari **34/40 menjadi 40/40**, dengan input provider **538.293 → 432.019** (turun 19,7%). Pada uji pergantian tujuan, hasilnya **8/20 → 20/20**.
+- Pada replay historis, **3 dari 1.061 panggilan (0,28%)** memenuhi syarat recall. Satu panggilan menghemat 5.863 token konteks perkiraan. **Verdict: pertahankan canary sebagai opt-in dan default 102k.** Cakupan menjadi syarat utama sebelum mempertimbangkan rollout lebih luas.
+
+### 8.3 Stub `riwayat_konteks` dan retrieval
+
+- Mengganti hasil besar dengan stub sekitar 150 byte memangkas **46,9%** dari prefix mentah dalam simulasi. A/B terhadap baseline yang sudah memakai kompaksi memberi hasil beragam. Divergensi cache pada dua sampel berubah dari **1,4% ke 7,5%** dan dari **21,9% ke 27,5%**.
+- **Verdict: tunda stub minimal sebagai upaya penghematan.** Pertahankan retrieval eksplisit sebagai cara memulihkan detail, lalu uji retensi fakta bersama preview yang cukup informatif.
+
+### 8.4 Cache Anthropic
+
+- Pada sampel Qwen, median cache read per panggilan Anthropic mencapai **97,4%**. Sebagian kecil panggilan dengan cache read rendah menekan rata-rata agregat. Jeda lebih dari lima menit tercatat pada **0,6%** panggilan, sehingga penulisan ulang prefix pada jeda pendek layak diperiksa lebih dulu.
+- Dengan bobot harga dalam simulasi Qwen, cache write menyumbang sekitar **76% indeks biaya input Anthropic**. **Verdict: ukur cache write dan penulisan ulang prefix per tugas**, bersama kualitas jawaban dan total biaya provider.
+
+### 8.5 Preview hasil tool sejak ingestion — kandidat pilot
+
+- Pada 13.431 hasil tool, simulasi cap **4 KB** mengurangi **46,7% byte mentah** dan memengaruhi 2.771 hasil. Cap 2 KB mengurangi 63,3% dan cap 8 KB mengurangi 32,3%. Media seperti base64 mendapat jalur penyimpanan dan retrieval tersendiri.
+- A/B estimator **4 run dan 19 panggilan** melaporkan penghematan input bersih **5,3%**. Kompaksi terpicu pada 4/19 panggilan baseline dan 0/19 pada cap 4 KB. Pada 52 pasangan prefix, divergensi turun dari **8,1% ke 1,0%** dan full rewrite turun dari **3 ke 0**. Angka prefix berasal dari simulasi. Ukur usage cache provider pada pilot live.
+- **Gate pilot:** jalankan baseline dan preview teks pada tugas identik dengan model yang sama. Seimbangkan urutan A/B dan B/A serta catat kondisi cache dingin dan hangat. Simpan hasil utuh dan sediakan locator untuk membuka rentang tertentu. Uji fakta di tengah hasil, rujukan baris, serta pergantian tujuan. Bandingkan kualitas jawaban, input, cache read/write, jumlah panggilan ulang tool, dan biaya per tugas sukses sebelum mengusulkan default baru.
+
+### 8.6 Keputusan untuk W2-B1
+
+Besarnya porsi hasil tool dalam riwayat mendukung pilot preview dan retrieval. Ukur juga kontribusinya terhadap prompt yang benar-benar dikirim, termasuk system prompt, definisi tool, hasil kompaksi, dan media. Gunakan jalur penyimpanan hasil besar yang sudah dipakai Pro sebagai titik awal. Hasil pilot dan kebutuhan retensi menentukan apakah Engine memerlukan artifact store tersendiri.
+
+### 8.7 Urutan eksperimen
+
+1. **Pilot preview teks 4 KB dengan retrieval.** Pakai gate kualitas dan biaya di §8.5 sebagai bagian dari benchmark berpasangan W3-F1.
+2. **Bandingkan pemilihan model per jenis tugas.** Ukur biaya per tugas sukses pada kualitas yang setara.
+3. **Kurangi loop berulang.** Temukan panggilan model dan tool yang berulang pada run panjang, lalu ukur perubahan pada tugas yang sama.
+4. **Pertahankan recall JSON sebagai opt-in.** Ukur cakupan ulang setiap kali aturan recall diperluas.
+
+Artefak pembanding: `artifacts/codex-compaction-ab-live-no-thinking.json`, `artifacts/codex-compaction-matrix-live-no-thinking.json`, `artifacts/codex-compaction-real-engine-live.json`, `artifacts/codex-compaction-real-engine-switch-live.json`, dan `artifacts/codex-v3-canary-coverage.json`.

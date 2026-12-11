@@ -42,7 +42,7 @@ export class TelegramGateway {
       forbidden: id => this.isUserForbidden(id), paused: () => this.state.paused, log: event => this.log(event), cancel: id => this.cancelChat(id),
       userText: (id, text, updateId, label) => this.onUserText(id, text, updateId, label), attach: (msg, text) => this.withAttachment(msg, text), newChat: (id, chat) => this.newChat(id, chat),
       resume: async () => { await this.setPaused(false); this.reconcile(); }, mode: (id, mode, queryId) => this.setMode(id, mode, queryId, "group"),
-      effort: id => this.models.showEffort(id) });
+      effort: id => this.models.showEffort(id), models: id => this.models.show(id) });
     this.cleanup = new TelegramCardCleanup(deps.api, () => this.persist());
     this.models = new TelegramModels(deps.api, deps.client.models, () => this.inputSignal());
     // One account-wide mode for Web, DM and groups; in a group only the owner may switch it (see TelegramGroups).

@@ -86,6 +86,7 @@ export const GROUP_HELP = [
   "/new  mulai percakapan baru di grup ini",
   "/stop  hentikan pekerjaan di grup ini",
   "/status  status grup ini",
+  "/model  ganti model AI (pemilik)",
   "/mode  pilih mode berpikir (pemilik)",
   "/izinkan  selalu izinkan tool tanpa bertanya (pemilik)",
   "/tanya  minta izin lagi sebelum menjalankan tool (pemilik)",

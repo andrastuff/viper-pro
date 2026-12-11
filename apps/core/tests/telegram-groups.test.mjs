@@ -24,7 +24,7 @@ async function until(check, ms = 3000) {
   assert.fail("Expected state was not reached");
 }
 
-function fixture({ snapshot = completed, mode = "ask", canReadAll = true, users = [owner, mate] } = {}) {
+function fixture({ snapshot = completed, mode = "ask", canReadAll = true, users = [owner, mate], models } = {}) {
   let current = snapshot, state = { offset: 0, paused: false, chats: {} }, clock = 1_000_000, runs = 0;
   const sent = [], answers = [], inputs = [], decisions = [], cancels = [];
   const api = {
@@ -34,6 +34,7 @@ function fixture({ snapshot = completed, mode = "ask", canReadAll = true, users 
     me: async () => ({ id: botId, username: BOT, can_read_all_group_messages: canReadAll }),
   };
   const client = {
+    ...(models ? { models } : {}),
     createConversation: async () => ({ conversationId: "conv" }),
     startRun: async (_conversation, body) => { inputs.push(body.input.content[0].text); runs += 1; return { runId: runs === 1 ? "run-1" : `run-${runs}` }; },
     run: async id => ({ runId: id, conversationId: "conv", revision: 1, ...current }),
@@ -53,6 +54,26 @@ async function registered(options) {
   await gateway.handle(msg("/aktifkan", { id: 1 }));
   return { f, gateway };
 }
+
+test("only the owner can use the group model menu or its buttons", async t => {
+  const selected = [];
+  const providers = [{ id: "anthropic", name: "Anthropic", enabled: true, models: [{ id: "haiku", name: "Haiku" }] }];
+  const { f, gateway } = await registered({ models: {
+    catalog: async () => ({ current: { provider: "chatgpt", model: "terra" }, providers }),
+    select: async choice => { selected.push(choice); return { ok: true }; },
+  } });
+  t.after(() => gateway.close());
+  await gateway.handle(msg("/model", { id: 2, from: mate }));
+  assert.match(f.sent.at(-1).text, /Hanya pemilik/);
+  await gateway.handle(msg("/model", { id: 3 }));
+  const providersMenu = f.sent.at(-1);
+  await gateway.handle(press(providersMenu, providersMenu.buttons[0][0].callback_data, owner));
+  const modelMenu = f.sent.at(-1), selection = modelMenu.buttons[0][0].callback_data;
+  await gateway.handle(press(modelMenu, selection, mate, 51));
+  assert.deepEqual(selected, []);
+  await gateway.handle(press(modelMenu, selection, owner, 52));
+  assert.deepEqual(selected, [{ provider: "anthropic", model: "haiku" }]);
+});
 
 test("addressing recognises mentions, replies and strips the bot handle", () => {
   const bot = { id: botId, username: BOT };

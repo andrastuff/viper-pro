@@ -1,6 +1,7 @@
 import type { TelegramEngineClient } from "./gateway.js";
 import type { ChatState } from "./state.js";
 import { telegramInput } from "./origin.js";
+import { rejectedRunModel } from "./polling.js";
 
 /** "Telegram · <first message>": the sidebar shows what the chat is about; reader.ts still detects the source from the prefix. */
 export function telegramConversationTitle(text: string): string {
@@ -25,7 +26,10 @@ export async function prepareTelegramRun(
   const effort = await pinEffort(client, chat, key, persist, signal);
   if (signal.aborted) return undefined;
   const body = { input: { content: telegramInput([{ type: "text", text }]) }, ...(effort ? { options: { effort } } : {}) };
-  const run = await client.startRun(chat.conversationId, body, key);
+  const run = await client.startRun(chat.conversationId, body, key).catch(error => {
+    if (rejectedRunModel(error)) delete chat.pendingStart;
+    throw error;
+  });
   const delivered = chat.pendingStart?.deliveredRunIds?.includes(run.runId);
   delete chat.pendingStart;
   if (updateId !== undefined) chat.lastTextUpdateId = updateId;

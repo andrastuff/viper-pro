@@ -36,6 +36,11 @@ async function commitOffset(state: GatewayState, offset: number, persist: () => 
 const permanentCoreInput = new Set(["INVALID_REQUEST", "PAYLOAD_TOO_LARGE", "NOT_FOUND", "IDEMPOTENCY_CONFLICT"]);
 const undeliverable = (error: unknown): boolean => error instanceof TelegramApiError && [400, 403].includes(error.status);
 
+/** Pro's model guard returns a 409 outside the Engine API's error schema. */
+export function rejectedRunModel(error: unknown): boolean {
+  return error instanceof EngineClientFailure && error.code === "HTTP_ERROR" && error.status === 409;
+}
+
 export async function reportUpdateFailure(api: TelegramPort, update: TelegramUpdate, error: unknown): Promise<void> {
   if (undeliverable(error)) return;
   if (!(error instanceof EngineClientFailure)) throw error;
@@ -49,6 +54,7 @@ export async function reportUpdateFailure(api: TelegramPort, update: TelegramUpd
 
 function coreInputNotice(error: EngineClientFailure): string | undefined {
   if (error.recovery?.action === "retry_later") return undefined;
+  if (rejectedRunModel(error)) return "Model aktif tidak dapat menjalankan tugas dari Telegram. Ketik /model untuk memilih model lain.";
   if (error.code === "INVALID_STATE") return "Percakapan ini masih memiliki pekerjaan aktif. Coba lagi setelah pekerjaan selesai.";
   if (permanentCoreInput.has(error.code)) return "Core menolak permintaan ini. Periksa isi pesan, atau gunakan /new jika percakapannya sudah tidak tersedia.";
   return undefined;

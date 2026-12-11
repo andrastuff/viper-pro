@@ -37,12 +37,15 @@ export class TelegramModels {
     if (!this.models) return this.api.send(chatId, "Ganti model belum didukung pada koneksi ini. Gunakan Pengaturan Web.");
     const catalog = await this.models.catalog(this.signal()).catch(() => undefined);
     if (!catalog) return this.api.send(chatId, "⚠️ Daftar model belum dapat dibaca. Coba lagi sebentar lagi.");
-    const providers = catalog.providers.filter(provider => provider.enabled && provider.models.length);
+    // ChatGPT Bridge starts runs with a signed-in browser session. The bot uses an account API token.
+    const providers = catalog.providers.filter(provider => provider.id !== "chatgpt" && provider.enabled && provider.models.length);
     this.listed.set(chatId, { providers, current: catalog.current, models: [] });
     if (!providers.length) return this.api.send(chatId, "Belum ada provider model yang aktif. Atur API key di Pengaturan Web.");
     const buttons = providers.map((provider, index): InlineButton[] => [{
       text: `${provider.id === catalog.current.provider ? "✅ " : ""}${provider.name} (${provider.models.length})`.slice(0, 60), callback_data: `mdp:${index}` }]);
-    await this.api.send(chatId, `🤖 Model aktif: ${this.activeName(providers, catalog.current)}\nPilih provider:`, buttons);
+    const active = this.activeName(catalog.providers, catalog.current);
+    const label = catalog.current.provider === "chatgpt" ? `${active} (khusus sesi Web)` : active;
+    await this.api.send(chatId, `🤖 Model aktif: ${label}\nPilih provider:`, buttons);
   }
 
   async choose(query: TelegramCallback, chatId: number) {

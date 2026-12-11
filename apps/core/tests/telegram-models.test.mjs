@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
+import { EngineClientFailure } from "viper-engine";
 import { TelegramGateway } from "../src/channels/telegram/gateway.ts";
 import { prepareTelegramRun } from "../src/channels/telegram/start-run.ts";
 import { rememberRunDelivery } from "../src/channels/telegram/adopt.ts";
@@ -16,19 +17,60 @@ const catalog = {
   ],
 };
 
-async function setup(models) {
+async function setup(models, options = {}) {
   let state = { offset: 0, paused: false, chats: {} };
   const sent = [], answers = [];
-  const api = { updates: async () => [], send: async (_id, text, buttons) => { sent.push({ text, buttons }); return { message_id: sent.length }; },
+  const api = { updates: async offset => (options.updates ?? []).filter(update => update.update_id >= offset),
+    send: async (_id, text, buttons) => { sent.push({ text, buttons }); return { message_id: sent.length }; },
     edit: async () => {}, remove: async () => {}, typing: async () => {}, answer: async (_id, text) => { answers.push(text); } };
-  const client = { createConversation: async () => ({ conversationId: "c" }), startRun: async () => ({ runId: "r" }), run: async () => ({}),
+  const client = { createConversation: async () => ({ conversationId: "c" }), startRun: options.startRun ?? (async () => ({ runId: "r" })), run: async () => ({}),
     decideApproval: async () => {}, cancel: async () => ({}), conversation: async () => ({}), async *events() {}, ...(models ? { models } : {}) };
   const gateway = await new TelegramGateway({ api, client, allowedChats: new Set([owner]), allowedUsers: new Set([owner]), maxAutoContinue: 0, log: () => {},
     store: { load: async () => structuredClone(state), save: async value => { state = structuredClone(value); } } }).init();
-  const command = (text, id) => gateway.handle({ update_id: id, message: { message_id: id, chat: { id: owner, type: "private" }, from: { id: owner }, text } });
+  const command = (text, id) => gateway.handle(message(text, id));
   const tap = (data, id, messageId = 1) => gateway.handle({ update_id: id, callback_query: { id: `cb${id}`, from: { id: owner }, data, message: { message_id: messageId, chat: { id: owner, type: "private" } } } });
-  return { sent, answers, command, tap, gateway };
+  return { sent, answers, command, tap, gateway, state: () => state };
 }
+
+function message(text, id) {
+  return { update_id: id, message: { message_id: id, chat: { id: owner, type: "private" }, from: { id: owner }, text } };
+}
+
+test("a missing model credential acknowledges the rejected message so /model can switch providers", async t => {
+  const selected = [];
+  const active = { provider: "chatgpt", model: "gpt-6.1-terra", effort: "high" };
+  const bridge = { id: "chatgpt", name: "ChatGPT", enabled: true, models: [{ id: active.model, name: "GPT Terra" }] };
+  const f = await setup({
+    catalog: async () => ({ current: active, providers: [bridge, ...catalog.providers] }),
+    currentEffort: async () => "high",
+    select: async choice => { selected.push(choice); return { ok: true }; },
+  }, {
+    updates: [message("Halo", 2), message("/model", 3), message("/status", 4)],
+    startRun: async () => { throw new EngineClientFailure("HTTP_ERROR", { status: 409 }); },
+  });
+  t.after(() => f.gateway.close());
+  await f.gateway.poll(0);
+  assert.equal(f.state().offset, 5);
+  assert.equal(f.state().chats[owner].pendingStart, undefined);
+  assert.match(f.sent[0].text, /Ketik \/model/);
+  const menu = f.sent[1];
+  assert.match(menu.text, /GPT Terra \(khusus sesi Web\)/);
+  assert.deepEqual(menu.buttons.map(([button]) => button.text), ["Anthropic (2)", "Qwen (45)"]);
+  await f.tap(menu.buttons[0][0].callback_data, 6);
+  await f.tap(f.sent.at(-1).buttons[0][0].callback_data, 7);
+  assert.deepEqual(selected, [{ provider: "anthropic", model: "m1" }]);
+});
+
+test("a transient Core rejection retains the update and effort for retry", async t => {
+  const f = await setup({ currentEffort: async () => "high" }, {
+    updates: [message("Halo", 2)],
+    startRun: async () => { throw new EngineClientFailure("HTTP_ERROR", { status: 503 }); },
+  });
+  t.after(() => f.gateway.close());
+  await assert.rejects(f.gateway.poll(0), { code: "HTTP_ERROR", status: 503 });
+  assert.equal(f.state().offset, 0);
+  assert.equal(f.state().chats[owner].pendingStart.effort, "high");
+});
 
 test("/mode marks the current effort and only the current menu can update the shared preference", async t => {
   const selected = [];

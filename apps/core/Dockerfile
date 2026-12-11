@@ -34,5 +34,5 @@ USER node
 VOLUME ["/data"]
 EXPOSE 4400
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:4400/').then(()=>process.exit(0),()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:4400/health/ready', { signal: AbortSignal.timeout(3000) }).then(r=>process.exit(r.status===200?0:1),()=>process.exit(1))"
 CMD ["node", "dist/main.js"]

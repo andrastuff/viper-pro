@@ -2,19 +2,19 @@
 #
 # Layout di DG:
 #   /etc/viper/compose.yaml     (file ini)
-#   /etc/viper/Dockerfile.core  (salinan apps/core/Dockerfile; di luar repo agar `git pull` tetap bersih)
 #   /etc/viper/src/             (git clone https://github.com/andrastuff/viper-pro, hanya dibaca)
 #   /etc/viper/.env             (izin 600)
 #   /etc/viper/data/            (volume; pro.db/engine.db ada di data/.viper/db; dimiliki uid 1000)
 #
 # Update:  cd /etc/viper && git -C src pull --ff-only && docker compose up -d --build
+# Instalasi systemd memakai scripts/update-dg.sh sebagai /etc/viper/update.sh.
+# Updater membangun di direktori staging dan memulihkan rilis sebelumnya jika readiness gagal.
 name: viper-dg
 
 services:
   viper-core:
     build:
       context: ./src/apps/core
-      dockerfile: ../../../Dockerfile.core
     image: viper-core:dg
     container_name: viper-core
     restart: unless-stopped

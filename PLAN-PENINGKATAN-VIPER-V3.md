@@ -486,3 +486,28 @@ A/B live tanggal 11 Desember 2026 menggunakan DeepSeek V4.1 Flash di Alibaba Clo
 Input turun **47,9%** dan estimasi biaya per tugas sukses turun **33,1%** pada sampel ini. Empat panggilan pertama per varian mencatat nol cache hit dan memakai **16.222 → 7.273** token input. Semua panggilan berikutnya mencatat cache hit. Dua pembacaan tambahan muncul ketika fakta dekat batas keluar dari preview. Skenario yang bergantung pada artefak untuk membaca fakta di tengah mencatat penghematan biaya terkecil, **9,2%**. Uji HTTP terautentikasi juga memvalidasi locator hasil daftar direktori, pembacaan baris tengah artefak, dan kelanjutan pembacaan file. Cache write Anthropic dan dampak pada trafik produksi masih perlu diukur sebelum mengubah default atau memutuskan penyimpanan artefak di Engine.
 
 Estimasi memakai tarif peak Singapore International. Skrip dan hasil per tugas tersedia di `artifacts/codex-w2-b1-live.mjs` dan `artifacts/codex-w2-b1-live.json`. [Tarif resmi Alibaba Cloud Model Studio](https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash).
+
+### 8.9 Ukuran katalog tool pada Claude Sonnet 5.5 — P1-B1
+
+Run `3c462e9e` mencatat 23.834 token input, 23.830 cache write, nol cache read, dan nol hasil tool. Benchmark 11 Desember 2026 merekonstruksi 53 tool yang di-pin dari checkpoint melalui registrasi MCP lokal. Totalnya 61 definisi setelah menambah discovery dan tool bawaan Engine. Pesan uji bersifat sintetik. Endpoint `count_tokens` melaporkan **21.320** token dengan katalog baseline, **181** tanpa tool, **20.048** setelah penghapusan deklarasi draft-07 di akar skema MCP OS, dan **19.275** setelah enam deskripsi juga dipersingkat. [Penghitungan token Anthropic](https://platform.claude.com/docs/en/build-with-claude/token-counting)
+
+Uji live akhir memakai empat skenario berpasangan dengan masing-masing dua giliran dan urutan varian bergantian. Varian regex memakai lima tool yang langsung tersedia, ditambah pencarian native. Tool lain tersedia melalui `defer_loading` dan hasil tool disimulasikan dari fixture.
+
+| Metrik | Baseline | Skema ramping | Deferred regex |
+| --- | ---: | ---: | ---: |
+| Token panggilan pertama saat URL belum tersedia | 21.334 | 19.291 | 2.826 |
+| Tugas sukses | 8/8 | 8/8 | 8/8 |
+| Panggilan model / tool klien | 15 / 7 | 15 / 7 | 15 / 7 |
+| Argumen atau pemilihan tool ditolak | 0 | 0 | 0 |
+| Total token input | 322.593 | 292.062 | 52.792 |
+| Token cache read | 233.350 | 210.877 | 32.433 |
+| Token cache write | 84.854 | 76.682 | 12.245 |
+| Estimasi biaya per tugas sukses | US$0,03148 | US$0,02872 | US$0,00725 |
+
+Aktifkan skema ramping per proses dengan `VIPER_ANTHROPIC_SLIM_TOOL_SCHEMAS=true`. Defaultnya nonaktif. Varian ini menurunkan input **9,5%** dan estimasi biaya per tugas sukses **8,8%**. Batas argumen, daftar dan urutan tool, serta validasi MCP tetap berlaku. Telemetri gateway mencatat katalog model yang benar-benar dikirim. [Tarif resmi Anthropic](https://platform.claude.com/docs/en/about-claude/pricing)
+
+Deferred regex menurunkan estimasi biaya **77,0%** dan lulus **8/8** pada dua uji live. Claude menemukan tool outline pada giliran pertama dan memakainya lagi tanpa pencarian kedua. BM25 hanya lulus **6/8** pada uji dengan instruksi penilaian yang sama. Pencariannya melewatkan tool outline pada kedua giliran dan memicu lima pemanggilan klien yang ditolak. Regex tetap prototipe API. Integrasi Engine memerlukan replay blok `server_tool_use` dan referensi tool setelah resume atau restart serta pengujian katalog terotorisasi. [Tool Search Anthropic](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool)
+
+Pada ledger tujuh hari, enam sub-agent Anthropic memulai dengan **7.645–8.938 token input**. Estimasi skema mereka **1.465–1.924** pada `chars/4`, dibanding 12.165 pada run utama yang dilaporkan. Sampel ini menunjukkan profil tool sub-agent sudah lebih sempit.
+
+Artefak lokal: `artifacts/codex-sonnet-tool-ab.mjs`, `artifacts/codex-sonnet-tool-final.json`, `artifacts/codex-sonnet-tool-replication.json`, dan `artifacts/codex-sonnet-tool-regex.json`.

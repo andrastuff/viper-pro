@@ -12,6 +12,7 @@ import { canonicalMessages } from "./canonical-messages.js";
 import { sharedCompositionTracker } from "./context-composition.js";
 import { estimateRatio, sharedEventLoopMeter, sharedProjectionTimer, sharedSyncSections } from "./context-telemetry.js";
 import { projectTelegramOrigin } from "../channels/telegram/origin.js";
+import { slimAnthropicMcpTools } from "./anthropic-tool-schema.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -128,6 +129,7 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
 ): B {
   const seenRecoveries = new Set<string>();
   const inner = binding.gateway;
+  const slimTools = binding.provider === "anthropic" && process.env.VIPER_ANTHROPIC_SLIM_TOOL_SCHEMAS === "true";
 
   const gateway: Gateway = {
     get capabilities() { return inner.capabilities; },
@@ -138,12 +140,13 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       pendingAnalysis.delete(key);
       // Engine paths arrive already projected (stash hit); a direct call without projection falls back to the pipeline.
       const fallback = stashed === undefined ? smartPipeline(request, request.messages) : undefined;
-      const outbound = stashed !== undefined ? request : { ...request, messages: fallback!.projected };
+      const projected = fallback === undefined ? request : { ...request, messages: fallback.projected };
+      const outbound = slimTools ? { ...projected, tools: slimAnthropicMcpTools(projected.tools) } : projected;
       const stable = stashed?.stable ?? fallback!.stable;
       const analysis = stashed?.analysis ?? fallback!.analysis;
       const selfCheck = sharedSelfCheck();
       sharedSyncSections.measure("selfCheckBefore", () => selfCheck.beforeCall(request, stable, analysis.steps));
-      observePrefix(request, outbound.messages);
+      observePrefix(outbound, outbound.messages);
       notifyRecoveries(hooks, request, analysis.recoveredPitfalls, seenRecoveries);
       const callContext = logComposition(outbound, binding.provider);
       return inner.generate(outbound, options).then(result => {

@@ -33,7 +33,7 @@ export interface ModelSelectionResult {
 
 function checkProviderAvailable(provider: SupportedProvider): string | null {
   const key = PROVIDERS[provider].keyEnv;
-  return key && !process.env[key]?.trim() ? `${key} belum dikonfigurasi` : null;
+  return key && !process.env[key]?.trim() ? `API key tidak tersedia (${key})` : null;
 }
 
 function validateProviderSelection(provider: string | undefined, current: SupportedProvider): { ok: true; provider: SupportedProvider } | { ok: false; code: string; message: string } {
@@ -70,7 +70,7 @@ export class DynamicModelManager {
   private readonly pinnedBindings = new Map<string, ModelBinding>();
 
   constructor(clock: Clock, runEffort?: RunEffortLookup | undefined, private readonly antigravity?: EngineModel["gateway"],
-    private readonly chatgpt?: EngineModel["gateway"]) {
+    private readonly chatgpt?: EngineModel["gateway"], private readonly toolSearch?: Parameters<typeof createProModelBinding>[3]) {
     this.clock = clock;
     this.runEffort = runEffort;
     this.activeProvider = providerFrom(process.env);
@@ -108,10 +108,7 @@ export class DynamicModelManager {
       [entry.modelEnv]: model,
     };
     const parsedConfig = parseProModelConfig(virtualEnv);
-    if (this.runEffort) {
-      return createProModelBinding(parsedConfig, this.clock, this.runEffort);
-    }
-    return createProModelBinding(parsedConfig, this.clock);
+    return createProModelBinding(parsedConfig, this.clock, this.runEffort, this.toolSearch);
   }
 
   public rebindCurrent(): void {

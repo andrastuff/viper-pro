@@ -17,9 +17,11 @@ export interface ChatState {
   deliveredParts?: number;
   deliveredDocuments?: string[];
   lastTextUpdateId?: number;
+  /** Groups only: until this time (ms) plain messages from allowed senders continue the conversation without a mention. */
+  stickyUntil?: number;
   pendingTextAnswer?: { readonly updateId: number; readonly runId: string; readonly revision: number };
   retiredCards?: { readonly messageId: number; readonly text: string }[];
-  approvalCards?: Record<string, { readonly messageId: number; readonly revision: number; readonly offersAlways?: boolean }>;
+  approvalCards?: Record<string, { readonly messageId: number; readonly revision: number; readonly alwaysOffer?: "account" | "group" }>;
 }
 export interface QuestionCard {
   readonly key: string;
@@ -27,8 +29,10 @@ export interface QuestionCard {
   readonly text: string;
   selected: number[];
 }
+/** A group the owner activated with /aktifkan. Unregistered groups are ignored without any reply. */
+export interface GroupInfo { readonly registeredAt: number; readonly registeredBy: number; readonly title?: string }
 /** Persisted gateway state. `paused` is the kill switch: no new runs until /resume. */
-export interface GatewayState { offset: number; paused: boolean; chats: Record<string, ChatState> }
+export interface GatewayState { offset: number; paused: boolean; chats: Record<string, ChatState>; groups?: Record<string, GroupInfo> }
 
 /** Where a gateway keeps its state: a JSON file (standalone) or the settings table (per-user bots in core). */
 export interface StateStore { load(): Promise<GatewayState>; save(state: GatewayState): Promise<void> }
@@ -39,7 +43,8 @@ export function hasOpenCards(chat?: ChatState): boolean {
 
 export function parseGatewayState(raw: Partial<GatewayState> | null | undefined): GatewayState {
   return { offset: Number.isInteger(raw?.offset) ? raw!.offset! : 0, paused: raw?.paused === true,
-    chats: raw?.chats && typeof raw.chats === "object" ? raw.chats : {} };
+    chats: raw?.chats && typeof raw.chats === "object" ? raw.chats : {},
+    ...(raw?.groups && typeof raw.groups === "object" ? { groups: raw.groups } : {}) };
 }
 
 export class GatewayStateStore implements StateStore {

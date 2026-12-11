@@ -218,7 +218,7 @@ async function handleSwitchAuth(deps: ClaudeRouteDeps, req: FastifyRequest, repl
     return fail(reply, 400, "CLAUDE_PRO_NOT_CONNECTED", "Akun Claude Pro belum terhubung.");
   }
   if (body.mode === "api_key" && !bridge.hasOriginalApiKey()) {
-    return fail(reply, 400, "ENV_API_KEY_MISSING", "ANTHROPIC_API_KEY belum dikonfigurasi di .env.");
+    return fail(reply, 400, "ENV_API_KEY_MISSING", "API key Anthropic tidak tersedia.");
   }
 
   await manager.setAuthMode(body.mode);

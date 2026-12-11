@@ -1,4 +1,5 @@
  import os from "node:os";
+import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import type { AppConfig } from "../config/env.js";
 import type { DynamicModelManager } from "../models/dynamic.js";
@@ -28,7 +29,8 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   const limiter = new LoginLimiter();
   const codeRequired = config.database.driver === "sqlite" || setupExposed(config);
   // PLAN-CHANNELS: per-user Telegram bots talk to this core over loopback HTTP with each account's own API token.
-  const telegram = createTelegramChannel({ store: accounts, box, coreUrl: `http://127.0.0.1:${config.listen.port}` });
+  const telegram = createTelegramChannel({ store: accounts, box, coreUrl: `http://127.0.0.1:${config.listen.port}`,
+    inboundDir: path.join(config.workspaceRoot, "input") });
   const email = createEmailChannel({ store: accounts, box });
   const elevenlabs = createElevenLabsChannel({ store: accounts, box });
   const google = new GoogleCredentials(accounts, box);

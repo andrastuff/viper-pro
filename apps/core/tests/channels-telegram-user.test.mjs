@@ -91,16 +91,17 @@ test('two users connect their own bots; each chat runs only as its own account',
   assert.ok(!JSON.stringify(view).includes(TOKEN_A) && !JSON.stringify(view).includes('vpt_'), 'no secrets in the status');
 });
 
-test('a paired account refuses a second chat, codes work once, groups are refused', async (t) => {
+test('a paired account refuses a second chat, codes work once, pairing codes are ignored in groups', async (t) => {
   const s = await setup(); t.after(() => s.supervisor.stopAll());
   await s.call('vps_alice', 'PUT', '', { botToken: TOKEN_A });
   const { code } = (await s.call('vps_alice', 'POST', '/pair')).json();
   s.telegram.bot(TOKEN_A).queue.push(message(-100, `/start ${code}`, 1, 'group'), message(500, `/start ${code}`, 2), message(501, `/start ${code}`, 3));
-  await until(() => s.telegram.bot(TOKEN_A).sent.length >= 3);
+  await until(() => s.telegram.bot(TOKEN_A).sent.length >= 2);
   const sent = s.telegram.bot(TOKEN_A).sent;
-  assert.match(sent[0].text, /chat pribadi/);
-  assert.match(sent[1].text, /Terhubung/);
-  assert.match(sent[2].text, /belum terhubung/);
+  // The group message is dropped silently: an unregistered group never pairs and never gets a reply.
+  assert.match(sent[0].text, /Terhubung/);
+  assert.match(sent[1].text, /belum terhubung/);
+  assert.ok(sent.every(m => m.chatId !== -100), 'nothing was sent to the group');
   assert.equal((await s.connections.get('acc-alice')).chat.id, 500);
 });
 

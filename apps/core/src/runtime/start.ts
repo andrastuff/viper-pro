@@ -4,6 +4,7 @@ import { ProcedureEvidenceReader } from "../procedures/evidence.js";
 import { ConversationHistoryReader } from "../conversations/reader.js";
 import { createProModelBinding } from "../models/binding.js";
 import { DynamicModelManager } from "../models/dynamic.js";
+import { anthropicToolSearch } from "../models/anthropic-search-replay.js";
 import { PUBLIC_HOST_ROUTES, startProEngineHost } from "./host.js";
 import { AuthStore } from "../auth/store.js";
 import { prepareAccounts, setupExposed } from "../auth/bootstrap.js";
@@ -257,7 +258,7 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
     await initClaudeIntegration(config.workspaceRoot);
     await loadOptimizationSettings(accounts);
     const antigravity = createAntigravityService(pool, accounts, antigravitySecret(config));
-    const modelManager = new DynamicModelManager({ now: () => Date.now() }, runEffortFromDatabase(pool), antigravity.gateway, chatgpt.gateway);
+    const modelManager = createRuntimeModelManager(pool, config, antigravity.gateway, chatgpt.gateway);
     dreaming = createProDreaming(pool, config.appId, accounts, workspaces, modelManager, userModelSelection(accounts, modelManager, antigravity, chatgpt), dependencies.dreamingRunner);
     modelManagerRef = modelManager;
     const { models, getProactiveContext } = resolveSmartModels(dependencies, modelManager, config, pool, workspaces, procedures);
@@ -290,3 +291,9 @@ async function prepareDatabase(pool: Awaited<ReturnType<typeof openProDatabase>>
 }
 
 function antigravitySecret(config: AppConfig) { return process.env.VIPER_SECRET_KEY?.trim() || config.cursorSecret; }
+
+function createRuntimeModelManager(pool: Awaited<ReturnType<typeof openProDatabase>>, config: AppConfig,
+  antigravity: ConstructorParameters<typeof DynamicModelManager>[2], chatgpt: ConstructorParameters<typeof DynamicModelManager>[3]) {
+  const toolSearch = anthropicToolSearch(pool, antigravitySecret(config));
+  return new DynamicModelManager({ now: Date.now }, runEffortFromDatabase(pool), antigravity, chatgpt, toolSearch);
+}

@@ -1,7 +1,7 @@
 import type { ApprovalView, EngineClientPort } from "viper-engine";
 import type { ApprovalMode } from "../../auth/approval-mode.js";
 import { TelegramApiError, type TelegramCallback, type TelegramPort } from "./api.js";
-import { approvalButtons, approvalText, parseCallback } from "./format.js";
+import { approvalButtons, approvalText, parseCallback, type AlwaysOffer } from "./format.js";
 import type { ChatState } from "./state.js";
 import type { TelegramCardCleanup } from "./card-cleanup.js";
 
@@ -27,7 +27,9 @@ export class TelegramApprovals {
   constructor(private readonly api: TelegramPort, private readonly client: Client, private readonly persist: () => Promise<void>,
     private readonly cleanup: TelegramCardCleanup,
     private readonly readMode?: (signal?: AbortSignal) => Promise<ApprovalMode>,
-    private readonly writeMode?: (mode: ApprovalMode) => Promise<void>) {}
+    private readonly writeMode?: (mode: ApprovalMode) => Promise<void>,
+  /** Optional per-chat veto of automatic approval (default: every chat follows the account mode). */
+    private readonly allowAuto: (chatId: number) => boolean = () => true) {}
 
   /** Web and Telegram submit the same exact approval revision and proposal to Engine. */
   private async decide(approval: ApprovalView, decision: Decision, signal: AbortSignal) {
@@ -44,6 +46,7 @@ export class TelegramApprovals {
   async auto(chatId: number, chat: ChatState, runId: string, approvals: readonly ApprovalView[],
     attempted: Set<string>, signal: AbortSignal) {
     let progressed = false;
+    if (!this.allowAuto(chatId)) return progressed;
     for (const approval of approvals) {
       const id = approval.approvalId;
       const key = `${id}:${approval.revision}`;
@@ -74,14 +77,14 @@ export class TelegramApprovals {
   }
 
   private async publishCard(chatId: number, chat: ChatState, id: string, approval: ApprovalView) {
-    const offersAlways = this.writeMode !== undefined;
+    const offer = this.alwaysOffer(chatId);
     const old = cardFor(chat, id);
-    if (old?.revision === approval.revision && (!offersAlways || old.offersAlways)) return;
-    const text = approvalText(approval), buttons = approvalButtons(id, offersAlways);
+    if (old?.revision === approval.revision && old.alwaysOffer === offer) return;
+    const text = approvalText(approval), buttons = approvalButtons(id, offer);
     const edited = old && await this.api.edit(chatId, old.messageId, text, buttons)
       .then(() => old.messageId, error => priorMessageId(error, old.messageId));
     const messageId = edited ?? (await this.api.send(chatId, text, buttons)).message_id;
-    chat.approvalCards = { ...chat.approvalCards, [id]: { messageId, revision: approval.revision, offersAlways } };
+    chat.approvalCards = { ...chat.approvalCards, [id]: { messageId, revision: approval.revision, ...(offer ? { alwaysOffer: offer } : {}) } };
     await this.persist();
   }
 
@@ -113,17 +116,17 @@ export class TelegramApprovals {
     } catch { return { text: TRY_AGAIN }; }
   }
 
-  private async enableAlways(card: Card, runId: string): Promise<Response> {
-    if (!card.offersAlways || !this.writeMode) return { text: "Ubah mode persetujuan di Pengaturan Web." };
-    await this.writeMode("always_allow");
-    return { text: "Selalu izinkan aktif untuk Web dan Telegram.", runId };
+  /** In a group only the owner may tap it (TelegramGroups.callbackRefusal). */
+  private alwaysOffer(chatId: number): AlwaysOffer | undefined {
+    if (!this.writeMode) return undefined;
+    return this.allowAuto(chatId) ? "account" : "group";
   }
 
-  async resetMode(callbackId: string) {
-    if (!this.writeMode) return this.api.answer(callbackId, "Ubah mode persetujuan di Pengaturan Web.");
-    try { await this.writeMode("ask"); }
-    catch { return this.api.answer(callbackId, TRY_AGAIN); }
-    await this.api.answer(callbackId, "Tanya izin aktif untuk Web dan Telegram.");
+  private async enableAlways(card: Card, runId: string): Promise<Response> {
+    if (!card.alwaysOffer || !this.writeMode) return { text: "Ubah mode persetujuan di Pengaturan Web." };
+    await this.writeMode("always_allow");
+    return { text: card.alwaysOffer === "group" ? "Selalu izinkan aktif untuk DM dan Web. Persetujuan di grup ini tetap manual."
+      : "Selalu izinkan aktif untuk Web, DM, dan grup.", runId };
   }
 
   async closeCards(chatId: number, chat: ChatState, label = CLOSED, shouldClose: (id: string, card: Card) => boolean = () => true) {

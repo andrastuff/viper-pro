@@ -1,9 +1,33 @@
 /** Minimal Telegram Bot API client (long polling). Never logs or returns the bot token. */
+export interface TelegramEntity {
+  readonly type: string;
+  readonly offset: number;
+  readonly length: number;
+  readonly user?: { readonly id: number };
+}
+export interface TelegramPhotoSize { readonly file_id: string; readonly width?: number; readonly height?: number; readonly file_size?: number }
+export interface TelegramFileRef { readonly file_id: string; readonly file_name?: string; readonly mime_type?: string; readonly file_size?: number }
 export interface TelegramMessage {
   readonly message_id: number;
-  readonly chat: { readonly id: number; readonly type?: string };
-  readonly from?: { readonly id: number; readonly username?: string };
+  readonly photo?: readonly TelegramPhotoSize[];
+  readonly document?: TelegramFileRef;
+  readonly chat: { readonly id: number; readonly type?: string; readonly title?: string };
+  readonly from?: { readonly id: number; readonly username?: string; readonly is_bot?: boolean };
   readonly text?: string;
+  readonly entities?: readonly TelegramEntity[];
+  readonly caption?: string;
+  /** The message being replied to. Telegram embeds its full content, also when it was sent by another bot. */
+  readonly reply_to_message?: {
+    readonly message_id?: number;
+    readonly from?: { readonly id: number; readonly is_bot?: boolean; readonly username?: string; readonly first_name?: string };
+    readonly sender_chat?: { readonly title?: string; readonly username?: string };
+    readonly text?: string;
+    readonly caption?: string;
+    readonly photo?: readonly TelegramPhotoSize[];
+    readonly document?: TelegramFileRef;
+  };
+  /** The part of the replied-to message the user selected, if any. */
+  readonly quote?: { readonly text?: string };
 }
 export interface TelegramCallback {
   readonly id: string;
@@ -13,8 +37,16 @@ export interface TelegramCallback {
 }
 export interface TelegramUpdate { readonly update_id: number; readonly message?: TelegramMessage; readonly callback_query?: TelegramCallback }
 export type InlineButton = { readonly text: string } & ({ readonly callback_data: string } | { readonly url: string });
-export interface TelegramBot { readonly id: number; readonly username: string; readonly first_name?: string }
+export interface TelegramBot {
+  readonly id: number;
+  readonly username: string;
+  readonly first_name?: string;
+  /** False while BotFather privacy mode is on: the bot then only sees mentions, commands and replies in groups. */
+  readonly can_read_all_group_messages?: boolean;
+}
 export interface TelegramDocument { readonly name: string; readonly file: Blob }
+/** A file received from a user, downloaded through getFile. */
+export interface TelegramDownload { readonly bytes: Uint8Array; readonly filePath: string }
 
 export interface BotCommand { readonly command: string; readonly description: string }
 interface SendOptions { readonly silent?: boolean }
@@ -26,9 +58,13 @@ export interface TelegramPort {
   edit(chatId: number, messageId: number, text: string, buttons?: readonly (readonly InlineButton[])[]): Promise<unknown>;
   draft?(chatId: number, draftId: number, text: string, signal?: AbortSignal): Promise<unknown>;
   sendDocument?(chatId: number, document: TelegramDocument, signal?: AbortSignal): Promise<unknown>;
+  /** Downloads a user's file; rejects when it is larger than maxBytes. Optional so test doubles stay small. */
+  downloadFile?(fileId: string, maxBytes: number, signal?: AbortSignal): Promise<TelegramDownload>;
   typing?(chatId: number, signal?: AbortSignal): Promise<unknown>;
   remove?(chatId: number, messageId: number): Promise<unknown>;
   answer(callbackId: string, text: string): Promise<unknown>;
+  /** Own identity (username for mention detection in groups). Optional so test doubles stay small. */
+  me?(): Promise<TelegramBot>;
 }
 /** Calls used only when a user connects a bot in Settings. */
 export interface TelegramAdminPort {
@@ -86,6 +122,17 @@ export class TelegramApi implements TelegramPort, TelegramAdminPort {
     body.set("chat_id", String(chatId));
     body.set("document", document.file, document.name);
     return this.post<unknown>("sendDocument", body, 90_000, signal);
+  }
+  async downloadFile(fileId: string, maxBytes: number, signal?: AbortSignal): Promise<TelegramDownload> {
+    const info = await this.call<{ file_path?: string; file_size?: number }>("getFile", { file_id: fileId }, 10_000, signal);
+    if (!info.file_path) throw new Error("Telegram getFile returned no path");
+    if ((info.file_size ?? 0) > maxBytes) throw new Error("File too large");
+    const timeout = AbortSignal.timeout(60_000);
+    const response = await this.fetcher(`${this.base}/file/bot${this.token}/${info.file_path}`, { redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    if (!response.ok) throw new Error(`Telegram file download failed: ${response.status}`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) throw new Error("File too large");
+    return { bytes, filePath: info.file_path };
   }
   typing(chatId: number, signal?: AbortSignal) { return this.call<unknown>("sendChatAction", { chat_id: chatId, action: "typing" }, 3_000, signal); }
   remove(chatId: number, messageId: number) { return this.call<unknown>("deleteMessage", { chat_id: chatId, message_id: messageId }, 5_000); }

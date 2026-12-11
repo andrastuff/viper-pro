@@ -27,29 +27,52 @@ export function stopButton(runId?: string): InlineButton[] {
 }
 
 export const ASK_APPROVAL_MODE = "approval:ask";
+export const ALLOW_APPROVAL_MODE = "approval:always";
 
-export function statusMessage(chat: ChatState, paused: boolean, maxAutoContinue: number, mode: ApprovalMode | undefined,
-  webUrl?: string, canChangeMode = false) {
-  const modeLabel = mode === "always_allow" ? "Selalu izinkan" : mode === "ask" ? "Tanya izin" : "Belum dapat dibaca";
-  const approvals = Object.keys(chat.approvalCards ?? {}).length;
-  const settings = webChatLink(webUrl, undefined, true);
-  return {
-    text: [paused ? "⏸ Viper dijeda" : "▶️ Viper aktif", activityLabel(chat, approvals), `Mode persetujuan: ${modeLabel}`,
-      `Persetujuan menunggu: ${approvals}`, `Lanjut otomatis: maksimal ${maxAutoContinue} kali per permintaan.`,
-      ...(settings || canChangeMode ? [] : ["Ubah mode persetujuan di Pengaturan Web → Umum."])].join("\n"),
-    buttons: statusButtons(chat.activeRunId, settings, canChangeMode && mode === "always_allow"),
-  };
+/** Tap targets that switch the account-wide approval mode; owner-only inside a group. */
+export function approvalModeCallback(data?: string): ApprovalMode | undefined {
+  if (data === ASK_APPROVAL_MODE) return "ask";
+  if (data === ALLOW_APPROVAL_MODE) return "always_allow";
+  return undefined;
 }
 
-function statusButtons(runId: string | undefined, settings: string | undefined, canReset: boolean) {
-  const buttons = stopButton(runId);
-  if (canReset) buttons.push({ text: "Kembali ke Tanya izin", callback_data: ASK_APPROVAL_MODE });
-  if (settings) buttons.push({ text: "Buka pengaturan", url: settings });
-  return buttons.length ? buttons.map(button => [button]) : undefined;
+export const MODE_COMMANDS: Readonly<Record<string, ApprovalMode>> = { "/izinkan": "always_allow", "/tanya": "ask" };
+
+export function modeLabel(mode: ApprovalMode | undefined) {
+  return mode === "always_allow" ? "Selalu izinkan" : mode === "ask" ? "Tanya izin" : "Belum dapat dibaca";
+}
+
+/** One account-wide switch (Web, DM and groups); inside a group only the owner may tap it. */
+export function modeButtons(mode: ApprovalMode | undefined, canChange: boolean, _scope: "dm" | "group" = "dm"): InlineButton[] {
+  if (!canChange) return [];
+  if (mode === "always_allow") return [{ text: "↩️ Kembali ke Tanya izin", callback_data: ASK_APPROVAL_MODE }];
+  if (mode === "ask") return [{ text: "✅ Selalu izinkan", callback_data: ALLOW_APPROVAL_MODE }];
+  return [];
 }
 
 function activityLabel(chat: ChatState, approvals: number): string {
   if (!chat.activeRunId) return "Tidak ada tugas aktif";
   if (chat.waitingRunId) return "Menunggu jawaban";
   return approvals ? "Menunggu persetujuan" : "Sedang berjalan";
+}
+
+function statusLines(chat: ChatState, paused: boolean, maxAutoContinue: number, mode: ApprovalMode | undefined, canChangeMode: boolean,
+  scope: "dm" | "group" = "dm") {
+  const approvals = Object.keys(chat.approvalCards ?? {}).length;
+  const groupNote = scope === "group" ? ["Di grup, hanya pemilik yang bisa mengubah mode."] : [];
+  return [paused ? "⏸ Viper dijeda" : "▶️ Viper aktif", activityLabel(chat, approvals), `Mode persetujuan: ${modeLabel(mode)}`,
+    ...groupNote,
+    ...(canChangeMode ? ["Ubah dengan /izinkan atau /tanya."] : ["Ubah mode persetujuan di Pengaturan Web → Umum."]),
+    `Persetujuan menunggu: ${approvals}`, `Lanjut otomatis: maksimal ${maxAutoContinue} kali per permintaan.`];
+}
+
+export function statusMessage(chat: ChatState, paused: boolean, maxAutoContinue: number, mode: ApprovalMode | undefined,
+  webUrl?: string, modeRow: readonly InlineButton[] = [], scope: "dm" | "group" = "dm") {
+  const settings = webChatLink(webUrl, undefined, true);
+  const buttons = [...stopButton(chat.activeRunId), ...modeRow];
+  if (settings) buttons.push({ text: "Buka pengaturan", url: settings });
+  return {
+    text: statusLines(chat, paused, maxAutoContinue, mode, modeRow.length > 0 || Boolean(webUrl), scope).join("\n"),
+    buttons: buttons.length ? buttons.map(button => [button]) : undefined,
+  };
 }

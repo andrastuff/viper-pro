@@ -3,6 +3,7 @@ import { EventSourceParserStream, type EventSourceMessage } from "eventsource-pa
 import type { TelegramDocument } from "./api.js";
 import type { TelegramEngineClient } from "./gateway.js";
 import { validDownloadPath } from "./documents.js";
+import type { ModelCatalogView, ModelsPort } from "./models.js";
 
 export interface LiveTextChunk { readonly modelCallId: string; readonly delta: string }
 const MAX_UPLOAD_BYTES = 50_000_000; // Telegram Bot API sendDocument limit.
@@ -16,7 +17,27 @@ export function createTelegramClient(baseUrl: string, viperToken: string, fetche
   return Object.assign(client, {
     liveText: (runId: string, signal: AbortSignal) => liveText(authorized, runId, signal),
     downloadArtifact: (path: string, signal: AbortSignal) => downloadArtifact(authorized, path, signal),
+    models: modelsPort(base, viperToken, fetcher),
   });
+}
+
+function modelsPort(base: string, token: string, fetcher: typeof fetch): ModelsPort {
+  const call = (init: RequestInit, signal: AbortSignal) => fetcher(new URL("/api/v1/models", base), {
+    redirect: "error", ...init, signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    headers: { authorization: `Bearer ${token}`, ...(init.body ? { "content-type": "application/json" } : {}) } });
+  return {
+    async catalog(signal) {
+      const response = await call({}, signal);
+      if (!response.ok) throw new Error(`models ${response.status}`);
+      return await response.json() as ModelCatalogView;
+    },
+    async select(choice, signal) {
+      const response = await call({ method: "POST", body: JSON.stringify(choice) }, signal);
+      if (response.ok) return { ok: true };
+      const body = await response.json().catch(() => undefined) as { error?: { message?: unknown } } | undefined;
+      return { ok: false, message: typeof body?.error?.message === "string" ? body.error.message : "Model tidak dapat dipilih." };
+    },
+  };
 }
 
 type AuthorizedGet = (path: string, signal: AbortSignal, accept?: string) => Promise<Response>;

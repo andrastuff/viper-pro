@@ -104,14 +104,14 @@ function staticProviders(
   dynamic: Partial<Record<Provider, readonly ModelInfo[]>> = {},
 ): ProviderInfo[] {
   return [
-    apiProviderEntry("anthropic", "Anthropic Claude", keys.anthropic, "ANTHROPIC_API_KEY belum dikonfigurasi di .env", dynamic, STANDARD_MODELS.anthropic),
-    apiProviderEntry("gemini", "Google Gemini", keys.gemini, "GEMINI_API_KEY belum dikonfigurasi di .env", dynamic, STANDARD_MODELS.gemini),
+    apiProviderEntry("anthropic", "Anthropic Claude", keys.anthropic, "API key Anthropic tidak tersedia", dynamic, STANDARD_MODELS.anthropic),
+    apiProviderEntry("gemini", "Google Gemini", keys.gemini, "API key Gemini tidak tersedia", dynamic, STANDARD_MODELS.gemini),
     { id: "antigravity", name: "Antigravity · Google AI Pro", enabled: false, customModel: true,
       requiresApiKey: false, disabledReason: "Hubungkan akun Antigravity terlebih dahulu", models: [] },
     { id: "chatgpt", name: "ChatGPT plan", enabled: false, customModel: true,
       requiresApiKey: false, disabledReason: "Hubungkan akun ChatGPT terlebih dahulu", models: [] },
-    apiProviderEntry("openai", "OpenAI", keys.openai, "OPENAI_API_KEY belum dikonfigurasi di .env", dynamic, STANDARD_MODELS.openai),
-    apiProviderEntry("qwen", "Qwen · DashScope", keys.qwen, "DASHSCOPE_API_KEY belum dikonfigurasi", dynamic, STANDARD_MODELS.qwen),
+    apiProviderEntry("openai", "OpenAI", keys.openai, "API key OpenAI tidak tersedia", dynamic, STANDARD_MODELS.openai),
+    apiProviderEntry("qwen", "Qwen · DashScope", keys.qwen, "API key Qwen (DashScope) tidak tersedia", dynamic, STANDARD_MODELS.qwen),
   ];
 }
 

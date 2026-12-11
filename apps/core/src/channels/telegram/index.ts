@@ -25,6 +25,8 @@ export { registerTelegramTools } from "./mcp.js";
 export function createTelegramChannel(options: {
   readonly store: AuthStore; readonly box: SecretBox; readonly coreUrl: string;
   readonly env?: NodeJS.ProcessEnv; readonly channelsEnabled?: () => boolean;
+  /** Absolute workspace input/ folder for photos and documents received from Telegram. */
+  readonly inboundDir?: string;
 }) {
   const env = options.env ?? process.env;
   const webUrl = telegramWebUrl(env);
@@ -37,6 +39,7 @@ export function createTelegramChannel(options: {
     writeApprovalMode: (accountId, mode) => options.store.saveSetting(approvalModeKey(accountId), mode),
     maxAutoContinue: parseAutoContinue(env.VIPER_TELEGRAM_AUTO_CONTINUE),
     ...(webUrl ? { webUrl } : {}),
+    ...(options.inboundDir ? { inboundDir: options.inboundDir } : {}),
   });
   return {
     connections, supervisor,

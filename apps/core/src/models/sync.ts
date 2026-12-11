@@ -31,7 +31,7 @@ async function fetchModelsForProvider(provider: Provider, apiKey?: string): Prom
   if (!keyEnv) throw new Error(`Auto-sync tidak didukung untuk provider ${provider}`);
   if (!apiKey) {
     if (provider === "qwen") return toCustomItems(STANDARD_QWEN);
-    throw new Error(`${keyEnv} belum dikonfigurasi.`);
+    throw new Error(`API key tidak tersedia (${keyEnv}).`);
   }
   const detected = await detectProviderModels(provider, { ...process.env, [keyEnv]: apiKey });
   if (detected.ok && detected.models.length > 0) return toCustomItems(detected.models);

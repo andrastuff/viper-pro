@@ -1,0 +1,14 @@
+node_modules
+dist
+artifacts
+output
+docs
+tests
+.viper
+.env
+.env.*
+*.log
+.core-build-*
+delegation-*
+engine-*
+mcp-*

@@ -158,7 +158,7 @@ function ProviderCard({
       ) : (
         <p className="flex items-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
           <AlertCircle className="size-3 text-amber-500" />
-          <span>{provider.disabledReason ?? "API key belum dikonfigurasi"}</span>
+          <span>{provider.disabledReason ?? "API key tidak tersedia"}</span>
         </p>
       )}
     </div>

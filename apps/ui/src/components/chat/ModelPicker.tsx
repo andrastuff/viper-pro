@@ -14,7 +14,6 @@ function ProviderIcon({ provider }: { readonly provider: string }) {
 }
 
 function providerLabel(provider: ProviderInfo | undefined, id: string) { return provider?.name ?? id; }
-
 function useOutsideClick(ref: React.RefObject<HTMLDivElement | null>, open: boolean, onClose: () => void) {
   React.useEffect(() => {
     const onOutside = (e: MouseEvent) => {
@@ -141,6 +140,7 @@ function DropdownPanel({
   readonly onSelect: (provider: string, model: string) => void;
   readonly onRemove: (provider: string, model: string) => void;
 }) {
+  const activeProviders = catalog.providers.filter((provider) => provider.enabled); // hanya provider aktif
   return (
     <div className="absolute bottom-full left-0 mb-2 w-80 max-h-96 overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-2xl backdrop-blur-xl z-50">
       <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
@@ -149,8 +149,11 @@ function DropdownPanel({
       </div>
       {error ? <p role="alert" className="mx-2 mt-2 rounded-lg border border-border bg-muted/70 px-2.5 py-1.5 text-xs text-foreground">{error}</p> : null}
 
+      {!loading && activeProviders.length === 0 ? (
+        <p className="px-3 py-3 text-[11px] text-muted-foreground">API key tidak tersedia. Hubungkan provider di Pengaturan.</p>
+      ) : null}
       <div className="divide-y divide-border/40 py-1">
-        {catalog.providers.map((provider) => (
+        {activeProviders.map((provider) => (
           <ProviderSection
             key={provider.id}
             provider={provider}
@@ -235,7 +238,7 @@ function ProviderSection({
         </ul>
       ) : (
         <p className="px-2.5 py-1 text-[11px] text-muted-foreground">
-          {provider.disabledReason || "Belum ada API key atau akun OAuth aktif."}
+          {provider.disabledReason || "API key tidak tersedia."}
         </p>
       )}
     </div>

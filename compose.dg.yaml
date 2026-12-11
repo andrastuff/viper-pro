@@ -1,0 +1,50 @@
+# Viper core untuk server DG: Telegram-only, tanpa UI. Dipasang di /etc/viper.
+#
+# Layout di DG:
+#   /etc/viper/compose.yaml     (file ini)
+#   /etc/viper/Dockerfile.core  (salinan apps/core/Dockerfile; di luar repo agar `git pull` tetap bersih)
+#   /etc/viper/src/             (git clone https://github.com/andrastuff/viper-pro, hanya dibaca)
+#   /etc/viper/.env             (izin 600)
+#   /etc/viper/data/            (volume; pro.db/engine.db ada di data/.viper/db; dimiliki uid 1000)
+#
+# Update:  cd /etc/viper && git -C src pull --ff-only && docker compose up -d --build
+name: viper-dg
+
+services:
+  viper-core:
+    build:
+      context: ./src/apps/core
+      dockerfile: ../../../Dockerfile.core
+    image: viper-core:dg
+    container_name: viper-core
+    restart: unless-stopped
+    env_file:
+      - ./.env
+    environment:
+      # Nilai di bawah menimpa .env lokal (path Windows dan 127.0.0.1 tidak berlaku di container).
+      VIPER_PRO_LISTEN_HOST: 0.0.0.0
+      VIPER_PRO_PORT: "4400"
+      VIPER_PRO_WORKSPACE_ROOT: /data
+      VIPER_DB_DRIVER: sqlite
+      VIPER_DB_DIR: .viper/db
+      VIPER_HOST_URL: http://127.0.0.1:4400
+      VIPER_MODE: production
+      # DG adalah server produksi: tool pengubah minta persetujuan.
+      VIPER_SAFE_MODE: "true"
+    volumes:
+      - ./data:/data
+    # Hanya loopback host (akses admin lewat ssh -L 4400:127.0.0.1:4400); bot Telegram memakai koneksi keluar.
+    ports:
+      - "127.0.0.1:4400:4400"
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 512
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

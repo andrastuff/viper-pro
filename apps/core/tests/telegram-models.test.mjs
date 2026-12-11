@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
+import test from "node:test";
+import { TelegramGateway } from "../src/channels/telegram/gateway.ts";
+
+const modelsOf = (count) => Array.from({ length: count }, (_, i) => ({ id: `q${i + 1}`, name: `Model ${i + 1}` }));
+const owner = 100;
+const catalog = {
+  current: { provider: "anthropic", model: "m1", effort: "high" },
+  providers: [
+    { id: "anthropic", name: "Anthropic", enabled: true, models: [{ id: "m1", name: "Model Satu" }, { id: "m2", name: "Model Dua" }] },
+    { id: "qwen", name: "Qwen", enabled: true, models: modelsOf(45) },
+    { id: "openai", name: "OpenAI", enabled: false, models: [{ id: "x", name: "Tersembunyi" }] },
+  ],
+};
+
+async function setup(models) {
+  let state = { offset: 0, paused: false, chats: {} };
+  const sent = [], answers = [];
+  const api = { updates: async () => [], send: async (_id, text, buttons) => { sent.push({ text, buttons }); return { message_id: sent.length }; },
+    edit: async () => {}, remove: async () => {}, typing: async () => {}, answer: async (_id, text) => { answers.push(text); } };
+  const client = { createConversation: async () => ({ conversationId: "c" }), startRun: async () => ({ runId: "r" }), run: async () => ({}),
+    decideApproval: async () => {}, cancel: async () => ({}), conversation: async () => ({}), async *events() {}, ...(models ? { models } : {}) };
+  const gateway = await new TelegramGateway({ api, client, allowedChats: new Set([owner]), allowedUsers: new Set([owner]), maxAutoContinue: 0, log: () => {},
+    store: { load: async () => structuredClone(state), save: async value => { state = structuredClone(value); } } }).init();
+  const command = (text, id) => gateway.handle({ update_id: id, message: { message_id: id, chat: { id: owner, type: "private" }, from: { id: owner }, text } });
+  const tap = (data, id) => gateway.handle({ update_id: id, callback_query: { id: `cb${id}`, from: { id: owner }, data, message: { message_id: 1, chat: { id: owner, type: "private" } } } });
+  return { sent, answers, command, tap, gateway };
+}
+
+test("/model lists enabled models, marks the current one and switches on tap", async () => {
+  const selected = [];
+  const f = await setup({ catalog: async () => catalog, select: async choice => { selected.push(choice); return { ok: true }; } });
+  await f.command("/model", 1);
+  const [menu] = f.sent;
+  assert.deepEqual(menu.buttons.map(row => row[0].text), ["✅ Anthropic (2)", "Qwen (45)"]);
+  assert.match(menu.text, /Model aktif: Model Satu/);
+  await f.tap(menu.buttons[0][0].callback_data, 2);
+  const models = f.sent.at(-1);
+  assert.deepEqual(models.buttons.map(row => row[0].text), ["✅ Model Satu", "Model Dua"]);
+  await f.tap(models.buttons[1][0].callback_data, 3);
+  assert.deepEqual(selected, [{ provider: "anthropic", model: "m2" }]);
+  assert.match(f.sent.at(-1).text, /Model diganti ke m2/);
+  await f.gateway.close();
+});
+
+test("a long provider list is paged instead of truncated", async () => {
+  const selected = [];
+  const f = await setup({ catalog: async () => catalog, select: async choice => { selected.push(choice); return { ok: true }; } });
+  await f.command("/model", 1);
+  await f.tap(f.sent[0].buttons[1][0].callback_data, 2);
+  const first = f.sent.at(-1);
+  assert.equal(first.buttons.length, 21); // 20 models + nav row
+  assert.match(first.text, /\(1–20 dari 45\)/);
+  assert.deepEqual(first.buttons.at(-1).map(b => b.text), ["Berikutnya ›"]);
+  await f.tap(first.buttons.at(-1)[0].callback_data, 3);
+  assert.match(f.sent.at(-1).text, /\(21–40 dari 45\)/);
+  await f.tap(f.sent.at(-1).buttons.at(-1)[1].callback_data, 4);
+  const last = f.sent.at(-1);
+  assert.match(last.text, /\(41–45 dari 45\)/);
+  await f.tap(last.buttons[4][0].callback_data, 5); // q45: the model a 40-item cap used to hide
+  assert.deepEqual(selected, [{ provider: "qwen", model: "q45" }]);
+  await f.gateway.close();
+});
+
+test("a stale or unknown model button is refused without selecting", async () => {
+  const selected = [];
+  const f = await setup({ catalog: async () => catalog, select: async choice => { selected.push(choice); return { ok: true }; } });
+  await f.tap("mdm:3", 1);
+  assert.deepEqual(selected, []);
+  assert.match(f.answers[0], /kedaluwarsa/);
+  await f.gateway.close();
+});
+
+test("a rejected selection reports the engine's reason", async () => {
+  const f = await setup({ catalog: async () => catalog, select: async () => ({ ok: false, message: "Model tidak tersedia" }) });
+  await f.command("/model", 1);
+  await f.tap("mdp:0", 2);
+  await f.tap("mdm:0", 3);
+  assert.equal(f.answers.at(-1), "Model tidak tersedia");
+  await f.gateway.close();
+});
+
+test("/model without a models port explains that it is unsupported", async () => {
+  const f = await setup(undefined);
+  await f.command("/model", 1);
+  assert.match(f.sent[0].text, /belum didukung/);
+  await f.gateway.close();
+});

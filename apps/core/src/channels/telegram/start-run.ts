@@ -2,12 +2,19 @@ import type { TelegramEngineClient } from "./gateway.js";
 import type { ChatState } from "./state.js";
 import { telegramInput } from "./origin.js";
 
+/** "Telegram · <first message>": the sidebar shows what the chat is about; reader.ts still detects the source from the prefix. */
+export function telegramConversationTitle(text: string): string {
+  const snippet = text.replace(/\s+/g, " ").trim();
+  if (!snippet) return "Telegram";
+  return `Telegram · ${snippet.length > 60 ? `${snippet.slice(0, 59).trimEnd()}…` : snippet}`;
+}
+
 export async function prepareTelegramRun(
   client: TelegramEngineClient, chat: ChatState, text: string, key: string, autoContinues: number,
   persist: () => Promise<void>, signal: AbortSignal, updateId?: number,
 ) {
   if (!chat.conversationId) {
-    const conversation = await client.createConversation({ title: "Telegram" }, { signal });
+    const conversation = await client.createConversation({ title: telegramConversationTitle(text) }, { signal });
     chat.conversationId = conversation.conversationId;
     // The run's idempotency key is scoped to this conversation, including retries after restart.
     try { await persist(); }

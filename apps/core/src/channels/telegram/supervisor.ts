@@ -1,6 +1,7 @@
 import { TelegramApiError, type TelegramPort } from "./api.js";
 import { setTimeout as delay } from "node:timers/promises";
 import type { TelegramConnection, TelegramConnections } from "./connections.js";
+import { ADOPT_POLL_MS } from "./adopt.js";
 import { TelegramGateway, type TelegramEngineClient } from "./gateway.js";
 import type { FollowOptions } from "./runs.js";
 import type { ApprovalMode } from "../../auth/approval-mode.js";
@@ -17,6 +18,7 @@ export interface SupervisorDeps {
   readonly readApprovalMode?: (accountId: string) => Promise<ApprovalMode>;
   readonly writeApprovalMode?: (accountId: string, mode: ApprovalMode) => Promise<void>;
   readonly webUrl?: string;
+  readonly inboundDir?: string;
   readonly follow?: FollowOptions;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly pollTimeoutSec?: number;
@@ -52,9 +54,10 @@ export class BotSupervisor {
       ...(this.deps.readApprovalMode ? { readApprovalMode: () => this.deps.readApprovalMode!(accountId) } : {}),
       ...(this.deps.writeApprovalMode ? { writeApprovalMode: mode => this.deps.writeApprovalMode!(accountId, mode) } : {}),
       ...(this.deps.webUrl ? { webUrl: this.deps.webUrl } : {}),
+      ...(this.deps.inboundDir ? { inboundDir: this.deps.inboundDir } : {}),
       pair: (chatId, code, username) => this.pair(accountId, chats, chatId, code, username),
       pairUser: (chatId, userId, username) => this.pairUser(accountId, chats, chatId, userId, username),
-      ...(this.deps.follow ? { follow: this.deps.follow } : {}), log: event => this.log({ ...event, accountId }),
+      ...(this.deps.follow ? { follow: this.deps.follow } : {}), adoptPollMs: ADOPT_POLL_MS, log: event => this.log({ ...event, accountId }),
     }).init();
     const runner: Runner = { gateway, abort: new AbortController(), chats, status: { state: "running", lastError: null, lastActivityAt: null }, done: Promise.resolve() };
     runner.done = this.loop(accountId, runner);

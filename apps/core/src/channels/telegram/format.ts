@@ -37,9 +37,13 @@ export function approvalText(approval: ApprovalView): string {
   return `🔐 Persetujuan diperlukan\nTool: ${approval.proposal.tool.name}\n${args}\nBerlaku sampai ${until}.`;
 }
 
-export function approvalButtons(approvalId: string, offerAlways = false): InlineButton[][] {
+/** Where an "always allow" tap takes effect: the whole account, or DM and Web while the group keeps asking. */
+export type AlwaysOffer = "account" | "group";
+
+export function approvalButtons(approvalId: string, offerAlways?: AlwaysOffer): InlineButton[][] {
   const rows: InlineButton[][] = [[{ text: "✅ Setujui", callback_data: `ok:${approvalId}` }, { text: "❌ Tolak", callback_data: `no:${approvalId}` }]];
-  if (offerAlways) rows.push([{ text: "Selalu izinkan (Web dan Telegram)", callback_data: `aa:${approvalId}` }]);
+  if (offerAlways) rows.push([{ text: offerAlways === "group" ? "Selalu izinkan di DM & Web (pemilik)" : "✅ Selalu izinkan (semua chat)",
+    callback_data: `aa:${approvalId}` }]);
   return rows;
 }
 
@@ -52,6 +56,9 @@ export function parseCallback(data: string | undefined) {
 export const BOT_COMMANDS: readonly BotCommand[] = [
   { command: "new", description: "Mulai percakapan baru" },
   { command: "status", description: "Status Viper saat ini" },
+  { command: "model", description: "Ganti model AI" },
+  { command: "izinkan", description: "Selalu izinkan tool tanpa bertanya" },
+  { command: "tanya", description: "Kembali minta izin sebelum tool" },
   { command: "stop", description: "Hentikan pekerjaan dan jeda Viper" },
   { command: "resume", description: "Aktifkan Viper lagi" },
   { command: "id", description: "Tampilkan chat ID Anda" },
@@ -65,7 +72,21 @@ export const HELP = [
   "/stop hentikan pekerjaan yang berjalan dan jeda Viper (kill switch)",
   "/resume  aktifkan lagi",
   "/status  status saat ini",
+  "/model  ganti model AI",
+  "/izinkan  selalu izinkan tool tanpa bertanya (berlaku di Web, DM, dan grup)",
+  "/tanya  minta izin lagi sebelum menjalankan tool",
   "/id  tampilkan chat ID Anda",
+].join("\n");
+
+export const GROUP_HELP = [
+  "Viper Pro di grup.",
+  "Sebut @bot atau balas pesan saya untuk bertanya. Setelah itu percakapan tetap terbuka tanpa mention sampai lama tidak aktif.",
+  "/new  mulai percakapan baru di grup ini",
+  "/stop  hentikan pekerjaan di grup ini",
+  "/status  status grup ini",
+  "/izinkan  selalu izinkan tool tanpa bertanya (pemilik)",
+  "/tanya  minta izin lagi sebelum menjalankan tool (pemilik)",
+  "/nonaktifkan  cabut Viper dari grup (pemilik)",
 ].join("\n");
 
 export function refusalText(id: number, restrictUsers: boolean, canPair: boolean): string {

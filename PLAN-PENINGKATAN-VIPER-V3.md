@@ -506,8 +506,33 @@ Uji live akhir memakai empat skenario berpasangan dengan masing-masing dua gilir
 
 Pro memakai skema ramping secara bawaan untuk tool MCP internal pada Anthropic. Varian ini menurunkan input **9,5%** dan estimasi biaya per tugas sukses **8,8%** pada benchmark. Batas argumen, daftar dan urutan tool, serta validasi MCP tetap berlaku. Telemetri gateway mencatat katalog model yang benar-benar dikirim. [Tarif resmi Anthropic](https://platform.claude.com/docs/en/about-claude/pricing)
 
-Deferred regex menurunkan estimasi biaya **77,0%** dan lulus **8/8** pada dua uji live. Claude menemukan tool outline pada giliran pertama dan memakainya lagi tanpa pencarian kedua. BM25 hanya lulus **6/8** pada uji dengan instruksi penilaian yang sama. Pencariannya melewatkan tool outline pada kedua giliran dan memicu lima pemanggilan klien yang ditolak. Regex tetap prototipe API. Langkah berikutnya adalah menguji replay blok `server_tool_use` dan referensi tool melalui Engine setelah resume dan restart. Benchmark berikutnya perlu membandingkan biaya per tugas sukses dengan skema ramping, termasuk saat pencarian meleset atau izin tool berubah. [Tool Search Anthropic](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool)
+Prototipe deferred regex menurunkan estimasi biaya **77,0%** dan lulus **8/8** pada dua uji live. Claude menemukan tool outline pada giliran pertama dan memakainya lagi tanpa pencarian kedua. BM25 hanya lulus **6/8** pada uji dengan instruksi penilaian yang sama. Pencariannya melewatkan tool outline pada kedua giliran dan memicu lima pemanggilan klien yang ditolak. Integrasi Engine dan uji replay lintas bahasa tercatat di §8.10. [Tool Search Anthropic](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool)
 
 Pada ledger tujuh hari, enam sub-agent Anthropic memulai dengan **7.645–8.938 token input**. Estimasi skema mereka **1.465–1.924** pada `chars/4`, dibanding 12.165 pada run utama yang dilaporkan. Sampel ini menunjukkan profil tool sub-agent sudah lebih sempit.
 
 Artefak lokal: `artifacts/codex-sonnet-tool-ab.mjs`, `artifacts/codex-sonnet-tool-final.json`, `artifacts/codex-sonnet-tool-replication.json`, dan `artifacts/codex-sonnet-tool-regex.json`.
+
+### 8.10 Tool Search regex lintas bahasa dengan replay — P1-B1
+
+Claude Sonnet 5.5 melalui API Anthropic langsung memakai Tool Search native saat katalog model memiliki setidaknya 30 definisi dan discovery lokal aktif. Definisi terpilih tetap disediakan sejak awal. Definisi lain dimuat saat dibutuhkan melalui `defer_loading`. Pengguna tetap menulis dalam bahasanya. Claude membentuk istilah pencarian internal dan dapat memakai discovery Viper dengan istilah padanan bila pencarian native meleset.
+
+Gateway menyimpan blok hasil pencarian yang dipakai dalam giliran tool secara terenkripsi selama 72 jam. Saat replay, Engine memeriksa scope percakapan, panggilan asli, dan daftar tool saat ini. Referensi yang kehilangan akses dibuang. Jika replay hilang, sejumlah kecil tool sah yang sudah dipakai dapat dimuat langsung. Validasi argumen dan approval tetap melalui dispatcher Viper. [Tool Search Anthropic](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool)
+
+A/B streaming memakai skema ramping sebagai baseline, 61 definisi, dan tiga tugas per variasi bahasa. Sampel mencakup Indonesia, Inggris, Spanyol, Jepang, Arab, dan campuran Indonesia–Inggris. Setiap skenario membuka ulang SQLite dan membuat gateway baru setelah panggilan tool indeks simbol pertama.
+
+| Metrik | Skema ramping | Tool Search regex |
+| --- | ---: | ---: |
+| Tugas sukses | 18/18 | 18/18 |
+| Skenario berhasil setelah simulasi restart | 6/6 | 6/6 |
+| Panggilan model | 36 | 42 |
+| Panggilan tool fixture yang ditolak | 0 | 6 |
+| Total token input | 701.725 | 201.908 |
+| Token cache read | 583.064 | 172.703 |
+| Token cache write | 118.553 | 29.073 |
+| Estimasi biaya per tugas sukses | US$0,02074 | US$0,00653 |
+
+Input turun **71,2%** dan estimasi biaya per tugas sukses turun **68,5%**. Input turun pada masing-masing variasi bahasa. Enam panggilan tambahan terjadi saat model mencoba pembacaan atau pencarian teks umum sebelum menemukan tool indeks simbol. Hasil native diputar ulang pada 30 request lanjutan, dengan enam pencarian native untuk enam skenario. Uji kontrak memeriksa penolakan replay dari actor berbeda dan referensi tool yang sudah dikeluarkan dari katalog. [Tarif resmi Anthropic](https://platform.claude.com/docs/en/about-claude/pricing)
+
+Artefak lokal: `artifacts/codex-sonnet-multilingual-engine.mjs` dan `artifacts/codex-sonnet-multilingual-stream-fixed.json`.
+
+Paket Pro memakai Engine dari commit `89a13f3a86036479ff8c65629e6d25f26271f253` dengan SHA-256 `a42cb486e5cd490f4be36b96c135d624c4be5d5ec3070174c8eed6e584903589`.

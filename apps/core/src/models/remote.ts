@@ -1,7 +1,7 @@
 import { compatibleBaseUrl, providerEndpoint, type ModelEnvironment, type Provider } from "./providers.js";
 import type { ModelInfo } from "./catalog.js";
 import { enrichModelsWithMetadata } from "./endpoints.js";
-import { formatQwenModelName, isQwenChatModelId } from "./qwen-catalog.js";
+import { formatQwenModelName, isQwenChatModelId, rankQwenModelId } from "./qwen-catalog.js";
 import STANDARD_MODELS from "./standard-models.json" with { type: "json" };
 
 interface OpenAiItem { readonly id?: unknown }
@@ -166,7 +166,7 @@ async function detectQwenModels(env: ModelEnvironment, fetcher: typeof fetch): P
     const raw = body.data
       .map(m => (typeof m?.id === "string" ? m.id : ""))
       .filter(isQwenChatModelId)
-      .sort((a, b) => a.localeCompare(b))
+      .sort((a, b) => rankQwenModelId(a) - rankQwenModelId(b) || a.localeCompare(b))
       .map(id => ({ id, name: formatQwenModelName(id), description: "Model Qwen · DashScope" }));
     const models = enrichModelsWithMetadata(raw, STANDARD_MODELS.qwen);
     return models.length > 0

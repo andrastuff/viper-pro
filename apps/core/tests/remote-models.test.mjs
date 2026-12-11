@@ -80,7 +80,8 @@ test("fetchRemoteModels parses Qwen models response", async () => {
   const result = await fetchRemoteModels("qwen", env, fakeFetcher);
   assert.ok(result);
   assert.equal(result.length, 3);
-  assert.deepEqual(result.map(m => m.id), ["qwen-flash", "qwen-max", "qwen-plus"]);
+  // PREFERRED_QWEN_ORDER ranks qwen-max (8) before qwen-plus (9) before qwen-flash (10).
+  assert.deepEqual(result.map(m => m.id), ["qwen-max", "qwen-plus", "qwen-flash"]);
 });
 
 test("fetchRemoteModels parses Gemini models response", async () => {

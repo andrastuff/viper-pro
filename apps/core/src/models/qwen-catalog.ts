@@ -65,7 +65,7 @@ export function formatQwenModelName(id: string): string {
   return normalized.split(/[- ]+/).filter(Boolean).map(titleCaseToken).join(" ");
 }
 
-function rankQwenId(id: string): number {
+export function rankQwenModelId(id: string): number {
   const idx = PREFERRED_QWEN_ORDER.indexOf(id as (typeof PREFERRED_QWEN_ORDER)[number]);
   return idx >= 0 ? idx : PREFERRED_QWEN_ORDER.length;
 }
@@ -77,7 +77,7 @@ export function curateQwenSyncedModels(rawIds: readonly string[]): CustomModelIt
     const dated = DATED_SUFFIX.exec(id);
     return !dated || !idSet.has(dated[1] ?? "");
   });
-  deduped.sort((a, b) => rankQwenId(a) - rankQwenId(b) || a.localeCompare(b));
+  deduped.sort((a, b) => rankQwenModelId(a) - rankQwenModelId(b) || a.localeCompare(b));
   return deduped.map((id) => {
     const known = STANDARD_BY_ID.get(id);
     return {

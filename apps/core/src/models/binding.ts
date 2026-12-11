@@ -1,4 +1,4 @@
-import type { Clock, EngineModel } from "viper-engine";
+import type { AnthropicToolSearchOptions, Clock, EngineModel } from "viper-engine";
 import { createConfiguredModelBinding, parseConfiguredModelConfig } from "viper-engine";
 import type { ConfiguredModel, RunEffortLookup } from "viper-engine";
 import { GeminiModelGateway } from "./gemini/gateway.js";
@@ -7,6 +7,8 @@ import type { GeminiModelConfig } from "./gemini/types.js";
 import { compatibleBaseUrl, providerEndpoint, providerFrom, providerModel, validModelId } from "./providers.js";
 import { sharedRateLimitTracker } from "./rate-limit-tracker.js";
 import { resilienceFromEnv, ResilientModelGateway } from "./resilient-gateway.js";
+import { activeKeyValueForSource } from "../auth/model-keys.js";
+import { withQwenEnvKeyFallback } from "./qwen-key-fallback.js";
 
 const engineGuardOptions = () => ({ ...resilienceFromEnv(), retries: 0 });
 
@@ -62,7 +64,8 @@ export function parseProModelConfig(env: Readonly<Record<string, string | undefi
   return parseStandardProviderConfig(provider, env);
 }
 
-export function createProModelBinding(config: ProModelConfig, clock: Clock, runEffort?: RunEffortLookup) {
+export function createProModelBinding(config: ProModelConfig, clock: Clock, runEffort?: RunEffortLookup,
+  toolSearch?: AnthropicToolSearchOptions, enableKeyFallback?: boolean) {
   // All provider gateways (including Anthropic) get idle/first-event timeouts and streamed-output guards via
   // ResilientModelGateway (`retries: 0`: Viper Engine owns retries so every attempt is accounted).
   if (config.provider === "antigravity" || config.provider === "chatgpt") throw new Error("Bridge models require their scoped gateway");
@@ -74,9 +77,29 @@ export function createProModelBinding(config: ProModelConfig, clock: Clock, runE
       gateway: new ResilientModelGateway(tracked, clock, engineGuardOptions()),
     });
   }
-  const binding = createConfiguredModelBinding(config, clock, runEffort);
+  const base = process.env.ANTHROPIC_BASE_URL?.trim().replace(/\/$/, "");
+  const nativeSearch = config.provider === "anthropic" && (!base || base === "https://api.anthropic.com") ? toolSearch : undefined;
+  const binding = createConfiguredModelBinding(config, clock, runEffort, nativeSearch);
   const provider = "compatibility" in config && config.compatibility ? config.compatibility : binding.provider;
   const tracked = withRateLimitTracking(provider, binding.gateway);
-  const gateway: Gateway = new ResilientModelGateway(tracked, clock, engineGuardOptions());
+  const gateway = qwenKeyFallbackGateway(new ResilientModelGateway(tracked, clock, engineGuardOptions()),
+    provider, config, clock, runEffort, toolSearch, enableKeyFallback);
   return Object.freeze({ ...binding, provider, gateway });
+}
+
+/**
+ * Qwen: when the active (saved per-account) key is rejected, fall back to the server .env key as an automatic backup. The
+ * fallback binding is built without its own fallback (enableKeyFallback=false) so a rejected env key cannot loop.
+ */
+function qwenKeyFallbackGateway(gateway: Gateway, provider: string, config: ProModelConfig, clock: Clock,
+  runEffort?: RunEffortLookup, toolSearch?: AnthropicToolSearchOptions, enableKeyFallback = true): Gateway {
+  if (!enableKeyFallback || provider !== "qwen") return gateway;
+  const envKey = activeKeyValueForSource("qwen", "environment", process.env);
+  const activeKey = process.env.DASHSCOPE_API_KEY?.trim();
+  if (!envKey || envKey === activeKey) return gateway;
+  const model = config.model;
+  const fallbackFactory = () => createProModelBinding(
+    parseProModelConfig({ ...process.env, VIPER_MODEL_PROVIDER: "qwen", VIPER_QWEN_MODEL: model, DASHSCOPE_API_KEY: envKey }),
+    clock, runEffort, toolSearch, false).gateway;
+  return withQwenEnvKeyFallback(gateway, fallbackFactory);
 }

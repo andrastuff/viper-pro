@@ -21,7 +21,6 @@ import { afterEdit, matchesRevision, withEditSnapshot, type EditSnapshot } from 
 import { PREVIOUS_FILE_SHA256 } from "../tools/os/files/edit-revision.js";
 import { invalidateWorkspaceGraph, touchActiveCodeFile } from "../tools/os/code/memory-graph-store.js";
 import { boundMcpResult, resolveMcpResultLimit } from "./mcp-output.js";
-import { useMcpTextPreviewPilot } from "./mcp-output-pilot.js";
 import { compactShellEnvelope } from "./shell-envelope.js";
 import { withPublishedScreenshot } from "../browser/publish-screenshot.js";
 import type { SkillEngine } from "../skills/index.js";
@@ -90,7 +89,7 @@ function mcpSummaryText(error: boolean, findingOnly: boolean): string {
   if (error) return "Command failed; inspect the structured result.";
   return findingOnly ? "Check ran and reported issues; inspect structured checks and fix them." : "OS result attached.";
 }
-async function formatted(toolName: string, value: unknown, workspaceRoot?: string, args?: Record<string, unknown>, pilot = false) {
+async function formatted(toolName: string, value: unknown, workspaceRoot?: string, args?: Record<string, unknown>) {
   const result = asRecord(value);
   const checks = compactProjectChecks(toolName, result);
   const limit = resolveMcpResultLimit(toolName, args);
@@ -98,7 +97,7 @@ async function formatted(toolName: string, value: unknown, workspaceRoot?: strin
   const preserveChecks = reserve <= limit / 2;
   const findingOnly = isDiagnosticFindingOnly(toolName, result);
   const error = !findingOnly && hasToolFailure(result);
-  const bounded = await boundMcpResult(result, workspaceRoot, preserveChecks ? limit - reserve : limit, pilot && !error);
+  const bounded = await boundMcpResult(result, workspaceRoot, preserveChecks ? limit - reserve : limit);
   const evidence = checks !== undefined && preserveChecks && bounded !== result ? { ...bounded, checks } : bounded;
   return { isError: error, structuredContent: error ? withCode(evidence) : evidence, content: [{ type: "text" as const, text: mcpSummaryText(error, findingOnly) }] };
 }
@@ -154,8 +153,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
         const tracked = verification === undefined ? sharedDirtyTracker.syncToolResult(tool.name, args, synced, options.workspaceRoot) : await finishVerification(synced, verification);
         const withClaim = await withClaims(tool.name, tracked, options.claims);
         const enriched = await withPublishedScreenshot(tool.name, withClaim, publish, options.workspaceRoot);
-        const pilot = useMcpTextPreviewPilot(options.workspaceContext?.workspace, tool.name, args);
-        const result = await formatted(tool.name, compactShellEnvelope(tool.name, args, enriched), options.workspaceRoot, args, pilot);
+        const result = await formatted(tool.name, compactShellEnvelope(tool.name, args, enriched), options.workspaceRoot, args);
         return withImage(result, await screenshotImage(tool.name, enriched, options.workspaceRoot));
       }
       catch (error) { return toolFailure(error, options.workspaceRoot); }

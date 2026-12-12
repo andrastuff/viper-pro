@@ -17,6 +17,9 @@ test("boundMcpResult caps large payloads to 12 KB with head+tail and saves overf
     const small = await boundMcpResult({ ok: true, msg: "hello" }, root);
     assert.deepEqual(small, { ok: true, msg: "hello" });
 
+    const withinStandardLimit = { content: "known record\n".repeat(600) };
+    assert.equal(await boundMcpResult(withinStandardLimit, root), withinStandardLimit);
+
     const bigText = `START_MARK_${"x".repeat(20_000)}_END_MARK`;
     const capped = await boundMcpResult({ stdout: bigText }, root);
     assert.equal(capped.truncated, true);

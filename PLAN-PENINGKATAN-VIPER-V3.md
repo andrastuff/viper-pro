@@ -52,7 +52,7 @@ Setiap PR engine wajib melampirkan angka sebelum/sesudah untuk metrik yang disen
 - **P1-A2 — DIPERSEMPIT.** `discovery/controller.ts:103-111` sengaja mengizinkan pemanggilan langsung tool yang ada di katalog terotorisasi (discovery = hemat konteks, bukan izin). Jangan memblokir semua tool yang belum di-activate. Cakupan baru: tolak hanya tool yang **sebelumnya ditolak/di-drop/di luar katalog terotorisasi**; pertahankan auto-load untuk tool katalog yang sah. Tes kontrak harus mengunci kedua perilaku.
 - **P1-B1 — DIPERSEMPIT.** Batas jumlah & token tool aktif **sudah ada** (`activate()` menolak dengan `active_schema_budget`). Sisa: (a) perbaiki ekstraksi kata kunci `search.ts:32` (bukan `JSON.stringify(inputSchema)` mentah); (b) **eviksi LRU hanya jika terbukti menguntungkan**: eviksi mengubah daftar tool di prefix prompt dan dapat memecah prompt cache (cache hit saat ini ~94%). Putuskan berdasarkan pengukuran R1.1, bukan asumsi.
 - **W1-B1 — DIPECAH.** Ambil "static-first/stable tool ordering" ke langkah 5 R1.2. BM25F penuh ditunda sampai perbaikan `search.ts` diukur kurang memadai.
-- **W2-B1 — Pilot opt-in tersedia.** Riset pada bagian 8 mengukur hasil tool sebesar **82,8% dari byte riwayat tersimpan** pada sampel Qwen, dan **84,9%** pada cek ulang ledger. Preview Pro 4 KiB menghasilkan estimasi biaya **33,1% lebih rendah per tugas sukses** pada A/B sintetik dengan model nyata (§8.8). Ukur dampak produksi dan cache write Anthropic sebelum memutuskan default serta artifact store di Engine.
+- **W2-B1 — Pilot 4 KiB dihentikan.** Hasil tool menyumbang **82,8% dari byte riwayat tersimpan** pada sampel Qwen, dan **84,9%** pada cek ulang ledger. Dua tugas dokumen nyata pada uji lokal selanjutnya membutuhkan **5 → 6 panggilan model** dan **87.142 → 101.318 token input (+16%)** dengan pilot. Hasil historis tetap di §8.8.
 - **W2-C1 (OpenAI Responses API) — DITANGGUHKAN.** Model aktif saat ini `qwen4-max` lewat endpoint kompatibel OpenAI Chat; tidak ada manfaat langsung. Buka kembali bila model OpenAI native menjadi model utama.
 - **W2-C3, W2-E1, W3-D3 — DITANGGUHKAN** sampai benchmark gate W3-F1 tersedia untuk membuktikan manfaat.
 - **W3-A1 — DIREVISI.** Parameter `tier` pada `agent_spawn` sudah tersedia; hapus dari cakupan. Sisa: `agent_message`, `CancelHub`.
@@ -453,11 +453,11 @@ Rangkuman riset `qwen-loop-cost` dari [artefak lokal](artifacts/loop-cost-resear
 
 ### 8.6 Keputusan untuk W2-B1
 
-Besarnya porsi hasil tool dalam riwayat mendukung pilot preview dan retrieval. Ukur juga kontribusinya terhadap prompt yang benar-benar dikirim, termasuk system prompt, definisi tool, hasil kompaksi, dan media. Gunakan jalur penyimpanan hasil besar yang sudah dipakai Pro sebagai titik awal. Hasil pilot dan kebutuhan retensi menentukan apakah Engine memerlukan artifact store tersendiri.
+Pengukuran awal mendukung eksperimen preview dan retrieval. Uji dokumen nyata kemudian menambah satu panggilan model serta **16% token input**, sehingga Pro menghentikan pilot 4 KiB. Eksperimen berikutnya mengukur hasil terarah sebelum masuk ke konteks, termasuk kualitas jawaban dan jumlah pembacaan lanjutan.
 
 ### 8.7 Urutan eksperimen
 
-1. **Pilot preview teks 4 KiB dengan retrieval.** Hasil awal ada di §8.8. Pakai gate kualitas dan biaya di §8.5 saat memperluas benchmark berpasangan W3-F1.
+1. **Pencarian terarah pada dokumen panjang.** Ukur kualitas, jumlah panggilan, serta input untuk tugas dengan istilah yang diketahui dan tugas yang memerlukan pembacaan utuh.
 2. **Bandingkan pemilihan model per jenis tugas.** Ukur biaya per tugas sukses pada kualitas yang setara.
 3. **Kurangi loop berulang.** Temukan panggilan model dan tool yang berulang pada run panjang, lalu ukur perubahan pada tugas yang sama.
 4. **Pertahankan recall JSON sebagai opt-in.** Ukur cakupan ulang setiap kali aturan recall diperluas.
@@ -466,7 +466,7 @@ Artefak pembanding: `artifacts/codex-compaction-ab-live-no-thinking.json`, `arti
 
 ### 8.8 Hasil pilot W2-B1 — preview 4 KiB
 
-Pilot Pro diaktifkan lewat `VIPER_MCP_TEXT_PREVIEW_WORKSPACE_ID` untuk satu workspace private. Pilot mencakup `os_grep`, `os_directory_list`, dan pembacaan awal default `os_file_read`. Pemanggilan dengan rentang, opsi tampilan eksplisit, atau locator hasil sebelumnya memakai batas normal. Hasil utuh disimpan di `.viper/tmp/mcp-preview/` dengan nama berdasarkan SHA-256 isi. Penyimpanan per workspace dibatasi ke 128 hasil. Saat menyimpan hasil baru, Viper membersihkan artefak yang berumur lebih dari 24 jam sejak terakhir disimpan. Jika penyimpanan gagal, penuh, atau isi melebihi jendela baca 2 MiB, Viper memakai batas normal.
+Pada saat pengujian, satu workspace private memakai batas pilot untuk `os_grep`, `os_directory_list`, dan pembacaan awal `os_file_read`. Pembacaan yang memakai rentang, opsi tampilan eksplisit, atau locator hasil sebelumnya memakai batas standar. Hasil lengkap dapat dibuka dari artefak workspace. Pilot ini kemudian dihentikan setelah uji pada dokumen nyata di Core lokal.
 
 A/B live tanggal 11 Desember 2026 menggunakan DeepSeek V4.1 Flash di Alibaba Cloud Model Studio. Empat skenario sintetik dengan hasil awal `os_grep` dijalankan berpasangan, masing-masing dua giliran, dengan urutan baseline dan pilot bergantian. Skenario mencakup fakta yang langsung terlihat, fakta dekat batas preview, fakta di tengah yang harus dibuka dari locator, dan pergantian tujuan. Pengukuran mencakup 33 panggilan model.
 

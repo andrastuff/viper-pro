@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { TelegramApiError, type TelegramPort } from "./api.js";
 import type { LiveTextChunk } from "./core-client.js";
 
-type Source = (runId: string, signal: AbortSignal) => AsyncIterable<LiveTextChunk>;
+type Source = (runId: string, signal: AbortSignal, onWake: (sequence: number) => void) => AsyncIterable<LiveTextChunk>;
 const INTERVAL_MS = 650;
 const MAX_DRAFT = 4000;
 
@@ -17,10 +17,13 @@ export class TelegramDraft {
   private sent = "";
   private timer: ReturnType<typeof setTimeout> | undefined;
   private pending = Promise.resolve();
+  private draftEnabled: boolean;
 
-  constructor(private readonly api: TelegramPort, private readonly chatId: number, runId: string, parent: AbortSignal, source?: Source) {
+  constructor(private readonly api: TelegramPort, private readonly chatId: number, runId: string, parent: AbortSignal,
+    source: Source | undefined, onWake: (sequence: number) => void) {
     this.signal = AbortSignal.any([parent, this.controller.signal]);
-    if (source && api.draft) void this.read(source, runId);
+    this.draftEnabled = api.draft !== undefined;
+    if (source) void this.read(source, runId, onWake);
   }
 
   async stop() {
@@ -30,12 +33,12 @@ export class TelegramDraft {
     await Promise.race([this.pending, delay(1_000, undefined, { ref: false })]);
   }
 
-  private async read(source: Source, runId: string) {
+  private async read(source: Source, runId: string, onWake: (sequence: number) => void) {
     while (!this.signal.aborted) {
       try {
-        for await (const chunk of source(runId, this.signal)) {
+        for await (const chunk of source(runId, this.signal, onWake)) {
           if (this.signal.aborted) return;
-          this.append(chunk);
+          if (this.draftEnabled) this.append(chunk);
         }
       } catch { /* SSE is optional. The observed run still delivers its durable result. */ }
       await delay(1500, undefined, { signal: this.signal }).catch(() => undefined);
@@ -50,7 +53,7 @@ export class TelegramDraft {
   }
 
   private schedule() {
-    if (this.timer || this.signal.aborted) return;
+    if (this.timer || this.signal.aborted || !this.draftEnabled) return;
     this.timer = setTimeout(() => {
       this.pending = this.flush().finally(() => {
         this.timer = undefined;
@@ -66,7 +69,7 @@ export class TelegramDraft {
     this.sent = text;
     try { await this.api.draft?.(this.chatId, this.draftId, text, this.signal); }
     catch (error) {
-      if (error instanceof TelegramApiError && error.status === 400) this.controller.abort();
+      if (error instanceof TelegramApiError && error.status === 400) this.draftEnabled = false;
     }
   }
 }

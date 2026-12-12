@@ -8,6 +8,7 @@ import { TELEGRAM_RUN_DISCOVERY, type DiscoveredRun } from "./run-discovery.js";
 
 export interface LiveTextChunk { readonly modelCallId: string; readonly delta: string }
 const MAX_UPLOAD_BYTES = 50_000_000; // Telegram Bot API sendDocument limit.
+const WAKE_EVENTS = new Set(["approval.required", "run.completed", "run.partial", "run.failed", "run.cancelled"]);
 
 export function createTelegramClient(baseUrl: string, viperToken: string, fetcher: typeof fetch = fetch): TelegramEngineClient {
   const base = new URL(baseUrl).origin;
@@ -16,7 +17,7 @@ export function createTelegramClient(baseUrl: string, viperToken: string, fetche
     redirect: "error", signal, headers: { authorization: `Bearer ${viperToken}`, ...(accept ? { accept } : {}) },
   });
   return Object.assign(client, {
-    liveText: (runId: string, signal: AbortSignal) => liveText(authorized, runId, signal),
+    liveText: (runId: string, signal: AbortSignal, onWake?: (sequence: number) => void) => liveText(authorized, runId, signal, onWake),
     downloadArtifact: (path: string, signal: AbortSignal) => downloadArtifact(authorized, path, signal),
     models: modelsPort(base, viperToken, fetcher),
     discoverRun: async (conversationId: string, after: number | undefined, signal: AbortSignal) => {
@@ -56,8 +57,7 @@ function modelsPort(base: string, token: string, fetcher: typeof fetch): ModelsP
 
 type AuthorizedGet = (path: string, signal: AbortSignal, accept?: string) => Promise<Response>;
 
-async function* liveText(get: AuthorizedGet, runId: string, stop: AbortSignal): AsyncGenerator<LiveTextChunk> {
-  // This consumer only needs ephemeral text. The ordinary Engine client still handles durable replay.
+async function* liveText(get: AuthorizedGet, runId: string, stop: AbortSignal, onWake?: (sequence: number) => void): AsyncGenerator<LiveTextChunk> {
   const lifetime = new AbortController();
   const signal = AbortSignal.any([stop, lifetime.signal]);
   const timer = setTimeout(() => lifetime.abort(), 10_000);
@@ -69,9 +69,20 @@ async function* liveText(get: AuthorizedGet, runId: string, stop: AbortSignal): 
     const frames = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream({ maxBufferSize: 512_000 }));
     for await (const frame of frames) {
       const chunk = parseLiveText(frame, runId);
-      if (chunk) yield chunk;
+      if (chunk) { yield chunk; continue; }
+      const sequence = onWake && parseRunWake(frame, runId);
+      if (sequence !== undefined) onWake?.(sequence);
     }
   } finally { clearTimeout(timer); lifetime.abort(); }
+}
+
+function parseRunWake(frame: EventSourceMessage, runId: string): number | undefined {
+  if (!frame.id || !frame.event || !WAKE_EVENTS.has(frame.event)) return undefined;
+  try {
+    const event = JSON.parse(frame.data);
+    if (event?.runId === runId && event.type === frame.event && Number.isSafeInteger(event.sequence) && event.sequence > 0) return event.sequence;
+  } catch { /* A malformed hint leaves the snapshot timer in charge. */ }
+  return undefined;
 }
 
 export function parseLiveText(frame: EventSourceMessage, runId: string): LiveTextChunk | undefined {

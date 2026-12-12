@@ -13,6 +13,7 @@ memerlukan restart core.
   dikelola Core juga menyediakan **Selalu izinkan (Web dan Telegram)** untuk mengaktifkan persetujuan otomatis
   pada akun yang sama. Gunakan **Kembali ke Tanya izin** di `/status` untuk mematikannya.
   Keputusan otomatis dan manual memakai validasi Engine untuk ID, revisi, proposal, dan masa berlaku.
+- Stream status memberi tahu bot saat persetujuan siap diperiksa atau run selesai. Jika stream terputus, bot tetap memeriksa status secara berkala.
 - Viper menampilkan indikator mengetik selama bekerja. Setelah sekitar 15 detik, satu pesan status senyap muncul dan
   diperbarui di tempat tiap menit. Indikator berhenti saat Viper selesai, menunggu persetujuan atau jawaban, atau
   pekerjaan dihentikan.

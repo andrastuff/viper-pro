@@ -9,7 +9,7 @@ import type { ModelsPort } from "./models.js";
 import type { DiscoveredRun } from "./run-discovery.js";
 
 export type TelegramEngineClient = Pick<EngineClientPort, "createConversation" | "startRun" | "run" | "cancel" | "decideApproval" | "submitInput" | "conversation" | "events"> & {
-  liveText?(runId: string, signal: AbortSignal): AsyncIterable<LiveTextChunk>;
+  liveText?(runId: string, signal: AbortSignal, onWake?: (sequence: number) => void): AsyncIterable<LiveTextChunk>;
   downloadArtifact?(path: string, signal: AbortSignal): Promise<TelegramDocument | undefined>;
   models?: ModelsPort;
   discoverRun?(conversationId: string, after: number | undefined, signal: AbortSignal): Promise<DiscoveredRun | null>;

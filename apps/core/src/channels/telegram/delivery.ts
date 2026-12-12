@@ -8,6 +8,7 @@ import type { ChatState } from "./state.js";
 import type { TelegramEngineClient } from "./gateway.js";
 import { sendRunDocuments } from "./documents.js";
 import { TelegramDraft } from "./drafts.js";
+import { createRunWake } from "./run-wake.js";
 import type { TelegramQuestions } from "./questions.js";
 
 type Final = Extract<RunOutcome, { kind: "final" }>;
@@ -36,14 +37,12 @@ interface Delivery {
 export async function deliverRun(ctx: Delivery): Promise<void> {
   const { api, client, approvals, chat, chatId, runId, signal } = ctx;
   const activity = new TelegramActivity(api, chatId, chat, ctx.persist, ctx.activity);
-  const draft = new TelegramDraft(api, chatId, runId, signal, client.liveText?.bind(client));
+  const wake = createRunWake(signal);
+  const draft = new TelegramDraft(api, chatId, runId, signal, client.liveText?.bind(client), wake.notify);
   if (ctx.showActivity) activity.start();
-  const attempted = new Set<string>();
   let outcome: RunOutcome | undefined;
   try {
-    outcome = await followRun(client, runId, ctx.follow, { signal, active: () => activity.start(),
-      observe: snapshot => retireCards(ctx, snapshot),
-      approve: pending => approvals.auto(chatId, chat, runId, pending, attempted, signal) });
+    outcome = await followDelivery(ctx, activity, wake);
   } finally {
     await Promise.allSettled([draft.stop(), activity.stop(activityStatus(outcome))]);
   }
@@ -56,6 +55,16 @@ export async function deliverRun(ctx: Delivery): Promise<void> {
   if (outcome.kind === "input") return ctx.questions.publish(chatId, chat, runId, outcome, signal);
   if (outcome.kind === "timeout") return ctx.notify("⏳ Viper masih bekerja. Hasil akan dikirim di sini saat siap.");
   return finish(ctx, outcome);
+}
+
+function followDelivery(ctx: Delivery, activity: TelegramActivity, wake: ReturnType<typeof createRunWake>) {
+  const { client, runId, chat, chatId, signal } = ctx;
+  const attempted = new Set<string>();
+  return followRun(client, runId, { ...ctx.follow, sleep: ctx.follow?.sleep ?? wake.sleep }, {
+    signal, active: () => activity.start(),
+    observe: snapshot => { wake.observe(snapshot.lastEventSequence); return retireCards(ctx, snapshot); },
+    approve: pending => ctx.approvals.auto(chatId, chat, runId, pending, attempted, signal),
+  });
 }
 
 function current({ signal, chat, runId }: Delivery) { return !signal.aborted && chat.activeRunId === runId; }

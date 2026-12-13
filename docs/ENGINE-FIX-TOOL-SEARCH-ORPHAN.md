@@ -13,8 +13,9 @@ assembled provider history. The latest pending search can continue when the engi
 results. The bundled reproduction keeps two replays at 32 turns and removes the orphaned replay at 33.
 An isolated Sonnet API check with a real server search pair returned HTTP 200 at both boundaries.
 
-Haiku 5.5 now uses Native Tool Search by default on the direct Anthropic endpoint when its catalog
-is eligible. Set `VIPER_ANTHROPIC_NATIVE_TOOL_SEARCH=0` to disable it or `1` to opt in on Sonnet 5.5.
+Native Tool Search is now ON by default for every Anthropic model on the direct Anthropic endpoint; the
+engine still limits it to eligible models (currently Sonnet 5.5 and Haiku 5.5) and catalogs.
+Set `VIPER_ANTHROPIC_NATIVE_TOOL_SEARCH=0` to turn it off; no setting is needed to turn it on.
 The isolated Haiku evaluation completed the 55-hop ledger fixture on both revisions with a real
 native search result and 65 provider calls per run.
 
@@ -93,7 +94,7 @@ both is fine.
 
 ## After the engine fix (Pro side)
 1. Repack the engine, update `apps/core/vendor/*.tgz` plus `engine.json` (sha256/integrity), `npm install`, build.
-2. Set `VIPER_ANTHROPIC_NATIVE_TOOL_SEARCH=1` in `/etc/viper/.env` for the Sonnet benchmark. Restart core.
+2. Native search is on by default; for an OFF baseline set `VIPER_ANTHROPIC_NATIVE_TOOL_SEARCH=0` in `/etc/viper/.env`. Restart core.
 3. Benchmark: `.viper/eval/long-eval.mjs` (55-hop chain `/srv/ledger-app`) with `EVAL_MODEL=claude-sonnet-5-5`.
    Expected: completes past 40 calls, answer total 2758 / LDG-24M-55 / 55 hops.
 

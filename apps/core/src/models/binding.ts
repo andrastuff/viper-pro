@@ -64,10 +64,10 @@ export function parseProModelConfig(env: Readonly<Record<string, string | undefi
   return parseStandardProviderConfig(provider, env);
 }
 
-/** An explicit setting overrides the Haiku default. The engine checks catalog eligibility. */
-export function nativeToolSearchEnabled(model: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const configured = env.VIPER_ANTHROPIC_NATIVE_TOOL_SEARCH?.trim();
-  return configured ? /^(1|true|on|yes)$/i.test(configured) : model === "claude-haiku-5-5";
+/** Native Tool Search is ON by default for every Anthropic model; only an explicit 0/false/off/no disables it.
+ * The engine still decides per request which models and catalogs are eligible. */
+export function nativeToolSearchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return !/^(0|false|off|no)$/i.test(env.VIPER_ANTHROPIC_NATIVE_TOOL_SEARCH?.trim() ?? "");
 }
 
 export function createProModelBinding(config: ProModelConfig, clock: Clock, runEffort?: RunEffortLookup,
@@ -85,7 +85,7 @@ export function createProModelBinding(config: ProModelConfig, clock: Clock, runE
   }
   const base = process.env.ANTHROPIC_BASE_URL?.trim().replace(/\/$/, "");
   const nativeSearch = config.provider === "anthropic" && (!base || base === "https://api.anthropic.com") &&
-    nativeToolSearchEnabled(config.model) ? toolSearch : undefined;
+    nativeToolSearchEnabled() ? toolSearch : undefined;
   const binding = createConfiguredModelBinding(config, clock, runEffort, nativeSearch);
   const provider = "compatibility" in config && config.compatibility ? config.compatibility : binding.provider;
   const tracked = withRateLimitTracking(provider, binding.gateway);

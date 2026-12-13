@@ -2,11 +2,16 @@
 // planNativeSearch only loads replays for the last 32 tool-call turns; when the turn holding
 // server_tool_use leaves that window but the next turn (holding tool_search_tool_result) stays,
 // the request carries an orphan tool_search_tool_result -> Anthropic 400.
-const E = "/etc/viper/src/apps/core/node_modules/viper-engine/dist/adapters/models/anthropic/";
-const { planNativeSearch } = await import(E + "tool-search.js");
-const { turnReplayKey } = await import(E + "tool-search-replay.js");
-const { toAnthropicParams } = await import(E + "to-request.js");
-const { AssistantReplayCache } = await import(E + "replay-cache.js");
+import assert from "node:assert/strict";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const engine = process.argv[2] === undefined ? new URL("../../apps/core/node_modules/viper-engine/dist/adapters/models/anthropic/", import.meta.url)
+  : pathToFileURL(path.resolve(process.argv[2]) + path.sep);
+const { planNativeSearch } = await import(new URL("tool-search.js", engine));
+const { turnReplayKey } = await import(new URL("tool-search-replay.js", engine));
+const { toAnthropicParams } = await import(new URL("to-request.js", engine));
+const { AssistantReplayCache } = await import(new URL("replay-cache.js", engine));
 
 const tools = Array.from({ length: 31 }, (_, i) => ({ name: i === 0 ? "viper__search_tools" : i === 1 ? "os__os_grep" : `os__tool_${i}`, inputSchema: { type: "object", properties: {} } }));
 tools.push({ name: "os__os_shell_exec", inputSchema: { type: "object", properties: {} } });
@@ -29,6 +34,7 @@ for (const turns of [32, 33]) {
   const store = new Map();
   for (const i of [1, 2]) store.set(turnReplayKey(req, req.messages.find(m => m.id === `a${i}`)), blocksFor[i]);
   const native = await planNativeSearch(req, { eagerNames: ["os__os_grep"], replay: { loadMany: async keys => new Map(keys.filter(k => store.has(k)).map(k => [k, store.get(k)])) } });
+  assert.ok(native, "search should remain enabled for the large catalog");
   const params = toAnthropicParams(req, { effort: "medium" }, new AssistantReplayCache(), native);
   const seen = new Set(); let orphan = null;
   params.messages.forEach((m, mi) => (Array.isArray(m.content) ? m.content : []).forEach((b, bi) => {
@@ -36,4 +42,7 @@ for (const turns of [32, 33]) {
     if (b.type === "tool_search_tool_result" && !seen.has(b.tool_use_id)) orphan ??= `messages.${mi}.content.${bi}`;
   }));
   console.log(`turns=${turns} replayedTurns=${native.replay.size} orphan_tool_search_tool_result=${orphan ?? "none"}`);
+  assert.equal(orphan, null);
+  assert.equal(native.replay.size, turns === 32 ? 2 : 0);
+  assert.equal(params.tools.find(tool => tool.name === "os__os_shell_exec")?.defer_loading === true, turns === 32);
 }

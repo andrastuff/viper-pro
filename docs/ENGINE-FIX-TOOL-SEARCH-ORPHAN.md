@@ -6,6 +6,13 @@ engine source, then be repacked and vendored here.
 
 Found and reproduced 2026-12-13 (Viper Pro, server DG). Pro workaround commit: `6a17ff5`.
 
+## Fix status
+
+Engine commit `4f84c88` checks paired search blocks before recovering deferred definitions and validates the
+assembled provider history. The latest pending search can continue when the engine returns its client tool
+results. The bundled reproduction keeps two replays at 32 turns and removes the orphaned replay at 33.
+An isolated Sonnet API check with a real server search pair returned HTTP 200 at both boundaries.
+
 ## Symptom
 Long Sonnet 5.5 runs (native Anthropic Tool Search active) die at model call 39–41 with:
 

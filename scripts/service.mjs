@@ -18,6 +18,7 @@ import { verifiedListener } from "./lib/process-match.mjs";
 import { devCommand } from "./lib/dev-command.mjs";
 import { requestRestart, runningSupervisor } from "./lib/supervisor-control.mjs";
 import { listModelsCli, setModelCli, showModelStatus } from "./lib/model-cli.mjs";
+import { restartUnit, scheduleSystemdWorker, viperUnit } from "./lib/systemd-unit.mjs";
 
 const STATE_DIR = path.join(ROOT, ".viper", "state");
 const STATE = path.join(STATE_DIR, "service.json");
@@ -84,7 +85,7 @@ async function uiHealthy() {
  * (this installation's own entry point, started by node). `foreign` collects listeners that are not (or cannot be
  * verified as) Viper's; stop() refuses to start then.
  */
-function owned(app, foreign = []) {
+function owned(app, foreign = [], units = []) {
   const found = [];
   const verify = (pid, line) => verifiedListener(ROOT, app, pid, line, {
     platform: process.platform, execPath: process.execPath, readParent: unixParentPid, readCommand: commandLine,
@@ -100,6 +101,8 @@ function owned(app, foreign = []) {
     if (line === null) continue; // exited while we looked: nothing to stop
     const verified = verify(pid, line);
     if (!verified) {
+      const unit = viperUnit(ROOT, app, pid);
+      if (unit) { units.push({ app, unit, pid }); continue; }
       foreign.push(`pid ${pid} on :${APPS[app].port} (${line.slice(0, 80) || "command line unavailable"})`);
       continue;
     }
@@ -119,8 +122,11 @@ function owned(app, foreign = []) {
  * that had not restarted it).
  */
 function stopPlan() {
-  const foreign = [];
-  const plan = [...apps].reverse().map((app) => ({ app, items: owned(app, foreign) }));
+  const foreign = [], units = [];
+  const plan = [...apps].reverse().map((app) => ({ app, items: owned(app, foreign, units) }));
+  if (units.length) {
+    throw new Error(`managed by systemd (${units.map(({ app, unit }) => `${app}: ${unit}`).join(", ")}): use \`viper restart\` or systemctl. Nothing was stopped.`);
+  }
   if (foreign.length) throw new Error(`not a verified Viper process: ${foreign.join("; ")}. Nothing was stopped.`);
   return plan;
 }
@@ -139,7 +145,12 @@ function spawnSleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),
 
 async function status() {
   const report = {};
-  for (const app of ["core", "ui"]) report[app] = { port: APPS[app].port, healthy: await APPS[app].health(), processes: owned(app).map(({ pid, why }) => ({ pid, why })) };
+  for (const app of ["core", "ui"]) {
+    const units = [];
+    const processes = owned(app, [], units).map(({ pid, why }) => ({ pid, why }));
+    report[app] = { port: APPS[app].port, healthy: await APPS[app].health(), processes,
+      ...(units.length ? { systemd: units.map(({ unit, pid }) => ({ unit, pid })) } : {}) };
+  }
   console.log(JSON.stringify({ container: inContainer(env), ...report }, null, 2));
   return report;
 }
@@ -226,6 +237,8 @@ function scheduleRestart() {
       note: "The supervisor restarts Viper Pro in the background; this session's connection drops and the conversation can be continued once it is back." }));
     return;
   }
+  const units = systemdTargets();
+  if (units) return scheduleSystemd(units);
   if (dryRun) return worker();
   // Marker only for a real restart: it tells scripts/dev.mjs that the coming exit is intended, not a crash.
   fs.mkdirSync(STATE_DIR, { recursive: true });
@@ -263,6 +276,58 @@ async function worker() {
     throw error;
   } finally {
     if (!dryRun) fs.rmSync(RESTART_MARKER, { force: true }); // a failed restart must not hide a later real crash
+  }
+}
+
+/**
+ * Apps served by Viper's own systemd units (verified entry point), or null when none is. A mix of systemd and
+ * self-launched/foreign processes is refused: half a restart is worse than none.
+ */
+function systemdTargets() {
+  const foreign = [], units = [];
+  const items = apps.flatMap((app) => owned(app, foreign, units));
+  if (!units.length) return null;
+  if (foreign.length || items.length) {
+    throw new Error(`mixed service management (systemd: ${units.map(({ unit }) => unit).join(", ")}; other: ${[...foreign, ...items.map(({ pid }) => `pid ${pid}`)].join(", ")}). Nothing was stopped.`);
+  }
+  return units;
+}
+
+function scheduleSystemd(units) {
+  const pairs = units.map(({ app, unit }) => `${app}=${unit}`);
+  if (dryRun) {
+    for (const { app, unit, pid } of units) log(`[dry-run] would restart ${app} via systemd unit ${unit} (pid ${pid})`);
+    console.log(JSON.stringify({ scheduled: false, via: "systemd", target, units: pairs, delaySeconds: delay }));
+    return;
+  }
+  const worker = scheduleSystemdWorker(ROOT, target, delay, pairs);
+  log(`restart ${target} via systemd (${pairs.join(", ")}) scheduled in ${delay}s as ${worker} (${requester()})`);
+  console.log(JSON.stringify({ scheduled: true, via: "systemd", target, units: pairs, delaySeconds: delay, worker, log: ".viper/logs/service.log",
+    note: "systemd restarts Viper Pro in the background; this session's connection drops and the conversation can be continued once it is back (about 30-90 s)." }));
+}
+
+/** Runs in the transient unit: rebuild while the old version still serves, then `systemctl restart` and wait for health. */
+async function systemdWorker() {
+  const pairs = (option("--units") ?? "").split(",").map((pair) => pair.split("=")).filter(([app, unit]) => APPS[app] && /^viper[\w@.-]*\.service$/.test(unit ?? ""));
+  if (!pairs.length) throw new Error("__systemd needs --units app=unit");
+  log(`restart ${target} via systemd: begin`);
+  try {
+    await ensureBuild(env, { apps: pairs.map(([app]) => app) });
+    for (const [app, unit] of pairs) {
+      const old = listeners(APPS[app].port);
+      restartUnit(unit);
+      log(`systemctl restart ${unit}: requested`);
+      const deadline = Date.now() + APPS[app].ready;
+      while (!(await APPS[app].health()) || listeners(APPS[app].port).some((pid) => old.includes(pid))) {
+        if (Date.now() > deadline) throw new Error(`${app} did not become healthy after restarting ${unit}; see journalctl -u ${unit}`);
+        await sleep(1000);
+      }
+      log(`${app} healthy on :${APPS[app].port} (${unit})`);
+    }
+    log(`restart ${target} via systemd: done`);
+  } catch (error) {
+    log(`restart ${target} via systemd: failed (${error.message})`);
+    throw error;
   }
 }
 
@@ -374,6 +439,7 @@ async function main() {
   if (command === "start") return start();
   if (command === "restart") return scheduleRestart();
   if (command === "__worker") return worker();
+  if (command === "__systemd") return systemdWorker();
   throw new Error(`unknown command "${command}". Run viper --help for available commands.`);
 }
 

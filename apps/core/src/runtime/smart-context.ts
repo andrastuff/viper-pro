@@ -110,11 +110,12 @@ function steeringNotes(steps: readonly ToolStepRecord[]): Map<number, string> {
     const parts: string[] = [];
     const dirty = timeline[index]!;
     if (dirty.length > 0 && !hadDirty) {
-      parts.push(`[VERIFIKASI TERTUNDA] ${dirty.length} file kode diubah sejak cek terakhir (${formatDirtySummary(dirty)}). Jalankan os_project_check untuk memastikan lintas-file tetap valid.`);
+      parts.push(`[VERIFIKASI TERTUNDA] ${dirty.length} file kode diubah sejak cek terakhir (${formatDirtySummary(dirty)}). Jalankan os_project_check setelah rangkaian edit selesai.`);
       stepsSinceDirty = 0;
     } else if (dirty.length > 0) {
       stepsSinceDirty++;
-      if (stepsSinceDirty % 3 === 0) {
+      // Once per dirty episode: repeating it every few steps pushed weaker models into checks mid-edit.
+      if (stepsSinceDirty === 3) {
         parts.push(`[DIRTY-FILE GUARD] Masih ada ${dirty.length} file kode belum diverifikasi (${formatDirtySummary(dirty)}). Jalankan os_project_check sebelum mengakhiri tugas.`);
       }
     } else {

@@ -39,11 +39,11 @@ const edit = (index, file) => step(index, "os_file_edit", { path: file, target: 
 const notes = (messages, marker) => applySmartContext(messages).messages.filter(message =>
   message.role === "tool" && message.content.some(block => block.type === "text" && block.text.includes(marker)));
 
-test("verification reminders are periodic during consecutive edits and restart after a passing check", () => {
+test("verification reminder fires once per dirty episode during consecutive edits and restart after a passing check", () => {
   const first = [ { id: "u", role: "user", content: [{ type: "text", text: "fix" }] } ];
   for (let i = 1; i <= 8; i++) first.push(...edit(i, `src/f${i}.ts`));
   assert.deepEqual(notes(first, "[VERIFIKASI TERTUNDA]").map(message => message.id), ["t1"]);
-  assert.deepEqual(notes(first, "[DIRTY-FILE GUARD]").map(message => message.id), ["t4", "t7"]);
+  assert.deepEqual(notes(first, "[DIRTY-FILE GUARD]").map(message => message.id), ["t4"]);
   const extended = [...first, ...step(9, "os_project_check", {}, '{"ok":true}'), ...edit(10, "src/new.ts")];
   assert.deepEqual(notes(extended, "[VERIFIKASI TERTUNDA]").map(message => message.id), ["t1", "t10"]);
   const prefix = applySmartContext(first).messages;

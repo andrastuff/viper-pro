@@ -13,6 +13,7 @@ import { sharedCompositionTracker } from "./context-composition.js";
 import { estimateRatio, sharedEventLoopMeter, sharedProjectionTimer, sharedSyncSections } from "./context-telemetry.js";
 import { projectTelegramOrigin } from "../channels/telegram/origin.js";
 import { slimAnthropicMcpTools } from "./anthropic-tool-schema.js";
+import { historySummaryProjectionEnabled, projectHistorySummary } from "./history-summary.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -87,7 +88,7 @@ const MAX_PENDING = 256;
 
 function smartPipeline(request: ModelRequest, messages: readonly Message[]) {
   const stable = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), messages) : messages;
-  const smart = applySmartContext(stable);
+  const smart = applySmartContext(historySummaryProjectionEnabled() ? projectHistorySummary(stable) : stable);
   const placed = placeContext(defuseToolOutput(smart.messages));
   const projected = canonicalMessages(withRecallHint(request, addDynamicToolGuidance(projectTelegramOrigin(placed.messages), placed.memory)));
   return { projected, stable, analysis: smart.analysis };
@@ -140,9 +141,8 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       // Engine paths arrive already projected (stash hit); a direct call without projection falls back to the pipeline.
       const fallback = stashed === undefined ? smartPipeline(request, request.messages) : undefined;
       const projected = fallback === undefined ? request : { ...request, messages: fallback.projected };
-      const outbound = binding.provider === "anthropic"
-        ? { ...projected, tools: slimAnthropicMcpTools(projected.tools) }
-        : projected;
+      // Every provider gets the slim schemas: the draft-07 `$schema` URL and long descriptions are paid on each call.
+      const outbound = { ...projected, tools: slimAnthropicMcpTools(projected.tools) };
       const stable = stashed?.stable ?? fallback!.stable;
       const analysis = stashed?.analysis ?? fallback!.analysis;
       const selfCheck = sharedSelfCheck();

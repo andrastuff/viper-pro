@@ -2,6 +2,7 @@ import type { Message, ToolCall, ToolResultMessage } from "viper-engine";
 import { PROMPT_TOPICS, SUB_AGENT_GUIDANCE } from "./instruction-topics.js";
 import { PUBLISH_REMINDER, needsPublishReminder } from "./instructions-v2.js";
 import { RUN_CONTEXT_ID, type RunContextMemory } from "./run-context-placement.js";
+import { isReadOnlyShellCommand } from "./readonly-shell.js";
 
 const OPEN = "[Viper]";
 const PUBLISHED = "Publikasi terkonfirmasi untuk downloads[]; publikasikan file lain yang belum berhasil.";
@@ -119,6 +120,8 @@ const READ_ONLY_JOBS = /^job_(status|list|cancel)$/;
  */
 function publishReminderDue(name: string, call: ToolCall, seen: Set<string>): boolean {
   if (seen.has(REMINDED) || READ_ONLY_JOBS.test(name)) return false;
+  // A lookup (grep, cat, tail, systemctl status, …) never produces a file for the user.
+  if (name === "os_shell_exec" && isReadOnlyShellCommand(call.arguments["command"])) return false;
   if (!needsPublishReminder([name]) && !outputWrite(name, call)) return false;
   seen.add(REMINDED);
   return true;

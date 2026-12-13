@@ -15,9 +15,9 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
 export function slimAnthropicMcpTools(tools: readonly Tool[]): readonly Tool[] {
   return tools.map(tool => {
     if (!tool.name.startsWith("os__")) return tool;
-    const { $schema: dialect, ...schema } = tool.inputSchema;
+    const { $schema: dialect, ...schema } = tool.inputSchema ?? {};
     const description = DESCRIPTIONS[tool.name] ?? tool.description;
-    const inputSchema = dialect === MCP_DRAFT_07 ? schema : tool.inputSchema;
+    const inputSchema = tool.inputSchema && dialect === MCP_DRAFT_07 ? schema : tool.inputSchema;
     if (inputSchema === tool.inputSchema && description === tool.description) return tool;
     return { ...tool, inputSchema, ...(description === undefined ? {} : { description }) };
   });

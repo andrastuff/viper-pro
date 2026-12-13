@@ -101,7 +101,7 @@ test("proactive context skips greetings, injects tasks/memories/procedures/ledge
     memory: {
       search: async () => ({
         items: [
-          { id: "m1", project: "core", kind: "pitfall", title: "PowerShell &&", snippet: "Gunakan ; pada PowerShell 5.1", score: 1, tags: [], updatedAt: "", revision: 1, expiresAt: null, updatedBy: "u" },
+          { id: "m1", project: "core", kind: "pitfall", title: "Shell chaining &&", snippet: "Gunakan ; bila shell tidak mendukung &&", score: 1, tags: [], updatedAt: "", revision: 1, expiresAt: null, updatedBy: "u" },
           { id: "m2", project: "core", kind: "pitfall", title: "Expired pitfall", snippet: "Should not appear", score: 1, tags: [], updatedAt: "", revision: 1, expiresAt: "2020-01-01T00:00:00.000Z", updatedBy: "u" },
         ],
         hasMore: false,
@@ -122,7 +122,7 @@ test("proactive context skips greetings, injects tasks/memories/procedures/ledge
   assert.match(block, /blocked.*Fix Antigravity schema/);
   assert.match(block, /working.*Optimize tool schemas/);
   assert.doesNotMatch(block, /Stale abandoned task/);
-  assert.match(block, /\[memori:pitfall\] PowerShell &&/);
+  assert.match(block, /\[memori:pitfall\] Shell chaining &&/);
   assert.doesNotMatch(block, /Expired pitfall/);
   assert.match(block, /\[ledger\].*os_shell_exec/);
 

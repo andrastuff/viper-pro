@@ -168,3 +168,12 @@ test('the real gateway forwards live guidance, partial failures and later succes
   assert.match(text(requests[3].messages.at(-1)), /Publikasi terkonfirmasi/);
   assert.deepEqual(requests[3].messages.slice(0, requests[2].messages.length), requests[2].messages);
 });
+
+test('a read-only shell lookup carries no publish reminder; the first command that may write still does', () => {
+  const shell = (id, command) => ({ id: `a-${id}`, role: 'assistant', content: [], toolCalls: [{ id, name: 'os__os_shell_exec', arguments: { command } }] });
+  const out = addDynamicToolGuidance([user('u'), shell('r1', 'tail -5 .viper/logs/service.log'), result('r1'),
+    shell('r2', 'grep -rn x src | head'), result('r2'), shell('w', 'npm run build'), result('w')]);
+  assert.ok(!text(out[2]).includes(PUBLISH_REMINDER));
+  assert.ok(!text(out[4]).includes(PUBLISH_REMINDER));
+  assert.ok(text(out[6]).includes(PUBLISH_REMINDER));
+});

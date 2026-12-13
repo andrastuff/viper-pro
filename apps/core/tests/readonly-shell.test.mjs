@@ -18,6 +18,7 @@ test("lookups run without approval", () => {
   ok("tail -5 .viper/logs/service.log; systemctl show -p ActiveEnterTimestamp viper-core.service");
   ok("grep -c x f >/dev/null || echo none");
   ok("docker ps --format '{{.Names}}'");
+  ok("echo '=== last reboot ==='; who -b 2>/dev/null; uptime -s 2>/dev/null; echo; systemctl show viper-core.service -p NRestarts -p ActiveEnterTimestamp 2>/dev/null; ls -la --time-style=full-iso dist/main.js 2>/dev/null");
 });
 
 test("anything that writes, executes or escapes still asks", () => {

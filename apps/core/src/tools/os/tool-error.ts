@@ -17,7 +17,10 @@ function systemDetail(error: unknown, workspaceRoot?: string) {
   const { code, syscall, path: file } = error as NodeJS.ErrnoException;
   if (!code || !SYSTEM_CODES.has(code)) return undefined;
   const shown = typeof file === "string" ? relativeTo(file, workspaceRoot) : undefined;
-  return [code, syscall, shown].filter(Boolean).join(" ").slice(0, 400);
+  // A relative path that does not exist usually means the wrong base folder. The root itself is not echoed (it may hold a user name).
+  const base = workspaceRoot && shown !== undefined && shown !== file && (code === "ENOENT" || code === "ENOTDIR")
+    ? "(resolved from the workspace root, see viper_status; files elsewhere need an absolute path)" : undefined;
+  return [code, syscall, shown, base].filter(Boolean).join(" ").slice(0, 400);
 }
 function relativeTo(file: string, root?: string) {
   if (!root) return file;

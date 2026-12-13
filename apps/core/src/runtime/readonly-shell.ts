@@ -13,7 +13,7 @@
 const PLAIN = new Set(["cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "ls", "wc", "cut", "uniq", "tr", "nl", "column",
   "stat", "file", "du", "df", "pwd", "echo", "printf", "which", "type", "basename", "dirname", "readlink", "realpath", "tree",
   "diff", "cmp", "md5sum", "sha1sum", "sha256sum", "date", "id", "whoami", "hostname", "uname", "uptime", "free", "ps",
-  "ss", "netstat", "lsof", "true", "test", "[", "cd", "jq", "journalctl", "nproc", "lscpu", "lsblk", "ip", "getent", "dpkg", "apt-cache"]);
+  "ss", "netstat", "lsof", "who", "w", "last", "groups", "true", "test", "[", "cd", "jq", "journalctl", "nproc", "lscpu", "lsblk", "ip", "getent", "dpkg", "apt-cache"]);
 const SAFE_REDIRECT = /^(?:[12]?>\/dev\/null|2>&1)$/;
 const FIND_UNSAFE = new Set(["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"]);
 const SYSTEMCTL_READ = new Set(["status", "show", "cat", "list-units", "list-unit-files", "list-timers", "is-active", "is-enabled", "is-failed"]);

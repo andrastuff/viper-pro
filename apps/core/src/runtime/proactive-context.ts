@@ -64,10 +64,12 @@ async function taskLines(progress: NonNullable<ProactiveSources["progress"]>): P
     .map(row => `- [task:${String(row.body.status)}] ${String(row.project_id)}/${String(row.task_id)}: ${clip(String(row.body.goal ?? ""), 100)}`);
 }
 
-async function memoryLines(memory: NonNullable<ProactiveSources["memory"]>, query: string): Promise<string[]> {
+async function memoryLines(memory: NonNullable<ProactiveSources["memory"]>, query: string, platform = process.platform): Promise<string[]> {
   const res = await memory.search(query, { limit: 6 });
   const now = Date.now();
-  const active = res.items.filter(item => !item.expiresAt || Date.parse(item.expiresAt) > now);
+  // A lesson about another OS (e.g. "PowerShell runtime" on a Linux host) only costs tokens and attention.
+  const otherOs = platform === "win32" ? /\b(?:bash|systemd|linux|ubuntu)\b/i : /\b(?:powershell|windows)\b/i;
+  const active = res.items.filter(item => (!item.expiresAt || Date.parse(item.expiresAt) > now) && !otherOs.test(item.title));
   const prioritized = [...active].sort((a, b) => {
     const pitfallDiff = Number(b.kind === "pitfall") - Number(a.kind === "pitfall");
     if (pitfallDiff !== 0) return pitfallDiff;

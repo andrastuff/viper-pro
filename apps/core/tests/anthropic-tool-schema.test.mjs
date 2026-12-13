@@ -48,6 +48,6 @@ test("Anthropic uses compact schemas by default and preserves constraints, order
   assert.deepEqual(outbound, await sentTools("anthropic"));
 });
 
-test("other providers receive the original catalog", async () => {
-  assert.equal(await sentTools("qwen", true), tools);
+test("other providers receive the same compact catalog (schemas are paid on every call)", async () => {
+  assert.deepEqual(await sentTools("qwen", true), await sentTools("anthropic", true));
 });

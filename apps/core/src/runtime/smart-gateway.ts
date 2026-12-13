@@ -14,6 +14,7 @@ import { estimateRatio, sharedEventLoopMeter, sharedProjectionTimer, sharedSyncS
 import { projectTelegramOrigin } from "../channels/telegram/origin.js";
 import { slimAnthropicMcpTools } from "./anthropic-tool-schema.js";
 import { historySummaryProjectionEnabled, projectHistorySummary } from "./history-summary.js";
+import { recallV2Enabled } from "../conversations/recall-v2.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -28,10 +29,25 @@ function compactedOutput(message: ModelRequest["messages"][number]): boolean {
   const block = message.content[0];
   const text = block?.type === "text" ? block.text : "";
   if (message.role === "assistant") {
-    return text === "[Assistant text compacted]" || (message.toolCalls?.some(call =>
-      call.arguments._compacted === true && Object.keys(call.arguments).length === 1) ?? false);
+    return text === "[Assistant text compacted]" || (message.toolCalls?.some(call => call.arguments._compacted === true) ?? false);
   }
   return message.role === "tool" && isCompactedToolText(text);
+}
+
+function hasEmbeddedMessageId(message: ModelRequest["messages"][number]): boolean {
+  const marker = `Source messageId: ${message.id}`;
+  return message.content.some(block => block.type === "text" && block.text.includes(marker));
+}
+
+function buildRecallGuidance(request: ModelRequest, readerName: string): string {
+  const conversation = JSON.stringify(request.conversationId);
+  const searcher = recallV2Enabled()
+    ? request.tools.find(tool => tool.name === "os__conversation_search" || tool.name === "conversation_search")
+    : undefined;
+  if (!searcher) {
+    return `Ambil bukti lama lewat ${readerName} dengan conversationId=${conversation} dan messageId. Untuk mencari ID, gunakan includeToolIndex, lalu nextPosition atau offset bila perlu.`;
+  }
+  return `Ambil bukti lama lewat ${readerName} dengan conversationId=${conversation} dan messageId (atau includeToolIndex dengan locator argumen). Bila ID sudah keluar dari konteks, cari dengan ${searcher.name} pada conversationId=${conversation} (sertakan includeTools: true untuk hasil tool terkompaksi).`;
 }
 
 function withRecallHint(request: ModelRequest, messages: ModelRequest["messages"]): ModelRequest["messages"] {
@@ -41,10 +57,9 @@ function withRecallHint(request: ModelRequest, messages: ModelRequest["messages"
   const firstCompacted = messages.findIndex(compactedOutput);
   const index = summary >= 0 ? summary : firstCompacted;
   if (index < 0) return messages;
-  const conversation = JSON.stringify(request.conversationId);
-  const general = `Ambil bukti lama lewat ${reader.name} dengan conversationId=${conversation} dan messageId. Untuk mencari ID, gunakan includeToolIndex, lalu nextPosition atau offset bila perlu.`;
+  const general = buildRecallGuidance(request, reader.name);
   return messages.map((message, i) => {
-    const reference = compactedOutput(message) ? `Arsip messageId=${message.id}.` : "";
+    const reference = compactedOutput(message) && !hasEmbeddedMessageId(message) ? `Arsip messageId=${message.id}.` : "";
     const text = i === index ? [reference, general].filter(Boolean).join(" ") : reference;
     return text ? { ...message, content: [...message.content, { type: "text", text }] } : message;
   });

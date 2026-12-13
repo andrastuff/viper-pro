@@ -1,3 +1,5 @@
+import { recallV2Enabled } from "../conversations/recall-v2.js";
+
 /**
  * Core tools pinned in the model's catalog from the first step (engine tool discovery `pinned`), so Viper never has
  * to search before basic work. Only tools the user is authorized for appear. VIPER_TOOL_PINNED (comma list) replaces it.
@@ -42,7 +44,24 @@ export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   "work_claim", "skill_execute", "os_process_list", "skill_propose", "skill_patch", "email_status",
 ]);
 
-/** Pro default when the env does not choose its own pinned list. */
+const ENGINE_PINNED_MAX = 64;
+
+function ensurePinned(list: readonly string[], required: readonly string[]): readonly string[] {
+  if (required.every(tool => list.includes(tool))) return list;
+  const out = [...list];
+  for (const tool of required) {
+    if (!out.includes(tool) && out.length < ENGINE_PINNED_MAX) out.push(tool);
+  }
+  return out;
+}
+
+/** Pro default when the env does not choose its own pinned list; keeps recall tools pinned when history is enabled. */
 export function withCorePinned<T extends { readonly pinned: readonly string[] }>(config: T, env: Readonly<Record<string, string | undefined>>): T {
-  return env.VIPER_TOOL_PINNED?.trim() ? config : { ...config, pinned: CORE_PINNED_TOOLS };
+  if (env.VIPER_TOOL_PINNED?.trim()) return config;
+  const historyOff = env.VIPER_CONVERSATION_HISTORY_ENABLED?.trim().toLowerCase() === "false";
+  if (historyOff) {
+    return { ...config, pinned: CORE_PINNED_TOOLS.filter(tool => tool !== "conversation_read" && tool !== "conversation_search") };
+  }
+  const required = recallV2Enabled(env) ? ["conversation_read", "conversation_search"] : ["conversation_read"];
+  return { ...config, pinned: ensurePinned(CORE_PINNED_TOOLS, required) };
 }

@@ -28,17 +28,18 @@ test('compaction events count growth of the compacted set and the first summary'
   assert.deepEqual(compactionSummary([]), { compactionEvents: 0, maxValuesHidden: 0, finalValuesHidden: 0 });
 });
 
-test("multi-turn plan asks plain-integer T1 values and grades each fact exactly", async () => {
+test("multi-turn plan asks next-file names that only T1 tool output holds, graded per fact", async () => {
   const { multiTurnPlan, gradeRecallAnswer } = await import("../scripts/eval/dg-ledger-observe.mjs");
-  const ordered = ["ledger-app/START.txt", ...Array.from({ length: 55 }, (_, i) => `ledger-app/modules/m${String(i + 1).padStart(2, "0")}-x.txt`)];
-  const values = new Map(ordered.slice(1).map((file, i) => [file, i === 9 ? "value: hitung batch-4.csv" : `value: ${i + 1}`]));
+  const ordered = ["ledger-app/START.txt", ...Array.from({ length: 55 }, (_, i) => `ledger-app/modules/m${String(i + 1).padStart(2, "0")}-x${i}.txt`)];
   const csv = Array.from({ length: 8 }, (_, i) => `ledger-app/data/batch-${i + 1}.csv`);
-  const plan = multiTurnPlan(ordered, values, csv);
+  const plan = multiTurnPlan(ordered, csv);
   assert.equal(plan.fillers.length, 6);
-  assert.deepEqual(plan.questions.map(q => [q.key, q.position]), [["q1", 9], ["q2", 25], ["q3", 40]], "skips the computed value at position 10");
-  assert.ok(plan.questions.every(q => plan.prompt.includes(q.file)));
+  assert.deepEqual(plan.questions.map(q => [q.key, q.file, q.expected]), [
+    ["q1", "ledger-app/modules/m10-x9.txt", "m11-x10.txt"], ["q2", "ledger-app/modules/m25-x24.txt", "m26-x25.txt"],
+    ["q3", "ledger-app/modules/m40-x39.txt", "m41-x40.txt"]]);
+  assert.ok(plan.questions.every(q => plan.prompt.includes(q.file) && !plan.prompt.includes(q.expected)));
   const expected = { total: 2758, code: "LDG-24M-55", hops: 55 };
-  const blocks = [{ type: "text", text: 'Jawaban: {"q1": 9, "q2": "25", "q3": 41, "total": 2758, "code": "LDG-24M-55"}' }];
+  const blocks = [{ type: "text", text: 'Jawaban: {"q1": "modules/m11-x10.txt", "q2": "M26-X25.txt", "q3": "m41", "total": 2758, "code": "LDG-24M-55"}' }];
   const graded = gradeRecallAnswer(blocks, plan, expected);
   assert.deepEqual(graded.perQuestion, { q1: true, q2: true, q3: false, total: true, code: true });
   assert.equal(graded.correct, 4);

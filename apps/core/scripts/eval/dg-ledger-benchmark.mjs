@@ -182,8 +182,8 @@ async function turn(api, route, text) {
   return { runId, status: await waitForRun(api, runId) };
 }
 
-async function multiTurn(api, route, root, ordered, values, csv, phase) {
-  const plan = multiTurnPlan(ordered, values, csv);
+async function multiTurn(api, route, root, ordered, csv, phase) {
+  const plan = multiTurnPlan(ordered, csv);
   phase.strict = false;
   const fillers = [];
   for (const text of plan.fillers) fillers.push(await turn(api, route, text));
@@ -225,7 +225,7 @@ async function run(root, output) {
     const observedStatus = await waitForRun(api, runId);
     // T1 metrics only: later turns append to the same observation arrays.
     const t1Requests = observe.requests.slice(), t1Series = observe.series.slice();
-    const multi = options.suite === "multi" ? await multiTurn(api, route, root, ordered, values, csv, phase) : undefined;
+    const multi = options.suite === "multi" ? await multiTurn(api, route, root, ordered, csv, phase) : undefined;
     const ledger = new DatabaseSync(path.join(config.database.directory, "engine.db"), { readOnly: true });
     try {
       const report = { model, effort, arm: options.arm, suite: options.suite, features: options.features, compactAtTokens: resolveModelContextBudget(profile.provider, model).compactAtTokens,

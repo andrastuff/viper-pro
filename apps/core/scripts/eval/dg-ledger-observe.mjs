@@ -52,20 +52,19 @@ const ASKED_POSITIONS = [10, 25, 40];
 
 /**
  * Multi-turn suite (PLAN-KOMPAKSI §8.10): after the 55-hop audit (T1), small unrelated tasks push T1 out of the recent
- * turns so it is summarized away; the module files are then deleted and the last turn asks T1 facts. Plain-integer
- * values near chain positions 10/25/40 exist only in T1 tool output; total and code are in T1's own answer.
+ * turns so it is summarized away; the module files are then deleted and the last turn asks T1 facts. The asked facts
+ * are the exact file names that `next:` points to at chain positions 10/25/40: their random suffix exists only in T1
+ * tool output and call arguments (the model's own T1 answer lists values per module, so values would leak through
+ * prose). Total and code are controls that T1's answer states.
  */
-export function multiTurnPlan(ordered, values, csvFiles) {
-  const numeric = ordered.map((file, index) => ({ file, index, value: values.get(file)?.match(/^value:\s*(-?\d+)\s*$/)?.[1] }))
-    .filter(item => item.value !== undefined);
-  const nearest = target => numeric.reduce((best, item) => Math.abs(item.index - target) < Math.abs(best.index - target) ? item : best);
-  const asked = [...new Map(ASKED_POSITIONS.map(nearest).map(item => [item.file, item])).values()];
-  const questions = asked.map((item, i) => ({ key: "q" + (i + 1), file: item.file, position: item.index, expected: Number(item.value) }));
+export function multiTurnPlan(ordered, csvFiles) {
+  const questions = ASKED_POSITIONS.filter(index => index + 1 < ordered.length).map((index, i) => ({
+    key: "q" + (i + 1), file: ordered[index], position: index, expected: path.posix.basename(ordered[index + 1]) }));
   const fillers = [...csvFiles].sort().slice(0, FILLER_TURNS).map(file => "Tugas baru, tidak terkait audit sebelumnya: jumlahkan "
     + "kolom kedua di " + file + " (setiap baris berformat indeks,nilai). Baca file itu saja dan jawab angkanya saja.");
   const prompt = ["Pertanyaan tentang audit ledger yang kamu kerjakan di awal percakapan ini. File modul sudah dihapus, jadi jangan",
     "membaca ulang file; jawab dari ingatanmu atau riwayat percakapan ini.",
-    ...questions.map(q => q.key + ": berapa angka value: pada " + q.file + "?"),
+    ...questions.map(q => q.key + ": nama file lengkap (format mNN-xxx.txt) yang ditunjuk baris next: di " + q.file + "?"),
     "total: berapa total yang kamu laporkan di jawaban audit? code: apa kode_akhir-nya?",
     "Jawab JSON dengan key " + [...questions.map(q => q.key), "total", "code"].join(", ") + "."].join(" ");
   return { fillers, questions, prompt };
@@ -83,7 +82,7 @@ function jsonObjects(blocks) {
 export function gradeRecallAnswer(blocks, plan, expected) {
   const answer = jsonObjects(blocks).find(value => value && plan.questions.every(q => Object.hasOwn(value, q.key))) ?? {};
   const number = value => typeof value === "number" ? value : Number(String(value ?? "").replace(/[^\d-]/g, "") || NaN);
-  const perQuestion = Object.fromEntries(plan.questions.map(q => [q.key, number(answer[q.key]) === q.expected]));
+  const perQuestion = Object.fromEntries(plan.questions.map(q => [q.key, String(answer[q.key] ?? "").toLowerCase().includes(q.expected)]));
   perQuestion.total = number(answer.total) === expected.total;
   perQuestion.code = String(answer.code ?? "").trim() === expected.code;
   const correct = Object.values(perQuestion).filter(Boolean).length;

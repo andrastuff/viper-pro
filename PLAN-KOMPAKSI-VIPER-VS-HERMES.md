@@ -538,7 +538,35 @@ Keputusan user: commit dulu, lalu suite multi-turn. Branch terpisah dari `main` 
 | viper-engine | `kompaksi/retensi-fase1` | `95e6ed6` | **1A dibuang** (tanpa manfaat terukur; menaikkan lantai). Implementasi lengkap tetap ada di riwayat `e1a0118`. |
 | viper-pro | `kompaksi/fase1-2` | `692cf67` | Lajur B: Recall V2 (`VIPER_RECALL_V2`, default OFF) + perbaikan oracle `scanned` |
 | viper-pro | `kompaksi/fase1-2` | `1483c0f` | Runner 55-hop (arm, budget paksa, fitur, perbaikan shadowing `arm`), diagnose, knob kandidat, pin engine `e1a0118`, rencana ini |
-| viper-pro | `kompaksi/fase1-2` | _P3_ | Pin engine `95e6ed6` (artifact `0eaf849f952954de`), buang `VIPER_CONTEXT_TOOL_FACTS` dan fitur runner `1a` |
+| viper-pro | `kompaksi/fase1-2` | `09a9b26` | Pin engine `95e6ed6` (artifact `0eaf849f952954de`), buang `VIPER_CONTEXT_TOOL_FACTS` dan fitur runner `1a` |
 
 Kandidat yang tersisa, semuanya OFF: **1B** (`VIPER_CONTEXT_ASSISTANT_NOTES`), **1C** (`VIPER_CONTEXT_SUMMARY_ANCHORS`), **Recall V2** (`VIPER_RECALL_V2`). Penentunya adalah suite multi-turn (cut antargiliran), karena 55-hop hanya satu turn.
+
+### 8.11 Suite multi-turn — 14 Desember 2026
+
+Setup: DeepSeek flash, budget paksa 28k, arm `recall`, 1 run per sel. T1 = audit 55-hop, lalu 6 tugas CSV pengisi, lalu file modul dihapus dan giliran akhir menanyakan fakta T1. `conversation history` ON seperti di produksi.
+
+**Desain pertama gugur.** Pertanyaan berupa nilai `value:` modul ke-10/25/40. Keempat arm 5/5, tetapi jawaban T1 sendiri sudah mendaftar semua nilai (`m10=27 … m40=93`), sehingga fakta bocor lewat ringkasan dan konteks terbaru. Suite itu tidak bisa membedakan arm.
+
+**Desain kedua (dipakai).** Pertanyaan berupa nama file lengkap yang ditunjuk `next:` di modul ke-10/25/40 (`m11-668.txt` dst.). Sufiks acaknya hanya ada di tool output dan argumen T1. Bukti tidak bocor:
+- jawaban T1 hanya menyebut m01 dan m55;
+- `runtime_checkpoints` (ringkasan) tidak memuatnya;
+- di giliran akhir, nama itu baru muncul di hasil tool recall, tepat sebelum jawaban.
+
+Total dan code tetap dipakai sebagai kontrol. Penilaian per fakta memakai pencocokan substring tanpa membedakan huruf besar-kecil.
+
+| Arm | T1 | effIn T1 | Akhir | Recall (call/ok/hit) | effIn giliran akhir | Peak akhir | effIn percakapan |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| base (history ON) | exact | 249k | 5/5 | 21/21/16 | 75,7k | 36,5k | 383k |
+| 1C | exact | 251k | 5/5 | 28/28/23 | 78,0k | 40,5k | 410k |
+| Recall V2 | exact | 291k | 5/5 | 6/6/6 | **13,1k** | 23,2k | 399k |
+| 1C + Recall V2 | exact | 229k | 5/5 | 6/6/6 | 25,9k | 25,9k | 308k |
+
+Kesimpulan (n=1, perlu konfirmasi):
+- Semua arm benar. Pembedanya biaya recall: V2 butuh 6 call, bukan 21–28, dan effIn giliran akhir turun sekitar 3–6×. Ini bukti pertama V2 lebih baik dari jalur default. Di single-turn hasilnya hanya setara (§8.9).
+- 1C tidak membantu: anchor di ringkasan tidak memuat fakta sedalam ini, dan recall-nya malah lebih banyak.
+- effIn percakapan didominasi varians T1 (229–291k), jadi metrik yang bersih adalah effIn giliran akhir.
+- Rekomendasi: konfirmasi base vs Recall V2 dengan n=3, baru pertimbangkan V2 default ON. 1C tetap OFF.
+
+Artefak: `artifacts/evals/kompaksi-multi2-deepseek-28k-{base,1c,recall2,1c-recall2}-r1-2026-12-14.{json,db,log}`.
 

@@ -19,6 +19,7 @@ import { useI18n } from "@/lib/i18n";
 import { startVisiblePoll } from "@/lib/page-visibility";
 import { cn } from "@/lib/utils";
 import { InfoPopover } from "@/components/ui/info-popover";
+import { RunDiagnosisPanel } from "./RunDiagnosis";
 
 const REFRESH_MS = 8_000;
 const BUSY_INITIAL_POLL_MS = 2_000;
@@ -174,12 +175,14 @@ function CacheRows({ cache, labels }: { readonly cache: ReturnType<typeof derive
   );
 }
 
-function UsageDetails({ usage, labels, canSplit, onSplit, onNewBlank }: {
+function UsageDetails({ usage, labels, canSplit, onSplit, onNewBlank, diagnose, locale }: {
   readonly usage: ConversationTokenUsage;
   readonly labels: UsageCopy;
   readonly canSplit: boolean;
   readonly onSplit: () => void;
   readonly onNewBlank: () => void;
+  readonly diagnose?: ChatDriver["runDiagnosis"];
+  readonly locale: "id" | "en";
 }) {
   const view = deriveUsageView(usage, labels);
   return (
@@ -200,6 +203,7 @@ function UsageDetails({ usage, labels, canSplit, onSplit, onNewBlank }: {
         <UsageRow label={labels.total} value={view.chatTokens} detail={view.chatCalls} />
       </dl>
       <div className="mt-2.5 flex flex-col gap-1.5">
+        {usage.run && diagnose ? <RunDiagnosisPanel key={usage.run.id} runId={usage.run.id} load={diagnose} locale={locale} /> : null}
         <button type="button" disabled={!canSplit} onClick={onSplit}
           className="flex w-full items-center gap-2 rounded-xl bg-foreground px-3 py-1.5 text-left text-[11px] font-medium text-background transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
           <GitFork className="size-3.5 shrink-0" aria-hidden="true" />
@@ -248,6 +252,8 @@ export function TokenUsageMenu() {
           <UsageDetails
             usage={usage}
             labels={labels}
+            diagnose={driver.runDiagnosis}
+            locale={locale === "en" ? "en" : "id"}
             canSplit={state.messages.length > 0}
             onSplit={() => { setOpen(false); splitToNewChat({ conversationId, messages: state.messages }); }}
             onNewBlank={() => { setOpen(false); window.dispatchEvent(new CustomEvent("viper:new-chat")); }}

@@ -1,5 +1,6 @@
 import type { ConversationTokenUsage } from "@/lib/chat/conversation-usage";
 import type { LimitDiagnostics } from "@/lib/chat/limit-diagnostics";
+import type { RunDiagnosis } from "@/lib/chat/run-diagnosis";
 import type { ConversationPage, ConversationSnapshot, ScheduledFollowup } from "./types";
 
 export type Requester = <T>(method: "GET" | "POST" | "DELETE" | "PUT", path: string, body?: unknown,
@@ -48,5 +49,7 @@ export function conversationOps(request: Requester) {
       `/api/pro/conversations/${encodeURIComponent(conversationId)}/limit-diagnostics/${encodeURIComponent(messageId)}`),
     conversationTokenUsage: (conversationId: string) => request<ConversationTokenUsage>("GET",
       `/api/pro/conversations/${encodeURIComponent(conversationId)}/token-usage`),
+    runDiagnosis: (runId: string, signal?: AbortSignal) => request<RunDiagnosis>("GET",
+      `/api/pro/runs/${encodeURIComponent(runId)}/diagnosis`, undefined, undefined, signal),
   };
 }

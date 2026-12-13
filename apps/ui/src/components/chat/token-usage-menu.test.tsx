@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConversationTokenUsage } from "@/lib/chat/conversation-usage";
+import type { RunDiagnosis } from "@/lib/chat/run-diagnosis";
 import { MockChatDriver } from "@/lib/chat/mock-driver";
 import { ChatProvider } from "@/lib/chat/use-chat";
 import { updatePrefs } from "@/lib/prefs";
@@ -8,6 +9,7 @@ import { TokenUsageMenu } from "./TokenUsageMenu";
 
 class UsageDriver extends MockChatDriver {
   conversationTokenUsage = vi.fn<(id: string) => Promise<ConversationTokenUsage | null>>();
+  runDiagnosis = vi.fn<(id: string, signal?: AbortSignal) => Promise<RunDiagnosis>>();
   selectForTest(id: string) { this.set({ conversationId: id, messages: [{ id: "m1", role: "user", text: "cek", tools: [], streaming: false, createdAt: 1 }] }); }
   setRunningForTest(id: string) { this.set({ conversationId: id, status: "running", messages: [{ id: "m1", role: "user", text: "cek", tools: [], streaming: false, createdAt: 1 }] }); }
 }
@@ -56,6 +58,25 @@ const usage: ConversationTokenUsage = {
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("TokenUsageMenu", () => {
+  it("requests diagnosis only on click and shows the recorded times of the selected run", async () => {
+    const driver = new UsageDriver();
+    driver.selectForTest("chat");
+    driver.conversationTokenUsage.mockResolvedValue(usage);
+    driver.runDiagnosis.mockResolvedValue({ runId: "run", status: "completed", active: false, wallMs: 330000,
+      modelCalls: 72, modelFailures: 0, measuredCalls: 72, inputTokens: 10000, freshInputTokens: 1234,
+      modelMs: 242100, approvalCount: 67, pendingApprovals: 0, approvalWaitMs: 43735,
+      toolAttempts: 72, toolMs: 7954, dominantMeasuredPhase: "model" });
+    await act(async () => { mount(driver); });
+    fireEvent.click(screen.getByRole("button", { name: "Penggunaan token" }));
+    expect(driver.runDiagnosis).not.toHaveBeenCalled();
+    const panel = within(screen.getByRole("dialog", { name: "Penggunaan token" }));
+    fireEvent.click(panel.getByRole("button", { name: "Diagnosis run" }));
+    expect(await panel.findByText("242,1 dtk · 72 panggilan")).toBeTruthy();
+    expect(panel.getByText("330 dtk · Selesai")).toBeTruthy();
+    expect(panel.getByText("1.234")).toBeTruthy();
+    expect(driver.runDiagnosis).toHaveBeenCalledWith("run", expect.any(AbortSignal));
+  });
+
   it("shows real context pill, cache optimization, compaction counts, totals and quick actions", async () => {
     const driver = new UsageDriver();
     driver.selectForTest("chat");

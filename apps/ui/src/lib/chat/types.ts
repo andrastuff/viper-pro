@@ -208,6 +208,7 @@ export interface ChatDriver {
   limitDiagnostics?(messageId: string): Promise<import("./limit-diagnostics").LimitDiagnostics | null>;
   /** Fetches measured token usage on demand for the selected conversation. */
   conversationTokenUsage?(conversationId: string): Promise<import("./conversation-usage").ConversationTokenUsage | null>;
+  runDiagnosis?(runId: string, signal?: AbortSignal): Promise<import("./run-diagnosis").RunDiagnosis>;
 }
 
 export const EMPTY_CHAT: ChatState = Object.freeze({

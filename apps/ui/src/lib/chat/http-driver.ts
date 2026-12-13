@@ -154,11 +154,11 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   async renameConversation(id: string, title: string): Promise<void> { const error = await this.history.rename(id, title); if (error) this.set({ error }); }
   limitDiagnostics = (messageId: string) => loadLimitDiagnostics(this.api, this.getState().conversationId, messageId);
   conversationTokenUsage = (conversationId: string) => loadConversationTokenUsage(this.api, conversationId);
+  runDiagnosis = (runId: string, signal?: AbortSignal) => this.api.runDiagnosis(runId, signal);
   async deleteConversation(conversationId: string): Promise<void> {
     const error = await this.history.delete(conversationId); if (error) return this.set({ error });
     if (this.getState().conversationId === conversationId) this.reset();
   }
-
   async clearAllConversations(): Promise<void> {
     const { deleted, error } = await this.history.deleteAll();
     const current = this.getState().conversationId;

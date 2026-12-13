@@ -566,7 +566,28 @@ Kesimpulan (n=1, perlu konfirmasi):
 - Semua arm benar. Pembedanya biaya recall: V2 butuh 6 call, bukan 21–28, dan effIn giliran akhir turun sekitar 3–6×. Ini bukti pertama V2 lebih baik dari jalur default. Di single-turn hasilnya hanya setara (§8.9).
 - 1C tidak membantu: anchor di ringkasan tidak memuat fakta sedalam ini, dan recall-nya malah lebih banyak.
 - effIn percakapan didominasi varians T1 (229–291k), jadi metrik yang bersih adalah effIn giliran akhir.
-- Rekomendasi: konfirmasi base vs Recall V2 dengan n=3, baru pertimbangkan V2 default ON. 1C tetap OFF.
+- Rekomendasi: konfirmasi base vs Recall V2 dengan n=3, baru pertimbangkan V2 default ON. 1C tetap OFF. → dikonfirmasi di bawah.
 
 Artefak: `artifacts/evals/kompaksi-multi2-deepseek-28k-{base,1c,recall2,1c-recall2}-r1-2026-12-14.{json,db,log}`.
+
+**Konfirmasi n=3, base vs Recall V2** (r1 dari tabel di atas, ditambah r2 dan r3; setup sama):
+
+| Arm | Run | Akhir | Recall (call/ok/hit) | effIn giliran akhir | Peak akhir | Output akhir | effIn percakapan |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| base | r1 | 5/5 | 21/21/16 | 75,7k | 36,5k | 7,3k | 383k |
+| base | r2 | 5/5 | 89/89/37 | 200,4k | 62,6k | 18,9k | 736k |
+| base | r3 | 5/5 | 35/34/21 | 93,9k | 42,5k | 9,9k | 411k |
+| Recall V2 | r1 | 5/5 | 6/6/6 | 13,1k | 23,2k | 1,2k | 399k |
+| Recall V2 | r2 | 5/5 | 8/8/7 | 22,3k | 25,8k | 1,5k | 395k |
+| Recall V2 | r3 | 5/5 | 8/8/7 | 21,5k | 25,0k | 1,5k | 320k |
+
+Ringkasan:
+- Akurasi: 15/15 di kedua arm.
+- effIn giliran akhir: median 93,9k (base) vs 21,5k (V2), sekitar **4,4× lebih hemat**; rata-rata 123k vs 19k (6,5×).
+- Panggilan recall: 21–89 (base) vs 6–8 (V2).
+- Peak giliran akhir: base 36–63k, melewati budget 28k (fail-open); V2 23–26k.
+- Varians: base sangat lebar (75–200k), V2 rapat (13–22k), jadi V2 juga lebih bisa diprediksi.
+- effIn percakapan (median 411k vs 395k) tetap didominasi varians T1 dan bukan pembeda.
+
+Keputusan yang diusulkan: **Recall V2 layak default ON**. Batasan bukti: satu model (DeepSeek flash), satu fixture, dan budget paksa 28k. Sebelum flip default, sebaiknya ada satu run cek di Haiku dengan budget ≥40k. Flip-nya cukup mengubah default `VIPER_RECALL_V2` di viper-pro; tidak ada perubahan engine.
 

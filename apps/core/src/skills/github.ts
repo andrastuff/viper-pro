@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const API = "https://api.github.com";
 const MAX_BYTES = 16_777_216;
-const MAX_FILES = 48;
+const MAX_FILES = 300;
 const MAX_SKILLS = 100;
 const excluded = new Set([".git", ".venv", "__pycache__", "node_modules", "output"]);
 const commitSha = z.string().regex(/^[a-f0-9]{40}$/);
@@ -101,7 +101,7 @@ function packageEntries(tree: readonly TreeEntry[], directory: string) {
     if (paths.has(relative.toLowerCase())) throw new Error("Package contains colliding filenames");
     paths.add(relative.toLowerCase());
     size += regularBlob(entry);
-    if (size > MAX_BYTES || result.length >= MAX_FILES) throw new Error("Skill package exceeds 48 files or 16 MB");
+    if (size > MAX_BYTES || result.length >= MAX_FILES) throw new Error(`Skill package exceeds ${MAX_FILES} files or ${Math.round(MAX_BYTES / 1_048_576)} MB`);
     result.push({ relative, entry });
   }
   return result;

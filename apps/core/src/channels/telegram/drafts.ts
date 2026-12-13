@@ -25,7 +25,11 @@ export class TelegramDraft {
   constructor(private readonly api: TelegramPort, private readonly chatId: number, runId: string, parent: AbortSignal,
     source: Source | undefined, onWake: Wake, onEvent: OnEvent = () => {}) {
     this.signal = AbortSignal.any([parent, this.controller.signal]);
-    this.draftEnabled = api.draft !== undefined;
+    // Draft streaming (Telegram sendMessageDraft) echoed raw Markdown and, on some clients, lingered as a
+    // second message beside the pretty note/answer delivered afterwards. Typing, the status feed and interim
+    // notes already give live feedback, so drafts stay off; read() below still runs the SSE loop that drives
+    // status, interim notes and approval wake-ups.
+    this.draftEnabled = false;
     if (source) void this.read(source, runId, onWake, onEvent);
   }
 

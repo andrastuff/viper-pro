@@ -331,7 +331,7 @@ test("only artifacts published by successful tools of this run are delivered as 
   assert.match(f.sent.at(-1).text, /Laporan selesai/);
 });
 
-test("drafts reuse an id, reset on a new model call and stop before the durable answer", async () => {
+test("live text is not streamed as a draft; the durable answer still arrives", async () => {
   const f = fixture({ status: "running" });
   f.client.liveText = async function* (_id, signal) {
     yield { modelCallId: "call-a", delta: "Sedang " };
@@ -342,9 +342,8 @@ test("drafts reuse an id, reset on a new model call and stop before the durable 
   };
   const gateway = await f.create();
   await gateway.handle(text("Buat laporan"));
-  await until(() => f.drafts.some(draft => draft.text.includes("menyusun")));
-  await until(() => f.drafts.some(draft => draft.text === "Jawaban akhir"));
-  assert.equal(new Set(f.drafts.map(draft => draft.draftId)).size, 1);
+  await delay(900);
+  assert.equal(f.drafts.length, 0, "no raw message draft is posted");
   f.update(completed);
   await gateway.idle();
   assert.equal(f.sent.at(-1).text, "Laporan selesai.");
@@ -360,9 +359,9 @@ test("an unresponsive live stream cannot delay the durable answer", async () => 
   const gateway = await f.create();
   try {
     await gateway.handle(text("Buat laporan"));
-    await until(() => f.drafts.length > 0);
     f.update(completed);
     await until(() => f.sent.some(message => message.text === "Laporan selesai."));
+    assert.equal(f.drafts.length, 0);
   } finally {
     blocked.resolve();
     await gateway.close();

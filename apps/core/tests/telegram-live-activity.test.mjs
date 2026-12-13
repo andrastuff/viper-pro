@@ -6,6 +6,7 @@ import { TelegramActivity } from "../src/channels/telegram/activity.ts";
 import { createTelegramClient } from "../src/channels/telegram/core-client.ts";
 import { deliverRun } from "../src/channels/telegram/delivery.ts";
 import { InterimNotes } from "../src/channels/telegram/interim-notes.ts";
+import { TelegramDraft } from "../src/channels/telegram/drafts.ts";
 import { clean, parseLiveEvent, planFrom } from "../src/channels/telegram/live-events.ts";
 
 const RUN = "run-a";
@@ -207,4 +208,20 @@ test("delivery posts interim notes before the final answer and skips a repeated 
     assert.deepEqual(sent, finalText === "Mulai cek." ? ["Mulai cek."] : ["Mulai cek.", finalText]);
     assert.equal(chat.deliveredNoteSequence, undefined, "cleared once the run is delivered");
   }
+});
+
+test("the live stream still drives status/notes/wake but posts no raw draft", { timeout: 3000 }, async () => {
+  const sent = [];
+  const events = [];
+  const api = { draft: async (_chat, _id, text) => { sent.push(text); } };
+  const source = async function* (_runId, signal, _wake, onEvent) {
+    onEvent(parseLiveEvent(started(1, "a", "os__os_grep"), RUN));
+    yield { modelCallId: "c1", delta: "teks mentah **bold**" };
+    await delay(10_000, undefined, { signal });
+  };
+  const draft = new TelegramDraft(api, 1, RUN, AbortSignal.timeout(3000), source, () => {}, event => events.push(event.type));
+  await delay(800); // > draft flush interval, so an enabled draft would already have sent
+  assert.deepEqual(events, ["tool.started"], "live events still flow");
+  assert.deepEqual(sent, [], "no raw sendMessageDraft is sent");
+  await draft.stop();
 });

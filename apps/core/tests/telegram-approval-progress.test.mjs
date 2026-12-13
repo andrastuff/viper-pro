@@ -387,7 +387,7 @@ function fileModel(_config, clock) {
   return { provider: "anthropic", model: "fixture", gateway: withDeltaPublishing(gateway, processDeltas, clock) };
 }
 
-test("paired bot shares browser approvals, answers Engine Ask, streams text, and sends authorized files", { timeout: 60_000 }, async () => {
+test("paired bot shares browser approvals, answers Engine Ask, delivers the final answer, and sends authorized files", { timeout: 60_000 }, async () => {
   const root = await mkdtemp(path.join(tmpdir(), "viper-telegram-e2e-"));
   const config = { ...parseAppConfig({ VIPER_DB_DRIVER: "sqlite", VIPER_PRO_WORKSPACE_ROOT: root, VIPER_CURSOR_SECRET: "c".repeat(64),
     VIPER_PRO_LISTEN_HOST: "127.0.0.1", VIPER_PRO_MCP_PORT: "0", VIPER_PRO_SINGLETON_WAIT_MS: "0", VIPER_SAFE_MODE: "true" }),
@@ -416,9 +416,9 @@ test("paired bot shares browser approvals, answers Engine Ask, streams text, and
     await until(() => documents().length === 1, 12_000);
     assert.ok(bot.calls.some(call => call.method === "sendChatAction"));
     assert.equal(cards().length, 0);
-    const draft = bot.calls.findIndex(call => call.method === "sendMessageDraft" && call.body.text === "Menyusun laporan fixture ☑️");
     const final = bot.calls.findIndex(call => call.method === "sendMessage" && call.body.text === "Laporan fixture selesai.");
-    assert.ok(draft >= 0 && final > draft, JSON.stringify(bot.calls.filter(call => /sendMessage(Draft)?$/.test(call.method))));
+    assert.ok(final >= 0, "the durable final answer is delivered");
+    assert.equal(bot.calls.filter(call => call.method === "sendMessageDraft").length, 0, JSON.stringify(bot.calls.filter(call => /sendMessage(Draft)?$/.test(call.method))));
     assert.equal(documents()[0].body.chat_id, String(chat));
     assert.match(documents()[0].body.filename, /\.csv$/);
     assert.equal(documents()[0].body.content, report);

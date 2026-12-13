@@ -40,3 +40,7 @@ tags: ["security", "sentinel-guard", "linux", "triage", "ssh"]
 - Pakai `sentinel recent` (bukan query manual `spool.db`); jangan longgarkan `WEB_EXEC_ALLOW`; `ausearch` gunakan `-ts today` atau baca epoch di `/var/log/audit/audit.log`.
 - **Ubah penerima `SMTP_TO` / konfigurasi agen:** hanya atas izin eksplisit pengguna; ikuti `references/smtp-to.md` (baca via `skill_read` saat dibutuhkan): verifikasi email via DB `company_employees` + komentar `known_keys.txt`, tanya bila ambigu, backup `600`, edit idempotent, WAJIB restart (agen tanpa `SIGHUP`), verifikasi `doctor` + `journal`, sertakan rollback.
 - `email_send`: satu alamat per panggilan; CC = email salinan terpisah dengan subjek awalan `[CC]`.
+
+
+## Pitfalls
+- False positive file sementara dpkg (persistence.added/removed/modified untuk *.dpkg-new saat apt upgrade) dapat dibungkam lewat WATCH_IGNORE di sentinel.conf (glob dari daftar pantauan bawaan, dipisah koma, mis. WATCH_IGNORE=*.dpkg-new,*.dpkg-tmp,*.dpkg-old) via `sentinel set` lalu restart sentinel-guard. Verifikasi dengan touch+hapus file uji .dpkg-new (harus 0 alert) DAN file sensitif non-dpkg mis. /etc/cron.d/uji (harus tetap terdeteksi) — jangan hanya uji positif. Jangan hapus baris spool.db atau matikan aturan persistence.* untuk ini.

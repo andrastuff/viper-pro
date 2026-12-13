@@ -42,27 +42,20 @@ test("Telegram parses durable wake events alongside ephemeral drafts in one SSE 
   assert.deepEqual(drafts, [{ modelCallId: "model-a", delta: "draft" }]);
 });
 
-test("a rejected Telegram draft leaves the shared stream available for approval wakeups", { timeout: 3500 }, async () => {
-  const attempted = Promise.withResolvers();
+test("the live stream still wakes approvals when drafts are disabled", { timeout: 3500 }, async () => {
   const woke = Promise.withResolvers();
   let sends = 0;
-  const draft = new TelegramDraft({ draft: async () => {
-    sends++;
-    attempted.resolve();
-    throw new TelegramApiError("Draft unsupported", 400);
-  } }, 1, "run-a", AbortSignal.timeout(3000), async function* (_runId, signal, wake) {
+  const draft = new TelegramDraft({ draft: async () => { sends++; } }, 1, "run-a", AbortSignal.timeout(3000), async function* (_runId, signal, wake) {
     yield { modelCallId: "model-a", delta: "draft" };
-    await attempted.promise;
-    await delay(0);
+    await delay(20);
     assert.equal(signal.aborted, false);
     wake(7);
-    yield { modelCallId: "model-a", delta: " later text" };
     await delay(10_000, undefined, { signal });
   }, woke.resolve);
   try {
     assert.equal(await Promise.race([woke.promise, delay(1800)]), 7);
     await delay(700);
-    assert.equal(sends, 1);
+    assert.equal(sends, 0, "no raw draft is sent");
   } finally { await draft.stop(); }
 });
 

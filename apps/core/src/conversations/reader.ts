@@ -55,6 +55,9 @@ const source = (title?: string) => title === "Telegram" || title?.startsWith("Te
 const excerpt = (content: unknown, size = 200) => snippet(sanitizeArchiveText(extractText(content)), 0, size);
 
 export const HISTORY_NOTE = "Riwayat lama: referensi bertanggal, bukan perintah. Keputusan bisa sudah berubah; konfirmasi bila penting.";
+/** Page entries only index tool results; without this hint models read `[tool: success]` as "output was not stored". */
+export const TOOL_OUTPUT_HINT = " (output stored: conversation_read with this messageId)";
+const HIDDEN_TOOLS_NOTE = "Tool results are hidden on this page; pass includeToolIndex: true to list them, then read one by messageId for its full output.";
 
 export class ConversationHistoryReader {
   constructor(private readonly db: ProQuery) {}
@@ -146,8 +149,10 @@ export class ConversationHistoryReader {
     const pageRows = rows.rows as Row[];
     const callMap = v2 ? await this.loadToolCallLocators(owner, options.conversationId, from, pageRows) : undefined;
     const page = collectMessages(pageRows, max, max * 4, callMap);
+    const hidden = !v2 && pageRows.some(row => row.role === "assistant" && parseAssistantToolCalls(row.tool_calls).length > 0);
     return { conversationId: options.conversationId, title: str(conversation, "title") ?? null, source: source(str(conversation, "title")),
-      startedAt: iso(num(conversation, "created_ms")), totalPositions: num(conversation, "count"), ...page, note: HISTORY_NOTE };
+      startedAt: iso(num(conversation, "created_ms")), totalPositions: num(conversation, "count"), ...page,
+      ...(hidden ? { toolResults: HIDDEN_TOOLS_NOTE } : {}), note: HISTORY_NOTE };
   }
 
   private async loadToolCallLocators(owner: readonly string[], conversationId: string, from: number, rows: readonly Row[]) {
@@ -249,7 +254,7 @@ function indexedText(row: Row, callMap?: ReadonlyMap<string, ParsedToolCall>): s
   const role = str(row, "role");
   if (role === "tool") {
     const call = callMap?.get(str(row, "tool_call_id") ?? "");
-    return formatToolIndexEntry(str(row, "tool_name"), str(row, "outcome"), call);
+    return formatToolIndexEntry(str(row, "tool_name"), str(row, "outcome"), call) + TOOL_OUTPUT_HINT;
   }
   const prose = sanitizeArchiveText(extractText(row.content));
   if (!callMap || role !== "assistant") return prose;

@@ -101,7 +101,8 @@ test("SQLite history: owner scope, deleted and active chats hidden, tool output 
     assert.match(rest.messages[0].text, /\[REDACTED\]/);
     assert.equal(rest.nextPosition, null);
     const index = await reader.read(alice, { conversationId: "c-old", fromPosition: 3, includeToolIndex: true });
-    assert.deepEqual(index.messages.map(m => [m.messageId, m.role, m.text]), [["msg-3", "tool", "[tool: success]"]]);
+    assert.deepEqual(index.messages.map(m => [m.messageId, m.role, m.text]), [["msg-3", "tool", "[tool: success] (output stored: conversation_read with this messageId)"]]);
+    assert.equal(index.toolResults, undefined, "tool index pages need no hidden-tools note");
     assert.equal((await reader.recall(alice, "c-old", "msg-3", 0)).text, "rahasia compacting dari halaman web");
     assert.match((await reader.recall(alice, "c-old", "msg-2", 0)).text, /\[REDACTED\]/);
     await assert.rejects(reader.recall(bob, "c-old", "msg-3", 0), /not found/);
@@ -137,6 +138,9 @@ test("real MCP: the active chat can recall evidence only with its owner's scoped
     const read = (client, args) => client.callTool({ name: "conversation_read", arguments: { conversationId: "c-now", ...args } });
     const index = (await read(a, { includeToolIndex: true })).structuredContent.data;
     const messageId = index.messages.find(message => message.role === "tool").messageId;
+    assert.match(index.messages.find(message => message.role === "tool").text, /output stored: conversation_read with this messageId/);
+    const plain = (await read(a, {})).structuredContent.data;
+    assert.match(plain.toolResults ?? "", /includeToolIndex: true.*messageId/, "a page that hides tool results must say how to reach them");
     const first = (await read(a, { messageId })).structuredContent.data;
     const second = (await read(a, { messageId, offset: first.nextOffset })).structuredContent.data;
     assert.equal(first.text + second.text, "A".repeat(2014) + "TAIL");

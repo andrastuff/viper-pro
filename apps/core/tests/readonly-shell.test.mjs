@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { autoApprovedReadOnlyShell, isReadOnlyShellCommand } from "../src/runtime/readonly-shell.ts";
+
+const ok = (command) => assert.equal(isReadOnlyShellCommand(command, "linux"), true, command);
+const ask = (command) => assert.equal(isReadOnlyShellCommand(command, "linux"), false, command);
+
+test("lookups run without approval", () => {
+  ok("grep -rn \"maxSteps\" src --include=*.ts | head -20");
+  ok("cd /etc/viper/src/apps/core && ls tests | grep -i policy");
+  ok("cat package.json");
+  ok("sed -n 30,72p src/config/env.ts");
+  ok("sed -n '1,40p;90,100p' a.ts");
+  ok("find . -name '*.ts' -not -path './node_modules/*' | wc -l");
+  ok("rg -n 'a;b|c' src 2>/dev/null");
+  ok("journalctl -u viper-core --since '-1 hour' --no-pager 2>&1 | tail -50");
+  ok("systemctl status viper-core.service; ss -ltnp");
+  ok("tail -5 .viper/logs/service.log; systemctl show -p ActiveEnterTimestamp viper-core.service");
+  ok("grep -c x f >/dev/null || echo none");
+  ok("docker ps --format '{{.Names}}'");
+});
+
+test("anything that writes, executes or escapes still asks", () => {
+  for (const command of [
+    "rm -rf /tmp/x", "cat a > b", "echo x >> f", "grep x f | tee out", "ls; rm f", "ls && npm install",
+    "cat $(which node)", "echo `id`", "find . -name x -delete", "find . -exec rm {} \\;", "sed -i s/a/b/ f",
+    "sed -n 'w out' f", "sed 's/a/b/' f", "sort -o out in", "sort --compress-program=sh f", "uniq in out",
+    "git status", "git log", "awk '{system(\"id\")}' f", "xargs rm < list", "node -e 1", "python3 x.py", "./run.sh",
+    "PAGER=sh journalctl", "systemctl restart viper-core", "docker run alpine", "ls &", "cat <<EOF\nx\nEOF",
+    "cat < /etc/passwd", "ss -K dst 1.2.3.4", "date -s 2020-01-01", "hostname evil", "ip link set eth0 down",
+    "tree -o out", "rg --pre sh x", "ls\nrm x", "(rm x)", "ls 3>out", "grep x f 1>out", "", "   ",
+    "bash -c 'ls'", "env", "cat 'unterminated",
+  ]) ask(command);
+});
+
+test("off switch, Docker-required operators and PowerShell keep approvals", () => {
+  const args = { command: "ls -la" };
+  assert.equal(autoApprovedReadOnlyShell({ requireDocker: false }, "os_shell_exec", args, {}, "linux"), true);
+  assert.equal(autoApprovedReadOnlyShell({ requireDocker: false }, "os_shell_exec", args, { VIPER_AUTO_APPROVE_READONLY_SHELL: "off" }, "linux"), false);
+  assert.equal(autoApprovedReadOnlyShell({ requireDocker: true }, "os_shell_exec", args, {}, "linux"), false);
+  assert.equal(autoApprovedReadOnlyShell({ requireDocker: false }, "os_shell_exec", args, {}, "win32"), false);
+  assert.equal(autoApprovedReadOnlyShell({ requireDocker: false }, "sandbox_exec", args, {}, "linux"), false);
+});

@@ -250,17 +250,17 @@ test("reasoning_delta keeps active thinking streams alive past idle timeout and 
   assert.equal(attempt, 2, "reasoning_delta resets idle timer without blocking retry before visible text");
 });
 
-test("parseAppConfig uses raised default step limits (35 / 75 / 150)", async () => {
+test("parseAppConfig uses raised default step limits (70 / 150 / 300)", async () => {
   const { parseAppConfig } = await import("../src/config/env.ts");
   const cfg = parseAppConfig({
     VIPER_CURSOR_SECRET: "a".repeat(64),
     VIPER_MODEL_PROVIDER: "anthropic",
     ANTHROPIC_API_KEY: "test",
   });
-  assert.equal(cfg.budgetProfiles.low.maxSteps, 35);
-  assert.equal(cfg.budgetProfiles.medium.maxSteps, 75);
-  assert.equal(cfg.budgetProfiles.high.maxSteps, 150);
-  assert.equal(cfg.limits.maxSteps, 150);
+  assert.equal(cfg.budgetProfiles.low.maxSteps, 70);
+  assert.equal(cfg.budgetProfiles.medium.maxSteps, 150);
+  assert.equal(cfg.budgetProfiles.high.maxSteps, 300);
+  assert.equal(cfg.limits.maxSteps, 300);
 });
 
 test("empty text_delta and empty tool_call_delta keep pre-output failures retryable", async () => {

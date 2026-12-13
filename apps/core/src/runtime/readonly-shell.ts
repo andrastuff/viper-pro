@@ -13,10 +13,12 @@
 const PLAIN = new Set(["cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "ls", "wc", "cut", "uniq", "tr", "nl", "column",
   "stat", "file", "du", "df", "pwd", "echo", "printf", "which", "type", "basename", "dirname", "readlink", "realpath", "tree",
   "diff", "cmp", "md5sum", "sha1sum", "sha256sum", "date", "id", "whoami", "hostname", "uname", "uptime", "free", "ps",
-  "ss", "netstat", "lsof", "who", "w", "last", "groups", "true", "test", "[", "cd", "jq", "journalctl", "nproc", "lscpu", "lsblk", "ip", "getent", "dpkg", "apt-cache"]);
+  "ss", "netstat", "lsof", "who", "w", "last", "groups", "true", "test", "[", "cd", "jq", "journalctl", "nproc", "lscpu", "lsblk", "ip", "getent", "dpkg", "apt-cache", "pgrep"]);
 const SAFE_REDIRECT = /^(?:[12]?>\/dev\/null|2>&1)$/;
 const FIND_UNSAFE = new Set(["-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"]);
 const SYSTEMCTL_READ = new Set(["status", "show", "cat", "list-units", "list-unit-files", "list-timers", "is-active", "is-enabled", "is-failed"]);
+// Without a subcommand supervisorctl opens an interactive shell; only explicit read-only actions pass.
+const SUPERVISOR_READ = new Set(["status", "avail", "pid", "version", "tail"]);
 const DOCKER_READ = new Set(["ps", "images", "logs", "inspect", "stats", "version", "info"]);
 
 /** Splits into commands (on unquoted `|`, `||`, `&&`, `;`), each as words with quotes removed; undefined = unsafe. */
@@ -90,6 +92,12 @@ function safeSegment([name, ...args]: string[]): boolean {
       return args.includes("-n") && script.length > 0 && script.every(text => /^(?:[0-9$]+(?:,[0-9$+]+)?p;?)+$/.test(text.replace(/\s+/g, "")));
     }
     case "systemctl": return SYSTEMCTL_READ.has(args.find(arg => !arg.startsWith("-")) ?? "status");
+    case "supervisorctl": {
+      const action = args.find(arg => !arg.startsWith("-"));
+      return !args.some(arg => /^-(?:[a-zA-Z]*[csup]|-serverurl|-configuration|-username|-password)/.test(arg))
+        && action !== undefined && SUPERVISOR_READ.has(action);
+    }
+    case "service": return args.length === 2 && args[1] === "status";
     case "docker": return DOCKER_READ.has(args.find(arg => !arg.startsWith("-")) ?? "");
     default: return false;
   }

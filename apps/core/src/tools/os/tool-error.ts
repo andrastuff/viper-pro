@@ -1,3 +1,10 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** Viper's own installation (dist/tools/os -> repo root). Agents often ask for Viper source files with repo-relative paths. */
+const installationRoot = fileURLToPath(new URL("../../../../../", import.meta.url));
+
 /**
  * Error whose `detail` is safe to show the model (no credentials, no raw arguments).
  * Generic classification alone hides *why* an edit or check failed, which blocks self-correction.
@@ -18,9 +25,21 @@ function systemDetail(error: unknown, workspaceRoot?: string) {
   if (!code || !SYSTEM_CODES.has(code)) return undefined;
   const shown = typeof file === "string" ? relativeTo(file, workspaceRoot) : undefined;
   // A relative path that does not exist usually means the wrong base folder. The root itself is not echoed (it may hold a user name).
-  const base = workspaceRoot && shown !== undefined && shown !== file && (code === "ENOENT" || code === "ENOTDIR")
+  const missingRelative = workspaceRoot && shown !== undefined && shown !== file && (code === "ENOENT" || code === "ENOTDIR");
+  const base = missingRelative
     ? "(resolved from the workspace root, see viper_status; files elsewhere need an absolute path)" : undefined;
-  return [code, syscall, shown, base].filter(Boolean).join(" ").slice(0, 400);
+  // Same relative path exists in Viper's installation: name it, so the retry needs no exploration step.
+  const suggestion = missingRelative ? existingElsewhere(shown!) : undefined;
+  return [code, syscall, shown, base, suggestion && `It exists at ${suggestion} - retry with that absolute path.`]
+    .filter(Boolean).join(" ").slice(0, 500);
+}
+function existingElsewhere(relative: string, roots = [installationRoot]) {
+  if (!relative || path.isAbsolute(relative) || relative.split(/[\\/]/).includes("..")) return undefined;
+  for (const root of roots) {
+    const candidate = path.join(root, relative);
+    if (existsSync(candidate)) return candidate;
+  }
+  return undefined;
 }
 function relativeTo(file: string, root?: string) {
   if (!root) return file;

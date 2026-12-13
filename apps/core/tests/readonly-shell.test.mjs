@@ -19,6 +19,12 @@ test("lookups run without approval", () => {
   ok("grep -c x f >/dev/null || echo none");
   ok("docker ps --format '{{.Names}}'");
   ok("echo '=== last reboot ==='; who -b 2>/dev/null; uptime -s 2>/dev/null; echo; systemctl show viper-core.service -p NRestarts -p ActiveEnterTimestamp 2>/dev/null; ls -la --time-style=full-iso dist/main.js 2>/dev/null");
+  // Verbatim from the DeepSeek eval run that stalled on approval (2026-12-13).
+  ok("echo '=== systemctl status viper-core ==='; systemctl status viper-core.service --no-pager --full 2>&1 | head -40; echo; echo '=== supervisorctl status ==='; supervisorctl status 2>&1 | head -40");
+  ok("echo '=== viper-core process start time ==='; ps -eo pid,lstart,etime,args 2>/dev/null | grep -iE 'viper|node.*service|dist/|core' | grep -v grep | head -30");
+  ok("pgrep -af node");
+  ok("service nginx status");
+  ok("supervisorctl tail laravel-worker stderr");
 });
 
 test("anything that writes, executes or escapes still asks", () => {
@@ -31,6 +37,8 @@ test("anything that writes, executes or escapes still asks", () => {
     "cat < /etc/passwd", "ss -K dst 1.2.3.4", "date -s 2020-01-01", "hostname evil", "ip link set eth0 down",
     "tree -o out", "rg --pre sh x", "ls\nrm x", "(rm x)", "ls 3>out", "grep x f 1>out", "", "   ",
     "bash -c 'ls'", "env", "cat 'unterminated",
+    "supervisorctl", "supervisorctl restart all", "supervisorctl stop x", "supervisorctl -c /tmp/x.conf status",
+    "supervisorctl -s http://h:9001 status", "service nginx restart", "service nginx", "pkill node",
   ]) ask(command);
 });
 

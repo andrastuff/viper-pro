@@ -10,11 +10,9 @@ export const MODEL_PROFILES = {
   sonnet: { provider: "anthropic", model: "claude-sonnet-5-5", modelEnv: "VIPER_MODEL", keys: /^ANTHROPIC_(?:API_KEY|BASE_URL)$/, required: "ANTHROPIC_API_KEY" },
 };
 
-/** Candidate arms (PLAN-KOMPAKSI §8): 1B assistant notes, 1C summary anchors, Recall V2 (1A was removed). */
+/** Candidate arms (PLAN-KOMPAKSI §8): 1B assistant notes, 1C summary anchors (1A was removed; Recall V2 is always on, §8.11). */
 export const FEATURE_ENV = {
   "1b": { VIPER_CONTEXT_ASSISTANT_NOTES: "true" }, "1c": { VIPER_CONTEXT_SUMMARY_ANCHORS: "true" },
-  // Lajur B (Fase 2): conversation_search inside the active conversation, before the latest compaction cut.
-  recall2: { VIPER_RECALL_V2: "1" },
 };
 
 export function featureEnv(features) {

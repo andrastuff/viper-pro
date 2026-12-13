@@ -221,8 +221,7 @@ async function runPhase2RecallSuite(backend) {
     content: textBlocks("ALPHA-77 milik Bob"), atMs: T0 + 100,
   });
 
-  const baselineReader = new ConversationHistoryReader(backend.db, { recallV2: false });
-  const v2Reader = new ConversationHistoryReader(backend.db, { recallV2: true });
+  const v2Reader = new ConversationHistoryReader(backend.db);
 
   // Before any checkpoint exists on c-active: active search returns 0 (no live leak)
   const beforeCp = await v2Reader.search(alice, { conversationId: "c-active", query: "ALPHA-77", includeTools: true });
@@ -244,7 +243,7 @@ async function runPhase2RecallSuite(backend) {
 
   // Simulate server restart and re-attach reader
   await backend.restart();
-  const readerAfterRestart = new ConversationHistoryReader(backend.db, { recallV2: true });
+  const readerAfterRestart = new ConversationHistoryReader(backend.db);
 
   // 2.1: Tool index renders redacted locators, keeps tool-only assistant turns, and supports mid-batch pagination
   const fullIndex = await readerAfterRestart.read(alice, { conversationId: "c-active", fromPosition: 4, maxMessages: 4, includeToolIndex: true });
@@ -261,12 +260,6 @@ async function runPhase2RecallSuite(backend) {
   const midBatch = await readerAfterRestart.read(alice, { conversationId: "c-active", fromPosition: 5, maxMessages: 1, includeToolIndex: true });
   assert.equal(midBatch.messages[0]?.messageId, "m-5");
   assert.match(midBatch.messages[0]?.text ?? "", /path=ledger-app\/modules\/m17-k9p2\.txt/);
-
-  // Baseline flag OFF keeps old behavior (skips empty assistant m-4, renders [tool: success])
-  const legacyReader = new ConversationHistoryReader(backend.db, { recallV2: false });
-  const legacyIndex = await legacyReader.read(alice, { conversationId: "c-active", fromPosition: 4, maxMessages: 2, includeToolIndex: true });
-  assert.equal(legacyIndex.messages.some(m => m.messageId === "m-4"), false);
-  assert.equal(legacyIndex.messages[0]?.text, "[tool: success]");
 
   // 2.3: Cross-conversation search STILL excludes c-active
   const crossSearch = await readerAfterRestart.search(alice, { query: "ALPHA-77" });
@@ -398,22 +391,18 @@ test("Phase 2 Recall & Security Gate (2.1, 2.3, 2.5) on real PostgreSQL", { skip
 });
 
 test("Phase 2 (2.2 & 2.4): smart-gateway detects multi-key compactedArgs, avoids duplicate Source messageId, and core-tools pins recall", () => {
-  // 2.2: explicit VIPER_TOOL_PINNED overrides the list as configured; default list keeps conversation_read and adds conversation_search under VIPER_RECALL_V2
-  const customPinned = withCorePinned({ pinned: ["os_file_read", "os_grep"] }, { VIPER_TOOL_PINNED: "os_file_read,os_grep", VIPER_RECALL_V2: "1" });
+  // 2.2: explicit VIPER_TOOL_PINNED overrides the list as configured; the default list pins both recall tools (no flag)
+  const customPinned = withCorePinned({ pinned: ["os_file_read", "os_grep"] }, { VIPER_TOOL_PINNED: "os_file_read,os_grep" });
   assert.deepEqual(customPinned.pinned, ["os_file_read", "os_grep"]);
 
-  const v2Pinned = withCorePinned({ pinned: [] }, { VIPER_RECALL_V2: "1" });
-  assert.equal(v2Pinned.pinned.includes("conversation_read"), true);
-  assert.equal(v2Pinned.pinned.includes("conversation_search"), true);
-
-  const historyOff = withCorePinned({ pinned: [] }, { VIPER_CONVERSATION_HISTORY_ENABLED: "false", VIPER_RECALL_V2: "1" });
+  const historyOff = withCorePinned({ pinned: [] }, { VIPER_CONVERSATION_HISTORY_ENABLED: "false" });
   assert.equal(historyOff.pinned.includes("conversation_read"), false);
   assert.equal(historyOff.pinned.includes("conversation_search"), false);
 
   const defaultPinned = withCorePinned({ pinned: [] }, {});
   assert.deepEqual(defaultPinned.pinned, CORE_PINNED_TOOLS);
   assert.equal(defaultPinned.pinned.includes("conversation_read"), true);
-  assert.equal(defaultPinned.pinned.includes("conversation_search"), false);
+  assert.equal(defaultPinned.pinned.includes("conversation_search"), true);
 
   // 2.2 & 2.4: smart-gateway projection
   const capabilities = { toolCalling: true, streaming: false, structuredOutput: false, contentTypes: ["text"] };
@@ -461,6 +450,7 @@ test("Phase 2 (2.2 & 2.4): smart-gateway detects multi-key compactedArgs, avoids
 
   assert.match(a1Texts, /Arsip messageId=a-1\./, "2.4: compactedArgs with retained locator keys must still emit Arsip messageId");
   assert.match(a1Texts, /Ambil bukti lama lewat os__conversation_read/);
+  assert.match(a1Texts, /cari dengan os__conversation_search/, "the recall hint names search whenever the search tool is offered");
   assert.equal(t1Texts.some(t => t.includes("Arsip messageId=t-1")), false, "2.2: must not duplicate messageId when Source messageId is already embedded");
   assert.match(t2Texts, /Arsip messageId=t-2\./, "legacy compacted tool result still gets Arsip messageId");
 });
@@ -486,7 +476,7 @@ test("Real MCP transport with Recall V2 recovers compacted active-chat fact in <
     contextCheckpoint: { version: 2, conversationId: "c-mcp", runId: "r-mcp", preserveFromMessageId: "m1", coveredMessages: 0, intraTurn: [["m3", "header_v1"]] },
   });
 
-  const history = new ConversationHistoryReader(backend.db, { recallV2: true });
+  const history = new ConversationHistoryReader(backend.db);
   const host = await startOsMcpHttpServer(0, "127.0.0.1", { history });
   const client = new Client({ name: "recall-v2-test", version: "1" });
   await client.connect(new StreamableHTTPClientTransport(new URL(host.url), {

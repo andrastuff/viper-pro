@@ -14,7 +14,6 @@ import { estimateRatio, sharedEventLoopMeter, sharedProjectionTimer, sharedSyncS
 import { projectTelegramOrigin } from "../channels/telegram/origin.js";
 import { slimAnthropicMcpTools } from "./anthropic-tool-schema.js";
 import { historySummaryProjectionEnabled, projectHistorySummary } from "./history-summary.js";
-import { recallV2Enabled } from "../conversations/recall-v2.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -41,9 +40,7 @@ function hasEmbeddedMessageId(message: ModelRequest["messages"][number]): boolea
 
 function buildRecallGuidance(request: ModelRequest, readerName: string): string {
   const conversation = JSON.stringify(request.conversationId);
-  const searcher = recallV2Enabled()
-    ? request.tools.find(tool => tool.name === "os__conversation_search" || tool.name === "conversation_search")
-    : undefined;
+  const searcher = request.tools.find(tool => tool.name === "os__conversation_search" || tool.name === "conversation_search");
   if (!searcher) {
     return `Ambil bukti lama lewat ${readerName} dengan conversationId=${conversation} dan messageId. Untuk mencari ID, gunakan includeToolIndex, lalu nextPosition atau offset bila perlu.`;
   }

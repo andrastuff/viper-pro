@@ -2,7 +2,7 @@
 // node --env-file=.env --import ./apps/core/node_modules/tsx/dist/loader.mjs apps/core/scripts/eval/dg-ledger-benchmark.mjs artifacts/evals/ledger.json
 // Options (PLAN-KOMPAKSI §8 Fase 0): --model deepseek|haiku|sonnet, --arm pure|recall (recall enables conversation history and
 // permits os__conversation_read/search), --compact-at <tokens> (forced compaction target, same value for every compared arm),
-// --keep-db <file> (copy the run ledger before the temporary workspace is removed), --features 1b,1c,recall2 (candidate arms; recall2 = VIPER_RECALL_V2),
+// --keep-db <file> (copy the run ledger before the temporary workspace is removed), --features 1b,1c (candidate arms; Recall V2 is always on),
 // --suite single|multi (multi: 6 filler turns, the module files are deleted, then a final turn asks T1 facts).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

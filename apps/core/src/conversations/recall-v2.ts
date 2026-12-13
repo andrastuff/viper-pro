@@ -23,11 +23,6 @@ export type ActiveConversationScope =
   | { readonly mode: "uncompacted_active" }
   | { readonly mode: "active_cutoff"; readonly cutPosition: number; readonly intraTurnIds: readonly string[] };
 
-/** Candidate flag for Phase 2 recall enhancements (default OFF for paired ablation, PLAN-KOMPAKSI §8.3). */
-export function recallV2Enabled(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
-  return /^(?:1|true|on|yes)$/i.test(env.VIPER_RECALL_V2?.trim() ?? "");
-}
-
 export function baseToolName(raw: string): string {
   const sep = raw.indexOf("__");
   return sep >= 0 ? raw.slice(sep + 2) : raw;

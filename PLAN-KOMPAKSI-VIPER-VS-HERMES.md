@@ -607,3 +607,13 @@ Kesimpulan Haiku: V2 bukan hanya lebih hemat, tetapi **membuat recall lintas gil
 
 Catatan terpisah, bukan karena V2: T1 Haiku di arm V2 mahal (120 call, 126 baca ulang, peak 96k) karena kompaksi intra-turn menyembunyikan nilai lalu Haiku membaca ulang. T1 tidak memanggil recall sama sekali (0 call), jadi ini masalah lantai intra-turn Haiku yang sudah tercatat dan menjadi kandidat desain *digest* intra-turn.
 
+**Keputusan user (14 Desember 2026): Recall V2 selalu aktif, tanpa env.** Flag `VIPER_RECALL_V2` dihapus agar pengaturan env tidak bertambah:
+- `conversation_search` masuk `CORE_PINNED_TOOLS` (54 dari maksimum 64).
+- Skema dan deskripsi pencarian selalu memakai versi V2 (`conversationId`, `includeTools`, role `tool`).
+- `conversation_read` + `includeToolIndex` selalu memakai locator argumen.
+- Petunjuk recall di smart-gateway menyebut `conversation_search` setiap kali tool itu tersedia.
+- Jalur lama (pencarian tanpa tool, indeks `[tool: success]`) dihapus beserta tesnya.
+- Arm `recall2` di runner dihapus.
+
+Kandidat yang masih OFF tinggal **1B** dan **1C**. Saklar mati yang tersisa adalah `VIPER_CONVERSATION_HISTORY_ENABLED=false`, yang mematikan seluruh tool riwayat.
+

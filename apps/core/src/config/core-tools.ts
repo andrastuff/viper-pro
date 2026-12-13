@@ -1,5 +1,3 @@
-import { recallV2Enabled } from "../conversations/recall-v2.js";
-
 /**
  * Core tools pinned in the model's catalog from the first step (engine tool discovery `pinned`), so Viper never has
  * to search before basic work. Only tools the user is authorized for appear. VIPER_TOOL_PINNED (comma list) replaces it.
@@ -39,21 +37,13 @@ export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   "web_search", // 3.5%
   "web_read_document", "browser_fetch", "skill_read", "elevenlabs_synthesize", "os_git_worktree_create", "computer_use", // 1.9%
   "elevenlabs_voices", "elevenlabs_status", "conversation_read", // 1.6% / added with them
+  // 2026-12-14 (PLAN-KOMPAKSI §8.11): without search pinned, recall after a cut means paging messageIds; Haiku gave up (2/5 vs 5/5)
+  // and DeepSeek spent 21-89 recall calls against 6-8 with it.
+  "conversation_search",
   "browser_screenshot", "os_git_worktree_verify", // 1.2%
   // 2026-12-05 (engine.db topTools + core.log prefix-break): frequent built-in workflow/OS tools missing from pinned (email_send excluded: rare & side-effecting).
   "work_claim", "skill_execute", "os_process_list", "skill_propose", "skill_patch", "email_status",
 ]);
-
-const ENGINE_PINNED_MAX = 64;
-
-function ensurePinned(list: readonly string[], required: readonly string[]): readonly string[] {
-  if (required.every(tool => list.includes(tool))) return list;
-  const out = [...list];
-  for (const tool of required) {
-    if (!out.includes(tool) && out.length < ENGINE_PINNED_MAX) out.push(tool);
-  }
-  return out;
-}
 
 /** Pro default when the env does not choose its own pinned list; keeps recall tools pinned when history is enabled. */
 export function withCorePinned<T extends { readonly pinned: readonly string[] }>(config: T, env: Readonly<Record<string, string | undefined>>): T {
@@ -62,6 +52,5 @@ export function withCorePinned<T extends { readonly pinned: readonly string[] }>
   if (historyOff) {
     return { ...config, pinned: CORE_PINNED_TOOLS.filter(tool => tool !== "conversation_read" && tool !== "conversation_search") };
   }
-  const required = recallV2Enabled(env) ? ["conversation_read", "conversation_search"] : ["conversation_read"];
-  return { ...config, pinned: ensurePinned(CORE_PINNED_TOOLS, required) };
+  return { ...config, pinned: CORE_PINNED_TOOLS };
 }

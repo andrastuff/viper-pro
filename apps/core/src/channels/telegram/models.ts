@@ -85,6 +85,10 @@ export class TelegramModels {
     const effort = EFFORT.exec(data)?.[1] as ModelEffort | undefined;
     if (effort) return this.pickEffort(query, chatId, effort);
     if (!listing || !this.models) return this.api.answer(query.id, "Daftar kedaluwarsa. Ketik /model lagi.");
+    return this.chooseListed(query, chatId, listing, data);
+  }
+
+  private chooseListed(query: TelegramCallback, chatId: number, listing: Listing, data: string) {
     const provider = PROVIDER.exec(data), nav = NAV.exec(data), chosen = MODEL.exec(data), key = KEY.exec(data);
     if (provider) return this.provider(query, chatId, listing, Number(provider[1]));
     if (nav) return this.page(query, chatId, listing, Number(nav[1]), Number(nav[2]));
@@ -145,12 +149,7 @@ export class TelegramModels {
     const rows = listing.models.slice(start, start + PAGE).map((choice, i): InlineButton[] => [{
       text: `${choice.provider === listing.current.provider && choice.model === listing.current.model ? "✅ " : ""}${names.get(choice.model) ?? choice.model}`.slice(0, 60),
       callback_data: `mdm:${start + i}` }]);
-    if (total > 1) {
-      const nav: InlineButton[] = [];
-      if (page > 0) nav.push({ text: "‹ Sebelumnya", callback_data: `mdn:${providerIndex}:${page - 1}` });
-      if (page < total - 1) nav.push({ text: "Berikutnya ›", callback_data: `mdn:${providerIndex}:${page + 1}` });
-      rows.push(nav);
-    }
+    if (total > 1) rows.push(pageNavigation(providerIndex, page, total));
     const key = listing.keys?.[provider.id], switchRow = keySourceButtons(providerIndex, key), keyLine = keySourceLine(key);
     if (switchRow.length) rows.push(switchRow);
     const range = total > 1 ? ` (${start + 1}–${Math.min(start + PAGE, listing.models.length)} dari ${listing.models.length})` : "";
@@ -166,11 +165,7 @@ export class TelegramModels {
     const result = await this.models.selectKeySource(provider.id, source, this.signal()).catch(() => ({ ok: false, message: "Gagal menghubungi Viper." }));
     if (!result.ok) return this.api.answer(query.id, (result.message ?? "Sumber kunci tidak dapat diganti.").slice(0, 190));
     await this.api.answer(query.id, `Kunci ${provider.name}: ${SOURCE_LABEL[source]}`);
-    const [catalog, keys] = await Promise.all([this.models.catalog(this.signal()).catch(() => undefined),
-      this.models.keySources?.(this.signal()).catch(() => undefined)]);
-    listing.keys = keys ?? listing.keys;
-    const fresh = catalog?.providers.find(item => item.id === provider.id);
-    if (catalog) { listing.current = catalog.current; listing.providers = listing.providers.map(item => item.id === provider.id && fresh ? fresh : item); }
+    await this.refreshListing(this.models, listing, provider.id);
     const shown = listing.providers[providerIndex]!;
     await this.api.send(chatId, `🔑 Kunci ${shown.name} diganti ke ${SOURCE_LABEL[source]}. Berlaku untuk Web dan Telegram mulai tugas berikutnya.`);
     if (!shown.models.length) return this.api.send(chatId, "⚠️ Kunci ini belum memberi daftar model. Periksa kunci di Pengaturan Web.");
@@ -178,9 +173,26 @@ export class TelegramModels {
     await this.page(query, chatId, listing, providerIndex, 0);
   }
 
+  private async refreshListing(models: ModelsPort, listing: Listing, providerId: string) {
+    const [catalog, keys] = await Promise.all([models.catalog(this.signal()).catch(() => undefined),
+      models.keySources?.(this.signal()).catch(() => undefined)]);
+    listing.keys = keys ?? listing.keys;
+    if (!catalog) return;
+    listing.current = catalog.current;
+    const fresh = catalog.providers.find(item => item.id === providerId);
+    if (fresh) listing.providers = listing.providers.map(item => item.id === providerId ? fresh : item);
+  }
+
   private activeName(providers: readonly View[], now: ModelCatalogView["current"]) {
     return providers.find(provider => provider.id === now.provider)?.models.find(model => model.id === now.model)?.name ?? now.model;
   }
+}
+
+function pageNavigation(provider: number, page: number, total: number) {
+  const buttons: InlineButton[] = [];
+  if (page > 0) buttons.push({ text: "‹ Sebelumnya", callback_data: `mdn:${provider}:${page - 1}` });
+  if (page < total - 1) buttons.push({ text: "Berikutnya ›", callback_data: `mdn:${provider}:${page + 1}` });
+  return buttons;
 }
 
 function sourceTag(key: KeySourceView | undefined): string {

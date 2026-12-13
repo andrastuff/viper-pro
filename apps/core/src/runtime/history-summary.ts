@@ -55,6 +55,15 @@ function objectEnd(text: string, start: number): number {
 
 const PROTOCOL = /"kind"\s*:\s*"(?:viper_ask_user_v1|ask_user_answer|viper_input_origin_v1)"/;
 
+function protocolLabel(raw: string) {
+  if (!PROTOCOL.test(raw)) return undefined;
+  try {
+    const data = JSON.parse(raw) as unknown;
+    if (data && typeof data === "object" && !Array.isArray(data)) return label(data as Record<string, unknown>);
+  } catch { /* not JSON after all */ }
+  return undefined;
+}
+
 export function humanizeExcerpt(excerpt: string): string {
   if (!PROTOCOL.test(excerpt)) return excerpt;
   let out = "", cursor = 0;
@@ -69,13 +78,7 @@ export function humanizeExcerpt(excerpt: string): string {
       }
       break;
     }
-    const raw = excerpt.slice(i, end);
-    if (!PROTOCOL.test(raw)) continue;
-    let replacement: string | undefined;
-    try {
-      const data = JSON.parse(raw) as unknown;
-      if (data && typeof data === "object" && !Array.isArray(data)) replacement = label(data as Record<string, unknown>);
-    } catch { /* not JSON after all */ }
+    const replacement = protocolLabel(excerpt.slice(i, end));
     if (replacement === undefined) continue;
     const joined = out + excerpt.slice(cursor, i).replace(/[ \t]+$/, "");
     out = joined + (joined && !/\s$/.test(joined) ? " " : "") + replacement;

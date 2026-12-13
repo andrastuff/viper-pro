@@ -130,11 +130,16 @@ async function sendAnswer(ctx: Delivery, text: string) {
     chat.deliveredParts = index + 1;
     await ctx.persist();
   }
-  if (!leak.ask || !current(ctx) || (chat.deliveredParts ?? 0) > parts.length) return;
-  const card = leakedAskCard(leak.ask);
+  if (leak.ask) await sendLeakedCard(ctx, leak.ask, parts.length);
+}
+
+async function sendLeakedCard(ctx: Delivery, ask: Parameters<typeof leakedAskCard>[0], partCount: number) {
+  const { chat, api, chatId } = ctx;
+  if (!current(ctx) || (chat.deliveredParts ?? 0) > partCount) return;
+  const card = leakedAskCard(ask);
   const sent = await api.send(chatId, card.text, card.buttons);
-  chat.deliveredParts = parts.length + 1;
-  if (card.buttons) chat.leakedAsk = { messageId: sent.message_id, options: leak.ask.options.map(option => option.label) };
+  chat.deliveredParts = partCount + 1;
+  if (card.buttons) chat.leakedAsk = { messageId: sent.message_id, options: ask.options.map(option => option.label) };
   await ctx.persist();
 }
 

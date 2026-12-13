@@ -63,16 +63,7 @@ import { ProjectMemoryStore } from "../memory/store.js";
 import { createProDreaming, type PersonalDreamRunner } from "../dreaming/runtime.js";
 import { dreamingEvolutionTriage } from "../evolution/dreaming-triage.js";
 import { modelManagerAuthorizer } from "../models/management-access.js";
-function createShutdown(cleanup: () => (() => Promise<unknown> | unknown)[]) {
-  let closing: Promise<void> | undefined;
-  return () => closing ??= (async () => {
-    const results = [];
-    for (const work of cleanup()) {
-      try { await work(); } catch (error) { results.push(error); }
-    }
-    if (results.length) throw new Error("Pro shutdown failed");
-  })();
-}
+import { createShutdown } from "./shutdown.js";
 
 interface RouteDeps {
   readonly app: Parameters<typeof registerArtifactRoute>[0];
@@ -229,6 +220,11 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
   await assertWorkspace(config.workspaceRoot);
   const lock = await lockProDatabase(config.database, config.appId, config.singletonWaitMs);
   const pool = await openProDatabase(config.database).catch(async error => { await lock.release(); throw error; });
+  return startProLocked(config, dependencies, lock, pool);
+}
+
+async function startProLocked(config: AppConfig, dependencies: ProDependencies,
+  lock: Awaited<ReturnType<typeof lockProDatabase>>, pool: Awaited<ReturnType<typeof openProDatabase>>) {
   const accounts = new AuthStore(pool), chatgpt = new ChatGptService(accounts, antigravitySecret(config));
   const auth = authentication(config.access, dependencies.authenticate, accounts, legacyLocalAllowed(config));
   const canManageModels = modelManagerAuthorizer(accounts, auth.verified, config.access.operators);

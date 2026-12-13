@@ -21,102 +21,158 @@ const SYSTEMCTL_READ = new Set(["status", "show", "cat", "list-units", "list-uni
 const SUPERVISOR_READ = new Set(["status", "avail", "pid", "version", "tail"]);
 const DOCKER_READ = new Set(["ps", "images", "logs", "inspect", "stats", "version", "info"]);
 
-/** Splits into commands (on unquoted `|`, `||`, `&&`, `;`), each as words with quotes removed; undefined = unsafe. */
-function parse(command: string): string[][] | undefined {
-  const segments: string[][] = [];
-  let words: string[] = [], word = "", quoted = false, quote: "'" | "\"" | undefined;
-  // `< file` only feeds stdin: the file name is checked here and kept out of the command's arguments.
-  let inputTarget = false, badTarget = false;
-  const endWord = () => {
-    if (word || quoted) {
-      if (!inputTarget) words.push(word);
-      else if (!word || /^\/dev\/(?:tcp|udp)\//.test(word)) badTarget = true; // bash opens a network socket for these
-      inputTarget = false;
-    }
-    word = ""; quoted = false;
-  };
-  const endSegment = () => { endWord(); if (inputTarget || badTarget || !words.length) return false; segments.push(words); words = []; return true; };
-  for (let i = 0; i < command.length; i += 1) {
-    const ch = command[i]!, next = command[i + 1];
-    if (quote === "'") { if (ch === "'") quote = undefined; else word += ch; continue; }
-    if (ch === "`" || (ch === "$" && next === "(")) return undefined;
-    if (quote === "\"") {
-      if (ch === "\"") quote = undefined;
-      else if (ch === "\\" && next !== undefined) { word += next; i += 1; }
-      else word += ch;
-      continue;
-    }
-    if (ch === "'" || ch === "\"") { quote = ch; quoted = true; continue; }
-    if (ch === "\\") { if (next === undefined || next === "\n") return undefined; word += next; i += 1; continue; }
-    if (ch === "\n" || ch === "\r" || ch === "(" || ch === ")") return undefined;
-    if (ch === " " || ch === "\t") { endWord(); continue; }
-    if (ch === "|" || ch === ";" || (ch === "&" && next === "&")) {
-      if ((ch === "|" && next === "|") || ch === "&") i += 1;
-      if (!endSegment()) return undefined;
-      continue;
-    }
-    if (ch === "<") {
-      // Plain `< file` / `0< file` only; here-docs, read-write `<>`, fd duplication and process substitution still ask.
-      if (inputTarget || (word && (quoted || word !== "0")) || next === "<" || next === ">" || next === "&" || next === "(") return undefined;
-      word = ""; quoted = false; inputTarget = true;
-      continue;
-    }
-    if (ch === "&") return undefined; // background jobs
-    if (ch === ">") {
-      // Only discarding/merging output: `2>&1`, `>/dev/null`, `2>/dev/null` (the fd digit is the word just before).
-      const fd = !quoted && /^[12]$/.test(word) ? word : "";
-      if (word && !fd) return undefined; // `x>file` glued to a word
-      const rest = /^(?:>&1|>[ \t]*\/dev\/null)(?=$|[ \t|;&])/.exec(command.slice(i));
-      if (!rest || !SAFE_REDIRECT.test(`${fd}${rest[0].replace(/[ \t]+/g, "")}`)) return undefined;
-      word = ""; quoted = false; i += rest[0].length - 1;
-      continue;
-    }
-    word += ch;
-  }
-  if (quote) return undefined;
-  if (!endSegment() && (segments.length || inputTarget || badTarget)) return undefined;
-  if (badTarget) return undefined;
-  return segments.length ? segments : undefined;
+interface ShellWords {
+  segments: string[][];
+  words: string[];
+  word: string;
+  quoted: boolean;
+  quote: "'" | '"' | undefined;
+  inputTarget: boolean;
+  badTarget: boolean;
 }
+
+function clearWord(state: ShellWords) {
+  state.word = "";
+  state.quoted = false;
+}
+
+function endWord(state: ShellWords) {
+  if (state.word || state.quoted) {
+    if (!state.inputTarget) state.words.push(state.word);
+    else if (!state.word || /^\/dev\/(?:tcp|udp)\//.test(state.word)) state.badTarget = true;
+    state.inputTarget = false;
+  }
+  clearWord(state);
+}
+
+function endSegment(state: ShellWords) {
+  endWord(state);
+  if (state.inputTarget || state.badTarget || !state.words.length) return false;
+  state.segments.push(state.words);
+  state.words = [];
+  return true;
+}
+
+function appendQuoted(state: ShellWords, ch: string, next: string | undefined) {
+  if (ch === state.quote) state.quote = undefined;
+  else if (state.quote === '"' && ch === "\\" && next !== undefined) {
+    state.word += next;
+    return 2;
+  } else state.word += ch;
+  return 1;
+}
+
+// Plain stdin only. Keep the destination out of the command's argument checks.
+function readFromFile(state: ShellWords, next: string | undefined) {
+  if (state.inputTarget || (state.word && (state.quoted || state.word !== "0"))) return 0;
+  if (next && "<>&(".includes(next)) return 0;
+  clearWord(state);
+  state.inputTarget = true;
+  return 1;
+}
+
+function discardOutput(state: ShellWords, suffix: string) {
+  const fd = !state.quoted && /^[12]$/.test(state.word) ? state.word : "";
+  if (state.word && !fd) return 0;
+  const rest = /^(?:>&1|>[ \t]*\/dev\/null)(?=$|[ \t|;&])/.exec(suffix);
+  if (!rest || !SAFE_REDIRECT.test(fd + rest[0].replace(/[ \t]+/g, ""))) return 0;
+  clearWord(state);
+  return rest[0].length;
+}
+
+function separateCommands(state: ShellWords, ch: string, next: string | undefined) {
+  if (ch === "&" && next !== "&") return 0;
+  if (!endSegment(state)) return 0;
+  return ch !== ";" && ch === next ? 2 : 1;
+}
+
+function separatedWord(state: ShellWords, command: string, offset: number, ch: string, next: string | undefined) {
+  if (/^[ \t]$/.test(ch)) { endWord(state); return 1; }
+  if (/^[|;&]$/.test(ch)) return separateCommands(state, ch, next);
+  if (ch === "<") return readFromFile(state, next);
+  if (ch === ">") return discardOutput(state, command.slice(offset));
+  if (/^[()\r\n]$/.test(ch)) return 0;
+  state.word += ch;
+  return 1;
+}
+
+function consumeWord(state: ShellWords, command: string, offset: number) {
+  const ch = command[offset]!, next = command[offset + 1];
+  if (state.quote === "'") return appendQuoted(state, ch, next);
+  if (ch === "\x60" || command.startsWith("$(", offset)) return 0;
+  if (state.quote === '"') return appendQuoted(state, ch, next);
+  if (ch === "'" || ch === '"') { state.quote = ch; state.quoted = true; return 1; }
+  if (ch !== "\\") return separatedWord(state, command, offset, ch, next);
+  if (next === undefined || next === "\n") return 0;
+  state.word += next;
+  return 2;
+}
+
+/** Splits commands at unquoted shell separators. A failed parse requires manual approval. */
+function parse(command: string): string[][] | undefined {
+  const state: ShellWords = { segments: [], words: [], word: "", quoted: false, quote: undefined, inputTarget: false, badTarget: false };
+  for (let offset = 0; offset < command.length;) {
+    const consumed = consumeWord(state, command, offset);
+    if (!consumed) return undefined;
+    offset += consumed;
+  }
+  if (state.quote || !endSegment(state)) return undefined;
+  return state.segments;
+}
+
+type ArgumentsCheck = (args: string[]) => boolean;
+const IP_WRITES = new Set(["add", "del", "delete", "set", "change", "replace", "flush", "append"]);
+const APT_CACHE_READS = new Set(["policy", "show", "search", "depends", "rdepends", "madison"]);
+
+const plainChecks = new Map<string, ArgumentsCheck>([
+  ["date", args => !args.some(arg => /^-[a-zA-Z]*s/.test(arg) || arg.startsWith("--set"))],
+  ["hostname", args => args.every(arg => /^-(?:[IifsdA]|-fqdn|-short|-domain|-all-ip-addresses|-ip-address|-all-fqdns)$/.test(arg))],
+  ["ip", args => !args.some(arg => arg === "exec" || IP_WRITES.has(arg))],
+  ["ss", args => !args.some(arg => arg === "--kill" || /^-[a-zA-Z]*K/.test(arg))],
+  ["tree", args => !args.some(arg => arg === "-o" || arg.startsWith("--output"))],
+  ["file", args => !args.some(arg => /^-[a-zA-Z]*C/.test(arg) || arg === "--compile")],
+  ["uniq", args => args.filter(arg => !arg.startsWith("-")).length <= 1],
+  ["journalctl", args => !args.some(arg => /^--(?:vacuum|rotate|flush|sync|relinquish|setup-keys|update-catalog)/.test(arg))],
+  ["rg", args => !args.some(arg => arg.startsWith("--pre"))],
+  ["dpkg", args => /^-(?:l|L|s|S|-list|-listfiles|-status|-search)$/.test(args[0] ?? "")],
+  ["apt-cache", args => APT_CACHE_READS.has(args[0] ?? "")],
+]);
+
+function positional(args: string[]) {
+  return args.filter(arg => !arg.startsWith("-"));
+}
+
+function printsWithSed(args: string[]) {
+  if (args.some(arg => /^-(?:[a-zA-Z]*i|-in-place)/.test(arg) || arg === "-f" || arg.startsWith("--file"))) return false;
+  const scripts = args.flatMap((arg, i) => arg === "-e" ? [args[i + 1] ?? ""] : []);
+  const effective = scripts.length ? scripts : positional(args).slice(0, 1);
+  return args.includes("-n") && effective.length > 0
+    && effective.every(text => /^(?:[0-9$]+(?:,[0-9$+]+)?p;?)+$/.test(text.replace(/\s+/g, "")));
+}
+
+function readsSupervisor(args: string[]) {
+  const action = positional(args)[0];
+  return action !== undefined && SUPERVISOR_READ.has(action)
+    && !args.some(arg => /^-(?:[a-zA-Z]*[csup]|-serverurl|-configuration|-username|-password)/.test(arg));
+}
+
+const subcommandChecks = new Map<string, ArgumentsCheck>([
+  ["find", args => !args.some(arg => FIND_UNSAFE.has(arg))],
+  ["sort", args => !args.some(arg => arg.startsWith("--output") || arg.startsWith("--compress-program")
+    || /^-[a-zA-Z]*o/.test(arg) && !arg.startsWith("--"))],
+  ["sed", printsWithSed],
+  ["systemctl", args => SYSTEMCTL_READ.has(positional(args)[0] ?? "status")],
+  ["supervisorctl", readsSupervisor],
+  ["service", args => args.length === 2 && args[1] === "status"],
+  ["docker", args => DOCKER_READ.has(positional(args)[0] ?? "")],
+]);
 
 function safeSegment([name, ...args]: string[]): boolean {
   const base = name!.replace(/^.*\//, "");
-  if (base !== name && !/^\/(?:usr\/)?s?bin\//.test(name!)) return false; // ./script or ~/bin/x is arbitrary code
-  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(name!)) return false; // VAR=… prefixes can change behaviour (PAGER, LD_PRELOAD)
-  if (PLAIN.has(base)) {
-    if (base === "date" && args.some(arg => /^-[a-zA-Z]*s/.test(arg) || arg.startsWith("--set"))) return false;
-    if (base === "hostname" && !args.every(arg => /^-(?:[IifsdA]|-fqdn|-short|-domain|-all-ip-addresses|-ip-address|-all-fqdns)$/.test(arg))) return false;
-    if (base === "ip" && args.includes("exec")) return false;
-    if (base === "ss" && args.some(arg => arg === "--kill" || /^-[a-zA-Z]*K/.test(arg))) return false;
-    if (base === "tree" && args.some(arg => arg === "-o" || arg.startsWith("--output"))) return false;
-    if (base === "file" && args.some(arg => /^-[a-zA-Z]*C/.test(arg) || arg === "--compile")) return false;
-    if (base === "uniq" && args.filter(arg => !arg.startsWith("-")).length > 1) return false; // `uniq in out` writes out
-    if (base === "ip" && args.some(arg => ["add", "del", "delete", "set", "change", "replace", "flush", "append"].includes(arg))) return false;
-    if (base === "journalctl" && args.some(arg => /^--(?:vacuum|rotate|flush|sync|relinquish|setup-keys|update-catalog)/.test(arg))) return false;
-    if (base === "rg" && args.some(arg => arg.startsWith("--pre"))) return false;
-    if (base === "dpkg" && !/^-(?:l|L|s|S|-list|-listfiles|-status|-search)$/.test(args[0] ?? "")) return false;
-    if (base === "apt-cache" && !["policy", "show", "search", "depends", "rdepends", "madison"].includes(args[0] ?? "")) return false;
-    return true;
-  }
-  switch (base) {
-    case "find": return !args.some(arg => FIND_UNSAFE.has(arg));
-    case "sort": return !args.some(arg => arg.startsWith("--output") || arg.startsWith("--compress-program") || /^-[a-zA-Z]*o/.test(arg) && !arg.startsWith("--"));
-    case "sed": {
-      if (args.some(arg => /^-(?:[a-zA-Z]*i|-in-place)/.test(arg) || arg === "-f" || arg.startsWith("--file"))) return false;
-      const scripts = args.flatMap((arg, i) => arg === "-e" ? [args[i + 1] ?? ""] : []);
-      const script = scripts.length ? scripts : args.filter(arg => !arg.startsWith("-")).slice(0, 1);
-      return args.includes("-n") && script.length > 0 && script.every(text => /^(?:[0-9$]+(?:,[0-9$+]+)?p;?)+$/.test(text.replace(/\s+/g, "")));
-    }
-    case "systemctl": return SYSTEMCTL_READ.has(args.find(arg => !arg.startsWith("-")) ?? "status");
-    case "supervisorctl": {
-      const action = args.find(arg => !arg.startsWith("-"));
-      return !args.some(arg => /^-(?:[a-zA-Z]*[csup]|-serverurl|-configuration|-username|-password)/.test(arg))
-        && action !== undefined && SUPERVISOR_READ.has(action);
-    }
-    case "service": return args.length === 2 && args[1] === "status";
-    case "docker": return DOCKER_READ.has(args.find(arg => !arg.startsWith("-")) ?? "");
-    default: return false;
-  }
+  if (base !== name && !/^\/(?:usr\/)?s?bin\//.test(name!)) return false;
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(name!)) return false;
+  const check = plainChecks.get(base) ?? subcommandChecks.get(base);
+  return check ? check(args) : PLAIN.has(base);
 }
 
 export function isReadOnlyShellCommand(command: unknown, platform: NodeJS.Platform = process.platform): boolean {

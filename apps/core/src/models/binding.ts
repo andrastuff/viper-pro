@@ -83,15 +83,18 @@ export function createProModelBinding(config: ProModelConfig, clock: Clock, runE
       gateway: new ResilientModelGateway(tracked, clock, engineGuardOptions()),
     });
   }
-  const base = process.env.ANTHROPIC_BASE_URL?.trim().replace(/\/$/, "");
-  const nativeSearch = config.provider === "anthropic" && (!base || base === "https://api.anthropic.com") &&
-    nativeToolSearchEnabled() ? toolSearch : undefined;
-  const binding = createConfiguredModelBinding(config, clock, runEffort, nativeSearch);
+  const binding = createConfiguredModelBinding(config, clock, runEffort, nativeSearchFor(config, toolSearch));
   const provider = "compatibility" in config && config.compatibility ? config.compatibility : binding.provider;
   const tracked = withRateLimitTracking(provider, binding.gateway);
   const gateway = qwenKeyFallbackGateway(new ResilientModelGateway(tracked, clock, engineGuardOptions()),
     provider, config, clock, runEffort, toolSearch, enableKeyFallback);
   return Object.freeze({ ...binding, provider, gateway });
+}
+
+function nativeSearchFor(config: ProModelConfig, toolSearch?: AnthropicToolSearchOptions) {
+  if (config.provider !== "anthropic") return undefined;
+  const base = process.env.ANTHROPIC_BASE_URL?.trim().replace(/\/$/, "");
+  return (!base || base === "https://api.anthropic.com") && nativeToolSearchEnabled() ? toolSearch : undefined;
 }
 
 /**

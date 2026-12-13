@@ -58,15 +58,17 @@ export class TelegramSchedules {
     if (!this.port || messageId === undefined) return this.api.answer(query.id, "Daftar kedaluwarsa. Ketik /jadwal lagi.");
     const id = CANCEL.exec(query.data ?? "")?.[1];
     let notice = "Dimuat ulang.";
-    if (id) {
-      const result = await this.port.cancel(id, this.signal()).catch(() => ({ ok: false, message: "Gagal menghubungi Viper." }));
-      notice = result.ok ? "Jadwal dibatalkan." : (result.message ?? "Jadwal tidak dapat dibatalkan.").slice(0, 190);
-    }
+    if (id) notice = await this.cancelNotice(this.port, id);
     await this.api.answer(query.id, notice).catch(() => undefined);
     const items = await this.port.pending(this.signal()).catch(() => undefined);
     if (!items) return;
     const view = scheduleListView(items, this.now());
     const text = id && notice === "Jadwal dibatalkan." ? `✅ Jadwal dibatalkan.\n\n${view.text}` : view.text;
     await this.api.edit(chatId, messageId, text, view.buttons).catch(() => undefined);
+  }
+
+  private async cancelNotice(port: FollowupsPort, id: string) {
+    const result = await port.cancel(id, this.signal()).catch(() => ({ ok: false, message: "Gagal menghubungi Viper." }));
+    return result.ok ? "Jadwal dibatalkan." : (result.message ?? "Jadwal tidak dapat dibatalkan.").slice(0, 190);
   }
 }

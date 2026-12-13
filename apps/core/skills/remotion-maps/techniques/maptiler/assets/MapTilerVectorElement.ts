@@ -15,13 +15,23 @@ export type MapTilerVectorElement = {
 	paint: Record<string, unknown>;
 };
 
+function assertMapMethods<Method extends string>(map: unknown, methods: readonly Method[]):
+	asserts map is Record<Method, (...args: unknown[]) => unknown> {
+	if (!map || typeof map !== 'object') throw new TypeError('Expected a MapTiler map instance');
+	const candidate = map as Record<string, unknown>;
+	if (!methods.every(method => typeof candidate[method] === 'function')) {
+		throw new TypeError('Expected a MapTiler map instance');
+	}
+}
+
 const SOURCE_ID = 'maptiler-planet';
 
 export const addMapTilerVectorElement = (
-	map: any,
+	map: unknown,
 	element: MapTilerVectorElement,
 	beforeId?: string,
 ) => {
+	assertMapMethods(map, ['getSource', 'addSource', 'getLayer', 'addLayer']);
 	if (!map.getSource(SOURCE_ID)) {
 		map.addSource(SOURCE_ID, {
 			type: 'vector',
@@ -48,10 +58,11 @@ export const addMapTilerVectorElement = (
 };
 
 export const setVectorElementPaint = (
-	map: any,
+	map: unknown,
 	layerId: string,
 	paint: Record<string, unknown>,
 ) => {
+	assertMapMethods(map, ['setPaintProperty']);
 	for (const [property, value] of Object.entries(paint)) {
 		map.setPaintProperty(layerId, property, value);
 	}

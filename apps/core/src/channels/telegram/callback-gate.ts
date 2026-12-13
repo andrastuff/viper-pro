@@ -1,6 +1,10 @@
 import type { TelegramCallback } from "./api.js";
 import { isGroupType } from "./groups.js";
 import type { TelegramGroups } from "./group-router.js";
+import type { ApprovalMode } from "../../auth/approval-mode.js";
+import { approvalModeCallback, stopRunId } from "./controls.js";
+import { isModelCallback } from "./models.js";
+import { isScheduleCallback } from "./schedules.js";
 
 type CallbackChat = NonNullable<TelegramCallback["message"]>["chat"];
 
@@ -27,4 +31,26 @@ export async function callbackGate(gate: CallbackGate, query: TelegramCallback):
   const refusal = allowed(gate, chat, query.from?.id) ? gate.groups.callbackRefusal(query, chat.type) : "Akses ditolak.";
   if (refusal) await gate.api.answer(query.id, refusal);
   return refusal ? undefined : chat;
+}
+
+interface CallbackActions {
+  stop(chatId: number, runId: string): Promise<unknown>;
+  mode(chatId: number, mode: ApprovalMode, scope: "dm" | "group"): Promise<unknown>;
+  model(chatId: number): Promise<unknown>;
+  schedule(chatId: number): Promise<unknown>;
+  paused(): boolean;
+  answer(chatId: number): Promise<unknown>;
+}
+
+export async function routeTelegramCallback(gate: CallbackGate, query: TelegramCallback, actions: CallbackActions) {
+  const chat = await callbackGate(gate, query);
+  if (!chat) return;
+  const stop = stopRunId(query.data);
+  if (stop) return actions.stop(chat.id, stop);
+  const mode = approvalModeCallback(query.data);
+  if (mode) return actions.mode(chat.id, mode, isGroupType(chat.type) ? "group" : "dm");
+  if (isModelCallback(query.data)) return actions.model(chat.id);
+  if (isScheduleCallback(query.data)) return actions.schedule(chat.id);
+  if (actions.paused()) return gate.api.answer(query.id, "Viper sedang dijeda. Ketik /resume dulu.");
+  return actions.answer(chat.id);
 }

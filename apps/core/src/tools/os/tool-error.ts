@@ -22,14 +22,15 @@ function systemDetail(error: unknown, workspaceRoot?: string) {
   if (!code || !SYSTEM_CODES.has(code)) return undefined;
   const shown = typeof file === "string" ? relativeTo(file, workspaceRoot) : undefined;
   // A relative path that does not exist usually means the wrong base folder. The root itself is not echoed (it may hold a user name).
-  const missingRelative = workspaceRoot && shown !== undefined && shown !== file && (code === "ENOENT" || code === "ENOTDIR");
-  const base = missingRelative
-    ? "(resolved from the workspace root, see viper_status; files elsewhere need an absolute path)" : undefined;
-  // The same relative path often exists in a project next to the workspace (/srv/app, /var/www/site, ~/code/x):
-  // name it, so the retry needs no exploration step. Generic: nothing about any particular application.
-  const found = missingRelative ? existingNearby(shown!, workspaceRoot!) : [];
-  const suggestion = found.length ? `It exists at ${found.join(" and ")} - retry with the absolute path you meant.` : undefined;
-  return [code, syscall, shown, base, suggestion].filter(Boolean).join(" ").slice(0, 500);
+  const hints = missingFileHints(code, file, shown, workspaceRoot);
+  return [code, syscall, shown, ...hints].filter(Boolean).join(" ").slice(0, 500);
+}
+
+function missingFileHints(code: string, file: string | undefined, shown: string | undefined, root: string | undefined) {
+  if (!root || shown === undefined || shown === file || (code !== "ENOENT" && code !== "ENOTDIR")) return [];
+  const found = existingNearby(shown, root);
+  return ["(resolved from the workspace root, see viper_status; files elsewhere need an absolute path)",
+    found.length ? `It exists at ${found.join(" and ")} - retry with the absolute path you meant.` : undefined];
 }
 
 const MAX_CHILDREN = 60;
@@ -39,8 +40,7 @@ const MAX_CHILDREN = 60;
  * its direct sub-folders. Returns at most two matches.
  */
 const COMMON_PROJECT_DIRS = process.platform === "win32" ? [] : ["/srv", "/opt", "/var/www"];
-export function existingNearby(relative: string, workspaceRoot: string, scanDirs?: readonly string[]) {
-  if (!relative || path.isAbsolute(relative) || relative.split(/[\\/]/).includes("..")) return [];
+function nearbyRoots(workspaceRoot: string, scanDirs?: readonly string[]) {
   const roots = new Set<string>();
   const dirs = (scanDirs ?? [path.dirname(workspaceRoot), path.dirname(path.dirname(workspaceRoot)), homedir(), ...COMMON_PROJECT_DIRS])
     .filter(dir => dir && dir !== path.parse(dir).root);
@@ -53,8 +53,13 @@ export function existingNearby(relative: string, workspaceRoot: string, scanDirs
       }
     } catch { /* unreadable folder: skip */ }
   }
+  return roots;
+}
+
+export function existingNearby(relative: string, workspaceRoot: string, scanDirs?: readonly string[]) {
+  if (!relative || path.isAbsolute(relative) || relative.split(/[\\/]/).includes("..")) return [];
   const hits: string[] = [];
-  for (const root of roots) {
+  for (const root of nearbyRoots(workspaceRoot, scanDirs)) {
     if (path.resolve(root) === path.resolve(workspaceRoot)) continue;
     const candidate = path.join(root, relative);
     if (!hits.includes(candidate) && existsSync(candidate)) hits.push(candidate);

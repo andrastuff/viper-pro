@@ -1,4 +1,5 @@
-import type { InlineButton } from "./api.js";
+import type { InlineButton, TelegramCallback, TelegramPort } from "./api.js";
+import type { ChatState } from "./state.js";
 
 /**
  * Guard for a structured question the model wrote as TEXT instead of calling viper_ask_user: Telegram would show raw JSON
@@ -50,7 +51,7 @@ export function extractLeakedAsk(text: string): { readonly text: string; readonl
     const raw = end === undefined ? text.slice(start) : text.slice(start, end);
     if (!raw.includes(KIND)) continue;
     out += text.slice(cursor, start);
-    ask ??= end === undefined ? undefined : parseAsk(raw);
+    ask ??= parseAsk(raw);
     cursor = end ?? text.length;
     if (end === undefined) break;
   }
@@ -62,6 +63,26 @@ export function extractLeakedAsk(text: string): { readonly text: string; readonl
 
 export const LEAKED_ASK_CALLBACK = /^lq:([0-5])$/;
 export const isLeakedAskCallback = (data?: string) => LEAKED_ASK_CALLBACK.test(data ?? "");
+
+/** Treat an accepted leaked option as the next message and retire its buttons before starting. */
+export async function answerLeakedAsk(api: TelegramPort, query: TelegramCallback, chat: ChatState, busy: boolean,
+  persist: () => Promise<unknown>) {
+  const card = chat.leakedAsk, message = query.message;
+  if (!message || !card || card.messageId !== message.message_id) {
+    await api.answer(query.id, "Pertanyaan ini sudah dijawab atau kedaluwarsa.");
+    return undefined;
+  }
+  const label = card.options[Number(LEAKED_ASK_CALLBACK.exec(query.data ?? "")?.[1])];
+  if (!label || busy) {
+    await api.answer(query.id, label ? "Viper masih bekerja. Coba lagi setelah selesai." : "Pertanyaan ini sudah dijawab atau kedaluwarsa.");
+    return undefined;
+  }
+  delete chat.leakedAsk;
+  await persist();
+  await api.answer(query.id, label.slice(0, 190)).catch(() => undefined);
+  await api.edit(message.chat.id, card.messageId, `${message.text ?? "❓"}\n\n✔️ Dipilih: ${label}`, []).catch(() => undefined);
+  return label;
+}
 
 export function leakedAskCard(ask: LeakedAsk): { text: string; buttons?: InlineButton[][] } {
   const lines = ask.options.map((option, i) => `${i + 1}. ${option.label}${option.description ? ` — ${option.description}` : ""}`);

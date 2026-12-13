@@ -591,3 +591,19 @@ Ringkasan:
 
 Keputusan yang diusulkan: **Recall V2 layak default ON**. Batasan bukti: satu model (DeepSeek flash), satu fixture, dan budget paksa 28k. Sebelum flip default, sebaiknya ada satu run cek di Haiku dengan budget ≥40k. Flip-nya cukup mengubah default `VIPER_RECALL_V2` di viper-pro; tidak ada perubahan engine.
 
+**Cek Haiku, budget 40k** (`claude-haiku-5-5`, suite multi-turn yang sama):
+
+| Arm | Run | T1 | effIn T1 | Akhir | Recall (call/ok/hit) | effIn giliran akhir | Catatan |
+| --- | --- | --- | ---: | ---: | ---: | ---: | --- |
+| base | r1 | **gagal** | 276k | 0/5 | 0/0/0 | 3,3k | T1 ditolak guard runner (`os_grep` sebagai jalan pintas di hop 36). Tidak sah sebagai pembanding. |
+| base | r2 | exact | 298k | **2/5** | **0/0/0** | 3,8k | Hanya total dan code. Model menulis "tidak punya nilai `next:` … saya isi null" tanpa mencoba recall. |
+| Recall V2 | r1 | exact | 894k | **5/5** | 5/5/5 | 23,4k | `conversation_search`, lalu 3× `conversation_read`, lalu jawaban. |
+
+Mekanismenya (kode, bukan dugaan):
+- Tanpa V2, `withCorePinned` hanya mem-pin `conversation_read` ([core-tools.ts:65](apps/core/src/config/core-tools.ts)) dan petunjuk recall meminta model menelusuri `messageId`/`includeToolIndex` ([smart-gateway.ts](apps/core/src/runtime/smart-gateway.ts) `buildRecallGuidance`). DeepSeek menempuh jalur ini dengan mahal (21–89 call), sedangkan Haiku menyerah.
+- V2 mem-pin `conversation_search` dan petunjuknya menyebutnya, jadi model mencari dulu lalu membaca.
+
+Kesimpulan Haiku: V2 bukan hanya lebih hemat, tetapi **membuat recall lintas giliran berfungsi di Haiku** (2/5 → 5/5). Bersama hasil DeepSeek n=3, ini cukup untuk menyalakan `VIPER_RECALL_V2` sebagai default.
+
+Catatan terpisah, bukan karena V2: T1 Haiku di arm V2 mahal (120 call, 126 baca ulang, peak 96k) karena kompaksi intra-turn menyembunyikan nilai lalu Haiku membaca ulang. T1 tidak memanggil recall sama sekali (0 call), jadi ini masalah lantai intra-turn Haiku yang sudah tercatat dan menjadi kandidat desain *digest* intra-turn.
+

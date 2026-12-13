@@ -5,13 +5,17 @@ import type { StateStore } from "./state.js";
 import type { ActivityOptions } from "./activity.js";
 import type { FollowOptions } from "./runs.js";
 import type { LiveTextChunk } from "./core-client.js";
+import type { LiveRunEvent } from "./live-events.js";
 import type { ModelsPort } from "./models.js";
+import type { FollowupsPort } from "./schedules.js";
 import type { DiscoveredRun } from "./run-discovery.js";
 
 export type TelegramEngineClient = Pick<EngineClientPort, "createConversation" | "startRun" | "run" | "cancel" | "decideApproval" | "submitInput" | "conversation" | "events"> & {
-  liveText?(runId: string, signal: AbortSignal, onWake?: (sequence: number) => void): AsyncIterable<LiveTextChunk>;
+  liveText?(runId: string, signal: AbortSignal, onWake?: (sequence: number) => void,
+    onEvent?: (event: LiveRunEvent) => void): AsyncIterable<LiveTextChunk>;
   downloadArtifact?(path: string, signal: AbortSignal): Promise<TelegramDocument | undefined>;
   models?: ModelsPort;
+  followups?: FollowupsPort;
   discoverRun?(conversationId: string, after: number | undefined, signal: AbortSignal): Promise<DiscoveredRun | null>;
 };
 

@@ -2,8 +2,11 @@ import { randomInt } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { TelegramApiError, type TelegramPort } from "./api.js";
 import type { LiveTextChunk } from "./core-client.js";
+import type { LiveRunEvent } from "./live-events.js";
 
-type Source = (runId: string, signal: AbortSignal, onWake: (sequence: number) => void) => AsyncIterable<LiveTextChunk>;
+type Wake = (sequence: number) => void;
+type OnEvent = (event: LiveRunEvent) => void;
+type Source = (runId: string, signal: AbortSignal, onWake: Wake, onEvent: OnEvent) => AsyncIterable<LiveTextChunk>;
 const INTERVAL_MS = 650;
 const MAX_DRAFT = 4000;
 
@@ -20,10 +23,10 @@ export class TelegramDraft {
   private draftEnabled: boolean;
 
   constructor(private readonly api: TelegramPort, private readonly chatId: number, runId: string, parent: AbortSignal,
-    source: Source | undefined, onWake: (sequence: number) => void) {
+    source: Source | undefined, onWake: Wake, onEvent: OnEvent = () => {}) {
     this.signal = AbortSignal.any([parent, this.controller.signal]);
     this.draftEnabled = api.draft !== undefined;
-    if (source) void this.read(source, runId, onWake);
+    if (source) void this.read(source, runId, onWake, onEvent);
   }
 
   async stop() {
@@ -33,10 +36,10 @@ export class TelegramDraft {
     await Promise.race([this.pending, delay(1_000, undefined, { ref: false })]);
   }
 
-  private async read(source: Source, runId: string, onWake: (sequence: number) => void) {
+  private async read(source: Source, runId: string, onWake: Wake, onEvent: OnEvent) {
     while (!this.signal.aborted) {
       try {
-        for await (const chunk of source(runId, this.signal, onWake)) {
+        for await (const chunk of source(runId, this.signal, onWake, onEvent)) {
           if (this.signal.aborted) return;
           if (this.draftEnabled) this.append(chunk);
         }

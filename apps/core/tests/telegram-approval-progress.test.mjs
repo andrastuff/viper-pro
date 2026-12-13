@@ -109,7 +109,8 @@ test("managed Telegram upgrades a pending approval card and saves Always Allow i
   await gateway.handle(update("Buat laporan"));
   await gateway.idle();
   const previous = f.sent[0];
-  assert.equal(previous.buttons.flat().length, 2);
+  assert.equal(previous.buttons.flat().length, 3);
+  assert.ok(previous.buttons.flat().some(button => button.text === "✅ Setujui semua (2)"));
   gateway = await f.create(true);
   await gateway.idle();
   const upgraded = f.edits.find(edit => edit.messageId === previous.message_id);

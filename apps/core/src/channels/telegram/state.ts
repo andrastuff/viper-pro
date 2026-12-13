@@ -20,13 +20,19 @@ export interface ChatState {
   questionCard?: QuestionCard;
   workingMessageId?: number;
   deliveredParts?: number;
+  /** Highest run event sequence whose interim assistant text was already posted (replay guard). */
+  deliveredNoteSequence?: number;
   deliveredDocuments?: string[];
   lastTextUpdateId?: number;
   /** Groups only: until this time (ms) plain messages from allowed senders continue the conversation without a mention. */
   stickyUntil?: number;
   pendingTextAnswer?: { readonly updateId: number; readonly runId: string; readonly revision: number };
   retiredCards?: { readonly messageId: number; readonly text: string }[];
-  approvalCards?: Record<string, { readonly messageId: number; readonly revision: number; readonly alwaysOffer?: "account" | "group" }>;
+  approvalCards?: Record<string, { readonly messageId: number; readonly revision: number; readonly alwaysOffer?: "account" | "group"; readonly summary?: string;
+    /** How many approvals were open when the card was drawn; above one the card carries "Setujui semua". */
+    readonly group?: number }>;
+  /** A question the model leaked as JSON text, shown with buttons; a tap sends the option label as the next message. */
+  leakedAsk?: { readonly messageId: number; readonly options: readonly string[] };
 }
 export interface QuestionCard {
   readonly key: string;

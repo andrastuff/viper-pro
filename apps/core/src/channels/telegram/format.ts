@@ -1,5 +1,8 @@
 import type { ApprovalView, ContentBlock } from "viper-engine";
 import type { BotCommand, InlineButton } from "./api.js";
+import { approvalView } from "./approval-view.js";
+
+const TIME_ZONE = process.env.TZ || "Asia/Jakarta";
 
 const LIMIT = 4000; // Telegram allows 4096 characters per message
 const SECRET_KEY = /pass(word)?|secret|token|api[_-]?key|authorization|cookie/i;
@@ -32,24 +35,31 @@ function redact(value: unknown, depth = 0): unknown {
 }
 
 export function approvalText(approval: ApprovalView): string {
-  const args = JSON.stringify(redact(approval.arguments), null, 1).slice(0, 1500);
-  const until = new Date(approval.expiresAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
-  return `🔐 Persetujuan diperlukan\nTool: ${approval.proposal.tool.name}\n${args}\nBerlaku sampai ${until}.`;
+  const until = new Date(approval.expiresAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
+  const { lines } = approvalView(approval.proposal.tool.name, redact(approval.arguments));
+  return ["🔐 Izin diperlukan", ...lines.slice(0, -1), `⏱ Berlaku sampai ${until}`, lines.at(-1)!].join("\n");
+}
+
+/** What stays visible on a decided card, so the chat keeps a record of what was allowed or refused. */
+export function approvalSummary(approval: ApprovalView): string {
+  const text = approvalView(approval.proposal.tool.name, redact(approval.arguments)).lines.join("\n");
+  return text.length > 900 ? `${text.slice(0, 899).replace(/[\uD800-\uDBFF]$/u, "")}…` : text;
 }
 
 /** Where an "always allow" tap takes effect: the whole account, or DM and Web while the group keeps asking. */
 export type AlwaysOffer = "account" | "group";
 
-export function approvalButtons(approvalId: string, offerAlways?: AlwaysOffer): InlineButton[][] {
+export function approvalButtons(approvalId: string, offerAlways?: AlwaysOffer, group = 1): InlineButton[][] {
   const rows: InlineButton[][] = [[{ text: "✅ Setujui", callback_data: `ok:${approvalId}` }, { text: "❌ Tolak", callback_data: `no:${approvalId}` }]];
+  if (group > 1) rows.push([{ text: `✅ Setujui semua (${group})`, callback_data: `al:${approvalId}` }]);
   if (offerAlways) rows.push([{ text: offerAlways === "group" ? "Selalu izinkan di DM & Web (pemilik)" : "✅ Selalu izinkan (semua chat)",
     callback_data: `aa:${approvalId}` }]);
   return rows;
 }
 
-const APPROVAL_ACTIONS = { ok: "accept", no: "reject", aa: "always" } as const;
+const APPROVAL_ACTIONS = { ok: "accept", no: "reject", aa: "always", al: "all" } as const;
 export function parseCallback(data: string | undefined) {
-  const match = /^(ok|no|aa):([A-Za-z0-9_-]{1,60})$/.exec(data ?? "");
+  const match = /^(ok|no|aa|al):([A-Za-z0-9_-]{1,60})$/.exec(data ?? "");
   return match ? { decision: APPROVAL_ACTIONS[match[1] as keyof typeof APPROVAL_ACTIONS], approvalId: match[2]! } : undefined;
 }
 
@@ -58,6 +68,7 @@ export const BOT_COMMANDS: readonly BotCommand[] = [
   { command: "status", description: "Status Viper saat ini" },
   { command: "model", description: "Ganti model AI" },
   { command: "mode", description: "Pilih Cepat, Seimbang, atau Mendalam" },
+  { command: "jadwal", description: "Lihat atau batalkan lanjutan terjadwal" },
   { command: "izinkan", description: "Selalu izinkan tool tanpa bertanya" },
   { command: "tanya", description: "Kembali minta izin sebelum tool" },
   { command: "stop", description: "Hentikan pekerjaan dan jeda Viper" },
@@ -73,8 +84,9 @@ export const HELP = [
   "/stop hentikan pekerjaan yang berjalan dan jeda Viper (kill switch)",
   "/resume  aktifkan lagi",
   "/status  status saat ini",
-  "/model  ganti model AI",
+  "/model  ganti model AI (kunci API: .env atau tersimpan)",
   "/mode  pilih Cepat, Seimbang, atau Mendalam",
+  "/jadwal  lihat atau batalkan lanjutan terjadwal",
   "/izinkan  selalu izinkan tool tanpa bertanya (berlaku di Web, DM, dan grup)",
   "/tanya  minta izin lagi sebelum menjalankan tool",
   "/id  tampilkan chat ID Anda",

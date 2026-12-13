@@ -32,6 +32,8 @@ export interface ProEngineHostOptions extends EngineHostOptions {
   readonly routes?: (app: FastifyInstance) => void;
   /** Optional proactive notification router for recurring persistent agent schedules. */
   readonly notifySchedule?: (payload: DeliveryPayload) => Promise<void>;
+  /** Server-wide API key source switch (.env vs saved) for chat channels; model managers only. */
+  readonly keySources?: import("../auth/key-source-admin.js").KeySourceAdmin;
 }
 
 /** Served without a bearer token (engine publicRoutes): liveness and readiness carry no user data. */
@@ -89,6 +91,36 @@ function registerRoutes(app: FastifyInstance, options: ProEngineHostOptions, pre
   });
 
   registerModelManagementRoutes(app, modelManager, preferences, identity, options.canManageModels);
+  registerKeySourceRoutes(app, options, identity);
+}
+
+const keySourceBody = z.object({ provider: z.string().min(1).max(40), source: z.enum(["environment", "saved"]) }).strict();
+
+/** Telegram /model: read and switch where a provider's API key comes from. Owner/operator only (same gate as model management). */
+function registerKeySourceRoutes(app: FastifyInstance, options: ProEngineHostOptions,
+  identity: (request: Parameters<typeof bearer>[0]) => ReturnType<ProEngineHostOptions["http"]["authenticate"]>) {
+  const admin = options.keySources;
+  if (!admin) return;
+  const allowed = async (request: Parameters<typeof bearer>[0]) => {
+    const actor = await identity(request);
+    if (!actor) return 401;
+    return options.canManageModels && await options.canManageModels(actor) ? 200 : 403;
+  };
+  app.get("/api/v1/models/key-sources", async (request, reply) => {
+    const status = await allowed(request);
+    if (status !== 200) return reply.code(status).send({ error: { code: "ACCESS_DENIED", message: "Only the owner can see key sources." } });
+    reply.header("Cache-Control", "private, no-store");
+    return reply.send({ sources: await admin.list() });
+  });
+  app.post("/api/v1/models/key-source", async (request, reply) => {
+    const parsed = keySourceBody.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: { code: "INVALID_REQUEST", message: "Invalid key source" } });
+    const status = await allowed(request);
+    if (status !== 200) return reply.code(status).send({ error: { code: "ACCESS_DENIED", message: "Only the owner can switch key sources." } });
+    const result = await admin.select(parsed.data.provider, parsed.data.source);
+    if (!result.ok) return reply.code(400).send({ error: { code: "MODEL_KEY_REQUIRED", message: result.message } });
+    return reply.send({ ok: true });
+  });
 }
 
 function queuedResolver(pool: Pool, resolve: NonNullable<ProEngineHostOptions["engine"]["resolveRunModel"]>) {

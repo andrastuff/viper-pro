@@ -17,6 +17,8 @@ import { isGroupType, textOf } from "./groups.js";
 import { hasAttachment, promptWithAttachment } from "./inbound-media.js";
 import { rememberRunDelivery, startAdopter } from "./adopt.js";
 import { isModelCallback, TelegramModels } from "./models.js";
+import { isScheduleCallback, TelegramSchedules } from "./schedules.js";
+import { LEAKED_ASK_CALLBACK } from "./leaked-ask.js";
 import { callbackGate } from "./callback-gate.js";
 interface Follower { readonly stop: AbortController; readonly task: Promise<void> }
 export type { GatewayDeps, TelegramEngineClient } from "./deps.js";
@@ -35,6 +37,7 @@ export class TelegramGateway {
   private work = new AbortController();
   private readonly groups: TelegramGroups;
   private readonly models: TelegramModels;
+  private readonly schedules: TelegramSchedules;
   private stopAdopting: (() => void) | undefined;
 
   constructor(private readonly deps: GatewayDeps) {
@@ -45,6 +48,7 @@ export class TelegramGateway {
       effort: id => this.models.showEffort(id), models: id => this.models.show(id) });
     this.cleanup = new TelegramCardCleanup(deps.api, () => this.persist());
     this.models = new TelegramModels(deps.api, deps.client.models, () => this.controlSignal());
+    this.schedules = new TelegramSchedules(deps.api, deps.client.followups, () => this.controlSignal(), deps.now);
     // One account-wide mode for Web, DM and groups; in a group only the owner may switch it (see TelegramGroups).
     this.approvals = new TelegramApprovals(deps.api, deps.client, () => this.persist(), this.cleanup, deps.readApprovalMode, deps.writeApprovalMode);
     this.questions = new TelegramQuestions(deps.api, deps.client, () => this.persist(), this.cleanup, (chatId, runId) => this.resumeFollow(chatId, runId));
@@ -144,6 +148,7 @@ export class TelegramGateway {
     if (name === "/status") return this.status(chatId, chat);
     if (name === "/model") return this.models.show(chatId);
     if (name === "/mode" || name === "/effort") return this.models.showEffort(chatId);
+    if (name === "/jadwal") return this.schedules.show(chatId);
     const mode = MODE_COMMANDS[name];
     if (mode) return this.setMode(chatId, mode);
     return this.say(chatId, name === "/id" ? `Chat ID: ${chatId}` : HELP);
@@ -180,6 +185,7 @@ export class TelegramGateway {
 
   private async start(chatId: number, text: string, key: string, autoContinues: number, updateId?: number) {
     const work = this.work.signal;
+    delete this.chat(chatId).leakedAsk; // a typed answer or a new task retires its buttons
     this.starting.add(chatId);
     try {
       const runId = await prepareTelegramRun(this.deps.client, this.chat(chatId), text, key, autoContinues,
@@ -229,13 +235,27 @@ export class TelegramGateway {
     const approvalMode = approvalModeCallback(query.data);
     if (approvalMode) return this.setMode(chat.id, approvalMode, query.id, isGroupType(chat.type) ? "group" : "dm");
     if (isModelCallback(query.data)) return this.models.choose(query, chat.id);
+    if (isScheduleCallback(query.data)) return this.schedules.choose(query, chat.id);
     if (this.state.paused) return this.deps.api.answer(query.id, "Viper sedang dijeda. Ketik /resume dulu.");
     const signal = this.inputSignal();
+    if (LEAKED_ASK_CALLBACK.test(query.data ?? "")) return this.leakedAnswer(query, chat.id);
     if (query.data?.startsWith("ask:")) return this.questions.respond(query, chat.id, this.chat(chat.id), signal);
     const result = await this.approvals.respond(query, chat.id, this.chat(chat.id), signal);
     if (result) this.resumeFollow(chat.id, result);
   }
   private controlSignal() { return AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(7_000)]); }
+  /** A tap on a question that had leaked as JSON: the option becomes the next message, as if typed. */
+  private async leakedAnswer(query: TelegramCallback, chatId: number) {
+    const chat = this.chat(chatId), card = chat.leakedAsk;
+    const label = card && card.messageId === query.message?.message_id ? card.options[Number(LEAKED_ASK_CALLBACK.exec(query.data ?? "")![1])] : undefined;
+    if (!card || !label) return this.deps.api.answer(query.id, "Pertanyaan ini sudah dijawab atau kedaluwarsa.");
+    if (chat.activeRunId || this.starting.has(chatId)) return this.deps.api.answer(query.id, "Viper masih bekerja. Coba lagi setelah selesai.");
+    delete chat.leakedAsk;
+    await this.persist();
+    await this.deps.api.answer(query.id, label.slice(0, 190)).catch(() => undefined);
+    await this.deps.api.edit(chatId, card.messageId, `${query.message?.text ?? "❓"}\n\n✔️ Dipilih: ${label}`, []).catch(() => undefined);
+    await this.start(chatId, label, `tg-${chatId}-lq-${query.id}`, 0);
+  }
   private inputSignal() { return AbortSignal.any([this.work.signal, this.controlSignal()]); }
   private async stopCurrent(query: TelegramCallback, chatId: number, runId: string) {
     if (this.chat(chatId).activeRunId !== runId) return this.deps.api.answer(query.id, "Tugas ini sudah tidak aktif.");
@@ -279,7 +299,7 @@ export class TelegramGateway {
   private async clearRun(chatId: number, chat: ChatState, runId: string) {
     if (chat.activeRunId !== runId) return;
     this.markDelivered(chatId, runId); delete chat.activeRunId;
-    delete chat.deliveredParts; delete chat.deliveredDocuments; this.notified.delete(runId);
+    delete chat.deliveredParts; delete chat.deliveredNoteSequence; delete chat.deliveredDocuments; this.notified.delete(runId);
     await this.questions.close(chatId, chat, "⏹ Pekerjaan dibatalkan.");
     await this.approvals.closeCards(chatId, chat, "⏹ Pekerjaan dibatalkan.");
     await this.persist();

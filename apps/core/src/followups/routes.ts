@@ -27,6 +27,14 @@ function failed(reply: FastifyReply, error: unknown) {
 }
 
 export function registerFollowupRoutes(app: FastifyInstance, deps: Deps) {
+  // Telegram /jadwal: every pending follow-up of this account across conversations, soonest first.
+  app.get(`${path}/pending`, async (request, reply) => {
+    const scope = await scopeOf(deps, request, reply); if (!scope) return;
+    try {
+      const rows = await deps.store.list(scope, 20, "pending");
+      return { followups: [...rows].sort((a, b) => a.dueAt.localeCompare(b.dueAt)) };
+    } catch (error) { return failed(reply, error); }
+  });
   app.get(path, async (request, reply) => {
     const scope = await scopeOf(deps, request, reply); if (!scope) return;
     const query = listQuery.safeParse(request.query);

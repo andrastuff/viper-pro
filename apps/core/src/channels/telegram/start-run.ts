@@ -37,6 +37,7 @@ export async function prepareTelegramRun(
   chat.activeRunId = run.runId;
   chat.autoContinues = autoContinues;
   delete chat.deliveredParts;
+  delete chat.deliveredNoteSequence;
   delete chat.deliveredDocuments;
   await persist();
   return run.runId;

@@ -203,7 +203,11 @@ test("a Web approval clears only the decided Telegram card while another proposa
   try {
     f.update({ ...waiting, pendingApprovals: [second] });
     await until(() => f.edits.some(edit => edit.messageId === card1.messageId && !edit.buttons));
-    assert.ok(!f.edits.some(edit => edit.messageId === card2.messageId));
+    assert.ok(!f.edits.some(edit => edit.messageId === card2.messageId && !edit.buttons), "the waiting card stays open");
+    // It is redrawn without "Setujui semua" once it is the only approval left.
+    await until(() => f.edits.some(edit => edit.messageId === card2.messageId && edit.buttons));
+    const redrawn = f.edits.filter(edit => edit.messageId === card2.messageId).at(-1);
+    assert.ok(!redrawn.buttons.flat().some(button => button.callback_data.startsWith("al:")));
     f.update({ status: "running" });
     await until(() => f.edits.some(edit => edit.messageId === card2.messageId && !edit.buttons));
   } finally {
@@ -228,6 +232,8 @@ test("Viper Ask single-choice can be answered using the persisted Telegram card"
   await gateway.idle();
   assert.equal(f.submitted[0].expectedRevision, 4);
   assert.deepEqual(f.submitted[0].input.content[1].data, { kind: "ask_user_answer", selected: ["pdf"] });
+  const kept = f.edits.find(edit => edit.messageId === card.messageId && !edit.buttons);
+  assert.equal(kept?.text, "✅ Dijawab: PDF\n❓ Format mana?", "answered card keeps the question and the answer");
   assert.match(f.sent.at(-1).text, /Laporan selesai/);
 });
 
@@ -254,6 +260,10 @@ test("multi-choice toggles are saved and an older question's buttons cannot answ
   await gateway.handle(press(latest, latest.buttons.at(-1)[0], 6));
   await gateway.idle();
   assert.deepEqual(f.submitted[0].input.content[1].data.selected, ["pdf", "csv"]);
+  assert.equal(f.edits.filter(edit => edit.messageId === latest.messageId && !edit.buttons).at(-1)?.text,
+    "✅ Dijawab: PDF, CSV\n❓ Format mana?");
+  assert.match(f.edits.find(edit => edit.messageId === first.messageId && !edit.buttons)?.text ?? "", /^Pertanyaan ini sudah berubah[^\n]*\n❓ Format mana\?$/,
+    "a superseded card keeps its question too");
 });
 
 test("an options-only question rejects free text and accepts a numbered reply", async () => {

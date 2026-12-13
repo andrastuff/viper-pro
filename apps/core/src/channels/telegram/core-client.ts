@@ -3,8 +3,10 @@ import { EventSourceParserStream, type EventSourceMessage } from "eventsource-pa
 import type { TelegramDocument } from "./api.js";
 import type { TelegramEngineClient } from "./gateway.js";
 import { validDownloadPath } from "./documents.js";
-import type { ModelCatalogView, ModelsPort } from "./models.js";
+import type { KeySourceView, ModelCatalogView, ModelsPort } from "./models.js";
+import type { FollowupsPort, PendingFollowup } from "./schedules.js";
 import { TELEGRAM_RUN_DISCOVERY, type DiscoveredRun } from "./run-discovery.js";
+import { parseLiveEvent, type LiveRunEvent } from "./live-events.js";
 
 export interface LiveTextChunk { readonly modelCallId: string; readonly delta: string }
 const MAX_UPLOAD_BYTES = 50_000_000; // Telegram Bot API sendDocument limit.
@@ -17,9 +19,11 @@ export function createTelegramClient(baseUrl: string, viperToken: string, fetche
     redirect: "error", signal, headers: { authorization: `Bearer ${viperToken}`, ...(accept ? { accept } : {}) },
   });
   return Object.assign(client, {
-    liveText: (runId: string, signal: AbortSignal, onWake?: (sequence: number) => void) => liveText(authorized, runId, signal, onWake),
+    liveText: (runId: string, signal: AbortSignal, onWake?: (sequence: number) => void, onEvent?: (event: LiveRunEvent) => void) =>
+      liveText(authorized, runId, signal, { onWake, onEvent }),
     downloadArtifact: (path: string, signal: AbortSignal) => downloadArtifact(authorized, path, signal),
     models: modelsPort(base, viperToken, fetcher),
+    followups: followupsPort(base, viperToken, fetcher),
     discoverRun: async (conversationId: string, after: number | undefined, signal: AbortSignal) => {
       const query = new URLSearchParams({ conversationId, ...(after === undefined ? {} : { after: String(after) }) });
       const response = await authorized(`${TELEGRAM_RUN_DISCOVERY}?${query}`, AbortSignal.any([signal, AbortSignal.timeout(5_000)]));
@@ -52,12 +56,46 @@ function modelsPort(base: string, token: string, fetcher: typeof fetch): ModelsP
       const body = await response.json().catch(() => undefined) as { error?: { message?: unknown } } | undefined;
       return { ok: false, message: typeof body?.error?.message === "string" ? body.error.message : "Model tidak dapat dipilih." };
     },
+    async keySources(signal) {
+      const response = await call({}, signal, "/key-sources");
+      if (!response.ok) return undefined; // 403 for non-owners, 404 on an earlier Core: simply no source switch
+      return ((await response.json()) as { sources?: Record<string, KeySourceView> }).sources;
+    },
+    async selectKeySource(provider, source, signal) {
+      const response = await call({ method: "POST", body: JSON.stringify({ provider, source }) }, signal, "/key-source");
+      if (response.ok) return { ok: true };
+      const body = await response.json().catch(() => undefined) as { error?: { message?: unknown } } | undefined;
+      return { ok: false, message: typeof body?.error?.message === "string" ? body.error.message : "Sumber API key tidak dapat diganti." };
+    },
+  };
+}
+
+function followupsPort(base: string, token: string, fetcher: typeof fetch): FollowupsPort {
+  const call = (path: string, signal: AbortSignal, method = "GET") => fetcher(new URL(`/api/pro/followups${path}`, base), {
+    method, redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]), headers: { authorization: `Bearer ${token}` } });
+  return {
+    async pending(signal) {
+      const response = await call("/pending", signal);
+      if (!response.ok) throw new Error(`followups ${response.status}`);
+      return ((await response.json()) as { followups?: PendingFollowup[] }).followups ?? [];
+    },
+    async cancel(id, signal) {
+      const response = await call(`/${encodeURIComponent(id)}/cancel`, signal, "POST");
+      const body = await response.json().catch(() => undefined) as { followup?: { status?: string }; error?: { message?: unknown } } | undefined;
+      if (response.ok) return body?.followup?.status === "cancelled" ? { ok: true } : { ok: false, message: "Jadwal sudah berjalan atau selesai." };
+      return { ok: false, message: typeof body?.error?.message === "string" ? body.error.message : "Jadwal tidak dapat dibatalkan." };
+    },
   };
 }
 
 type AuthorizedGet = (path: string, signal: AbortSignal, accept?: string) => Promise<Response>;
 
-async function* liveText(get: AuthorizedGet, runId: string, stop: AbortSignal, onWake?: (sequence: number) => void): AsyncGenerator<LiveTextChunk> {
+interface LiveHooks {
+  readonly onWake?: ((sequence: number) => void) | undefined;
+  readonly onEvent?: ((event: LiveRunEvent) => void) | undefined;
+}
+
+async function* liveText(get: AuthorizedGet, runId: string, stop: AbortSignal, hooks: LiveHooks): AsyncGenerator<LiveTextChunk> {
   const lifetime = new AbortController();
   const signal = AbortSignal.any([stop, lifetime.signal]);
   const timer = setTimeout(() => lifetime.abort(), 10_000);
@@ -70,10 +108,20 @@ async function* liveText(get: AuthorizedGet, runId: string, stop: AbortSignal, o
     for await (const frame of frames) {
       const chunk = parseLiveText(frame, runId);
       if (chunk) { yield chunk; continue; }
-      const sequence = onWake && parseRunWake(frame, runId);
-      if (sequence !== undefined) onWake?.(sequence);
+      dispatchDurable(frame, runId, hooks);
     }
   } finally { clearTimeout(timer); lifetime.abort(); }
+}
+
+/** Durable frames feed the status (tools, plan, interim text) and wake the snapshot loop. A faulty hook never ends the stream. */
+function dispatchDurable(frame: EventSourceMessage, runId: string, { onWake, onEvent }: LiveHooks) {
+  if (frame.id === undefined) return;
+  const event = onEvent && parseLiveEvent(frame, runId);
+  if (event) {
+    try { onEvent?.(event); } catch { /* Display only. */ }
+  }
+  const sequence = onWake && parseRunWake(frame, runId);
+  if (sequence !== undefined) onWake?.(sequence);
 }
 
 function parseRunWake(frame: EventSourceMessage, runId: string): number | undefined {

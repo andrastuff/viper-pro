@@ -8,11 +8,20 @@ export interface ModelCatalogView {
   readonly providers: readonly { readonly id: string; readonly name: string; readonly enabled: boolean;
     readonly models: readonly { readonly id: string; readonly name: string }[] }[];
 }
+/** Where one provider's API key comes from (server-wide); hints are the last 4 characters only. */
+export interface KeySourceView {
+  readonly active: string; readonly hasEnv: boolean; readonly hasSaved: boolean;
+  readonly envHint?: string; readonly savedHint?: string;
+}
+export type KeySourceChoice = "environment" | "saved";
 /** Talks to the same per-account model preference the Web UI uses (GET/POST /api/v1/models). */
 export interface ModelsPort {
   catalog(signal: AbortSignal): Promise<ModelCatalogView>;
   select(choice: ModelChoice | { readonly effort: ModelEffort }, signal: AbortSignal): Promise<{ readonly ok: boolean; readonly message?: string }>;
   currentEffort?(signal: AbortSignal): Promise<ModelEffort | undefined>;
+  /** Owner only; undefined when not allowed or not supported, and then no source switch is shown. */
+  keySources?(signal: AbortSignal): Promise<Readonly<Record<string, KeySourceView>> | undefined>;
+  selectKeySource?(provider: string, source: KeySourceChoice, signal: AbortSignal): Promise<{ readonly ok: boolean; readonly message?: string }>;
 }
 
 const PAGE = 20; // DashScope alone serves ~68 chat models: page them instead of truncating the list.
@@ -20,13 +29,35 @@ const PROVIDER = /^mdp:(\d{1,3})$/;
 const NAV = /^mdn:(\d{1,3}):(\d{1,3})$/;
 const MODEL = /^mdm:(\d{1,3})$/;
 const EFFORT = /^mde:(low|medium|high)$/;
-export const isModelCallback = (data?: string) => PROVIDER.test(data ?? "") || NAV.test(data ?? "") || MODEL.test(data ?? "") || EFFORT.test(data ?? "");
+const KEY = /^mdk:(\d{1,3}):(e|s)$/;
+export const isModelCallback = (data?: string) => [PROVIDER, NAV, MODEL, EFFORT, KEY].some(pattern => pattern.test(data ?? ""));
 type View = ModelCatalogView["providers"][number];
-interface Listing { readonly providers: readonly View[]; readonly current: ModelCatalogView["current"]; models: readonly ModelChoice[] }
+interface Listing { providers: readonly View[]; current: ModelCatalogView["current"]; models: readonly ModelChoice[];
+  keys?: Readonly<Record<string, KeySourceView>> | undefined }
+
+const SOURCE_LABEL = { environment: ".env server", saved: "API key tersimpan (Web)" } as const;
+const withHint = (label: string, hint?: string) => hint ? `${label} ${hint}` : label;
+
+/** "🔑 Kunci: .env server …ab12" plus, when both sources exist, two buttons to switch (the active one ticked). */
+export function keySourceLine(key: KeySourceView | undefined): string | undefined {
+  if (!key || (!key.hasEnv && !key.hasSaved)) return undefined;
+  if (key.active === "environment") return `🔑 Kunci: ${withHint(SOURCE_LABEL.environment, key.envHint)}`;
+  if (key.active === "saved") return `🔑 Kunci: ${withHint(SOURCE_LABEL.saved, key.savedHint)}`;
+  return undefined;
+}
+
+export function keySourceButtons(providerIndex: number, key: KeySourceView | undefined): InlineButton[] {
+  if (!key?.hasEnv || !key.hasSaved) return [];
+  return [
+    { text: withHint(`${key.active === "environment" ? "✅ " : ""}.env`, key.envHint), callback_data: `mdk:${providerIndex}:e` },
+    { text: withHint(`${key.active === "saved" ? "✅ " : ""}Tersimpan`, key.savedHint), callback_data: `mdk:${providerIndex}:s` },
+  ];
+}
 
 /**
  * `/model`: provider buttons first, then that provider's models page by page, so a long list is never cut off.
- * The choice applies to the next run, in Web and Telegram alike.
+ * The choice applies to the next run, in Web and Telegram alike. For the owner, each provider also shows where its API key
+ * comes from (.env server or the key saved in Web settings) and, when both exist, buttons to switch.
  */
 export class TelegramModels {
   private readonly listed = new Map<number, Listing>();
@@ -39,10 +70,11 @@ export class TelegramModels {
     if (!catalog) return this.api.send(chatId, "⚠️ Daftar model belum dapat dibaca. Coba lagi sebentar lagi.");
     // ChatGPT Bridge starts runs with a signed-in browser session. The bot uses an account API token.
     const providers = catalog.providers.filter(provider => provider.id !== "chatgpt" && provider.enabled && provider.models.length);
-    this.listed.set(chatId, { providers, current: catalog.current, models: [] });
+    const keys = await this.models.keySources?.(this.signal()).catch(() => undefined);
+    this.listed.set(chatId, { providers, current: catalog.current, models: [], keys });
     if (!providers.length) return this.api.send(chatId, "Belum ada provider model yang aktif. Atur API key di Pengaturan Web.");
     const buttons = providers.map((provider, index): InlineButton[] => [{
-      text: `${provider.id === catalog.current.provider ? "✅ " : ""}${provider.name} (${provider.models.length})`.slice(0, 60), callback_data: `mdp:${index}` }]);
+      text: `${provider.id === catalog.current.provider ? "✅ " : ""}${provider.name} (${provider.models.length})${sourceTag(keys?.[provider.id])}`.slice(0, 60), callback_data: `mdp:${index}` }]);
     const active = this.activeName(catalog.providers, catalog.current);
     const label = catalog.current.provider === "chatgpt" ? `${active} (khusus sesi Web)` : active;
     await this.api.send(chatId, `🤖 Model aktif: ${label}\nPilih provider:`, buttons);
@@ -53,10 +85,11 @@ export class TelegramModels {
     const effort = EFFORT.exec(data)?.[1] as ModelEffort | undefined;
     if (effort) return this.pickEffort(query, chatId, effort);
     if (!listing || !this.models) return this.api.answer(query.id, "Daftar kedaluwarsa. Ketik /model lagi.");
-    const provider = PROVIDER.exec(data), nav = NAV.exec(data), chosen = MODEL.exec(data);
+    const provider = PROVIDER.exec(data), nav = NAV.exec(data), chosen = MODEL.exec(data), key = KEY.exec(data);
     if (provider) return this.provider(query, chatId, listing, Number(provider[1]));
     if (nav) return this.page(query, chatId, listing, Number(nav[1]), Number(nav[2]));
     if (chosen) return this.pick(query, chatId, listing, Number(chosen[1]));
+    if (key) return this.switchKey(query, chatId, listing, Number(key[1]), key[2] === "e" ? "environment" : "saved");
     return this.api.answer(query.id, "Daftar kedaluwarsa. Ketik /model lagi.");
   }
 
@@ -118,12 +151,40 @@ export class TelegramModels {
       if (page < total - 1) nav.push({ text: "Berikutnya ›", callback_data: `mdn:${providerIndex}:${page + 1}` });
       rows.push(nav);
     }
+    const key = listing.keys?.[provider.id], switchRow = keySourceButtons(providerIndex, key), keyLine = keySourceLine(key);
+    if (switchRow.length) rows.push(switchRow);
     const range = total > 1 ? ` (${start + 1}–${Math.min(start + PAGE, listing.models.length)} dari ${listing.models.length})` : "";
     if (page > 0) await this.api.answer(query.id, `Halaman ${page + 1}/${total}`);
-    await this.api.send(chatId, `${provider.name}${range}: pilih model (berlaku juga di Web):`, rows);
+    await this.api.send(chatId, `${provider.name}${range}: pilih model (berlaku juga di Web):${keyLine ? `\n${keyLine}` : ""}${switchRow.length ? "\nGanti sumber kunci dengan tombol di bawah." : ""}`, rows);
+  }
+
+  /** Switches the provider's key source (server-wide), then shows that provider's refreshed model list. */
+  private async switchKey(query: TelegramCallback, chatId: number, listing: Listing, providerIndex: number, source: KeySourceChoice) {
+    const provider = listing.providers[providerIndex];
+    if (!provider || !this.models?.selectKeySource) return this.api.answer(query.id, "Daftar kedaluwarsa. Ketik /model lagi.");
+    if (listing.keys?.[provider.id]?.active === source) return this.api.answer(query.id, "Sumber ini sudah aktif.");
+    const result = await this.models.selectKeySource(provider.id, source, this.signal()).catch(() => ({ ok: false, message: "Gagal menghubungi Viper." }));
+    if (!result.ok) return this.api.answer(query.id, (result.message ?? "Sumber kunci tidak dapat diganti.").slice(0, 190));
+    await this.api.answer(query.id, `Kunci ${provider.name}: ${SOURCE_LABEL[source]}`);
+    const [catalog, keys] = await Promise.all([this.models.catalog(this.signal()).catch(() => undefined),
+      this.models.keySources?.(this.signal()).catch(() => undefined)]);
+    listing.keys = keys ?? listing.keys;
+    const fresh = catalog?.providers.find(item => item.id === provider.id);
+    if (catalog) { listing.current = catalog.current; listing.providers = listing.providers.map(item => item.id === provider.id && fresh ? fresh : item); }
+    const shown = listing.providers[providerIndex]!;
+    await this.api.send(chatId, `🔑 Kunci ${shown.name} diganti ke ${SOURCE_LABEL[source]}. Berlaku untuk Web dan Telegram mulai tugas berikutnya.`);
+    if (!shown.models.length) return this.api.send(chatId, "⚠️ Kunci ini belum memberi daftar model. Periksa kunci di Pengaturan Web.");
+    listing.models = shown.models.map(model => ({ provider: shown.id, model: model.id }));
+    await this.page(query, chatId, listing, providerIndex, 0);
   }
 
   private activeName(providers: readonly View[], now: ModelCatalogView["current"]) {
     return providers.find(provider => provider.id === now.provider)?.models.find(model => model.id === now.model)?.name ?? now.model;
   }
+}
+
+function sourceTag(key: KeySourceView | undefined): string {
+  if (!key || (!key.hasEnv && !key.hasSaved)) return "";
+  const tag = key.active === "saved" ? "tersimpan" : key.active === "environment" ? ".env" : "";
+  return tag ? ` · 🔑 ${tag}${key.hasEnv && key.hasSaved ? " ⇄" : ""}` : "";
 }

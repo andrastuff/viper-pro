@@ -1,15 +1,17 @@
 import { CONTINUE_TEXT, continueDecision } from "../continue.js";
 import { TelegramActivity, type ActivityOptions } from "./activity.js";
 import type { TelegramApprovals } from "./approvals.js";
-import { TelegramApiError, type TelegramPort } from "./api.js";
-import { richChunks, type RichPart } from "./markdown.js";
+import type { TelegramPort } from "./api.js";
+import { richChunks } from "./markdown.js";
 import { followRun, type FollowOptions, type RunOutcome } from "./runs.js";
 import type { ChatState } from "./state.js";
 import type { TelegramEngineClient } from "./gateway.js";
 import { sendRunDocuments } from "./documents.js";
 import { TelegramDraft } from "./drafts.js";
+import { InterimNotes, sendRich } from "./interim-notes.js";
 import { createRunWake } from "./run-wake.js";
 import type { TelegramQuestions } from "./questions.js";
+import { extractLeakedAsk, leakedAskCard } from "./leaked-ask.js";
 
 type Final = Extract<RunOutcome, { kind: "final" }>;
 interface Delivery {
@@ -38,13 +40,18 @@ export async function deliverRun(ctx: Delivery): Promise<void> {
   const { api, client, approvals, chat, chatId, runId, signal } = ctx;
   const activity = new TelegramActivity(api, chatId, chat, ctx.persist, ctx.activity);
   const wake = createRunWake(signal);
-  const draft = new TelegramDraft(api, chatId, runId, signal, client.liveText?.bind(client), wake.notify);
+  const notes = new InterimNotes({ api, chat, chatId, current: () => current(ctx), persist: ctx.persist });
+  const draft = new TelegramDraft(api, chatId, runId, signal, client.liveText?.bind(client), wake.notify, event => {
+    activity.observe(event);
+    notes.observe(event);
+  });
   if (ctx.showActivity) activity.start();
   let outcome: RunOutcome | undefined;
   try {
     outcome = await followDelivery(ctx, activity, wake);
   } finally {
     await Promise.allSettled([draft.stop(), activity.stop(activityStatus(outcome))]);
+    await notes.settle();
   }
   if (!current(ctx)) return;
   if (outcome.kind !== "input") await ctx.questions.close(chatId, chat);
@@ -54,7 +61,7 @@ export async function deliverRun(ctx: Delivery): Promise<void> {
   if (!current(ctx)) return;
   if (outcome.kind === "input") return ctx.questions.publish(chatId, chat, runId, outcome, signal);
   if (outcome.kind === "timeout") return ctx.notify("⏳ Viper masih bekerja. Hasil akan dikirim di sini saat siap.");
-  return finish(ctx, outcome);
+  return finish(ctx, outcome, notes);
 }
 
 function followDelivery(ctx: Delivery, activity: TelegramActivity, wake: ReturnType<typeof createRunWake>) {
@@ -77,7 +84,7 @@ async function retireCards(ctx: Delivery, snapshot: Awaited<ReturnType<TelegramE
   await ctx.approvals.closeCards(chatId, chat);
 }
 
-async function finish(ctx: Delivery, outcome: Final) {
+async function finish(ctx: Delivery, outcome: Final, notes: InterimNotes) {
   const { chat, runId, maxAutoContinue: max } = ctx;
   const used = chat.autoContinues ?? 0;
   const decision = continueDecision(outcome.confirmedLimit, used, max);
@@ -93,7 +100,7 @@ async function finish(ctx: Delivery, outcome: Final) {
     return;
   }
   const text = decision === "exhausted" ? '⏸ Batas pengerjaan tercapai. Ketik "lanjut" untuk meneruskan.' : finalText(outcome);
-  await sendAnswer(ctx, text);
+  await sendFinal(ctx, text, notes);
   if (!current(ctx)) return;
   if (outcome.status === "completed" || outcome.status === "partial") await sendRunDocuments(ctx, outcome.evidence);
   if (!current(ctx)) return;
@@ -102,13 +109,20 @@ async function finish(ctx: Delivery, outcome: Final) {
   delete chat.activeRunId;
   delete chat.waitingRunId;
   delete chat.deliveredParts;
+  delete chat.deliveredNoteSequence;
   delete chat.deliveredDocuments;
   await ctx.persist();
 }
 
+/** A run that ends right after a note (limit, failure) can repeat that note as its final text: show it once. */
+function sendFinal(ctx: Delivery, text: string, notes: InterimNotes) {
+  return notes.repeats(text) ? Promise.resolve() : sendAnswer(ctx, text);
+}
+
 async function sendAnswer(ctx: Delivery, text: string) {
   const { chat, api, chatId } = ctx;
-  const parts = richChunks(text);
+  const leak = extractLeakedAsk(text);
+  const parts = leak.text ? richChunks(leak.text) : [];
   for (let index = chat.deliveredParts ?? 0; index < parts.length; index += 1) {
     if (!current(ctx)) return;
     await sendRich(api, chatId, parts[index]!);
@@ -116,21 +130,23 @@ async function sendAnswer(ctx: Delivery, text: string) {
     chat.deliveredParts = index + 1;
     await ctx.persist();
   }
-}
-
-/** Sends formatted; if Telegram rejects the entities (400) the same part goes out as plain Markdown text. */
-async function sendRich(api: TelegramPort, chatId: number, part: RichPart) {
-  if (!part.entities.length) { await api.send(chatId, part.text); return; }
-  try { await api.send(chatId, part.text, undefined, { entities: part.entities }); }
-  catch (error) {
-    if (!(error instanceof TelegramApiError) || error.status !== 400) throw error;
-    await api.send(chatId, part.raw);
-  }
+  if (!leak.ask || !current(ctx) || (chat.deliveredParts ?? 0) > parts.length) return;
+  const card = leakedAskCard(leak.ask);
+  const sent = await api.send(chatId, card.text, card.buttons);
+  chat.deliveredParts = parts.length + 1;
+  if (card.buttons) chat.leakedAsk = { messageId: sent.message_id, options: leak.ask.options.map(option => option.label) };
+  await ctx.persist();
 }
 
 function activityStatus(outcome: RunOutcome | undefined) {
-  if (outcome?.kind === "approval") return "🔐 Viper menunggu persetujuan.";
-  if (outcome?.kind === "input") return "❓ Viper menunggu jawaban.";
+  if (outcome?.kind === "approval") return "🔐 Viper menunggu persetujuan";
+  if (outcome?.kind === "input") return "❓ Viper menunggu jawaban";
+  if (outcome?.kind === "final") {
+    if (outcome.status === "completed") return "✅ Selesai";
+    if (outcome.status === "partial") return "🟡 Selesai sebagian";
+    if (outcome.status === "cancelled") return "⏹ Dibatalkan";
+    return "⚠️ Berhenti";
+  }
   return "Status pekerjaan sudah diperbarui.";
 }
 

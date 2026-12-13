@@ -1,7 +1,7 @@
 import type { ApprovalView, EngineClientPort } from "viper-engine";
 import type { ApprovalMode } from "../../auth/approval-mode.js";
 import { TelegramApiError, type TelegramCallback, type TelegramPort } from "./api.js";
-import { approvalButtons, approvalText, parseCallback, type AlwaysOffer } from "./format.js";
+import { approvalButtons, approvalSummary, approvalText, parseCallback, type AlwaysOffer } from "./format.js";
 import type { ChatState } from "./state.js";
 import type { TelegramCardCleanup } from "./card-cleanup.js";
 
@@ -10,7 +10,7 @@ const TRY_AGAIN = "Keputusan belum bisa dikirim. Coba lagi.";
 type Decision = "accept" | "reject";
 type Client = Pick<EngineClientPort, "run" | "decideApproval">;
 type Card = NonNullable<ChatState["approvalCards"]>[string];
-type Response = { readonly text: string; readonly runId?: string };
+type Response = { readonly text: string; readonly runId?: string; readonly closeIds?: readonly string[] };
 
 function eligible(approval: ApprovalView, runId: string) {
   return approval.status === "pending" && approval.proposal.runId === runId && approval.expiresAt > Date.now();
@@ -72,19 +72,20 @@ export class TelegramApprovals {
     await this.closeCards(chatId, chat, CLOSED, (id, card) => open.get(id)?.revision !== card.revision);
     for (const [id, approval] of open) {
       if (signal.aborted) return;
-      await this.publishCard(chatId, chat, id, approval);
+      await this.publishCard(chatId, chat, id, approval, open.size);
     }
   }
 
-  private async publishCard(chatId: number, chat: ChatState, id: string, approval: ApprovalView) {
+  private async publishCard(chatId: number, chat: ChatState, id: string, approval: ApprovalView, group: number) {
     const offer = this.alwaysOffer(chatId);
     const old = cardFor(chat, id);
-    if (old?.revision === approval.revision && old.alwaysOffer === offer) return;
-    const text = approvalText(approval), buttons = approvalButtons(id, offer);
+    if (old?.revision === approval.revision && old.alwaysOffer === offer && (old.group ?? 1) === group) return;
+    const text = approvalText(approval), buttons = approvalButtons(id, offer, group);
     const edited = old && await this.api.edit(chatId, old.messageId, text, buttons)
       .then(() => old.messageId, error => priorMessageId(error, old.messageId));
     const messageId = edited ?? (await this.api.send(chatId, text, buttons)).message_id;
-    chat.approvalCards = { ...chat.approvalCards, [id]: { messageId, revision: approval.revision, ...(offer ? { alwaysOffer: offer } : {}) } };
+    chat.approvalCards = { ...chat.approvalCards, [id]: { messageId, revision: approval.revision,
+      ...(offer ? { alwaysOffer: offer } : {}), ...(group > 1 ? { group } : {}), summary: approvalSummary(approval) } };
     await this.persist();
   }
 
@@ -97,7 +98,9 @@ export class TelegramApprovals {
     }
     const result = await this.respondToCard(chat, runId, card, parsed, signal);
     await this.api.answer(query.id, result.text).catch(() => undefined);
-    if (result.runId) await this.closeCard(chatId, chat, parsed.approvalId, result.text);
+    if (result.runId) {
+      for (const id of result.closeIds ?? [parsed.approvalId]) await this.closeCard(chatId, chat, id, result.text);
+    }
     return result.runId;
   }
 
@@ -110,10 +113,23 @@ export class TelegramApprovals {
       if (!approval) return { text: CLOSED, runId };
       if (chat.activeRunId !== runId || signal.aborted) return { text: TRY_AGAIN };
       if (decision === "always") return await this.enableAlways(card, runId);
+      if (decision === "all") return await this.acceptAll(chat, snapshot, runId, signal);
       if (!await this.decide(approval, decision, signal)) return { text: TRY_AGAIN };
       const text = decision === "accept" ? "✅ Disetujui" : "❌ Ditolak";
       return { text, runId };
     } catch { return { text: TRY_AGAIN }; }
+  }
+
+  /** "Setujui semua": accepts every open approval of this run that has a card here, each at its exact revision. */
+  private async acceptAll(chat: ChatState, snapshot: Awaited<ReturnType<Client["run"]>>, runId: string, signal: AbortSignal): Promise<Response> {
+    const decided: string[] = [];
+    for (const approval of snapshot.pendingApprovals ?? []) {
+      const card = cardFor(chat, approval.approvalId);
+      if (!card || card.revision !== approval.revision || !eligible(approval, runId) || signal.aborted) continue;
+      if (await this.decide(approval, "accept", signal).catch(() => false)) decided.push(approval.approvalId);
+    }
+    if (!decided.length) return { text: TRY_AGAIN };
+    return { text: `✅ Disetujui (semua: ${decided.length})`, runId, closeIds: decided };
   }
 
   /** In a group only the owner may tap it (TelegramGroups.callbackRefusal). */
@@ -139,7 +155,9 @@ export class TelegramApprovals {
     if (!chat.approvalCards || !Object.hasOwn(chat.approvalCards, id)) return;
     const card = chat.approvalCards[id]!;
     delete chat.approvalCards[id];
-    await this.cleanup.retire(chatId, chat, card.messageId, label);
+    // Keep what was decided visible: the buttons go, the tool and its arguments stay in the chat history.
+    const text = card.summary ? `${label}\n${card.summary}` : label;
+    await this.cleanup.retire(chatId, chat, card.messageId, text);
   }
 }
 

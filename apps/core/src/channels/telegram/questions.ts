@@ -94,7 +94,7 @@ export class TelegramQuestions {
     const { runId, revision } = snapshot;
     chat.pendingTextAnswer = { updateId, runId, revision };
     await this.persist();
-    await this.submit(chatId, chat, runId, revision, telegramUpdateKey(chatId, updateId), content, signal, { updateId });
+    await this.submit(chatId, chat, runId, revision, telegramUpdateKey(chatId, updateId), content, signal, { updateId, answer: text });
   }
 
   private async acknowledgePendingText(chat: ChatState, updateId: number): Promise<boolean> {
@@ -130,7 +130,8 @@ export class TelegramQuestions {
     const content = replyContent(request, selected.map(index => index + 1).join(","));
     if (content.length === 1) return this.api.answer(query.id, "Pilihan tidak tersedia.");
     const key = `tg-ask-${card.key}-${revisionKey(ctx.revision)}`;
-    await this.submit(chatId, ctx.chat, ctx.runId, ctx.revision, key, content, ctx.signal, { callbackId: query.id });
+    const answer = selected.map(index => request.options[index]?.label ?? `${index + 1}`).join(", ");
+    await this.submit(chatId, ctx.chat, ctx.runId, ctx.revision, key, content, ctx.signal, { callbackId: query.id, answer });
   }
 
   private async toggle({ chatId, card, query, request }: Choice, action: number) {
@@ -142,7 +143,8 @@ export class TelegramQuestions {
   }
 
   private async submit(chatId: number, chat: ChatState, runId: string, expectedRevision: number, inputId: string,
-    content: ReturnType<typeof replyContent>, signal: AbortSignal, source: { readonly callbackId?: string; readonly updateId?: number }) {
+    content: ReturnType<typeof replyContent>, signal: AbortSignal,
+    source: { readonly callbackId?: string; readonly updateId?: number; readonly answer?: string }) {
     signal.throwIfAborted();
     const run = await this.client.submitInput(runId, { inputId, expectedRevision, input: { content: telegramInput(content) } }, { signal });
     chat.activeRunId = run.runId;
@@ -151,7 +153,7 @@ export class TelegramQuestions {
       delete chat.pendingTextAnswer;
     }
     if (source.callbackId) await this.api.answer(source.callbackId, "Jawaban dikirim.").catch(() => undefined);
-    await this.close(chatId, chat, "✅ Jawaban dikirim ke Viper.");
+    await this.close(chatId, chat, answeredLabel(source.answer));
     this.resume(chatId, run.runId);
   }
 
@@ -159,7 +161,11 @@ export class TelegramQuestions {
     const card = chat.questionCard;
     if (!chat.waitingRunId && !card) return;
     clearWaiting(chat);
-    await this.cleanup.retire(chatId, chat, card?.messageId, label);
+    // Keep the question in the chat history: the buttons go, the question and the answer stay.
+    const question = card ? questionOnly(card.text) : "";
+    const room = 4000 - label.length - 1;
+    const text = card ? `${label}\n${question.length > room ? `${question.slice(0, room - 1).replace(/[\uD800-\uDBFF]$/u, "")}…` : question}` : label;
+    await this.cleanup.retire(chatId, chat, card?.messageId, text);
   }
 
   private async read(conversationId: string, signal: AbortSignal) {
@@ -189,6 +195,18 @@ function questionText(question: string, request?: AskRequest): string {
 }
 
 const revisionKey = (revision: number) => revision.toString(36);
+
+function answeredLabel(answer: string | undefined): string {
+  const shown = (answer ?? "").replace(/\s+/g, " ").trim();
+  if (!shown) return "✅ Jawaban dikirim ke Viper.";
+  return `✅ Dijawab: ${shown.length > 200 ? `${shown.slice(0, 199).replace(/[\uD800-\uDBFF]$/u, "")}…` : shown}`;
+}
+
+/** The card text minus its reply hint (always the last paragraph, see questionText). */
+function questionOnly(text: string): string {
+  const cut = text.lastIndexOf("\n\n");
+  return cut > 0 ? text.slice(0, cut) : text;
+}
 function questionTarget(query: TelegramCallback, chat: ChatState) {
   const { questionCard: card, waitingRunId: runId, waitingRevision: revision } = chat;
   const callback = questionCallback(query.data);

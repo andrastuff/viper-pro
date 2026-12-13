@@ -46,6 +46,7 @@ async function followDiscoveredRun(host: Adopter, chatId: number, chat: ChatStat
   chat.activeRunId = runId;
   chat.autoContinues = 0;
   delete chat.deliveredParts;
+  delete chat.deliveredNoteSequence;
   delete chat.deliveredDocuments;
   try { await host.persist(); }
   catch (error) {

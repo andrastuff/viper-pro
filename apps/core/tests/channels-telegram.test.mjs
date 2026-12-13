@@ -53,7 +53,7 @@ function fakeClient(scripts) {
 
 async function gateway(scripts, options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'viper-tg-'));
-  const api = fakeApi(), client = fakeClient(scripts), logs = [];
+  const api = fakeApi(), client = Object.assign(fakeClient(scripts), options.client ?? {}), logs = [];
   const gw = await new TelegramGateway({ api, client, store: new GatewayStateStore(path.join(dir, 'tg.json')), allowedChats: new Set([OWNER]),
     maxAutoContinue: options.max ?? 2, follow: { pollMs: 1, sleep: async () => {} }, log: e => logs.push(e) }).init();
   return { gw, api, client, logs, dir };
@@ -115,7 +115,10 @@ test('approvals arrive as buttons; accepting decides with the engine revision an
   await gw.handle({ update_id: 5, callback_query: { id: 'cb', from: { id: OWNER }, data: 'ok:appr-1', message: { message_id: api.sent.length, chat: { id: OWNER }, text: card.text } } });
   await gw.idle();
   assert.deepEqual(client.decisions[0], { id: 'appr-1', expectedRevision: 3, proposal: approval.proposal, decision: 'accept' });
-  assert.match(api.edits[0].text, /Disetujui/);
+  assert.match(card.text, /^🔐 Izin diperlukan\n💻 Jalankan perintah\n   git push\n/, 'readable card, not raw JSON');
+  assert.ok(!card.text.includes('{'), 'no JSON braces on the card');
+  assert.match(api.edits[0].text, /^✅ Disetujui\n💻 Jalankan perintah\n   git push\n[\s\S]*\(os_shell_exec\)$/, 'decided card keeps what was approved');
+  assert.ok(!api.edits[0].text.includes('secret'), 'kept record stays redacted');
   assert.equal(api.sent.at(-1).text, 'Sudah di-push.');
 });
 
@@ -186,4 +189,95 @@ test('helpers: decisions, chunks, callbacks, config validation, token format', (
   assert.deepEqual([...ok.allowedChats], [111, -100200]);
   assert.throws(() => new TelegramApi('not-a-token'), /Invalid Telegram bot token/);
   assert.match(approvalText({ approvalId: 'a', revision: 1, status: 'pending', expiresAt: 0, arguments: { password: 'p' }, proposal: { tool: { name: 't' } } }), /\*\*\*/);
+});
+
+const pendingApproval = (id, command) => ({ approvalId: id, revision: 1, status: 'pending', expiresAt: Date.now() + 60000, arguments: { command },
+  proposal: { runId: 'run-1', toolCallId: id, tool: { name: 'os_shell_exec', connectionId: 'x', serverId: 'y', definitionVersion: '1' }, argumentsDigest: id } });
+
+test('several approvals carry "Setujui semua", which accepts each at its revision and keeps every record', async () => {
+  const both = [pendingApproval('a-1', 'echo satu'), pendingApproval('a-2', 'echo dua')];
+  const { gw, api, client } = await gateway([[{ status: 'waiting_for_approval', approvals: both }, { status: 'waiting_for_approval', approvals: both },
+    { status: 'completed', text: 'Dua perintah selesai.' }]]);
+  await gw.handle(text(OWNER, 'jalankan dua')); await gw.idle();
+  const cards = api.sent.filter(m => m.text.startsWith('🔐'));
+  assert.equal(cards.length, 2);
+  for (const card of cards) assert.equal(card.buttons.flat().find(b => b.callback_data.startsWith('al:'))?.text, '✅ Setujui semua (2)');
+  const first = api.sent.indexOf(cards[0]) + 1;
+  await gw.handle({ update_id: 9, callback_query: { id: 'cb', from: { id: OWNER }, data: 'al:a-1', message: { message_id: first, chat: { id: OWNER }, text: cards[0].text } } });
+  await gw.idle();
+  assert.deepEqual(client.decisions.map(d => [d.id, d.decision, d.expectedRevision]), [['a-1', 'accept', 1], ['a-2', 'accept', 1]]);
+  const closed = api.edits.filter(e => e.text.startsWith('✅ Disetujui (semua: 2)'));
+  assert.equal(closed.length, 2, 'both cards keep a record');
+  assert.ok(closed.some(e => e.text.includes('echo dua')));
+  assert.equal(api.sent.at(-1).text, 'Dua perintah selesai.');
+});
+
+test('/jadwal lists pending follow-ups and a button cancels one, editing the list in place', async () => {
+  let items = [{ id: '0ec6d6c8-c2fc-486e-b148-7bc87e9779ed', dueAt: '2026-12-13T07:10:43.687Z', prompt: 'Demo live UI Telegram\nsetelah restart' }];
+  const cancelled = [];
+  const followups = { pending: async () => items, cancel: async id => { cancelled.push(id); items = []; return { ok: true }; } };
+  const { gw, api } = await gateway([], { client: { followups } });
+  await gw.handle(text(OWNER, '/jadwal'));
+  const list = api.sent.at(-1);
+  assert.match(list.text, /^⏰ Lanjutan terjadwal \(1\):\n1\. 🕒 .+ · Demo live UI Telegram setelah restart$/);
+  assert.equal(list.buttons[0][0].callback_data, 'jdc:0ec6d6c8-c2fc-486e-b148-7bc87e9779ed');
+  await gw.handle({ update_id: 3, callback_query: { id: 'cb', from: { id: OWNER }, data: list.buttons[0][0].callback_data, message: { message_id: api.sent.length, chat: { id: OWNER }, text: list.text } } });
+  assert.deepEqual(cancelled, ['0ec6d6c8-c2fc-486e-b148-7bc87e9779ed']);
+  assert.equal(api.answers.at(-1).text, 'Jadwal dibatalkan.');
+  assert.match(api.edits.at(-1).text, /^✅ Jadwal dibatalkan\.\n\n⏰ Tidak ada lanjutan terjadwal\.$/);
+});
+
+test('/model shows where each API key comes from and switches between .env and the saved key', async () => {
+  const catalog = { current: { provider: 'qwen', model: 'qwen-max' }, providers: [
+    { id: 'qwen', name: 'Qwen', enabled: true, models: [{ id: 'qwen-max', name: 'Qwen Max' }] },
+    { id: 'anthropic', name: 'Anthropic', enabled: true, models: [{ id: 'claude', name: 'Claude' }] }] };
+  let keys = { qwen: { active: 'environment', hasEnv: true, hasSaved: true, envHint: '…ab12', savedHint: '…cd34' },
+    anthropic: { active: 'saved', hasEnv: false, hasSaved: true, savedHint: '…zz99' } };
+  const switched = [];
+  const models = { catalog: async () => catalog, select: async () => ({ ok: true }), keySources: async () => keys,
+    selectKeySource: async (provider, source) => { switched.push([provider, source]); keys = { ...keys, qwen: { ...keys.qwen, active: source } }; return { ok: true }; } };
+  const { gw, api } = await gateway([], { client: { models } });
+  await gw.handle(text(OWNER, '/model'));
+  const menu = api.sent.at(-1);
+  assert.equal(menu.buttons[0][0].text, '✅ Qwen (1) · 🔑 .env ⇄');
+  assert.equal(menu.buttons[1][0].text, 'Anthropic (1) · 🔑 tersimpan');
+  const tap = (data, id) => gw.handle({ update_id: id, callback_query: { id: `cb${id}`, from: { id: OWNER }, data, message: { message_id: api.sent.length, chat: { id: OWNER } } } });
+  await tap('mdp:0', 2);
+  const page = api.sent.at(-1);
+  assert.match(page.text, /🔑 Kunci: \.env server …ab12/);
+  assert.deepEqual(page.buttons.at(-1).map(b => [b.text, b.callback_data]), [['✅ .env …ab12', 'mdk:0:e'], ['Tersimpan …cd34', 'mdk:0:s']]);
+  await tap('mdk:0:e', 3);
+  assert.equal(api.answers.at(-1).text, 'Sumber ini sudah aktif.');
+  await tap('mdk:0:s', 4);
+  assert.deepEqual(switched, [['qwen', 'saved']]);
+  assert.ok(api.sent.some(m => m.text.startsWith('🔑 Kunci Qwen diganti ke API key tersimpan (Web).')));
+  assert.match(api.sent.at(-1).text, /🔑 Kunci: API key tersimpan \(Web\) …cd34/);
+  await tap('mdp:1', 5);
+  assert.ok(!api.sent.at(-1).buttons.flat().some(b => b.callback_data.startsWith('mdk:')), 'one source only: no switch buttons');
+});
+
+test('a question leaked as JSON text becomes a question with buttons, never raw JSON', async () => {
+  const leaked = 'Restart\n\nKetiga fitur sudah dikerjakan.{"allowFreeText":true,"context":"Restart via {tool} resmi.","header":"Restart","kind":"viper_ask_user_v1","multiSelect":false,'
+    + '"options":[{"description":"Core restart ~10 detik","id":"restart","label":"Ya, restart sekarang","recommended":true},{"id":"later","label":"Nanti saja"}],'
+    + '"question":"Restart core sekarang?"}';
+  const { gw, api, client } = await gateway([[{ status: 'completed', text: leaked }], [{ status: 'completed', text: 'Restart dijadwalkan.' }]]);
+  await gw.handle(text(OWNER, 'kerjakan')); await gw.idle();
+  assert.ok(!api.sent.some(m => m.text.includes('viper_ask_user_v1') || m.text.includes('"options"')), 'no raw JSON reaches the chat');
+  assert.ok(api.sent.some(m => m.text.includes('Ketiga fitur sudah dikerjakan.')));
+  const card = api.sent.at(-1);
+  assert.equal(card.text, '❓ Restart core sekarang?\n1. Ya, restart sekarang — Core restart ~10 detik\n2. Nanti saja\nPilih dengan tombol, atau ketik jawaban Anda.');
+  assert.deepEqual(card.buttons.map(row => row[0].callback_data), ['lq:0', 'lq:1']);
+  await gw.handle({ update_id: 5, callback_query: { id: 'cbq', from: { id: OWNER }, data: 'lq:0', message: { message_id: api.sent.length, chat: { id: OWNER }, text: card.text } } });
+  await gw.idle();
+  assert.equal(client.started.at(-1).text, 'Ya, restart sekarang');
+  assert.match(api.edits.at(-1).text, /✔️ Dipilih: Ya, restart sekarang$/);
+  await gw.handle({ update_id: 6, callback_query: { id: 'cbq2', from: { id: OWNER }, data: 'lq:1', message: { message_id: api.sent.length, chat: { id: OWNER } } } });
+  assert.equal(client.started.length, 2, 'a second tap does nothing');
+});
+
+test('a broken leaked question is hidden instead of shown raw', async () => {
+  const { gw, api } = await gateway([[{ status: 'completed', text: 'Selesai.\n{"kind":"viper_ask_user_v1","question":"Lanjut?","options":[{"id":"a"' }]]);
+  await gw.handle(text(OWNER, 'cek')); await gw.idle();
+  assert.equal(api.sent.at(-1).text, 'Selesai.');
+  assert.ok(!api.sent.some(m => m.text.includes('viper_ask_user_v1')));
 });

@@ -13,6 +13,11 @@ assembled provider history. The latest pending search can continue when the engi
 results. The bundled reproduction keeps two replays at 32 turns and removes the orphaned replay at 33.
 An isolated Sonnet API check with a real server search pair returned HTTP 200 at both boundaries.
 
+Haiku 5.5 now uses Native Tool Search by default on the direct Anthropic endpoint when its catalog
+is eligible. Set `VIPER_ANTHROPIC_NATIVE_TOOL_SEARCH=0` to disable it or `1` to opt in on Sonnet 5.5.
+The isolated Haiku evaluation completed the 55-hop ledger fixture on both revisions with a real
+native search result and 65 provider calls per run.
+
 ## Symptom
 Long Sonnet 5.5 runs (native Anthropic Tool Search active) die at model call 39–41 with:
 
@@ -22,8 +27,8 @@ messages.1.content.13: unexpected `tool_use_id` found in `tool_search_tool_resul
 Each `tool_search_tool_result` block must have a corresponding `server_tool_use` block before it.
 ```
 
-Reproduced 3/3 (before build, after build, debug build). Opus/Haiku/DeepSeek are unaffected because
-`tool-search.js eligible()` enables native search only for `claude-sonnet-5-5`.
+Reproduced 3/3 (before build, after build, debug build). At the time, native search was enabled only for
+`claude-sonnet-5-5`.
 
 Note: `adapters/models/diagnostic.js` / `anthropic/errors.js` deliberately drop the provider error text, so the DB
 only showed `400 invalid_request_error req_...`. The text above came from a temporary log patch (already reverted).
@@ -88,8 +93,7 @@ both is fine.
 
 ## After the engine fix (Pro side)
 1. Repack the engine, update `apps/core/vendor/*.tgz` plus `engine.json` (sha256/integrity), `npm install`, build.
-2. Turn native search back on: `VIPER_ANTHROPIC_NATIVE_TOOL_SEARCH=1` in `/etc/viper/.env` (the flag lives in
-   `apps/core/src/models/binding.ts nativeToolSearchEnabled()`, default OFF). Restart core.
+2. Set `VIPER_ANTHROPIC_NATIVE_TOOL_SEARCH=1` in `/etc/viper/.env` for the Sonnet benchmark. Restart core.
 3. Benchmark: `.viper/eval/long-eval.mjs` (55-hop chain `/srv/ledger-app`) with `EVAL_MODEL=claude-sonnet-5-5`.
    Expected: completes past 40 calls, answer total 2758 / LDG-24M-55 / 55 hops.
 

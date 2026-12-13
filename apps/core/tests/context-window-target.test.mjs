@@ -18,12 +18,11 @@ test('the eval override forces a lower target and ignores invalid values', () =>
   }
 });
 
-test('compaction candidates are opt-in and ignore unknown profiles', () => {
+test('compaction candidates are opt-in and the removed 1A profile is ignored', () => {
   const production = resolveModelContextBudget('', '', {});
-  const all = resolveModelContextBudget('', '', { VIPER_CONTEXT_TOOL_FACTS: 'facts_v1_6_256', VIPER_CONTEXT_ASSISTANT_NOTES: 'true',
-    VIPER_CONTEXT_SUMMARY_ANCHORS: '1' });
-  assert.deepEqual(all, { ...production, intraTurnToolFacts: 'facts_v1_6_256', intraTurnAssistantNotes: true, historySummaryAnchors: true });
-  for (const env of [{ VIPER_CONTEXT_TOOL_FACTS: 'facts_v9' }, { VIPER_CONTEXT_ASSISTANT_NOTES: 'false' }, { VIPER_CONTEXT_SUMMARY_ANCHORS: '' }]) {
+  const all = resolveModelContextBudget('', '', { VIPER_CONTEXT_ASSISTANT_NOTES: 'true', VIPER_CONTEXT_SUMMARY_ANCHORS: '1' });
+  assert.deepEqual(all, { ...production, intraTurnAssistantNotes: true, historySummaryAnchors: true });
+  for (const env of [{ VIPER_CONTEXT_TOOL_FACTS: 'facts_v1_6_256' }, { VIPER_CONTEXT_ASSISTANT_NOTES: 'false' }, { VIPER_CONTEXT_SUMMARY_ANCHORS: '' }]) {
     assert.deepEqual(resolveModelContextBudget('', '', env), production, JSON.stringify(env));
   }
 });

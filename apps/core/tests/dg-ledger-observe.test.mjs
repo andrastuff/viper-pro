@@ -27,3 +27,20 @@ test('compaction events count growth of the compacted set and the first summary'
   assert.deepEqual(compactionSummary(series), { compactionEvents: 3, maxValuesHidden: 4, finalValuesHidden: 4 });
   assert.deepEqual(compactionSummary([]), { compactionEvents: 0, maxValuesHidden: 0, finalValuesHidden: 0 });
 });
+
+test("multi-turn plan asks plain-integer T1 values and grades each fact exactly", async () => {
+  const { multiTurnPlan, gradeRecallAnswer } = await import("../scripts/eval/dg-ledger-observe.mjs");
+  const ordered = ["ledger-app/START.txt", ...Array.from({ length: 55 }, (_, i) => `ledger-app/modules/m${String(i + 1).padStart(2, "0")}-x.txt`)];
+  const values = new Map(ordered.slice(1).map((file, i) => [file, i === 9 ? "value: hitung batch-4.csv" : `value: ${i + 1}`]));
+  const csv = Array.from({ length: 8 }, (_, i) => `ledger-app/data/batch-${i + 1}.csv`);
+  const plan = multiTurnPlan(ordered, values, csv);
+  assert.equal(plan.fillers.length, 6);
+  assert.deepEqual(plan.questions.map(q => [q.key, q.position]), [["q1", 9], ["q2", 25], ["q3", 40]], "skips the computed value at position 10");
+  assert.ok(plan.questions.every(q => plan.prompt.includes(q.file)));
+  const expected = { total: 2758, code: "LDG-24M-55", hops: 55 };
+  const blocks = [{ type: "text", text: 'Jawaban: {"q1": 9, "q2": "25", "q3": 41, "total": 2758, "code": "LDG-24M-55"}' }];
+  const graded = gradeRecallAnswer(blocks, plan, expected);
+  assert.deepEqual(graded.perQuestion, { q1: true, q2: true, q3: false, total: true, code: true });
+  assert.equal(graded.correct, 4);
+  assert.equal(gradeRecallAnswer([{ type: "text", text: "tidak tahu" }], plan, expected).correct, 0);
+});

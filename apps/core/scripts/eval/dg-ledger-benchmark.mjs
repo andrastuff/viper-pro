@@ -2,7 +2,8 @@
 // node --env-file=.env --import ./apps/core/node_modules/tsx/dist/loader.mjs apps/core/scripts/eval/dg-ledger-benchmark.mjs artifacts/evals/ledger.json
 // Options (PLAN-KOMPAKSI §8 Fase 0): --model deepseek|haiku|sonnet, --arm pure|recall (recall enables conversation history and
 // permits os__conversation_read/search), --compact-at <tokens> (forced compaction target, same value for every compared arm),
-// --keep-db <file> (copy the run ledger before the temporary workspace is removed), --features 1a,1b,1c,recall2 (candidate arms; recall2 = VIPER_RECALL_V2).
+// --keep-db <file> (copy the run ledger before the temporary workspace is removed), --features 1b,1c,recall2 (candidate arms; recall2 = VIPER_RECALL_V2),
+// --suite single|multi (multi: 6 filler turns, the module files are deleted, then a final turn asks T1 facts).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -21,7 +22,8 @@ import { openProDatabase } from "../../src/runtime/database.ts";
 import { startPro } from "../../src/runtime/start.ts";
 import { migrateProDatabase } from "../../src/workspace/schema.ts";
 import { gradeLedgerRun } from "./ledger-grade.mjs";
-import { compactionSummary, factVisibility, featureEnv, ledgerUsage, MODEL_PROFILES, parseArgs, RECALL_TOOLS, recallUsage, runContext, valueLines } from "./dg-ledger-observe.mjs";
+import { compactionSummary, factVisibility, featureEnv, finalAnswerBlocks, gradeRecallAnswer, ledgerUsage, MODEL_PROFILES, multiTurnPlan, parseArgs,
+  RECALL_TOOLS, recallUsage, runContext, valueLines } from "./dg-ledger-observe.mjs";
 
 const fixtureHash = "f2b1f14b3ea1af3ddb2789fc286c790e7d98f9189edd0c4bf73ac0fdf27fc131";
 const expected = { total: 2758, code: "LDG-24M-55", hops: 55 };
@@ -100,7 +102,7 @@ function callPath(root, call) {
   return relative;
 }
 
-function observeModel(root, ordered, csv, rejected, proposed, values, arm) {
+function observeModel(root, ordered, csv, rejected, proposed, values, arm, phase = { strict: true }) {
   const statusTools = new Set(["os__os_info", "os__viper_status", "os__progress_update", "os__progress_read", "viper__search_tools"]);
   const readTools = new Set(["os__os_file_read", "os__os_grep"]);
   const requests = [], series = [];
@@ -110,7 +112,8 @@ function observeModel(root, ordered, csv, rejected, proposed, values, arm) {
       requests.push({ tools: request.tools.length, toolSchemaBytes: Buffer.byteLength(JSON.stringify(request.tools)) });
       series.push(factVisibility(request, proposed, values));
       const result = await binding.gateway.generate(request, options);
-      if (!result.ok || result.decision.kind !== "tool_calls") return result;
+      // After T1 of the multi-turn suite the chain guard no longer applies (filler and recall turns).
+      if (!phase.strict || !result.ok || result.decision.kind !== "tool_calls") return result;
       const next = ordered[proposed.size], accepted = [];
       for (const call of result.decision.calls) {
         // `arm` is the benchmark arm; `options` here are the gateway call options (it once shadowed the arm, rejecting recall).
@@ -174,6 +177,29 @@ function summarize(db, runId, observed, ordered, proposed, rejected, series) {
     visibility: series.map(point => [point.read, point.visible, point.compactedTools, point.compactedAssistants, point.summary ? 1 : 0]) };
 }
 
+async function turn(api, route, text) {
+  const { runId } = await api(route, { input: { content: [{ type: "text", text }] }, options: { effort } });
+  return { runId, status: await waitForRun(api, runId) };
+}
+
+async function multiTurn(api, route, root, ordered, values, csv, phase) {
+  const plan = multiTurnPlan(ordered, values, csv);
+  phase.strict = false;
+  const fillers = [];
+  for (const text of plan.fillers) fillers.push(await turn(api, route, text));
+  await rm(path.join(root, "ledger-app/modules"), { recursive: true, force: true });
+  return { plan, fillers, final: await turn(api, route, plan.prompt) };
+}
+
+function multiTurnReport(db, runId, multi) {
+  const { plan, fillers, final } = multi;
+  const ids = [runId, ...fillers.map(item => item.runId), final.runId];
+  const effectiveInput = ids.reduce((sum, id) => sum + ledgerUsage(db, id).effectiveInput, 0);
+  const grade = gradeRecallAnswer(finalAnswerBlocks(db, final.runId), plan, expected);
+  return { questions: plan.questions, fillerStatus: fillers.map(item => item.status), finalRunId: final.runId, finalStatus: final.status,
+    ...grade, conversationEffectiveInput: effectiveInput, final: { ...ledgerUsage(db, final.runId), ...recallUsage(db, final.runId), ...runContext(db, final.runId) } };
+}
+
 async function run(root, output) {
   const config = isolate(root);
   const ordered = await orderedFiles(root);
@@ -189,21 +215,26 @@ async function run(root, output) {
     await auth.completeOnboarding(owner.id, owner.displayName);
     const { token } = await auth.issue(owner.id, "session");
     const rejected = [], proposed = new Map();
-    const observe = observeModel(root, ordered, csv, rejected, proposed, await valueLines(root, ordered), options.arm);
+    const values = await valueLines(root, ordered), phase = { strict: true };
+    const observe = observeModel(root, ordered, csv, rejected, proposed, values, options.arm, phase);
     host = await startPro(config, { createModel: observe.factory });
     const api = client(host.address, token);
     const { conversationId } = await api("/api/v1/conversations", { title: "DG fixture " + model + " " + options.arm + " native Tool Search off" });
     const route = "/api/v1/conversations/" + conversationId + "/runs";
     const { runId } = await api(route, { input: { content: [{ type: "text", text: prompt }] }, options: { effort } });
     const observedStatus = await waitForRun(api, runId);
+    // T1 metrics only: later turns append to the same observation arrays.
+    const t1Requests = observe.requests.slice(), t1Series = observe.series.slice();
+    const multi = options.suite === "multi" ? await multiTurn(api, route, root, ordered, values, csv, phase) : undefined;
     const ledger = new DatabaseSync(path.join(config.database.directory, "engine.db"), { readOnly: true });
     try {
-      const report = { model, effort, arm: options.arm, features: options.features, compactAtTokens: resolveModelContextBudget(profile.provider, model).compactAtTokens,
+      const report = { model, effort, arm: options.arm, suite: options.suite, features: options.features, compactAtTokens: resolveModelContextBudget(profile.provider, model).compactAtTokens,
         nativeToolSearch: false, fixtureHash, promptHash: hash(prompt), observedStatus,
-        ...summarize(ledger, runId, observe.requests, ordered, proposed, rejected, observe.series) };
+        ...summarize(ledger, runId, t1Requests, ordered, proposed, rejected, t1Series),
+        ...(multi === undefined ? {} : { multiTurn: multiTurnReport(ledger, runId, multi) }) };
       await writeFile(output, JSON.stringify(report, null, 2) + "\n");
       console.log(JSON.stringify(report));
-      return report.passed;
+      return report.passed && (multi === undefined || report.multiTurn.correct === report.multiTurn.of);
     } finally { ledger.close(); }
   } finally {
     try { await host?.close(); } finally { await db.end(); }

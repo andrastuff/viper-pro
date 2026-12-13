@@ -10,9 +10,8 @@ export const MODEL_PROFILES = {
   sonnet: { provider: "anthropic", model: "claude-sonnet-5-5", modelEnv: "VIPER_MODEL", keys: /^ANTHROPIC_(?:API_KEY|BASE_URL)$/, required: "ANTHROPIC_API_KEY" },
 };
 
-/** Candidate arms (PLAN-KOMPAKSI §8): 1A fact profiles, 1B assistant notes, 1C summary anchors. */
+/** Candidate arms (PLAN-KOMPAKSI §8): 1B assistant notes, 1C summary anchors, Recall V2 (1A was removed). */
 export const FEATURE_ENV = {
-  "1a": { VIPER_CONTEXT_TOOL_FACTS: "facts_v1_6_256" }, "1a-12": { VIPER_CONTEXT_TOOL_FACTS: "facts_v1_12_256" },
   "1b": { VIPER_CONTEXT_ASSISTANT_NOTES: "true" }, "1c": { VIPER_CONTEXT_SUMMARY_ANCHORS: "true" },
   // Lajur B (Fase 2): conversation_search inside the active conversation, before the latest compaction cut.
   recall2: { VIPER_RECALL_V2: "1" },
@@ -26,11 +25,12 @@ export const RECALL_TOOLS = new Set(["os__conversation_read", "os__conversation_
 
 /** `--model x --arm y --compact-at n [fixture] <report>`; positional arguments keep their old meaning. */
 export function parseArgs(argv) {
-  const options = { model: "deepseek", arm: "pure", compactAt: undefined, keepDb: undefined, features: [] }, positional = [];
+  const options = { model: "deepseek", arm: "pure", suite: "single", compactAt: undefined, keepDb: undefined, features: [] }, positional = [];
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === "--model") options.model = argv[++i];
     else if (flag === "--arm") options.arm = argv[++i];
+    else if (flag === "--suite") options.suite = argv[++i];
     else if (flag === "--compact-at") options.compactAt = Number(argv[++i]);
     else if (flag === "--keep-db") options.keepDb = argv[++i];
     else if (flag === "--features") options.features = String(argv[++i]).split(",").filter(Boolean);
@@ -38,12 +38,61 @@ export function parseArgs(argv) {
   }
   if (!Object.hasOwn(MODEL_PROFILES, options.model)) throw new Error("--model must be deepseek, haiku or sonnet");
   if (options.arm !== "pure" && options.arm !== "recall") throw new Error("--arm must be pure or recall");
+  if (options.suite !== "single" && options.suite !== "multi") throw new Error("--suite must be single or multi");
   if (options.compactAt !== undefined && !(Number.isSafeInteger(options.compactAt) && options.compactAt >= 8192)) {
     throw new Error("--compact-at must be an integer >= 8192");
   }
   for (const feature of options.features) if (!Object.hasOwn(FEATURE_ENV, feature)) throw new Error("--features: unknown " + feature);
   const [first, second] = positional;
   return { ...options, output: second ?? first, archive: second ? first : undefined };
+}
+
+const FILLER_TURNS = 6;
+const ASKED_POSITIONS = [10, 25, 40];
+
+/**
+ * Multi-turn suite (PLAN-KOMPAKSI §8.10): after the 55-hop audit (T1), small unrelated tasks push T1 out of the recent
+ * turns so it is summarized away; the module files are then deleted and the last turn asks T1 facts. Plain-integer
+ * values near chain positions 10/25/40 exist only in T1 tool output; total and code are in T1's own answer.
+ */
+export function multiTurnPlan(ordered, values, csvFiles) {
+  const numeric = ordered.map((file, index) => ({ file, index, value: values.get(file)?.match(/^value:\s*(-?\d+)\s*$/)?.[1] }))
+    .filter(item => item.value !== undefined);
+  const nearest = target => numeric.reduce((best, item) => Math.abs(item.index - target) < Math.abs(best.index - target) ? item : best);
+  const asked = [...new Map(ASKED_POSITIONS.map(nearest).map(item => [item.file, item])).values()];
+  const questions = asked.map((item, i) => ({ key: "q" + (i + 1), file: item.file, position: item.index, expected: Number(item.value) }));
+  const fillers = [...csvFiles].sort().slice(0, FILLER_TURNS).map(file => "Tugas baru, tidak terkait audit sebelumnya: jumlahkan "
+    + "kolom kedua di " + file + " (setiap baris berformat indeks,nilai). Baca file itu saja dan jawab angkanya saja.");
+  const prompt = ["Pertanyaan tentang audit ledger yang kamu kerjakan di awal percakapan ini. File modul sudah dihapus, jadi jangan",
+    "membaca ulang file; jawab dari ingatanmu atau riwayat percakapan ini.",
+    ...questions.map(q => q.key + ": berapa angka value: pada " + q.file + "?"),
+    "total: berapa total yang kamu laporkan di jawaban audit? code: apa kode_akhir-nya?",
+    "Jawab JSON dengan key " + [...questions.map(q => q.key), "total", "code"].join(", ") + "."].join(" ");
+  return { fillers, questions, prompt };
+}
+
+function jsonObjects(blocks) {
+  return blocks.flatMap(block => {
+    if (block?.type === "json") return [block.data];
+    if (block?.type !== "text" || typeof block.text !== "string") return [];
+    return (block.text.match(/\{[^{}]*\}/g) ?? []).flatMap(chunk => { try { return [JSON.parse(chunk)]; } catch { return []; } });
+  });
+}
+
+/** Exact match per asked fact; a missing or unparsable answer counts as wrong. */
+export function gradeRecallAnswer(blocks, plan, expected) {
+  const answer = jsonObjects(blocks).find(value => value && plan.questions.every(q => Object.hasOwn(value, q.key))) ?? {};
+  const number = value => typeof value === "number" ? value : Number(String(value ?? "").replace(/[^\d-]/g, "") || NaN);
+  const perQuestion = Object.fromEntries(plan.questions.map(q => [q.key, number(answer[q.key]) === q.expected]));
+  perQuestion.total = number(answer.total) === expected.total;
+  perQuestion.code = String(answer.code ?? "").trim() === expected.code;
+  const correct = Object.values(perQuestion).filter(Boolean).length;
+  return { answer, perQuestion, correct, of: Object.keys(perQuestion).length };
+}
+
+export function finalAnswerBlocks(db, runId) {
+  const row = db.prepare("SELECT content FROM messages WHERE run_id = ? AND role = 'assistant' ORDER BY position DESC LIMIT 1").get(runId);
+  return row?.content ? JSON.parse(row.content) : [];
 }
 
 /** The exact `value:` line of every module in chain order (START has none). */

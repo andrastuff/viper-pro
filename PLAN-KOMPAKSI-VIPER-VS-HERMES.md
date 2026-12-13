@@ -528,3 +528,17 @@ Catatan harness: run recall pertama gagal dengan `unsupported` karena **bug runn
 
 **Verifikasi akhir** (`npm run verify`, engine `ae648beff5ce38db` + perbaikan B1): distribution lock OK, source checks 0, UI 485/485, core 841 pass / 0 fail / 13 skip, service 15/15 (1 skip). Engine: unit 571/571, contract 189/189, lint/arsitektur/docs 0. Log: `artifacts/evals/verify-ae648bef-oracle-2026-12-13.log`.
 
+### 8.10 Commit — 14 Desember 2026
+
+Keputusan user: commit dulu, lalu suite multi-turn. Branch terpisah dari `main` di kedua repo (belum di-push).
+
+| Repo | Branch | Commit | Isi |
+| --- | --- | --- | --- |
+| viper-engine | `kompaksi/retensi-fase1` | `e1a0118` | 1A/1B (Codex + perbaikan Claude), 1C summary v3, checkpoint v3, replay offline; semua default OFF |
+| viper-engine | `kompaksi/retensi-fase1` | `95e6ed6` | **1A dibuang** (tanpa manfaat terukur; menaikkan lantai). Implementasi lengkap tetap ada di riwayat `e1a0118`. |
+| viper-pro | `kompaksi/fase1-2` | `692cf67` | Lajur B: Recall V2 (`VIPER_RECALL_V2`, default OFF) + perbaikan oracle `scanned` |
+| viper-pro | `kompaksi/fase1-2` | `1483c0f` | Runner 55-hop (arm, budget paksa, fitur, perbaikan shadowing `arm`), diagnose, knob kandidat, pin engine `e1a0118`, rencana ini |
+| viper-pro | `kompaksi/fase1-2` | _P3_ | Pin engine `95e6ed6` (artifact `0eaf849f952954de`), buang `VIPER_CONTEXT_TOOL_FACTS` dan fitur runner `1a` |
+
+Kandidat yang tersisa, semuanya OFF: **1B** (`VIPER_CONTEXT_ASSISTANT_NOTES`), **1C** (`VIPER_CONTEXT_SUMMARY_ANCHORS`), **Recall V2** (`VIPER_RECALL_V2`). Penentunya adalah suite multi-turn (cut antargiliran), karena 55-hop hanya satu turn.
+

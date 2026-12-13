@@ -64,6 +64,16 @@ export function parseProModelConfig(env: Readonly<Record<string, string | undefi
   return parseStandardProviderConfig(provider, env);
 }
 
+/**
+ * Anthropic native Tool Search (Sonnet 5.5 only) is OFF by default: the vendored engine replays search blocks only for
+ * the last 32 tool-call turns, so in runs past ~32 turns a `tool_search_tool_result` can lose the `server_tool_use` of
+ * the previous turn and Anthropic rejects every following request with 400 (reproduced 2026-12-13,
+ * .viper/eval/repro-toolsearch-orphan.mjs). Set VIPER_ANTHROPIC_NATIVE_TOOL_SEARCH=1 once the engine is fixed.
+ */
+export function nativeToolSearchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return /^(1|true|on|yes)$/i.test(env.VIPER_ANTHROPIC_NATIVE_TOOL_SEARCH?.trim() ?? "");
+}
+
 export function createProModelBinding(config: ProModelConfig, clock: Clock, runEffort?: RunEffortLookup,
   toolSearch?: AnthropicToolSearchOptions, enableKeyFallback?: boolean) {
   // All provider gateways (including Anthropic) get idle/first-event timeouts and streamed-output guards via
@@ -78,7 +88,8 @@ export function createProModelBinding(config: ProModelConfig, clock: Clock, runE
     });
   }
   const base = process.env.ANTHROPIC_BASE_URL?.trim().replace(/\/$/, "");
-  const nativeSearch = config.provider === "anthropic" && (!base || base === "https://api.anthropic.com") ? toolSearch : undefined;
+  const nativeSearch = config.provider === "anthropic" && (!base || base === "https://api.anthropic.com") &&
+    nativeToolSearchEnabled() ? toolSearch : undefined;
   const binding = createConfiguredModelBinding(config, clock, runEffort, nativeSearch);
   const provider = "compatibility" in config && config.compatibility ? config.compatibility : binding.provider;
   const tracked = withRateLimitTracking(provider, binding.gateway);

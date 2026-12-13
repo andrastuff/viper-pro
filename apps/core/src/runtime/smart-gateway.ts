@@ -14,6 +14,7 @@ import { estimateRatio, sharedEventLoopMeter, sharedProjectionTimer, sharedSyncS
 import { projectTelegramOrigin } from "../channels/telegram/origin.js";
 import { slimAnthropicMcpTools } from "./anthropic-tool-schema.js";
 import { historySummaryProjectionEnabled, projectHistorySummary } from "./history-summary.js";
+import { compactedFactsEnabled, rememberToolFacts, withCompactedFacts } from "./compacted-facts.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -98,7 +99,15 @@ interface SmartState { readonly stable: readonly Message[]; readonly analysis: C
 const pendingAnalysis = new Map<string, SmartState>();
 const MAX_PENDING = 256;
 
-function smartPipeline(request: ModelRequest, messages: readonly Message[]) {
+function smartPipeline(request: ModelRequest, input: readonly Message[]) {
+  // The engine compacts before this hook: remember facts of whole tool outputs, re-attach them to compacted ones.
+  const facts = compactedFactsEnabled();
+  if (facts) rememberToolFacts(input);
+  const messages = facts ? withCompactedFacts(input) : input;
+  if (messages !== input) {
+    const kept = messages.filter((message, i) => message !== input[i]).length;
+    console.log(JSON.stringify({ event: "viper_compacted_facts", runId: request.runId, modelCallId: request.modelCallId, kept }));
+  }
   const stable = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), messages) : messages;
   const smart = applySmartContext(historySummaryProjectionEnabled() ? projectHistorySummary(stable) : stable);
   const placed = placeContext(defuseToolOutput(smart.messages));
@@ -153,9 +162,9 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       // Engine paths arrive already projected (stash hit); a direct call without projection falls back to the pipeline.
       const fallback = stashed === undefined ? smartPipeline(request, request.messages) : undefined;
       const projected = fallback === undefined ? request : { ...request, messages: fallback.projected };
+      const stable = stashed?.stable ?? fallback!.stable;
       // Every provider gets the slim schemas: the draft-07 `$schema` URL and long descriptions are paid on each call.
       const outbound = { ...projected, tools: slimAnthropicMcpTools(projected.tools) };
-      const stable = stashed?.stable ?? fallback!.stable;
       const analysis = stashed?.analysis ?? fallback!.analysis;
       const selfCheck = sharedSelfCheck();
       sharedSyncSections.measure("selfCheckBefore", () => selfCheck.beforeCall(request, stable, analysis.steps));

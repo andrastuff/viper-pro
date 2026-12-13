@@ -25,6 +25,12 @@ test("lookups run without approval", () => {
   ok("pgrep -af node");
   ok("service nginx status");
   ok("supervisorctl tail laravel-worker stderr");
+  // Reading a file into stdin is as read-only as passing it as an argument (DeepSeek eval, 2026-12-13).
+  ok("cat /proc/1/comm; echo '---'; tr '\\0' ' ' < /proc/1/cmdline; echo");
+  ok("cat < /etc/passwd");
+  ok("wc -l < '/var/log/nginx/access.log' 2>/dev/null");
+  ok("sort < data.csv | uniq -c | head");
+  ok("grep -c x 0< f");
 });
 
 test("anything that writes, executes or escapes still asks", () => {
@@ -34,7 +40,9 @@ test("anything that writes, executes or escapes still asks", () => {
     "sed -n 'w out' f", "sed 's/a/b/' f", "sort -o out in", "sort --compress-program=sh f", "uniq in out",
     "git status", "git log", "awk '{system(\"id\")}' f", "xargs rm < list", "node -e 1", "python3 x.py", "./run.sh",
     "PAGER=sh journalctl", "systemctl restart viper-core", "docker run alpine", "ls &", "cat <<EOF\nx\nEOF",
-    "cat < /etc/passwd", "ss -K dst 1.2.3.4", "date -s 2020-01-01", "hostname evil", "ip link set eth0 down",
+    "cat <> f", "cat <&3", "cat < <(id)", "cat <", "cat < > /dev/null", "cat <a>b", "cat 3< f", "cat x<f",
+    "cat < /dev/tcp/1.2.3.4/80", "cat < '/dev/udp/1.2.3.4/53'", "tr a b < f > out", "xargs rm < f", "sh < script.sh",
+    "ss -K dst 1.2.3.4", "date -s 2020-01-01", "hostname evil", "ip link set eth0 down",
     "tree -o out", "rg --pre sh x", "ls\nrm x", "(rm x)", "ls 3>out", "grep x f 1>out", "", "   ",
     "bash -c 'ls'", "env", "cat 'unterminated",
     "supervisorctl", "supervisorctl restart all", "supervisorctl stop x", "supervisorctl -c /tmp/x.conf status",

@@ -4,7 +4,7 @@
  * anything not provably read-only still asks:
  * - POSIX shells only (PowerShell has different quoting and aliases);
  * - no command substitution, backticks, process substitution, background `&`, newlines or redirections other than
- *   `2>&1` / `2>/dev/null` / `>/dev/null`;
+ *   `2>&1` / `2>/dev/null` / `>/dev/null` and reading a file with `< file` (not `<<`, `<>`, `<&`, `<(`, /dev/tcp|udp);
  * - every command in `|`, `&&`, `||`, `;` chains is on the allowlist with no writing/executing flags
  *   (`find -exec/-delete`, `sed -i`/non-print scripts, `sort -o`, `tee`, `xargs`, `awk` are not);
  * - git is excluded: repository config can run filters/fsmonitor/hooks even for read-only subcommands.
@@ -25,8 +25,17 @@ const DOCKER_READ = new Set(["ps", "images", "logs", "inspect", "stats", "versio
 function parse(command: string): string[][] | undefined {
   const segments: string[][] = [];
   let words: string[] = [], word = "", quoted = false, quote: "'" | "\"" | undefined;
-  const endWord = () => { if (word || quoted) words.push(word); word = ""; quoted = false; };
-  const endSegment = () => { endWord(); if (!words.length) return false; segments.push(words); words = []; return true; };
+  // `< file` only feeds stdin: the file name is checked here and kept out of the command's arguments.
+  let inputTarget = false, badTarget = false;
+  const endWord = () => {
+    if (word || quoted) {
+      if (!inputTarget) words.push(word);
+      else if (!word || /^\/dev\/(?:tcp|udp)\//.test(word)) badTarget = true; // bash opens a network socket for these
+      inputTarget = false;
+    }
+    word = ""; quoted = false;
+  };
+  const endSegment = () => { endWord(); if (inputTarget || badTarget || !words.length) return false; segments.push(words); words = []; return true; };
   for (let i = 0; i < command.length; i += 1) {
     const ch = command[i]!, next = command[i + 1];
     if (quote === "'") { if (ch === "'") quote = undefined; else word += ch; continue; }
@@ -46,7 +55,13 @@ function parse(command: string): string[][] | undefined {
       if (!endSegment()) return undefined;
       continue;
     }
-    if (ch === "<" || ch === "&") return undefined; // input redirection, here-docs, background jobs
+    if (ch === "<") {
+      // Plain `< file` / `0< file` only; here-docs, read-write `<>`, fd duplication and process substitution still ask.
+      if (inputTarget || (word && (quoted || word !== "0")) || next === "<" || next === ">" || next === "&" || next === "(") return undefined;
+      word = ""; quoted = false; inputTarget = true;
+      continue;
+    }
+    if (ch === "&") return undefined; // background jobs
     if (ch === ">") {
       // Only discarding/merging output: `2>&1`, `>/dev/null`, `2>/dev/null` (the fd digit is the word just before).
       const fd = !quoted && /^[12]$/.test(word) ? word : "";
@@ -59,7 +74,8 @@ function parse(command: string): string[][] | undefined {
     word += ch;
   }
   if (quote) return undefined;
-  if (!endSegment() && segments.length) return undefined;
+  if (!endSegment() && (segments.length || inputTarget || badTarget)) return undefined;
+  if (badTarget) return undefined;
   return segments.length ? segments : undefined;
 }
 

@@ -1,9 +1,12 @@
 // From the repo root, pass a destination for the JSON report and optionally the exact DG fixture archive.
 // node --env-file=.env --import ./apps/core/node_modules/tsx/dist/loader.mjs apps/core/scripts/eval/dg-ledger-benchmark.mjs artifacts/evals/ledger.json
+// Options (PLAN-KOMPAKSI §8 Fase 0): --model deepseek|haiku|sonnet, --arm pure|recall (recall enables conversation history and
+// permits os__conversation_read/search), --compact-at <tokens> (forced compaction target, same value for every compared arm),
+// --keep-db <file> (copy the run ledger before the temporary workspace is removed), --features 1a,1b,1c,recall2 (candidate arms; recall2 = VIPER_RECALL_V2).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,14 +16,18 @@ import { migrateDatabase } from "viper-engine";
 import { AuthStore } from "../../src/auth/store.ts";
 import { parseAppConfig } from "../../src/config/env.ts";
 import { createProModelBinding } from "../../src/models/binding.ts";
+import { resolveModelContextBudget } from "../../src/models/context-window.ts";
 import { openProDatabase } from "../../src/runtime/database.ts";
 import { startPro } from "../../src/runtime/start.ts";
 import { migrateProDatabase } from "../../src/workspace/schema.ts";
 import { gradeLedgerRun } from "./ledger-grade.mjs";
+import { compactionSummary, factVisibility, featureEnv, ledgerUsage, MODEL_PROFILES, parseArgs, RECALL_TOOLS, recallUsage, runContext, valueLines } from "./dg-ledger-observe.mjs";
 
 const fixtureHash = "f2b1f14b3ea1af3ddb2789fc286c790e7d98f9189edd0c4bf73ac0fdf27fc131";
 const expected = { total: 2758, code: "LDG-24M-55", hops: 55 };
-const model = "deepseek-v4.1-flash-1017";
+const options = parseArgs(process.argv.slice(2));
+const profile = MODEL_PROFILES[options.model];
+const model = profile.model;
 const effort = "medium";
 const terminal = new Set(["completed", "partial", "failed", "cancelled"]);
 const runBudgetMs = 780_000;
@@ -65,18 +72,19 @@ async function orderedFiles(root) {
 }
 
 function isolate(root) {
-  const provider = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    /^DASHSCOPE_(?:API_KEY|BASE_URL|TOKEN_PLAN_BASE_URL)$/.test(key)));
-  assert.ok(provider.DASHSCOPE_API_KEY?.trim(), "Set DASHSCOPE_API_KEY in the benchmark environment");
+  const provider = Object.fromEntries(Object.entries(process.env).filter(([key]) => profile.keys.test(key)));
+  assert.ok(provider[profile.required]?.trim(), "Set " + profile.required + " in the benchmark environment");
   for (const key of Object.keys(process.env)) {
     if (/^(?:VIPER_|TELEGRAM_|DASHSCOPE_|GEMINI_|OPENAI_|ANTHROPIC_)/.test(key)) delete process.env[key];
   }
   Object.assign(process.env, provider, {
     VIPER_PRO_WORKSPACE_ROOT: root, VIPER_DB_DRIVER: "sqlite", VIPER_DB_DIR: path.join(root, ".viper/db"),
     VIPER_PRO_LISTEN_HOST: "127.0.0.1", VIPER_PRO_MCP_PORT: "0", VIPER_PRO_SINGLETON_WAIT_MS: "0",
-    VIPER_CURSOR_SECRET: randomBytes(32).toString("hex"), VIPER_MODEL_PROVIDER: "qwen", VIPER_QWEN_MODEL: model,
+    VIPER_CURSOR_SECRET: randomBytes(32).toString("hex"), VIPER_MODEL_PROVIDER: profile.provider, [profile.modelEnv]: model,
     VIPER_MODEL_EFFORT: effort, VIPER_SAFE_MODE: "true", VIPER_USER_MEMORY_ENABLED: "false",
-    VIPER_CONVERSATION_HISTORY_ENABLED: "false", VIPER_PROCEDURES_ENABLED: "false",
+    VIPER_CONVERSATION_HISTORY_ENABLED: options.arm === "recall" ? "true" : "false", VIPER_PROCEDURES_ENABLED: "false",
+    VIPER_ANTHROPIC_NATIVE_TOOL_SEARCH: "0",
+    ...(options.compactAt === undefined ? {} : { VIPER_EVAL_COMPACT_AT_TOKENS: String(options.compactAt) }), ...featureEnv(options.features),
   });
   return { ...parseAppConfig(process.env), listen: { host: "127.0.0.1", port: 0 } };
 }
@@ -92,19 +100,21 @@ function callPath(root, call) {
   return relative;
 }
 
-function observeModel(root, ordered, csv, rejected, proposed) {
+function observeModel(root, ordered, csv, rejected, proposed, values, arm) {
   const statusTools = new Set(["os__os_info", "os__viper_status", "os__progress_update", "os__progress_read", "viper__search_tools"]);
   const readTools = new Set(["os__os_file_read", "os__os_grep"]);
-  const requests = [];
+  const requests = [], series = [];
   const factory = (config, clock, lookup) => {
     const binding = createProModelBinding(config, clock, lookup, undefined, false);
     return { ...binding, gateway: { ...binding.gateway, async generate(request, options) {
       requests.push({ tools: request.tools.length, toolSchemaBytes: Buffer.byteLength(JSON.stringify(request.tools)) });
+      series.push(factVisibility(request, proposed, values));
       const result = await binding.gateway.generate(request, options);
       if (!result.ok || result.decision.kind !== "tool_calls") return result;
       const next = ordered[proposed.size], accepted = [];
       for (const call of result.decision.calls) {
-        if (statusTools.has(call.name)) continue;
+        // `arm` is the benchmark arm; `options` here are the gateway call options (it once shadowed the arm, rejecting recall).
+        if (statusTools.has(call.name) || (arm === "recall" && RECALL_TOOLS.has(call.name))) continue;
         const file = callPath(root, call);
         if (readTools.has(call.name) && file && (csv.has(file) || proposed.has(file) || file === next)
           && !Array.isArray(call.arguments.paths)) accepted.push([file, call.id]);
@@ -120,7 +130,7 @@ function observeModel(root, ordered, csv, rejected, proposed) {
       return result;
     } } };
   };
-  return { factory, requests };
+  return { factory, requests, series };
 }
 
 function client(address, token) {
@@ -150,14 +160,18 @@ async function waitForRun(api, runId) {
   }
 }
 
-function summarize(db, runId, observed, ordered, proposed, rejected) {
+function summarize(db, runId, observed, ordered, proposed, rejected, series) {
   const grade = gradeLedgerRun(db, runId, expected);
   const successful = new Set(db.prepare("SELECT id FROM tool_calls WHERE run_id = ? AND status = 'succeeded'").all(runId).map(row => row.id));
   const confirmedReads = ordered.filter(file => proposed.get(file)?.some(id => successful.has(id))).length;
   const { engineMs } = db.prepare("SELECT updated_at_ms - created_at_ms AS engineMs FROM runs WHERE id = ?").get(runId);
   const first = db.prepare("SELECT input_tokens, cache_read_tokens FROM model_calls WHERE run_id = ? AND usage_source = 'provider' ORDER BY started_at_ms, id LIMIT 1").get(runId);
   const passed = grade.passed && confirmedReads === ordered.length && rejected.length === 0;
-  return { runId, ...grade, passed, confirmedReads, engineMs, firstProviderCall: first ?? null, firstRequest: observed[0], rejected };
+  const reReads = [...proposed.values()].reduce((sum, ids) => sum + Math.max(0, ids.length - 1), 0);
+  return { runId, ...grade, passed, confirmedReads, reReads, engineMs, firstProviderCall: first ?? null, firstRequest: observed[0], rejected,
+    ...ledgerUsage(db, runId), ...recallUsage(db, runId), ...runContext(db, runId), ...compactionSummary(series),
+    // Per model call: [modules read, values still visible in their tool output, compacted tools, compacted assistants, summary].
+    visibility: series.map(point => [point.read, point.visible, point.compactedTools, point.compactedAssistants, point.summary ? 1 : 0]) };
 }
 
 async function run(root, output) {
@@ -175,30 +189,32 @@ async function run(root, output) {
     await auth.completeOnboarding(owner.id, owner.displayName);
     const { token } = await auth.issue(owner.id, "session");
     const rejected = [], proposed = new Map();
-    const observe = observeModel(root, ordered, csv, rejected, proposed);
+    const observe = observeModel(root, ordered, csv, rejected, proposed, await valueLines(root, ordered), options.arm);
     host = await startPro(config, { createModel: observe.factory });
     const api = client(host.address, token);
-    const { conversationId } = await api("/api/v1/conversations", { title: "DG fixture " + model + " native Tool Search off" });
+    const { conversationId } = await api("/api/v1/conversations", { title: "DG fixture " + model + " " + options.arm + " native Tool Search off" });
     const route = "/api/v1/conversations/" + conversationId + "/runs";
     const { runId } = await api(route, { input: { content: [{ type: "text", text: prompt }] }, options: { effort } });
     const observedStatus = await waitForRun(api, runId);
     const ledger = new DatabaseSync(path.join(config.database.directory, "engine.db"), { readOnly: true });
     try {
-      const report = { model, effort, fixtureHash, promptHash: hash(prompt), observedStatus,
-        ...summarize(ledger, runId, observe.requests, ordered, proposed, rejected) };
+      const report = { model, effort, arm: options.arm, features: options.features, compactAtTokens: resolveModelContextBudget(profile.provider, model).compactAtTokens,
+        nativeToolSearch: false, fixtureHash, promptHash: hash(prompt), observedStatus,
+        ...summarize(ledger, runId, observe.requests, ordered, proposed, rejected, observe.series) };
       await writeFile(output, JSON.stringify(report, null, 2) + "\n");
       console.log(JSON.stringify(report));
       return report.passed;
     } finally { ledger.close(); }
   } finally {
     try { await host?.close(); } finally { await db.end(); }
+    // --keep-db: the synthetic fixture ledger, for dg-ledger-diagnose.mjs and later audits.
+    if (options.keepDb) await copyFile(path.join(config.database.directory, "engine.db"), path.resolve(options.keepDb));
   }
 }
 
-const [first, second] = process.argv.slice(2);
-const output = second ?? first;
-const archive = second ? first : fileURLToPath(new URL("../../tests/fixtures/dg-ledger-fixture.tar.gz", import.meta.url));
-assert.ok(output, "Usage: dg-ledger-benchmark.mjs [fixture.tar.gz] <report.json>");
+const output = options.output;
+const archive = options.archive ?? fileURLToPath(new URL("../../tests/fixtures/dg-ledger-fixture.tar.gz", import.meta.url));
+assert.ok(output, "Usage: dg-ledger-benchmark.mjs [--model m] [--arm a] [--compact-at n] [fixture.tar.gz] <report.json>");
 const fixture = await readFile(archive);
 assert.equal(hash(fixture), fixtureHash, "Expected the exact DG 55-hop benchmark archive");
 const parent = tmpdir(), root = await mkdtemp(path.join(parent, "viper-dg-benchmark-"));

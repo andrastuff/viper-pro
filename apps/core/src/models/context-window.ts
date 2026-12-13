@@ -40,6 +40,32 @@ function recallCanaryEnabled(provider: string, model: string, env: Readonly<Reco
     && /^(1|true|on|yes)$/i.test(env.VIPER_TOOL_RECALL_CANARY?.trim() ?? "");
 }
 
+/**
+ * Diagnostic override for compaction benchmarks only (PLAN-KOMPAKSI §8, Fase 0): forces compaction on fixtures whose peak context
+ * stays below the production target. Unset, or outside 8k..1M, it changes nothing.
+ */
+function evalCompactAt(env: Readonly<Record<string, string | undefined>>): number | undefined {
+  const raw = env.VIPER_EVAL_COMPACT_AT_TOKENS?.trim();
+  const value = raw ? Number(raw) : NaN;
+  return Number.isSafeInteger(value) && value >= 8_192 && value <= 1_000_000 ? value : undefined;
+}
+
+const TOOL_FACT_PROFILES = new Set(["facts_v1_6_256", "facts_v1_6_400", "facts_v1_12_256", "facts_v1_12_400"]);
+const enabled = (value: string | undefined) => /^(1|true|on|yes)$/i.test(value?.trim() ?? "");
+
+/**
+ * PLAN-KOMPAKSI §8 candidates, all OFF unless set: VIPER_CONTEXT_TOOL_FACTS=<profile> (1A), VIPER_CONTEXT_ASSISTANT_NOTES (1B),
+ * VIPER_CONTEXT_SUMMARY_ANCHORS (1C). They need an engine pack that knows these budget keys.
+ */
+function contextCandidates(env: Readonly<Record<string, string | undefined>>): Partial<ContextBudget> {
+  const facts = env.VIPER_CONTEXT_TOOL_FACTS?.trim();
+  return {
+    ...(facts && TOOL_FACT_PROFILES.has(facts) ? { intraTurnToolFacts: facts } : {}),
+    ...(enabled(env.VIPER_CONTEXT_ASSISTANT_NOTES) ? { intraTurnAssistantNotes: true } : {}),
+    ...(enabled(env.VIPER_CONTEXT_SUMMARY_ANCHORS) ? { historySummaryAnchors: true } : {}),
+  } as Partial<ContextBudget>;
+}
+
 /** Pin an inexpensive compaction target for the run, while leaving room for indivisible input up to the model limit. */
 export function resolveModelContextBudget(provider: string, model: string, env: Readonly<Record<string, string | undefined>> = process.env): ContextBudget {
   const windowTokens = Math.min(2_000_000, Math.max(8_192, resolveModelContextWindow(provider, model)));
@@ -50,13 +76,15 @@ export function resolveModelContextBudget(provider: string, model: string, env: 
   const softTarget = Math.floor(COMPACTION_TARGET * TARGET_ESTIMATOR_MARGIN);
   const calibratedSoft = Math.floor(calibratedInputCeiling(env) * margin) + Math.min(ASSUMED_OUTPUT_RESERVE, Math.floor(windowTokens * 0.2));
   const windowCap = Math.floor(windowTokens * margin);
-  const compactAtTokens = Math.max(framingReserveTokens + 1, Math.min(windowCap, softTarget, calibratedSoft));
+  const forced = evalCompactAt(env);
+  const compactAtTokens = Math.max(framingReserveTokens + 1, Math.min(windowCap, forced ?? Math.min(softTarget, calibratedSoft)));
   return {
     windowTokens, compactAtTokens,
     maxInputBytes,
     framingReserveTokens,
     maxSummaryBytes: windowTokens >= 200_000 ? 6144 : 4096,
     recentTurns: windowTokens >= 200_000 ? 6 : 4,
+    ...contextCandidates(env),
     ...(canary ? { toolRecallBytes: RECALL_CANARY_BYTES,
       toolRecallCompactAtTokens: Math.min(compactAtTokens, Math.floor(RECALL_CANARY_TARGET * TARGET_ESTIMATOR_MARGIN)) } : {}),
   };

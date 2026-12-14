@@ -9,7 +9,7 @@ import { createProInstructions } from "../src/runtime/instructions.ts";
 test("the core prompt always tells the agent to publish deliverables", () => {
   assert.ok(CORE_PROMPT.includes(DELIVERABLES_RULE), "rule is part of the static core prompt");
   assert.match(DELIVERABLES_RULE, /artifact_publish/);
-  assert.match(DELIVERABLES_RULE, /bukan lampiran otomatis/, "must say output/ files are not attachments by themselves");
+  assert.match(DELIVERABLES_RULE, /not attached automatically/, "must say output/ files are not attachments by themselves");
   assert.ok(DELIVERABLES_RULE.length < 260, "stays short: it is paid on every run");
 });
 

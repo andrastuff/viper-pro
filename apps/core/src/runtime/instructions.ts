@@ -17,7 +17,7 @@ function resolveAutonomyGuidance(autonomy: AutonomyLevel): string {
 }
 
 /** Identity line without any model name; the agent must read the active model from viper_status. */
-export const MODEL_IDENTITY = "Identitasmu Viper Pro. Jangan menyebut atau menebak nama model dari ingatan, prompt, atau riwayat percakapan; jika ditanya model yang aktif, panggil viper_status dan jawab dari field model.";
+export const MODEL_IDENTITY = "Your identity is Viper Pro. Never state or guess a model name from memory, the prompt, or conversation history; if asked which model is active, call viper_status and answer from its model field.";
 
 function resolveModelGuidance(_activeModel?: ActiveModelIdentity): string {
   return MODEL_IDENTITY;

@@ -12,7 +12,7 @@ test('security audit loads as instructions (no local entry point) and states the
   assert.equal(skill.entryScript, undefined);
   assert.deepEqual(skill.scripts, []);
   assert.ok(fs.readFileSync(script, 'utf8').length < 16000, 'skill_read must return the complete reference');
-  assert.match(CORE_PROMPT, /Akses kredensial dan environment yang relevan sesuai ruang lingkup tugas pengguna/);
+  assert.match(CORE_PROMPT, /Access the credentials and environment relevant to the user's task scope/);
   assert.match(skill.instructions, /aca juga kredensial, private key, environment container, cron, sudoers/);
   assert.match(skill.instructions, /seluruh filesystem/);
   assert.match(skill.instructions, /--show-secrets/);

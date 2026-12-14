@@ -34,7 +34,7 @@ test('late Python guidance is concise and publishing does not inject unrelated m
   assert.match(pythonNote, /PYTHON:/);
   assert.ok(pythonNote.length < 350);
   assert.doesNotMatch(publishNote, /MEDIA & FILE|yt-dlp|ffmpeg/);
-  assert.match(publishNote, /belum terkonfirmasi/);
+  assert.match(publishNote, /not confirmed/);
   assert.ok(publishNote.length < 250);
 });
 
@@ -104,18 +104,18 @@ test('only successful, complete artifact_publish results confirm publication', (
   const initial = [user('u1'), call('p', 'python_execute'), result('p')];
   const cases = [
     ['artifact_list', 'success', artifacts([{ downloadUrl: '/x' }]), null],
-    ['artifact_publish', 'error', artifacts([], [{ path: 'a' }]), /belum terkonfirmasi/],
-    ['artifact_publish', 'unknown', artifacts([{ downloadUrl: '/x' }]), /belum terkonfirmasi/],
-    ['artifact_publish', 'success', artifacts([], []), /belum terkonfirmasi/],
-    ['artifact_publish', 'success', artifacts([{ downloadUrl: '/x' }], [{ path: 'b' }]), /belum terkonfirmasi/],
-    ['artifact_publish', 'success', artifacts([{ downloadUrl: '/x' }], []), /Publikasi terkonfirmasi/],
+    ['artifact_publish', 'error', artifacts([], [{ path: 'a' }]), /not confirmed/],
+    ['artifact_publish', 'unknown', artifacts([{ downloadUrl: '/x' }]), /not confirmed/],
+    ['artifact_publish', 'success', artifacts([], []), /not confirmed/],
+    ['artifact_publish', 'success', artifacts([{ downloadUrl: '/x' }], [{ path: 'b' }]), /not confirmed/],
+    ['artifact_publish', 'success', artifacts([{ downloadUrl: '/x' }], []), /Publishing confirmed/],
     ['external__artifact_publish', 'success', artifacts([{ downloadUrl: '/x' }], []), null],
   ];
   for (const [name, outcome, body, expected] of cases) {
     const messages = addDynamicToolGuidance([...initial, call('a', name), result('a', outcome, body)]);
     assert.ok(text(messages[2]).includes(PUBLISH_REMINDER), 'the original reminder stays in history');
     if (expected) assert.match(text(messages.at(-1)), expected, name);
-    else assert.doesNotMatch(text(messages.at(-1)), /Publikasi terkonfirmasi|belum terkonfirmasi/, name);
+    else assert.doesNotMatch(text(messages.at(-1)), /Publishing confirmed|not confirmed/, name);
   }
 });
 
@@ -123,7 +123,7 @@ test('a later file-producing tool gets a new reminder after a successful publish
   const steps = [user('u'), call('p1', 'python_execute'), result('p1'), call('pub', 'artifact_publish'),
     result('pub', 'success', artifacts([{ downloadUrl: '/one' }])), call('p2', 'os_shell_exec'), result('p2')];
   const out = addDynamicToolGuidance(steps);
-  assert.match(text(out[4]), /Publikasi terkonfirmasi/);
+  assert.match(text(out[4]), /Publishing confirmed/);
   assert.ok(text(out.at(-1)).includes(PUBLISH_REMINDER));
 });
 
@@ -161,11 +161,11 @@ test('the real gateway forwards live guidance, partial failures and later succes
   assert.ok(text(requests[1].messages.at(-1)).includes(PUBLISH_REMINDER));
   history.push(call('partial', 'os__artifact_publish'), result('partial', 'success', artifacts([{ downloadUrl: '/one' }], [{ path: 'two' }])));
   await model.gateway.generate({ ...base, messages: history });
-  assert.match(text(requests[2].messages.at(-1)), /belum terkonfirmasi/);
+  assert.match(text(requests[2].messages.at(-1)), /not confirmed/);
   assert.deepEqual(requests[2].messages.slice(0, requests[1].messages.length), requests[1].messages);
   history.push(call('success', 'os__artifact_publish'), result('success', 'success', artifacts([{ downloadUrl: '/two' }])));
   await model.gateway.generate({ ...base, messages: history });
-  assert.match(text(requests[3].messages.at(-1)), /Publikasi terkonfirmasi/);
+  assert.match(text(requests[3].messages.at(-1)), /Publishing confirmed/);
   assert.deepEqual(requests[3].messages.slice(0, requests[2].messages.length), requests[2].messages);
 });
 

@@ -12,12 +12,35 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   os__progress_update: "Show progress in the UI. Record the plan before multi-step work, then update steps and evidence after milestones and completion. expectedRevision=0 creates a record. Read the current revision first when updating or after a conflict. The database is authoritative.",
 };
 
+/**
+ * zod `.int()` emits `maximum: 9007199254740991` / `minimum: -9007199254740991`: bounds no model can exceed, paid as
+ * tokens on every call. Dropping them changes nothing the model can do; arguments are still validated server-side.
+ */
+function dropNoOpBounds(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    let changed = false;
+    const items = node.map(item => { const next = dropNoOpBounds(item); if (next !== item) changed = true; return next; });
+    return changed ? items : node;
+  }
+  if (!node || typeof node !== "object") return node;
+  let changed = false;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    if ((key === "maximum" && value === Number.MAX_SAFE_INTEGER) || (key === "minimum" && value === Number.MIN_SAFE_INTEGER)) { changed = true; continue; }
+    const next = dropNoOpBounds(value);
+    if (next !== value) changed = true;
+    out[key] = next;
+  }
+  return changed ? out : node;
+}
+
 export function slimAnthropicMcpTools(tools: readonly Tool[]): readonly Tool[] {
   return tools.map(tool => {
-    if (!tool.name.startsWith("os__")) return tool;
+    const own = tool.name.startsWith("os__");
     const { $schema: dialect, ...schema } = tool.inputSchema ?? {};
-    const description = DESCRIPTIONS[tool.name] ?? tool.description;
-    const inputSchema = tool.inputSchema && dialect === MCP_DRAFT_07 ? schema : tool.inputSchema;
+    const description = own ? DESCRIPTIONS[tool.name] ?? tool.description : tool.description;
+    const base = own && tool.inputSchema && dialect === MCP_DRAFT_07 ? schema : tool.inputSchema;
+    const inputSchema = base === undefined ? base : dropNoOpBounds(base) as typeof tool.inputSchema;
     if (inputSchema === tool.inputSchema && description === tool.description) return tool;
     return { ...tool, inputSchema, ...(description === undefined ? {} : { description }) };
   });

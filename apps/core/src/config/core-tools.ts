@@ -13,7 +13,7 @@
  * of runs. Re-derive it with viper_usage topTools rather than adding tools by feel: each pinned schema is paid on every run.
  */
 export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
-  "viper_status", "os_info", "os_system_stats", "sandbox_info", "sandbox_exec",
+  "viper_status", "os_info", "os_system_stats",
   "os_file_read", "os_file_write", "os_file_edit", "os_directory_list", "os_grep",
   "python_environment_info", "python_environment_prepare", "python_execute",
   "job_start", "job_status", "job_list", "job_cancel", "skill_list", "progress_read", "progress_update",
@@ -35,14 +35,19 @@ export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   // tools the prefix-break log showed being added together with them.
   "self_restart", // 5.8%
   "web_search", // 3.5%
-  "web_read_document", "browser_fetch", "skill_read", "elevenlabs_synthesize", "os_git_worktree_create", "computer_use", // 1.9%
-  "elevenlabs_voices", "elevenlabs_status", "conversation_read", // 1.6% / added with them
+  "web_read_document", "browser_fetch", "skill_read", "os_git_worktree_create", // 1.9%
+  "conversation_read", // 1.6%
   // 2026-12-14 (PLAN-KOMPAKSI §8.11): without search pinned, recall after a cut means paging messageIds; Haiku gave up (2/5 vs 5/5)
   // and DeepSeek spent 21-89 recall calls against 6-8 with it.
   "conversation_search",
-  "browser_screenshot", "os_git_worktree_verify", // 1.2%
+  "os_git_worktree_verify", // 1.2%
   // 2026-12-05 (engine.db topTools + core.log prefix-break): frequent built-in workflow/OS tools missing from pinned (email_send excluded: rare & side-effecting).
-  "work_claim", "skill_execute", "os_process_list", "skill_propose", "skill_patch", "email_status",
+  "work_claim", "skill_execute", "os_process_list", "skill_patch",
+  // 2026-12-14 un-pinned (viper_usage topTools, 894 runs / 30 days; share of runs): sandbox_exec 0%, computer_use 0%,
+  // elevenlabs_status/voices/synthesize 0.2/0.1/0.1%, browser_screenshot 0.2%, skill_propose 0.3%, email_status 0.6%,
+  // sandbox_info 0.8%. ~4.7 KB of schema (~1.9k Claude tokens) left every request for tools that almost no run calls; they
+  // stay discoverable through viper__search_tools. Kept despite < 1%: job_cancel (stopping a job must not need a search),
+  // skill_execute and os_git_worktree_* (used deep into long runs, where a mid-run tool-list change is most expensive).
 ]);
 
 /** Pro default when the env does not choose its own pinned list; keeps recall tools pinned when history is enabled. */

@@ -5,10 +5,10 @@ import { RUN_CONTEXT_ID, type RunContextMemory } from "./run-context-placement.j
 import { isReadOnlyShellCommand } from "./readonly-shell.js";
 
 const OPEN = "[Viper]";
-const PUBLISHED = "Publikasi terkonfirmasi untuk downloads[]; publikasikan file lain yang belum berhasil.";
-const NOT_PUBLISHED = "Publikasi belum terkonfirmasi; errors[]: jangan klaim file gagal sebagai lampiran.";
-const LATE_PYTHON = "PYTHON: pakai revision environment project; simpan hasil, tutup kernel; patuhi installPolicy, jangan instal global.";
-const DEFERRED_BATCH = "Tool ini tertunda karena ada tool lain di langkah yang sama menunggu persetujuan. Jalankan pencarian memori/sub-agen terpisah sebelum atau sesudah tool yang butuh persetujuan.";
+const PUBLISHED = "Publishing confirmed for downloads[]; publish any other file that has not succeeded yet.";
+const NOT_PUBLISHED = "Publishing not confirmed; errors[]: never claim a failed file as an attachment.";
+const LATE_PYTHON = "PYTHON: use the project environment revision; save results, close kernels; obey installPolicy, never install globally.";
+const DEFERRED_BATCH = "This tool was deferred because another tool in the same step is waiting for approval. Run memory searches/sub-agents separately, before or after the tool that needs approval.";
 
 /** Only Viper's own tool namespace can trigger trusted runtime advice. */
 function localName(name: string): string | undefined {
@@ -45,7 +45,7 @@ function guidanceFor(name: string, seen: Set<string>): string[] {
 /** Parse only trusted topic lines present in Viper-generated context or earlier visible turns. */
 function includeKnownTopics(seen: Set<string>, context: string | undefined): void {
   if (!context) return;
-  const header = context.split(/\nHari ini:/)[0] ?? context;
+  const header = context.split(/\n(?:Today|Hari ini):/)[0] ?? context;
   for (const topic of PROMPT_TOPICS) {
     const content = topic.id === "subagents" ? SUB_AGENT_GUIDANCE : topic.text;
     if (!content) continue;

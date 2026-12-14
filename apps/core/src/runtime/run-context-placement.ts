@@ -1,4 +1,5 @@
 import type { Message } from "viper-engine";
+import { DATE_LINE } from "./instructions-v2.js";
 
 /**
  * The per-run system message (topics, today, live status, proactive context) changes on EVERY run. Providers render system text before
@@ -12,7 +13,7 @@ import type { Message } from "viper-engine";
  * mutating earlier turns or losing topics after compaction removes those turns.
  */
 export const RUN_CONTEXT_ID = "viper-pro-run-context";
-const OPEN = "<viper_run_context>\nInstruksi sistem Viper untuk run ini (bukan pesan pengguna):\n";
+const OPEN = "<viper_run_context>\nViper system instructions for this run (not a user message):\n";
 const CLOSE = "\n</viper_run_context>";
 const REUSED_TOPICS_NOTE = "[Konteks & topik run dari giliran sebelumnya di atas masih berlaku.]";
 const MAX_REMEMBERED = 5000;
@@ -82,7 +83,7 @@ function rememberVisible(delivered: Set<string>, text: string): void {
 }
 
 function projectInitial(text: string, delivered: Set<string>): string {
-  const boundary = text.search(/^Hari ini:/m);
+  const boundary = text.search(DATE_LINE);
   const topics = boundary < 0 ? text : text.slice(0, boundary).trimEnd();
   const live = boundary < 0 ? "" : text.slice(boundary);
   const fresh = delivered.size === 0 ? topics : topics.split("\n").filter(line => line.trim() && !delivered.has(line.trim())).join("\n");
@@ -97,7 +98,7 @@ function withBlock(message: Message, text: string): Message {
 }
 
 function withUpdate(message: Message, text: string): Message {
-  return { ...message, content: [...message.content, { type: "text", text: `${OPEN}Pembaruan konteks terbaru:\n${text}${CLOSE}` }] } as Message;
+  return { ...message, content: [...message.content, { type: "text", text: `${OPEN}Latest context update:\n${text}${CLOSE}` }] } as Message;
 }
 
 export function placeRunContextAtRunStart(messages: readonly Message[], memory: RunContextMemory = sharedRunContextMemory): readonly Message[] {

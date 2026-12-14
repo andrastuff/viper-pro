@@ -91,17 +91,17 @@ async function skillLines(sources: ProactiveSources, history: readonly HistoryTe
     ? await sources.recommendSkills(recent.at(-1) ?? "", recent.at(-2))
     : searchRelevantSkills(await sources.listSkills?.() ?? [], query, 2);
   return skills
-    .map(skill => `- [skill] ${skill.name}: ${clip(skill.description, 100)} (pakai skill_read("${skill.name}") bila relevan)`);
+    .map(skill => `- [skill] ${skill.name}: ${clip(skill.description, 100)} (use skill_read("${skill.name}") if relevant)`);
 }
 
 async function ledgerLines(readLedger: NonNullable<ProactiveSources["readLedger"]>): Promise<string[]> {
   const rows = await readLedger(14);
   const lines: string[] = [];
   for (const item of reliability(rows, 4, 4).filter(entry => entry.failureRate >= 0.4).slice(0, 2)) {
-    lines.push(`- [ledger] Tool ${item.tool} sering gagal (${Math.round(item.failureRate * 100)}% dari ${item.calls}x).`);
+    lines.push(`- [ledger] Tool ${item.tool} fails often (${Math.round(item.failureRate * 100)}% of ${item.calls} calls).`);
   }
   for (const p of pitfallCandidates(rows, 2)) {
-    lines.push(`- [ledger] Tool ${p.tool} sempat gagal lalu pulih di ${p.recoveredRuns} run terakhir; periksa argumennya sebelum memanggil.`);
+    lines.push(`- [ledger] Tool ${p.tool} failed then recovered in the last ${p.recoveredRuns} runs; check its arguments before calling.`);
   }
   return lines.slice(0, 2);
 }
@@ -150,7 +150,7 @@ export async function buildProactiveContext(
   ]);
   const lines = [...skills, ...tasks, ...memories, ...procs, ...ledger, ...behavior, ...codeMapLines(sources.readCodeMap, query)];
   if (!lines.length) return undefined;
-  const header = "KONTEKS PROAKTIF (catatan workspace — verifikasi ulang sebelum bertindak):";
+  const header = "PROACTIVE CONTEXT (workspace notes; re-verify before acting):";
   const body = `${header}\n${lines.join("\n")}`;
   return body.length > MAX_CONTEXT_CHARS ? `${body.slice(0, MAX_CONTEXT_CHARS - 1)}…` : body;
 }

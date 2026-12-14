@@ -44,8 +44,8 @@ async function workspaceResult(work: () => Promise<unknown>) {
 }
 type Call = typeof workspaceResult;
 function registerProgress(server: McpServer, pool: WorkspaceResourcesPool, scope: TrustedScope, id: string, root: string, call: Call) {
-  const project = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).describe("Short lowercase project slug matching ^[a-z0-9][a-z0-9_-]{0,47}$ (e.g. 'viper-pro').");
-  const task = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).default("main").describe("Short lowercase task slug matching ^[a-z0-9][a-z0-9_-]{0,47}$ (default: 'main'). Pick a distinct suffix for new work (avoid reusing generic slugs like 'main'); call progress_read first before reusing an existing project/task.");
+  const project = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).describe("Lowercase project slug, e.g. 'viper-pro'.");
+  const task = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/).default("main").describe("Lowercase task slug. New work: a distinct suffix, never a generic slug like 'main'; call progress_read before reusing an existing project/task.");
   server.registerTool("progress_read", { description: "Read authoritative database progress/revision for this workspace project/task. PROGRESS.md is only a generated view. Do not assume yesterday's validation is still current.",
     inputSchema: z.object({ project, task }).strict(), annotations: { readOnlyHint: true } }, args => call(async () => (await pool.resolve(scope, id)).progress.read(args.project, args.task)));
   server.registerTool("progress_list", { description: "List recent task progress in the selected authorized workspace; no other user's or system evolution notes are included.",
@@ -58,8 +58,8 @@ function registerProgress(server: McpServer, pool: WorkspaceResourcesPool, scope
     inputSchema: z.object({
       project,
       task,
-      expectedRevision: z.number().int().min(0).describe("Expected revision integer >= 0 (use 0 for a new task, or the current revision from progress_read)."),
-      progress: progressBody.describe("Structured progress payload (goal, status, completed, next, blockers, evidence)."),
+      expectedRevision: z.number().int().min(0).describe("0 for a new task, else the current revision from progress_read."),
+      progress: progressBody.describe("Plan and status."),
     }).strict(), annotations: { readOnlyHint: false } }, args => call(async () => {
       const r = await pool.resolve(scope, id, true), saved = await r.progress.save(scope, args.project, args.task, args.expectedRevision, args.progress);
       const ack = { ok: true, project: saved.project_id, task: saved.task_id, revision: saved.revision, status: saved.body.status };

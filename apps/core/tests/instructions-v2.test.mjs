@@ -13,7 +13,7 @@ const SCENARIOS = [
   { name: 'RAM tinggi', text: 'kenapa RAM laptop tinggi sekali, ada proses zombie?', topics: ['process'] },
   { name: 'job panjang', text: 'jalankan scraping 600 halaman di background dan pantau progresnya', topics: ['jobs'] },
 ];
-const SAFETY = [/native di mesin host/, /kredensial/, /data tak tepercaya/, /persetujuan/, /bukti nyata/];
+const SAFETY = [/runs natively on the host/, /credentials/, /untrusted data/, /approval/, /real evidence/];
 const size = (text) => ({ chars: text.length, tokens: Math.round(text.length / 3.5) });
 
 test('v2 keeps every tool and rule name v1 mentions (core + all topics)', () => {
@@ -41,7 +41,7 @@ test('safety rules are present in every v2 prompt', () => {
   for (const scenario of SCENARIOS) {
     const { system } = createProInstructionsV2({ userText: [scenario.text] });
     for (const rule of SAFETY) assert.match(system, rule, `${scenario.name}: ${rule}`);
-    assert.match(system, /IP\/host alert bertentangan/);
+    assert.match(system, /IP\/host alert conflicts/);
   }
 });
 
@@ -56,7 +56,7 @@ test('the first message is identical across topics, days and models (cache hit o
     assert.ok(!/ditenagai/.test(createProInstructions('balanced', model)), 'v1 prompt must not say ditenagai');
   }
   assert.match(a.dynamic, /viper_status/);
-  assert.ok(!/Hari ini|2026-/.test(a.system), 'no date in the cacheable part');
+  assert.ok(!/Today:|Hari ini|2026-/.test(a.system), 'no date in the cacheable part');
   assert.ok(createProInstructionsV2({ userText: ['halo'] }).system.startsWith(CORE_PROMPT), 'every prompt starts with the same core');
 });
 
@@ -82,7 +82,7 @@ test('promptMessagesV2: static message first, run context last; topics from user
     { id: 'a1', role: 'assistant', content: [], toolCalls: [{ name: 'python_execute' }] }] };
   const [stat, dyn] = promptMessagesV2(checkpoint, 'balanced', model);
   assert.equal(stat.id, 'viper-pro-instructions'); assert.equal(dyn.id, 'viper-pro-run-context');
-  assert.match(dyn.content[0].text, /PYTHON:/); assert.doesNotMatch(dyn.content[0].text, /JOB LATAR/);
+  assert.match(dyn.content[0].text, /PYTHON:/); assert.doesNotMatch(dyn.content[0].text, /BACKGROUND JOBS/);
   assert.doesNotMatch(stat.content[0].text, /PYTHON:/, 'topics never enter the cached first message');
   assert.doesNotMatch(dyn.content[0].text, /qwen3\.8-flash/, 'the model name never enters the prompt');
   assert.match(dyn.content[0].text, /viper_status/);
@@ -94,8 +94,8 @@ test('sub-agent topic: only when sub-agents are on, also for large-scope work, w
   assert.ok(!createProInstructionsV2({ userText: big }).topics.includes('subagents'), 'off: no guidance for absent tools');
   const tiers = createProInstructionsV2({ userText: big, subAgents: { enabled: true, followParentModel: false } });
   assert.ok(tiers.topics.includes('subagents'));
-  assert.match(tiers.dynamic, /tier profilnya/); assert.doesNotMatch(tiers.dynamic, /sama dengan agen utama/);
+  assert.match(tiers.dynamic, /profile tier/); assert.doesNotMatch(tiers.dynamic, /same model as the main agent/);
   const parent = createProInstructionsV2({ userText: big, subAgents: { enabled: true, followParentModel: true } });
-  assert.match(parent.dynamic, /sama dengan agen utama/); assert.doesNotMatch(parent.dynamic, /tier profilnya/);
+  assert.match(parent.dynamic, /same model as the main agent/); assert.doesNotMatch(parent.dynamic, /profile tier/);
   assert.ok(!createProInstructionsV2({ userText: ['halo'], subAgents: { enabled: true, followParentModel: false } }).topics.includes('subagents'));
 });

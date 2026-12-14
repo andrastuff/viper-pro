@@ -42,10 +42,10 @@ const notes = (messages, marker) => applySmartContext(messages).messages.filter(
 test("verification reminder fires once per dirty episode during consecutive edits and restart after a passing check", () => {
   const first = [ { id: "u", role: "user", content: [{ type: "text", text: "fix" }] } ];
   for (let i = 1; i <= 8; i++) first.push(...edit(i, `src/f${i}.ts`));
-  assert.deepEqual(notes(first, "[VERIFIKASI TERTUNDA]").map(message => message.id), ["t1"]);
+  assert.deepEqual(notes(first, "[VERIFICATION PENDING]").map(message => message.id), ["t1"]);
   assert.deepEqual(notes(first, "[DIRTY-FILE GUARD]").map(message => message.id), ["t4"]);
   const extended = [...first, ...step(9, "os_project_check", {}, '{"ok":true}'), ...edit(10, "src/new.ts")];
-  assert.deepEqual(notes(extended, "[VERIFIKASI TERTUNDA]").map(message => message.id), ["t1", "t10"]);
+  assert.deepEqual(notes(extended, "[VERIFICATION PENDING]").map(message => message.id), ["t1", "t10"]);
   const prefix = applySmartContext(first).messages;
   assert.deepEqual(applySmartContext(extended).messages.slice(0, prefix.length), prefix);
 });

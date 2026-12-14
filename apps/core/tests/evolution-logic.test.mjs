@@ -118,7 +118,7 @@ test("proactive context skips greetings, injects tasks/memories/procedures/ledge
   }, scope, [userMsg("u2", "jalankan npm test di powershell")]);
 
   assert.ok(block);
-  assert.match(block, /KONTEKS PROAKTIF/);
+  assert.match(block, /PROACTIVE CONTEXT/);
   assert.match(block, /blocked.*Fix Antigravity schema/);
   assert.match(block, /working.*Optimize tool schemas/);
   assert.doesNotMatch(block, /Stale abandoned task/);
@@ -181,8 +181,8 @@ test("smart working memory preserves edited-file baselines and old observations,
 
   assert.deepEqual(analysis.dirtyFiles, ["src/foo.ts"]);
   const editNote = messages.find(m => m.id === "te").content.map(b => b.text).join("");
-  assert.match(editNote, /\[VERIFIKASI TERTUNDA\].*src\/foo\.ts/, "the reminder is attached to the edit result, not to the system message");
-  const notes = messages.filter(m => m.role === "tool" && m.content.some(b => /VERIFIKASI TERTUNDA/.test(b.text ?? "")));
+  assert.match(editNote, /\[VERIFICATION PENDING\].*src\/foo\.ts/, "the reminder is attached to the edit result, not to the system message");
+  const notes = messages.filter(m => m.role === "tool" && m.content.some(b => /VERIFICATION PENDING/.test(b.text ?? "")));
   assert.equal(notes.length, 1, "the reminder is attached once, not repeated on every later step");
 });
 

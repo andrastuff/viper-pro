@@ -125,7 +125,7 @@ function projectObservations(messages: readonly Message[], request: ModelRequest
 }
 
 function observePrefix(request: ModelRequest, messages: readonly Message[]): void {
-  try { sharedSyncSections.measure("prefixProbe", () => sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools)); } catch { /* diagnostics must never break a model call */ }
+  try { sharedSyncSections.measure("prefixProbe", () => sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools, request.stableToolCount)); } catch { /* diagnostics must never break a model call */ }
 }
 
 function notifyRecoveries(hooks: SmartGatewayHooks, request: ModelRequest, recovered: readonly RecoveredPitfall[], seen: Set<string>): void {

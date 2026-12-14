@@ -83,6 +83,54 @@ test("an empty or shrinking request does not throw and is reported", () => {
   assert.equal(change.change, "replaced");
 });
 
+test("a tool activated after the cache marker is a tail cost, not a cache-tools break (discovery adds tools there)", () => {
+  const names = (...list) => list.map(name => ({ name, inputSchema: {} }));
+  const probe = new PrefixProbe();
+  probe.observe("r", "c1", base(), names("search", "os_grep"), 2);
+  probe.observe("r", "c2", [...base(), msg("a2", "assistant", "n")], names("search", "os_docker_exec", "os_grep"), 2);
+  const change = probe.forRun("r")[1];
+  assert.equal(change.toolsChanged, true, "the raw list did change");
+  assert.equal(change.stableToolCount, 2);
+  assert.equal(change.toolsCount, 3);
+  assert.equal(change.cacheToolsChanged, false, "marker sits on stableToolCount-1, so the mutation is outside the cached tools");
+  assert.deepEqual([...change.tailToolsAdded], ["os_docker_exec"]);
+});
+
+test("a tool inserted before the marker breaks the cached tools, so the whole request misses", () => {
+  const names = (...list) => list.map(name => ({ name, inputSchema: {} }));
+  const probe = new PrefixProbe();
+  // stableToolCount 3 = the adapter's native search entry + 2 pinned tools, so the 2 pinned ones are inside the marker.
+  probe.observe("r", "c1", base(), names("os_grep", "os_file_read"), 3);
+  probe.observe("r", "c2", [...base(), msg("a2", "assistant", "n")], names("os_write", "os_grep", "os_file_read"), 3);
+  const change = probe.forRun("r")[1];
+  assert.equal(change.cacheToolsChanged, true);
+  assert.deepEqual([...change.cacheToolsAdded], ["os_write"]);
+  assert.deepEqual([...change.cacheToolsRemoved], ["os_file_read"], "the insertion shifts os_file_read out of the covered region");
+});
+
+test("without tool discovery the whole tool list is inside the prefix, so any change is a cache-tools break", () => {
+  const names = (...list) => list.map(name => ({ name, inputSchema: {} }));
+  const probe = new PrefixProbe();
+  probe.observe("r", "c1", base(), names("a", "b"));
+  probe.observe("r", "c2", [...base(), msg("a2", "assistant", "n")], names("a", "b", "c"));
+  const change = probe.forRun("r")[1];
+  assert.equal(change.stableToolCount, null);
+  assert.equal(change.cacheToolsChanged, true);
+  assert.deepEqual([...change.tailToolsAdded], []);
+});
+
+test("a replaced system message records the head, so the author of an unexpected rewrite is visible", () => {
+  const probe = new PrefixProbe();
+  probe.observe("r", "c1", base(), []);
+  const next = base(); next[1] = { id: "other-context", role: "system", content: [{ type: "text", text: "SHORT" }] };
+  probe.observe("r", "c2", next, []);
+  const change = probe.forRun("r")[1];
+  assert.equal(change.change, "replaced");
+  assert.equal(change.firstChangedId, "other-context");
+  assert.deepEqual(change.head.map(item => [item.id, item.role]), [["s0", "system"], ["other-context", "system"]]);
+  assert.ok(change.head[0].size > 0);
+});
+
 test("a tool whose definition changes under the same name is named in toolsModified; a rewrite reports the message size before and after", () => {
   const probe = new PrefixProbe();
   const tools = (description) => [{ name: "os_file_read", description: "read" }, { name: "viper_status", description }];

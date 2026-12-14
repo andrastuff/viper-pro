@@ -4,9 +4,31 @@ import { configureRouting } from "./render-routing.js";
 import { shellEnvironment } from "../tools/os/shell-environment.js";
 import { ResourceGate } from "../runtime/resource-gate.js";
 import { confirmClose } from "./close-deadline.js";
+import { DetailedToolError } from "../tools/os/tool-error.js";
 
 const DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
+
+/**
+ * A raw Playwright launch error is a wall of browser logs that classifies as the generic EXECUTION_FAILED, so the model
+ * could not tell a missing browser download from missing OS libraries and retried blindly. Map the two common install
+ * faults to an actionable message and keep the original text (trimmed) as the detail.
+ */
+export function launchFailure(error: unknown): Error {
+  const raw = error instanceof Error ? error.message : String(error);
+  const missing: string[] = [];
+  const execPath = /Executable doesn't exist at ([^\s]+)/.exec(raw)?.[1];
+  for (const m of raw.matchAll(/(lib[\w.+-]+\.so[\w.]*): cannot open shared object file/g)) if (!missing.includes(m[1]!)) missing.push(m[1]!);
+  if (missing.length) {
+    return new DetailedToolError("Browser runtime is missing system libraries, so image rendering cannot start.",
+      `Missing shared libraries: ${missing.slice(0, 8).join(", ")}. Install them (Debian/Ubuntu: apt-get install -y --no-install-recommends libatk1.0-0 libatk-bridge2.0-0 libxcomposite1 libxdamage1 libatspi2.0-0) and retry.`);
+  }
+  if (execPath || /Executable doesn't exist|playwright install/i.test(raw)) {
+    return new DetailedToolError("The Playwright browser binary is not installed, so image rendering cannot start.",
+      `Install it once on this host: node node_modules/playwright-core/cli.js install chromium-headless-shell (from apps/core). ${execPath ? "Expected path: " + execPath : ""}`.trim());
+  }
+  return new DetailedToolError("Failed to launch the browser used for image rendering.", raw.replace(/\s+/g, " ").slice(0, 600));
+}
 
 export interface BrowserPoolOptions {
   executablePath?: string | undefined;
@@ -97,7 +119,7 @@ export class BrowserPool {
         return b;
       }).catch(err => {
         this.launchPromise = null;
-        throw new Error(`Failed to launch browser: ${err instanceof Error ? err.message : String(err)}`);
+        throw launchFailure(err);
       });
     }
     return this.launchPromise;

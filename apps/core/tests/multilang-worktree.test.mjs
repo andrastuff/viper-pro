@@ -135,6 +135,18 @@ test("parallel isolated worktree workers + Auto-Verifier + checkpointed merge", 
     const applied = await mergeWorktree({ cwd: repo, worktreeId: wtB.id, dryRun: false, cleanupAfter: true });
     assert.equal(applied.merged, true);
     assert.match(await fs.readFile(path.join(repo, "extra.py"), "utf8"), /return 42/);
+
+    // Registration/ownership checks must work on git < 2.36, where `worktree list -z` exits 129.
+    // Regression: os_git_worktree_remove failed with "unknown switch z" even in dryRun.
+    const wtC = await wtMgr.create({ label: "remove-probe", linkDependencies: false });
+    const plan = await wtMgr.remove(wtC.id, true);
+    assert.equal(plan.dryRun, true);
+    assert.equal(plan.wouldRemoveWorktree, true);
+    assert.equal(plan.id, wtC.id);
+    const removed = await wtMgr.remove(wtC.id, false);
+    assert.equal(removed.removed, true);
+    assert.equal(await fs.lstat(wtC.path).then(() => true, () => false), false);
+    assert.equal(await wtMgr.list().then(page => page.items.some(i => i.id === wtC.id)), false);
   } finally {
     await fs.rm(repo, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
   }

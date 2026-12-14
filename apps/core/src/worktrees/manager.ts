@@ -88,8 +88,8 @@ export class GitWorktrees {
   private async owned(id: string) {
     const record = await this.store.load(id), target = await this.store.target(id);
     if (record.state !== "ready") throw new Error("Managed worktree is not ready; inspect its state before recovery");
-    const listed = (await gitCommand(this.store.root, ["worktree", "list", "--porcelain", "-z"])).stdout.split("\0");
-    if (!listed.includes("worktree " + target.replace(/\\/g, "/"))) throw new Error("Managed worktree registration is missing");
+    const registered = await listWorktreePaths(this.store.root);
+    if (!registered.has(await normalizePath(target))) throw new Error("Managed worktree registration is missing");
     const actual = await gitRoot(target), branch = (await gitCommand(target, ["symbolic-ref", "--short", "HEAD"])).stdout.trim();
     if (actual !== target || branch !== record.branch) throw new Error("Managed worktree identity changed; refusing mutation");
     return { record, target };
@@ -103,6 +103,21 @@ export class GitWorktrees {
   }
 }
 interface CreateOptions { label?: string | undefined; includeWorkingTree?: boolean | undefined; linkDependencies?: boolean | undefined }
+/** Registered worktree paths. `git worktree list -z` needs git >= 2.36 and older hosts rejected it (exit 129),
+ *  so parse the default porcelain output: one `worktree <path>` line per entry, blank-line separated. */
+async function listWorktreePaths(root: string) {
+  const stdout = (await gitCommand(root, ["worktree", "list", "--porcelain"])).stdout;
+  const paths = new Set<string>();
+  for (const line of stdout.split(/\r?\n/)) {
+    if (line.startsWith("worktree ")) paths.add(await normalizePath(line.slice("worktree ".length)));
+  }
+  return paths;
+}
+/** Git prints forward slashes; Windows targets may carry backslashes and a short 8.3 form. */
+async function normalizePath(value: string) {
+  const real = await fs.realpath(value).catch(() => value);
+  return real.replace(/\\/g, "/").replace(/\/+$/, "");
+}
 const PACKAGE_DIRS = [".", "apps/core", "apps/ui"];
 /**
  * Worktrees have no node_modules (ignored by Git), so tests/typechecks could not run there. Link each existing source

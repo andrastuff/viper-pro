@@ -155,10 +155,33 @@ function activityStatus(outcome: RunOutcome | undefined) {
   return "Status pekerjaan sudah diperbarui.";
 }
 
-function finalText({ status, text }: Final): string {
+function finalText({ status, text, failure }: Final): string {
   if (status === "cancelled") return "⏹ Pekerjaan dibatalkan.";
   if (text) return text;
-  if (status === "failed") return "⚠️ Pekerjaan gagal. Detail ada di UI.";
-  if (status === "partial") return "⏸ Pekerjaan belum selesai. Detail ada di UI.";
+  const why = failureDetail(failure);
+  const tail = "Detail ada di UI.";
+  if (status === "failed") return `⚠️ Pekerjaan gagal${why ? ": " + why : ""}. ${tail}`;
+  if (status === "partial") return `⏸ Pekerjaan belum selesai${why ? ": " + why : ""}. ${tail}`;
   return "Selesai.";
+}
+
+/** Why the run stopped, in words a user can act on; unknown codes show the raw code instead of guessing. */
+const FAILURE_TEXT: Readonly<Record<string, string>> = {
+  UNSUPPORTED: "model menolak isi permintaan (input tidak didukung model ini)",
+  INVALID_RESPONSE: "model mengembalikan jawaban yang tidak bisa dibaca",
+  RATE_LIMITED: "kuota/limit provider tercapai",
+  TIMEOUT: "provider tidak menjawab dalam batas waktu",
+  TRANSPORT: "koneksi ke provider terputus",
+  PERMISSION: "akses ke provider ditolak (izin atau kunci tidak valid)",
+  AUTHENTICATION_REQUIRED: "login provider perlu diperbarui",
+  MODEL_FAILURE: "panggilan ke model gagal",
+  TOOL_FAILURES: "beberapa tool gagal dan tidak ada jawaban akhir",
+  BUDGET_EXCEEDED: "batas pengerjaan tercapai",
+};
+
+function failureDetail(failure: Final["failure"]): string | undefined {
+  if (!failure) return undefined;
+  const code = (failure.modelFailureCode ?? failure.reason ?? "").toUpperCase();
+  if (!code) return failure.limit ? `batas ${failure.limit} tercapai` : undefined;
+  return FAILURE_TEXT[code] ?? code;
 }

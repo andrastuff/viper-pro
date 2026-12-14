@@ -10,7 +10,7 @@ const CONTINUABLE_LIMITS = new Set(["step_limit", "tool_call_limit", "model_call
 type RunClient = Pick<EngineClientPort, "run" | "events">;
 
 export type RunOutcome =
-  | { readonly kind: "final"; readonly status: string; readonly text: string; readonly confirmedLimit: boolean; readonly evidence: ArtifactRun }
+  | { readonly kind: "final"; readonly status: string; readonly text: string; readonly confirmedLimit: boolean; readonly failure?: FailureReason | undefined; readonly evidence: ArtifactRun }
   | { readonly kind: "approval"; readonly approvals: readonly ApprovalView[] }
   | { readonly kind: "input"; readonly question: string; readonly revision: number }
   | { readonly kind: "timeout" };
@@ -23,6 +23,17 @@ export interface FollowOptions {
 }
 
 type Snapshot = Awaited<ReturnType<EngineClientPort["run"]>>;
+
+/**
+ * Why a run stopped, taken from its terminal event. Without it the chat could only say "Pekerjaan gagal", which tells the
+ * user nothing: 30 of 300 runs in the ten days to 2026-12-15 ended with an empty final message, so the generic line was
+ * the whole story (16 failed, 14 partial). The engine already publishes these fields; they just were not read here.
+ */
+export interface FailureReason {
+  readonly reason?: string;
+  readonly modelFailureCode?: string;
+  readonly limit?: string;
+}
 
 /** What a snapshot means for the chat, or undefined while the run is still working. */
 export function outcomeOf(snapshot: Snapshot): RunOutcome | undefined {
@@ -41,17 +52,29 @@ function continuableLimit(event: DurableEventView, status: string): boolean {
     && "limit" in reason && typeof reason.limit === "string" && CONTINUABLE_LIMITS.has(reason.limit);
 }
 
-async function readConfirmedLimit(client: RunClient, snapshot: Snapshot, cursor: string | undefined, stop: AbortSignal): Promise<boolean> {
-  if (snapshot.status !== "partial" && snapshot.status !== "failed") return false;
-  if (snapshot.cancelRequestedAt !== undefined) return false;
+async function readConfirmedLimit(client: RunClient, snapshot: Snapshot, cursor: string | undefined, stop: AbortSignal): Promise<{ confirmedLimit: boolean; failure?: FailureReason | undefined }> {
+  if (snapshot.status !== "partial" && snapshot.status !== "failed") return { confirmedLimit: false };
+  if (snapshot.cancelRequestedAt !== undefined) return { confirmedLimit: false };
   const signal = AbortSignal.any([stop, AbortSignal.timeout(5_000)]);
   // Resume from the previous poll when available. A run that ended before the first poll can be replayed from its start.
   for await (const { event } of client.events(snapshot.runId, { signal, ...(cursor ? { cursor } : {}) })) {
     if (event.sequence >= snapshot.lastEventSequence) {
-      return event.sequence === snapshot.lastEventSequence && continuableLimit(event, snapshot.status);
+      const confirmedLimit = event.sequence === snapshot.lastEventSequence && continuableLimit(event, snapshot.status);
+      return { confirmedLimit, failure: readFailureReason(event, snapshot.status) };
     }
   }
-  return false;
+  return { confirmedLimit: false };
+}
+
+/** The terminal event's own words about why the run stopped; absent on older runs, hence optional. */
+function readFailureReason(event: DurableEventView, status: string): FailureReason | undefined {
+  if (event.type !== `run.${status}`) return undefined;
+  const payload = event.payload;
+  const reason = typeof payload.reason === "string" ? payload.reason : undefined;
+  const modelFailureCode = typeof payload.modelFailureCode === "string" ? payload.modelFailureCode : undefined;
+  const limit = typeof payload.limit === "string" ? payload.limit : undefined;
+  const failure: FailureReason = { ...(reason ? { reason } : {}), ...(modelFailureCode ? { modelFailureCode } : {}), ...(limit ? { limit } : {}) };
+  return Object.keys(failure).length ? failure : undefined;
 }
 
 interface FollowHooks {
@@ -66,8 +89,8 @@ const unobserved: FollowHooks = { signal: new AbortController().signal, active: 
 async function followedOutcome(client: RunClient, snapshot: Snapshot, cursor: string | undefined, hooks: FollowHooks) {
   const outcome = outcomeOf(snapshot);
   if (outcome?.kind === "final") {
-    const confirmedLimit = await readConfirmedLimit(client, snapshot, cursor, hooks.signal).catch(() => false);
-    return { ...outcome, confirmedLimit };
+    const { confirmedLimit, failure } = await readConfirmedLimit(client, snapshot, cursor, hooks.signal).catch(() => ({ confirmedLimit: false, failure: undefined }));
+    return { ...outcome, confirmedLimit, failure };
   }
   if (outcome?.kind === "approval" && await hooks.approve(outcome.approvals)) return undefined;
   return outcome;

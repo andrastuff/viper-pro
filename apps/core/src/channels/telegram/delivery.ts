@@ -169,6 +169,7 @@ function finalText({ status, text, failure }: Final): string {
 const FAILURE_TEXT: Readonly<Record<string, string>> = {
   UNSUPPORTED: "model menolak isi permintaan (input tidak didukung model ini)",
   INVALID_RESPONSE: "model mengembalikan jawaban yang tidak bisa dibaca",
+  INVALID_STATE: "proses berhenti sebelum selesai (sebagian tool gagal atau hasilnya tidak pasti)",
   RATE_LIMITED: "kuota/limit provider tercapai",
   TIMEOUT: "provider tidak menjawab dalam batas waktu",
   TRANSPORT: "koneksi ke provider terputus",
@@ -182,6 +183,8 @@ const FAILURE_TEXT: Readonly<Record<string, string>> = {
 function failureDetail(failure: Final["failure"]): string | undefined {
   if (!failure) return undefined;
   const code = (failure.modelFailureCode ?? failure.reason ?? "").toUpperCase();
+  // A named limit (e.g. step_limit) is more specific than the BUDGET_EXCEEDED code that wraps it.
+  if (failure.reason?.toUpperCase() === "BUDGET_EXCEEDED" && failure.limit) return `batas ${failure.limit} tercapai`;
   if (!code) return failure.limit ? `batas ${failure.limit} tercapai` : undefined;
   return FAILURE_TEXT[code] ?? code;
 }

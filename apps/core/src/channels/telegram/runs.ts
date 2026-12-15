@@ -66,13 +66,23 @@ async function readConfirmedLimit(client: RunClient, snapshot: Snapshot, cursor:
   return { confirmedLimit: false };
 }
 
-/** The terminal event's own words about why the run stopped; absent on older runs, hence optional. */
+/**
+ * The terminal event's own words about why the run stopped; absent on older runs, hence optional.
+ * `reason` arrives as an OBJECT from the engine (`terminalReason` in viper-engine's events/payload.js returns
+ * `{ code, message, limit? }`), not as a string: a string-only reader silently produced the bare
+ * "⚠️ Pekerjaan gagal. Detail ada di UI." line for every real failure. A string is still accepted because
+ * older persisted events and hand-written tests used that shape.
+ */
 function readFailureReason(event: DurableEventView, status: string): FailureReason | undefined {
   if (event.type !== `run.${status}`) return undefined;
   const payload = event.payload;
-  const reason = typeof payload.reason === "string" ? payload.reason : undefined;
+  const raw = payload.reason;
+  const object = raw !== null && typeof raw === "object" ? raw as { code?: unknown; limit?: unknown } : undefined;
+  const code = object ? object.code : raw;
+  const reason = typeof code === "string" ? code : undefined;
   const modelFailureCode = typeof payload.modelFailureCode === "string" ? payload.modelFailureCode : undefined;
-  const limit = typeof payload.limit === "string" ? payload.limit : undefined;
+  const limit = (object && typeof object.limit === "string" ? object.limit : undefined)
+    ?? (typeof payload.limit === "string" ? payload.limit : undefined);
   const failure: FailureReason = { ...(reason ? { reason } : {}), ...(modelFailureCode ? { modelFailureCode } : {}), ...(limit ? { limit } : {}) };
   return Object.keys(failure).length ? failure : undefined;
 }

@@ -46,6 +46,35 @@ test("an unknown code is shown raw instead of being invented", { timeout: 4000 }
   assert.match(text, /SOME_NEW_CODE/);
 });
 
+/**
+ * The payload as the engine ACTUALLY publishes it (viper-engine dist/application/events/payload.js:
+ * `'run.failed': () => ({ ...run('failed'), reason: terminalReason(item) })`, where terminalReason returns
+ * `{ code, message, limit? }` — an OBJECT). The earlier regression test used `reason: "model_failure"`,
+ * a shape the engine never emits, so it passed while the real chat kept sending "Detail ada di UI."
+ * Observed live 2026-12-15 22:15 WIB: run-0854bf34 failed with code UNSUPPORTED and Telegram still
+ * said only "⚠️ Pekerjaan gagal. Detail ada di UI."
+ */
+test("the engine's real object-shaped reason names the cause", { timeout: 4000 }, async () => {
+  const text = await runWith("failed",
+    { status: "failed", revision: 17, reason: { code: "UNSUPPORTED", message: "Model provider request failed" } }, "run.failed");
+  assert.match(text, /tidak didukung model ini/, "object reason.code must be read: " + text);
+  assert.doesNotMatch(text, /^⚠️ Pekerjaan gagal\. Detail/, "the bare generic line must not come back: " + text);
+});
+
+test("the engine's real object-shaped reason explains a partial run", { timeout: 4000 }, async () => {
+  const text = await runWith("partial",
+    { status: "partial", revision: 9, reason: { code: "INVALID_STATE", message: "Execution did not complete; inspect the run snapshot and messages" } }, "run.partial");
+  assert.match(text, /belum selesai/);
+  assert.doesNotMatch(text, /^⏸ Pekerjaan belum selesai\. Detail/, "a partial run must also name its cause: " + text);
+});
+
+// A BUDGET_EXCEEDED terminal reason carries its limit inside the object, not at the payload root.
+test("a limit carried inside the engine's reason object is named", { timeout: 4000 }, async () => {
+  const text = await runWith("partial",
+    { status: "partial", revision: 3, reason: { code: "BUDGET_EXCEEDED", message: "Execution reached its configured limit", limit: "step_limit" } }, "run.partial");
+  assert.match(text, /step_limit/, "the limit inside reason must surface: " + text);
+});
+
 test("a run with a real answer keeps that answer untouched", { timeout: 4000 }, async () => {
   const sent = [];
   const chat = { activeRunId: RUN };

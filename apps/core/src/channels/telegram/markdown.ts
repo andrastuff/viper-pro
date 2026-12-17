@@ -26,25 +26,30 @@ class Builder {
 }
 
 // 1 code | 2,3 link | 4 **bold** | 5 __bold__ | 6 ~~strike~~ | 7 *italic* | 8 _italic_ (snake_case and 2*3*4 stay untouched)
+// Bold/italic accept whitespace just inside the markers, because models write "** tebal **" and "**tebal **"
+// constantly; without it the asterisks reached the user as literal text (measured 2026-12-17).
 const INLINE = new RegExp([
   "`([^`\\n]+)`",
   "\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)",
-  "\\*\\*(?=\\S)([\\s\\S]+?)(?<=\\S)\\*\\*",
-  "__(?=\\S)([\\s\\S]+?)(?<=\\S)__",
-  "~~(?=\\S)([\\s\\S]+?)(?<=\\S)~~",
+  "\\*\\*\\*([\\s\\S]+?)\\*\\*\\*",
+  "\\*\\*([\\s\\S]+?)\\*\\*",
+  "__([\\s\\S]+?)__",
+  "~~([\\s\\S]+?)~~",
   "(?<![*\\w])\\*(?=[^\\s*])([^*\\n]+?)(?<=[^\\s*])\\*(?![*\\w])",
   "(?<![_\\w])_(?=[^\\s_])([^_\\n]+?)(?<=[^\\s_])_(?![_\\w])",
 ].join("|"), "g");
-const STYLES: readonly (readonly [number, string])[] = [[4, "bold"], [5, "bold"], [6, "strikethrough"], [7, "italic"], [8, "italic"]];
+const STYLES: readonly (readonly [number, string])[] = [[4, "bold+italic"], [5, "bold"], [6, "bold"], [7, "strikethrough"], [8, "italic"], [9, "italic"]];
 
 function inline(src: string, b: Builder) {
   let last = 0;
   for (const match of src.matchAll(INLINE)) {
-    b.add(src.slice(last, match.index));
+    b.add(dropStrayMarkers(src.slice(last, match.index)));
     last = match.index + match[0].length;
     wrap(match, b);
   }
-  b.add(src.slice(last));
+  // Applied to the unmatched spans only, while positions are still being written: cleaning the finished text would shift
+  // every entity offset and land formatting on the wrong characters.
+  b.add(dropStrayMarkers(src.slice(last)));
 }
 
 function wrap(match: RegExpMatchArray, b: Builder) {
@@ -52,7 +57,12 @@ function wrap(match: RegExpMatchArray, b: Builder) {
   if (match[1] !== undefined) { b.add(match[1]); b.mark("code", start); return; }
   if (match[2] !== undefined) { inline(match[2], b); b.mark("text_link", start, { url: match[3]! }); return; }
   const [group, type] = STYLES.find(([index]) => match[index] !== undefined)!;
-  inline(match[group]!, b);
+  // Padding inside the markers is a writing habit, not content: "** tebal **" must not keep leading/trailing spaces.
+  const inner = match[group]!.replace(/^\s+|\s+$/g, "");
+  if (!inner) { b.add(match[group]!); return; }
+  inline(inner, b);
+  // ***both*** arrives as one bold+italic span; Telegram has no combined entity, so mark the range twice.
+  if (type === "bold+italic") { b.mark("bold", start); b.mark("italic", start); return; }
   b.mark(type, start);
 }
 
@@ -163,6 +173,17 @@ function step(lines: readonly string[], i: number, b: Builder): number {
   }
   inline(lines[i]!, b);
   return i + 1;
+}
+
+/**
+ * Markdown left unconsumed by INLINE means the author's markers have no partner (`**tanpa penutup`). Asterisks between
+ * word characters stay (`2*3*4`, `a*b*c`), so real content is not damaged; a run used as a marker (at a word edge) is
+ * dropped. Without this the user reads literal `**` in chat (observed 2026-12-17).
+ */
+function dropStrayMarkers(text: string): string {
+  return text
+    .replace(/(^|[\s(\[{])[*~]{1,3}(?=\S)/g, "$1")
+    .replace(/(?<=\S)[*~]{1,3}(?=$|[\s.,;:!?)\]}])/g, "");
 }
 
 export function toRich(markdown: string): Rich {

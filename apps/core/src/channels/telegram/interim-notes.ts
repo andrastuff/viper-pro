@@ -81,13 +81,15 @@ function retryDelay(error: unknown) {
     ? Math.min(seconds * 1000, MAX_RETRY_MS) : RETRY_MS;
 }
 
-/** Sends formatted; if Telegram rejects the entities (400) the same part goes out as plain Markdown text. */
+/** Sends formatted; if Telegram rejects the entities (400) the same part goes out as readable plain text. */
 export async function sendRich(api: TelegramPort, chatId: number, part: RichPart, options?: SendOptions) {
   const plain = (text: string) => options ? api.send(chatId, text, undefined, options) : api.send(chatId, text);
   if (!part.entities.length) { await plain(part.text); return; }
   try { await api.send(chatId, part.text, undefined, { ...options, entities: part.entities }); }
   catch (error) {
     if (!(error instanceof TelegramApiError) || error.status !== 400) throw error;
-    await plain(part.raw);
+    // Send the rendered text, not the source Markdown: `raw` still carries **bold** and `code`, which the user then
+    // reads as literal asterisks. Losing formatting is acceptable; losing readability is not (observed 2026-12-17).
+    await plain(part.text);
   }
 }

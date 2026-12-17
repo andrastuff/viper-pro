@@ -21,6 +21,38 @@ test("snake_case, math and lone asterisks are left alone", () => {
   assert.equal(rich.entities.length, 0);
 });
 
+/**
+ * Reported from the chat on 2026-12-17: answers arrived with literal asterisks while other messages looked fine. Two
+ * causes, both fixed here: padding inside markers ("** tebal **", "**tebal **") matched nothing, and a marker without a
+ * partner (`**tanpa penutup`) stayed in the text. Identifiers and math must survive untouched.
+ */
+test("padded markers and unpaired markers never reach the reader as asterisks", () => {
+  const padded = ["** tebal **", "**tebal **", "** tebal**", "***tebal miring***"];
+  for (const source of padded) {
+    const rich = toRich(`${source} selesai`);
+    assert.doesNotMatch(rich.text, /\*/, `stray asterisk from ${JSON.stringify(source)}: ${rich.text}`);
+    assert.match(rich.text, /tebal/);
+    assert.ok(rich.entities.some(entity => entity.type === "bold"), `no bold entity for ${JSON.stringify(source)}`);
+  }
+
+  const unpaired = toRich("**tebal tanpa penutup");
+  assert.equal(unpaired.text, "tebal tanpa penutup");
+  assert.equal(unpaired.entities.length, 0);
+
+  // Real content keeps its symbols: identifiers, arithmetic and emphasis-by-underscore in code.
+  assert.equal(toRich("2*3*4 dan a*b*c").text, "2*3*4 dan a*b*c");
+  assert.equal(toRich("`a**b**c`").text, "a**b**c");
+});
+
+/** A marker split by the 4000-character chunker must not leave a dangling `**` in either part. */
+test("splitting a long answer never leaves a broken marker", () => {
+  const parts = richChunks(("kalimat dengan **tebal** di tengah. ").repeat(200), 4000);
+  assert.ok(parts.length > 1);
+  for (const part of parts) {
+    assert.doesNotMatch(part.text, /\*/, `broken marker in part: ${part.text.slice(0, 80)}`);
+  }
+});
+
 test("nested bold with code keeps offsets right, also after emoji (UTF-16)", () => {
   const rich = toRich("😀 **tebal `kode`** akhir");
   assert.equal(rich.text, "😀 tebal kode akhir");

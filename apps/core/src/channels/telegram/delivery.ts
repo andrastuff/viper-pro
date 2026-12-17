@@ -167,7 +167,10 @@ function finalText({ status, text, failure }: Final): string {
 
 /** Why the run stopped, in words a user can act on; unknown codes show the raw code instead of guessing. */
 const FAILURE_TEXT: Readonly<Record<string, string>> = {
-  UNSUPPORTED: "model menolak isi permintaan (input tidak didukung model ini)",
+  // A 400 does NOT mean the content was rejected. Measured live 2026-12-17: every Anthropic request answered
+  // "You have reached your specified workspace API usage limits" — an exhausted quota, with perfectly valid input.
+  // The old wording ("input tidak didukung model ini") sent the diagnosis after the wrong cause for weeks.
+  UNSUPPORTED: "provider menolak permintaan (bisa kuota habis, kunci tidak valid, atau ukuran/isian konteks)",
   INVALID_RESPONSE: "model mengembalikan jawaban yang tidak bisa dibaca",
   INVALID_STATE: "proses berhenti sebelum selesai (sebagian tool gagal atau hasilnya tidak pasti)",
   RATE_LIMITED: "kuota/limit provider tercapai",

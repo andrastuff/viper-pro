@@ -31,7 +31,7 @@ async function runWith(status, payload, terminalType) {
 test("a failed run says WHY when the final message is empty", { timeout: 4000 }, async () => {
   const text = await runWith("failed", { reason: "model_failure", modelFailureCode: "unsupported" }, "run.failed");
   assert.match(text, /Pekerjaan gagal/);
-  assert.match(text, /tidak didukung model ini/, "the cause must be named, not just 'Detail ada di UI': " + text);
+  assert.match(text, /provider menolak permintaan/, "the cause must be named, not just 'Detail ada di UI': " + text);
   assert.doesNotMatch(text, /^⚠️ Pekerjaan gagal\. Detail/, "the bare generic line must not come back");
 });
 
@@ -57,7 +57,7 @@ test("an unknown code is shown raw instead of being invented", { timeout: 4000 }
 test("the engine's real object-shaped reason names the cause", { timeout: 4000 }, async () => {
   const text = await runWith("failed",
     { status: "failed", revision: 17, reason: { code: "UNSUPPORTED", message: "Model provider request failed" } }, "run.failed");
-  assert.match(text, /tidak didukung model ini/, "object reason.code must be read: " + text);
+  assert.match(text, /provider menolak permintaan/, "object reason.code must be read: " + text);
   assert.doesNotMatch(text, /^⚠️ Pekerjaan gagal\. Detail/, "the bare generic line must not come back: " + text);
 });
 

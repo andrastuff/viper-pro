@@ -9,6 +9,16 @@ export const PYTHON_TIMEOUT_DEFAULT_MS = 600_000; // 10 min default for managed 
 export const PYTHON_INSTALL_DEADLINE_MS = 900_000; // venv creation + pip install of large wheels
 /** Margin so the engine never aborts a tool call before the tool's own timeout can report cleanly. */
 export const REQUEST_TIMEOUT_MARGIN_MS = 60_000;
+/**
+ * Hard ceiling imposed by the innermost layer: undici's default bodyTimeout/headersTimeout is 300 s
+ * (node_modules/undici/lib/dispatcher/client.js:262). The MCP transport inside the engine calls fetch
+ * without a dispatcher, and McpTransportConfig exposes no way to override it, so nothing above this
+ * ceiling is ever reached — a larger requestTimeoutMs only documents a wait that cannot happen.
+ * Proven 2026-12-16: a fetch to a server silent for 330 s died at 301 s, a dispatcher with a larger
+ * bodyTimeout survived to 330 s. Production agrees: 8 of 11 tool attempts in the 290-310 s window ended
+ * `unknown`, 0 of 7 in 200-290 s.
+ */
+export const MCP_TRANSPORT_CEILING_MS = 300_000;
 
 /** Background jobs run outside the tool-call lifecycle, so they get much longer ceilings than one tool call. */
 export const JOB_TIMEOUT_DEFAULT_MS = 3_600_000; // 1 h

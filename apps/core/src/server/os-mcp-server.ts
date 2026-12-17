@@ -13,6 +13,7 @@ import { toolFailure } from "./tool-errors.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { OS_REGISTRY, dispatchOsTool } from "../tools/os/index.js";
+import { startHeartbeat } from "./tool-heartbeat.js";
 import { sharedDirtyTracker } from "../tools/os/dirty-files.js";
 import { finishVerification, snapshotVerification } from "../tools/os/revision-verification.js";
 import { checkEditedFileDiagnostics } from "../tools/os/code/post-edit-check.js";
@@ -143,6 +144,14 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
     if (options.workspaceContext && !permittedOsTool(tool.name, options.workspaceContext.operator)) continue;
     server.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema,
       annotations: { readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly, openWorldHint: !tool.readOnly } }, async (args, extra) => {
+      // Progress notifications are only sent when the caller asked for them (MCP spec).
+      const progressToken = extra._meta?.progressToken;
+      const stopHeartbeat = progressToken === undefined ? undefined : startHeartbeat({
+        send: (progress, message) => {
+          void extra.sendNotification({ method: "notifications/progress",
+            params: { progressToken, progress, message } }).catch(() => undefined);
+        },
+      });
       try {
         const unrestricted = options.workspaceContext?.operator === true;
         const verification = tool.name === "os_project_check" ? await snapshotVerification(options.workspaceRoot, args.cwd) : undefined;
@@ -157,6 +166,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
         return withImage(result, await screenshotImage(tool.name, enriched, options.workspaceRoot));
       }
       catch (error) { return toolFailure(error, options.workspaceRoot); }
+      finally { stopHeartbeat?.(); }
     });
   }
   registerExtensions(server, options);
@@ -262,7 +272,9 @@ export async function startOsMcpHttpServer(port = 4401, host = "127.0.0.1", opti
     const body = await requestBody(req);
     const routed = await authorizedRoute(options, scope, body, res); if (!routed) return;
     const mcp = createOsMcpServerInstance(routed.options); active.add(mcp);
-    const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
+    // Streamed responses (SSE) are required for notifications/progress: a single-shot JSON response
+    // has no channel to carry them, so long tools appeared dead to the client transport.
+    const transport = new StreamableHTTPServerTransport({ enableJsonResponse: false });
     const release = () => { active.delete(mcp); void mcp.close().catch(() => undefined); };
     res.once("close", release);
     try { await mcp.connect(transport); await transport.handleRequest(req, res, routed.body); }

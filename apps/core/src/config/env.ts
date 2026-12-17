@@ -5,7 +5,7 @@ import { withCorePinned } from "./core-tools.js";
 import { parseEvolutionConfig } from "./evolution.js";
 import { parsePythonConfig } from "./python.js";
 import { detectContainer } from "./container.js";
-import { PYTHON_TIMEOUT_DEFAULT_MS, REQUEST_TIMEOUT_MARGIN_MS, TOOL_TIMEOUT_MAX_MS } from "./limits.js";
+import { PYTHON_TIMEOUT_DEFAULT_MS, REQUEST_TIMEOUT_MARGIN_MS, TOOL_TIMEOUT_MAX_MS, MCP_TRANSPORT_CEILING_MS } from "./limits.js";
 import { parseProModelConfig } from "../models/binding.js";
 import { AUTO_RUN_TOKEN_CEILING, parseBudgetProfiles, parseToolDiscoveryConfig } from "viper-engine";
 import { parseProDatabaseConfig } from "./database.js";
@@ -91,9 +91,11 @@ export function parseAppConfig(env: Environment = process.env) {
     /** Lifetime of signed artifact download links; downloads still require login + workspace membership. */
     fileLinkTtlMs: integer(env, "VIPER_FILE_LINK_TTL_HOURS", 168, 1, 8760) * 3600_000,
     singletonWaitMs: integer(env, "VIPER_PRO_SINGLETON_WAIT_MS", 10000, 0, 120000),
-    // Never shorter than the longest tool timeout + margin, or the engine aborts tools mid-flight.
-    requestTimeoutMs: Math.max(integer(env, "VIPER_MCP_REQUEST_TIMEOUT_MS", PYTHON_TIMEOUT_DEFAULT_MS + REQUEST_TIMEOUT_MARGIN_MS, 1000,
-      TOOL_TIMEOUT_MAX_MS + REQUEST_TIMEOUT_MARGIN_MS), python.timeoutMs + REQUEST_TIMEOUT_MARGIN_MS),
+    // Never shorter than the longest tool timeout + margin, or the engine aborts tools mid-flight — but never
+    // above the undici body/headers ceiling either: a larger value is unreachable and only hides where the cut happens.
+    requestTimeoutMs: Math.min(MCP_TRANSPORT_CEILING_MS, Math.max(integer(env, "VIPER_MCP_REQUEST_TIMEOUT_MS",
+      Math.min(PYTHON_TIMEOUT_DEFAULT_MS, MCP_TRANSPORT_CEILING_MS - REQUEST_TIMEOUT_MARGIN_MS), 1000,
+      TOOL_TIMEOUT_MAX_MS + REQUEST_TIMEOUT_MARGIN_MS), python.timeoutMs + REQUEST_TIMEOUT_MARGIN_MS)),
   });
 }
 export type AppConfig = ReturnType<typeof parseAppConfig>;

@@ -27,6 +27,18 @@ test('compaction candidates are opt-in and the removed 1A profile is ignored', (
   }
 });
 
+test('summary v4 facts is an independent opt-in that does not imply the v3 switch', () => {
+  const production = resolveModelContextBudget('', '', {});
+  assert.equal(production.historySummaryFacts, undefined);
+  assert.deepEqual(resolveModelContextBudget('', '', { VIPER_CONTEXT_SUMMARY_FACTS: 'on' }),
+    { ...production, historySummaryFacts: true });
+  assert.deepEqual(resolveModelContextBudget('', '', { VIPER_CONTEXT_SUMMARY_ANCHORS: 'true', VIPER_CONTEXT_SUMMARY_FACTS: '1' }),
+    { ...production, historySummaryAnchors: true, historySummaryFacts: true });
+  for (const value of ['', 'false', 'no', 'off', '0']) {
+    assert.deepEqual(resolveModelContextBudget('', '', { VIPER_CONTEXT_SUMMARY_FACTS: value }), production, value);
+  }
+});
+
 test('the opt-in pins 85k and bounded JSON recall only to the tested model binding', () => {
   const env = { VIPER_TOOL_RECALL_CANARY: 'true' };
   const production = resolveModelContextBudget('qwen', 'deepseek-v4.1-flash', {});

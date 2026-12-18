@@ -53,13 +53,15 @@ function evalCompactAt(env: Readonly<Record<string, string | undefined>>): numbe
 const enabled = (value: string | undefined) => /^(1|true|on|yes)$/i.test(value?.trim() ?? "");
 
 /**
- * PLAN-KOMPAKSI §8 candidates, all OFF unless set: VIPER_CONTEXT_ASSISTANT_NOTES (1B), VIPER_CONTEXT_SUMMARY_ANCHORS (1C).
+ * PLAN-KOMPAKSI §8 candidates, all OFF unless set: VIPER_CONTEXT_ASSISTANT_NOTES (1B), VIPER_CONTEXT_SUMMARY_ANCHORS (1C),
+ * VIPER_CONTEXT_SUMMARY_FACTS (1D, v4: v3 plus inline quantities and code symbols).
  * They need an engine pack that knows these budget keys. (1A, VIPER_CONTEXT_TOOL_FACTS, was removed: no measured gain.)
  */
 function contextCandidates(env: Readonly<Record<string, string | undefined>>): Partial<ContextBudget> {
   return {
     ...(enabled(env.VIPER_CONTEXT_ASSISTANT_NOTES) ? { intraTurnAssistantNotes: true } : {}),
     ...(enabled(env.VIPER_CONTEXT_SUMMARY_ANCHORS) ? { historySummaryAnchors: true } : {}),
+    ...(enabled(env.VIPER_CONTEXT_SUMMARY_FACTS) ? { historySummaryFacts: true } : {}),
   } as Partial<ContextBudget>;
 }
 

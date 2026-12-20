@@ -95,11 +95,27 @@ export class GitWorktrees {
     return { record, target };
   }
   private async ignoreStorage() {
-    const check = await gitCommand(this.store.root, ["check-ignore", "--quiet", ".viper/worktrees/probe"], { allowFail: true });
+    await this.excludePattern(".viper/worktrees/probe", "/.viper/worktrees/");
+    for (const dir of PACKAGE_DIRS) {
+      const base = dir === "." ? "node_modules" : `${dir}/node_modules`;
+      await this.excludePattern(`${base}/probe`, `${base}/`);
+    }
+  }
+  /** Shared info/exclude entry (no commit, no source change). A trailing slash matches directories only, so the
+   *  dependency *link* (a symlink/junction, not a directory to Git) also needs the slash-less form to stay ignored. */
+  private async excludePattern(probe: string, pattern: string) {
+    const check = await gitCommand(this.store.root, ["check-ignore", "--quiet", probe], { allowFail: true });
     if (check.exitCode === 0) return;
     const common = path.resolve(this.store.root, (await gitCommand(this.store.root, ["rev-parse", "--git-common-dir"])).stdout.trim());
     const exclude = await workspacePath(this.store.root, path.join(common, "info/exclude"));
-    await fs.mkdir(path.dirname(exclude), { recursive: true }); await fs.appendFile(exclude, "\n# Viper managed experiments\n/.viper/worktrees/\n", "utf8");
+    const current = await fs.readFile(exclude, "utf8").catch(() => "");
+    const shared = pattern.endsWith("/") ? pattern.slice(0, -1) : pattern;
+    const lines = current.split(/\r?\n/).filter(line => line.trim().length > 0).join("\n");
+    const next = [lines, pattern, shared].filter(item => item.length > 0);
+    const deduped = next.filter((line, index) => next.indexOf(line) === index).join("\n");
+    if (deduped === lines) return;
+    await fs.mkdir(path.dirname(exclude), { recursive: true });
+    await fs.writeFile(exclude, `\n# Viper managed experiments\n${deduped}\n`, "utf8");
   }
 }
 interface CreateOptions { label?: string | undefined; includeWorkingTree?: boolean | undefined; linkDependencies?: boolean | undefined }

@@ -116,13 +116,24 @@ async function scopePaths(name: string, input: Record<string, unknown>, root: st
 async function dispatchSandbox(name: string, input: Record<string, unknown>, options: DispatchOptions) {
   const runner = getAdaptiveSandbox(options.workspaceRoot);
   if (name === "sandbox_info") return sandboxInfo(await runner.getStatus(), options);
+  assertIsolationPolicy(options);
   if (options.requireDocker && input.preferEngine === "native") throw new Error("Docker sandbox requested: native execution disabled by operator policy");
   return runner.execute({ command: String(input.command),
     ...(typeof input.cwd === "string" ? { cwd: input.cwd } : {}),
     ...(typeof input.timeoutMs === "number" ? { timeoutMs: input.timeoutMs } : {}),
-    ...preference(input.preferEngine, options.requireDocker),
+    ...preference(input.preferEngine, options.requireDocker, options.isolation !== undefined && options.isolation.engine !== "docker"),
     ...(options.unrestricted ? { unrestricted: true } : {}),
     signal: options.signal });
+}
+/** The resolved isolation policy is authoritative: refuse before touching the host when it says no execution, and
+ *  never fall back to native host execution for a policy that requires containers (the runner itself only sees the
+ *  host's Docker state, so without this a refused policy could still run natively). */
+function assertIsolationPolicy(options: DispatchOptions) {
+  const isolation = options.isolation;
+  if (!isolation) return;
+  if (isolation.engine === "viper-container") return;
+  if (isolation.engine === "unavailable") throw new Error("Docker sandbox requested: execution is refused by policy");
+  if (isolation.requireDocker && isolation.engine !== "docker") throw new Error("Docker sandbox requested: policy requires containers");
 }
 /** The effective policy, not just what the host could do: never "native" when native execution is refused. */
 function sandboxInfo(status: Awaited<ReturnType<ReturnType<typeof getAdaptiveSandbox>["getStatus"]>>, options: DispatchOptions) {
@@ -132,8 +143,9 @@ function sandboxInfo(status: Awaited<ReturnType<ReturnType<typeof getAdaptiveSan
   return { ...status, activeEngine, nativeExecutionAllowed: !isolation.requireDocker, mode: isolation.mode, role: isolation.role === "operator" ? "owner" : "user",
     reason: isolation.reason, ...(isolation.fix ? { fix: isolation.fix } : {}) };
 }
-function preference(value: unknown, requireDocker = false): { preferEngine?: "auto" | "docker" | "native" } {
+function preference(value: unknown, requireDocker = false, policyNative = false): { preferEngine?: "auto" | "docker" | "native" } {
   if (requireDocker) return { preferEngine: "docker" as const };
+  if (policyNative) return { preferEngine: "native" as const };
   if (value === "auto" || value === "docker" || value === "native") return { preferEngine: value };
   return {};
 }

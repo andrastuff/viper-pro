@@ -50,10 +50,13 @@ export function fixture(t, args, { overrides = {}, stdin = false, sections = [] 
   fs.mkdirSync(path.join(bin, 'app'));
   fs.writeFileSync(path.join(bin, 'app', '.env'), 'DB_PASSWORD=discovered_plain_value\n');
   fs.writeFileSync(path.join(bin, 'id_rsa'), '-----BEGIN OPENSSH PRIVATE KEY-----\nsynthetic_key_body\n-----END OPENSSH PRIVATE KEY-----\n');
+  // BASH_ENV is not reliably sourced by every bash invocation (observed empty under `node --test`),
+  // so the fixture is sourced explicitly and the guard then verifies it really loaded.
   const guard = 'declare -F timeout >/dev/null || exit 97';
-  const invocation = stdin ? ['-s', '--'] : ['-c', `${guard}; source "$TEST_SCRIPT" "$@"`, 'audit'];
+  const load = `source ${JSON.stringify(process.platform === 'win32' ? unix(path.join(ub, 'fixture.sh')) : path.join(ub, 'fixture.sh'))}`;
+  const invocation = stdin ? ['-s', '--'] : ['-c', `${load}; ${guard}; source "$TEST_SCRIPT" "$@"`, 'audit'];
   const result = spawnSync('bash', [...invocation, ...args.map(arg => arg.replace('$BIN', ub))], { encoding: 'utf8', timeout: FIXTURE_TIMEOUT_MS,
-    ...(stdin ? { input: `${guard}\n${fs.readFileSync(script, 'utf8')}` } : {}),
+    ...(stdin ? { input: `${load}\n${guard}\n${fs.readFileSync(script, 'utf8')}` } : {}),
     env: { ...process.env, BASH_ENV: `${ub}/fixture.sh`, TEST_SCRIPT: script, TEST_DIR: ub, TEST_AUDIT_SECTIONS: sections.join(' '),
       TEST_FOUND: `${ub}/app/.env`, TEST_KEYS: `${ub}/id_rsa`, ...overrides } });
   assert.equal(result.error, undefined);

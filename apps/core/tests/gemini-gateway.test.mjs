@@ -40,7 +40,9 @@ test('Gemini compatible gateway rejects malformed calls and honors output limits
 });
 
 test('Gemini gateway injects skip_thought_signature_validator for generativelanguage.googleapis.com multi-turn tool calls', async () => {
-  const { toOpenAIParams } = await import('viper-engine/dist/adapters/models/openai/to-request.js').catch(() => import('../../../../viper-engine/dist/adapters/models/openai/to-request.js'));
+  // viper-engine declares only "." in package.json exports, so its deep dist paths are not importable by specifier.
+  // Import the installed (vendored) file by relative path, like tests/delegation-setting.test.mjs does.
+  const { toOpenAIParams } = await import('../node_modules/viper-engine/dist/adapters/models/openai/to-request.js');
   const { parseGeminiModelConfig } = await import('../src/models/gemini/config.ts');
   const cfg = parseGeminiModelConfig({ GEMINI_API_KEY: 'fixture' });
   assert.match(cfg.baseUrl, /generativelanguage\.googleapis\.com/);

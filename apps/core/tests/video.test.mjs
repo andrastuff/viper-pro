@@ -4,9 +4,12 @@ import test from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { executeProgram } from '../src/tools/os/shell.ts';
-test('video skill renders a real offline MP4 and rejects missing input/failed encoding',async()=>{
- const workspace=await fs.mkdtemp(path.resolve('artifacts/video-audit-'));
+test('video skill renders a real offline MP4 and rejects missing input/failed encoding',async(t)=>{
  const python=localVenvPython()??path.resolve('.venv',process.platform==='win32'?'Scripts/python.exe':'bin/python'); // .venv lives at the app root (monorepo)
+ if(!await fs.access(python).then(()=>true,()=>false))return t.skip('video Python runtime not installed (run npm run setup:python -- --video)');
+ const deps=await executeProgram(python,['-I','-c','import edge_tts,imageio_ffmpeg,PIL'],{timeoutMs:30000}).catch(()=>undefined);
+ if(!deps||deps.exitCode!==0)return t.skip('video Python dependencies not installed (run npm run setup:python -- --video)');
+ const workspace=await fs.mkdtemp(path.resolve('artifacts/video-audit-'));
  const code=`import sys,json,wave
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])

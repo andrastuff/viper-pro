@@ -11,7 +11,8 @@ import { registerAuthRoutes } from '../src/auth/routes.ts';
 import { authentication } from '../src/runtime/authentication.ts';
 
 // PLAN-AUTH-ONBOARDING P1/P2. Needs the PostgreSQL from the root .env; a throwaway database is created and dropped,
-// so the real installation never gets an owner from this test.
+// so the real installation never gets an owner from this test. Without VIPER_DB_HOST those tests skip instead of
+// failing with ECONNREFUSED against an absent local server; the pure-crypto test always runs.
 const admin = () => new pg.Client({ host: process.env.VIPER_DB_HOST, port: Number(process.env.VIPER_DB_PORT || 5432),
   user: process.env.VIPER_DB_USER, password: process.env.VIPER_DB_PASSWORD, database: 'postgres' });
 const catalog = () => ({ current: { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' }, efforts: [],
@@ -61,7 +62,7 @@ test('password hashing, secret box, setup code and login limiter', async () => {
   assert.equal(handleFromEmail('Ardi.M+x@duluin.com'), 'ardi.m-x'); assert.equal(handleFromEmail('é@x.io'), 'owner');
 });
 
-test('onboarding is resumable: account first, sign in again later, chat API only after the last step', { timeout: 120000 }, async () => {
+test('onboarding is resumable: account first, sign in again later, chat API only after the last step', { timeout: 120000, skip: !process.env.VIPER_DB_HOST && 'needs VIPER_DB_* (PostgreSQL)' }, async () => {
   await withAuthServer({ codeRequired: false }, async ({ store, auth, call, selected }) => {
     assert.ok(await auth.authenticate('dev'), 'before any account the interim local token works');
     assert.deepEqual((await call('GET', '/api/pro/setup/status')).json(), { needsSetup: true, phase: 'account', codeRequired: false });
@@ -103,7 +104,7 @@ test('onboarding is resumable: account first, sign in again later, chat API only
   });
 });
 
-test('network-exposed setup needs the terminal code; local setup does not; login is rate limited', { timeout: 120000 }, async () => {
+test('network-exposed setup needs the terminal code; local setup does not; login is rate limited', { timeout: 120000, skip: !process.env.VIPER_DB_HOST && 'needs VIPER_DB_* (PostgreSQL)' }, async () => {
   await withAuthServer({ codeRequired: true }, async ({ call, code }) => {
     assert.equal((await call('GET', '/api/pro/setup/status')).json().codeRequired, true);
     const body = { email: 'owner@example.com', password: 'long-enough-1' };
@@ -123,7 +124,7 @@ test('network-exposed setup needs the terminal code; local setup does not; login
   });
 });
 
-test('settings: profile, password (other sessions out), API tokens only from a browser session, terms, model', { timeout: 120000 }, async () => {
+test('settings: profile, password (other sessions out), API tokens only from a browser session, terms, model', { timeout: 120000, skip: !process.env.VIPER_DB_HOST && 'needs VIPER_DB_* (PostgreSQL)' }, async () => {
   await withAuthServer({ codeRequired: false }, async ({ store, auth, call }) => {
     const created = (await call('POST', '/api/pro/setup', { email: 'owner@example.com', password: 'long-enough-1' })).json();
     const s1 = created.token;
@@ -160,7 +161,7 @@ test('settings: profile, password (other sessions out), API tokens only from a b
   });
 });
 
-test('sessions: labelled per browser, list marks the current one, sign out one or all others; login limit per visitor', { timeout: 120000 }, async () => {
+test('sessions: labelled per browser, list marks the current one, sign out one or all others; login limit per visitor', { timeout: 120000, skip: !process.env.VIPER_DB_HOST && 'needs VIPER_DB_* (PostgreSQL)' }, async () => {
   await withAuthServer({ codeRequired: false }, async ({ auth, call }) => {
     const edge = { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140 Safari/537.36 Edg/140' };
     const s1 = (await call('POST', '/api/pro/setup', { email: 'owner@example.com', password: 'long-enough-1' }, undefined, undefined, edge)).json().token;
@@ -188,7 +189,7 @@ test('sessions: labelled per browser, list marks the current one, sign out one o
   });
 });
 
-test('setup behind a reverse proxy: a visitor relayed by the UI as remote must enter the terminal code', { timeout: 120000 }, async () => {
+test('setup behind a reverse proxy: a visitor relayed by the UI as remote must enter the terminal code', { timeout: 120000, skip: !process.env.VIPER_DB_HOST && 'needs VIPER_DB_* (PostgreSQL)' }, async () => {
   await withAuthServer({ codeRequired: false }, async ({ call, code }) => {
     const remote = { 'x-viper-remote': '1' };
     assert.equal((await call('GET', '/api/pro/setup/status')).json().codeRequired, false, 'browser on this machine');

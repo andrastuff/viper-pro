@@ -36,7 +36,13 @@ function calibratedInputCeiling(env: Readonly<Record<string, string | undefined>
 }
 
 function recallCanaryEnabled(provider: string, model: string, env: Readonly<Record<string, string | undefined>>): boolean {
-  return provider.toLowerCase() === "qwen" && model === "deepseek-v4.1-flash"
+  // The canary is pinned to the tested binding, but profiles use a dated snapshot id (`deepseek-v4.1-flash-1017`), so
+  // an exact comparison would close the gate for a future profile that names the same tested family. Only a prefix match
+  // is safe here: this is a canary, not a capability check. Note that recallCalls=0 in the compaction benchmark does NOT
+  // come from this gate — `--arm pure` sets VIPER_CONVERSATION_HISTORY_ENABLED=false, which unpins the conversation tools
+  // entirely. A recall measurement only means something on `--arm recall`.
+  const binding = model.toLowerCase().startsWith('deepseek-v4.1-flash');
+  return provider.toLowerCase() === "qwen" && binding
     && /^(1|true|on|yes)$/i.test(env.VIPER_TOOL_RECALL_CANARY?.trim() ?? "");
 }
 

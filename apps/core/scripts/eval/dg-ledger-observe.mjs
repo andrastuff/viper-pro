@@ -10,9 +10,13 @@ export const MODEL_PROFILES = {
   sonnet: { provider: "anthropic", model: "claude-sonnet-5-5", modelEnv: "VIPER_MODEL", keys: /^ANTHROPIC_(?:API_KEY|BASE_URL)$/, required: "ANTHROPIC_API_KEY" },
 };
 
-/** Candidate arms (PLAN-KOMPAKSI §8): 1B assistant notes, 1C summary anchors (1A was removed; Recall V2 is always on, §8.11). */
+/** Candidate arms (PLAN-KOMPAKSI §8): 1B assistant notes, 1C summary anchors, 1D summary facts (v4). 1A was removed;
+ *  Recall V2 is always on (§8.11). Each arm must set its own env: isolate() clears every VIPER_* key first. */
 export const FEATURE_ENV = {
   "1b": { VIPER_CONTEXT_ASSISTANT_NOTES: "true" }, "1c": { VIPER_CONTEXT_SUMMARY_ANCHORS: "true" },
+  "1d": { VIPER_CONTEXT_SUMMARY_FACTS: "true" },
+  // 1E = summary v5 (labelled facts): requires 1d, because v5 extends v4 rather than replacing it.
+  "1e": { VIPER_CONTEXT_SUMMARY_FACTS: "true", VIPER_CONTEXT_SUMMARY_LABELS: "true" },
 };
 
 export function featureEnv(features) {

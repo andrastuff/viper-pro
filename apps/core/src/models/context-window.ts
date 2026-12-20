@@ -62,6 +62,7 @@ function contextCandidates(env: Readonly<Record<string, string | undefined>>): P
     ...(enabled(env.VIPER_CONTEXT_ASSISTANT_NOTES) ? { intraTurnAssistantNotes: true } : {}),
     ...(enabled(env.VIPER_CONTEXT_SUMMARY_ANCHORS) ? { historySummaryAnchors: true } : {}),
     ...(enabled(env.VIPER_CONTEXT_SUMMARY_FACTS) ? { historySummaryFacts: true } : {}),
+    ...(enabled(env.VIPER_CONTEXT_SUMMARY_LABELS) ? { historySummaryLabels: true } : {}),
   } as Partial<ContextBudget>;
 }
 

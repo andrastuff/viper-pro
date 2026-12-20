@@ -6,6 +6,9 @@ export { ledgerUsage, runContext } from "./dg-ledger-usage.mjs";
 
 export const MODEL_PROFILES = {
   deepseek: { provider: "qwen", model: "deepseek-v4.1-flash-1017", modelEnv: "VIPER_QWEN_MODEL", keys: /^DASHSCOPE_(?:API_KEY|BASE_URL|TOKEN_PLAN_BASE_URL)$/, required: "DASHSCOPE_API_KEY" },
+  // Second model family on the same key: the Anthropic subscription is exhausted until 2027-01-01, so a retention
+  // comparison that must run today cannot use haiku/sonnet.
+  qwenmax: { provider: "qwen", model: "qwen4-max", modelEnv: "VIPER_QWEN_MODEL", keys: /^DASHSCOPE_(?:API_KEY|BASE_URL|TOKEN_PLAN_BASE_URL)$/, required: "DASHSCOPE_API_KEY" },
   haiku: { provider: "anthropic", model: "claude-haiku-5-5", modelEnv: "VIPER_MODEL", keys: /^ANTHROPIC_(?:API_KEY|BASE_URL)$/, required: "ANTHROPIC_API_KEY" },
   sonnet: { provider: "anthropic", model: "claude-sonnet-5-5", modelEnv: "VIPER_MODEL", keys: /^ANTHROPIC_(?:API_KEY|BASE_URL)$/, required: "ANTHROPIC_API_KEY" },
 };
@@ -23,9 +26,20 @@ export function featureEnv(features) {
 
 export const RECALL_TOOLS = new Set(["os__conversation_read", "os__conversation_search"]);
 
+/** `--expected <total>,<hops>,<code>` + `--any-fixture`: run a generated long fixture (100k+ context) whose expected
+ *  answers and archive hash are not the built-in 55-hop DG fixture. Unused for the standard benchmark. */
+function expectedArg(value) {
+  const [total, hops, code] = String(value ?? "").split(",");
+  if (!Number.isSafeInteger(Number(total)) || !Number.isSafeInteger(Number(hops)) || !code) {
+    throw new Error("--expected must be <total>,<hops>,<code>");
+  }
+  return { total: Number(total), hops: Number(hops), code };
+}
+
 /** `--model x --arm y --compact-at n [fixture] <report>`; positional arguments keep their old meaning. */
 export function parseArgs(argv) {
-  const options = { model: "deepseek", arm: "pure", suite: "single", compactAt: undefined, keepDb: undefined, features: [] }, positional = [];
+  const options = { model: "deepseek", arm: "pure", suite: "single", compactAt: undefined, keepDb: undefined, features: [],
+    expected: undefined, anyFixture: false, fullRead: false }, positional = [];
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === "--model") options.model = argv[++i];
@@ -34,9 +48,12 @@ export function parseArgs(argv) {
     else if (flag === "--compact-at") options.compactAt = Number(argv[++i]);
     else if (flag === "--keep-db") options.keepDb = argv[++i];
     else if (flag === "--features") options.features = String(argv[++i]).split(",").filter(Boolean);
+    else if (flag === "--expected") options.expected = expectedArg(argv[++i]);
+    else if (flag === "--any-fixture") options.anyFixture = true;
+    else if (flag === "--full-read") options.fullRead = true;
     else positional.push(flag);
   }
-  if (!Object.hasOwn(MODEL_PROFILES, options.model)) throw new Error("--model must be deepseek, haiku or sonnet");
+  if (!Object.hasOwn(MODEL_PROFILES, options.model)) throw new Error("--model must be " + Object.keys(MODEL_PROFILES).join(", "));
   if (options.arm !== "pure" && options.arm !== "recall") throw new Error("--arm must be pure or recall");
   if (options.suite !== "single" && options.suite !== "multi") throw new Error("--suite must be single or multi");
   if (options.compactAt !== undefined && !(Number.isSafeInteger(options.compactAt) && options.compactAt >= 8192)) {

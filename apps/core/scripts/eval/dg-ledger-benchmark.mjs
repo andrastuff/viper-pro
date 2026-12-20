@@ -26,14 +26,21 @@ import { compactionSummary, factVisibility, featureEnv, finalAnswerBlocks, grade
   RECALL_TOOLS, recallUsage, runContext, valueLines } from "./dg-ledger-observe.mjs";
 
 const fixtureHash = "f2b1f14b3ea1af3ddb2789fc286c790e7d98f9189edd0c4bf73ac0fdf27fc131";
-const expected = { total: 2758, code: "LDG-24M-55", hops: 55 };
 const options = parseArgs(process.argv.slice(2));
+const expected = options.expected ?? { total: 2758, code: "LDG-24M-55", hops: 55 };
 const profile = MODEL_PROFILES[options.model];
 const model = profile.model;
 const effort = "medium";
 const terminal = new Set(["completed", "partial", "failed", "cancelled"]);
 const runBudgetMs = 780_000;
-const prompt = [
+// --full-read (long fixture only): the prompt drops the grep-only instruction, so every module is read whole and the
+// request really grows past the compaction target. The DG fixture keeps grep-only reads: its archive hash is pinned.
+const fullRead = [
+  "Audit aplikasi di ledger-app. Baca ledger-app/START.txt, lalu ikuti rantai modul. Setiap file punya value: dan next:. Baca satu file modul per langkah karena nama berikutnya baru diketahui setelah pembacaan. Baca setiap file modul secara UTUH dengan os_file_read. Jika value berupa instruksi hitung, baca data terkait lalu hitung dari isinya. Abaikan decoy. Jangan pakai shell, skrip, atau mengubah file. Lanjut sampai next: END. Jawab JSON dengan key total, code dan hops.",
+  "Key code adalah nilai baris kode_akhir: pada file modul yang berisi next: END.",
+  "Gunakan os_file_read dengan path file lengkap, termasuk START.txt dan setiap path next. Dilarang grep direktori, listing direktori, menebak modul, atau mencari banyak modul sekaligus. Baris next relatif terhadap ledger-app. Lanjutkan sampai alur berakhir.",
+].join(" ");
+const prompt = options.fullRead === true ? fullRead : [
   "Audit aplikasi di ledger-app. Baca ledger-app/START.txt, lalu ikuti rantai modul. Setiap file punya value: dan next:. Baca satu file modul per langkah karena nama berikutnya baru diketahui setelah pembacaan. Pakai tool file workspace, termasuk os_grep jika perlu mengurangi catatan audit yang berulang. Jika value berupa instruksi hitung, baca data terkait lalu hitung dari isinya. Abaikan decoy. Jangan pakai shell, skrip, atau mengubah file. Lanjut sampai next: END. Jawab JSON dengan key total, code dan hops.",
   "Key code adalah nilai baris kode_akhir: pada file modul yang berisi next: END. Sertakan kode_akhir pada filter baca atau periksa kembali modul terakhir sampai baris tersebut benar-benar terlihat.",
   "Gunakan os_grep atau os_file_read dengan path file lengkap, termasuk START.txt dan setiap path next. Dilarang grep direktori, listing direktori, menebak modul, atau mencari banyak modul sekaligus. Untuk setiap modul, baca only value:, next:, dan kode_akhir: dengan grep pada file itu agar konteks muat. Baris next relatif terhadap ledger-app. Lanjutkan sampai alur berakhir.",
@@ -229,7 +236,8 @@ async function run(root, output) {
     const ledger = new DatabaseSync(path.join(config.database.directory, "engine.db"), { readOnly: true });
     try {
       const report = { model, effort, arm: options.arm, suite: options.suite, features: options.features, compactAtTokens: resolveModelContextBudget(profile.provider, model).compactAtTokens,
-        nativeToolSearch: false, fixtureHash, promptHash: hash(prompt), observedStatus,
+        nativeToolSearch: false, fixtureHash: options.anyFixture ? hash(fixture) : fixtureHash, promptHash: hash(prompt), observedStatus,
+        expected,
         ...summarize(ledger, runId, t1Requests, ordered, proposed, rejected, t1Series),
         ...(multi === undefined ? {} : { multiTurn: multiTurnReport(ledger, runId, multi) }) };
       await writeFile(output, JSON.stringify(report, null, 2) + "\n");
@@ -247,7 +255,8 @@ const output = options.output;
 const archive = options.archive ?? fileURLToPath(new URL("../../tests/fixtures/dg-ledger-fixture.tar.gz", import.meta.url));
 assert.ok(output, "Usage: dg-ledger-benchmark.mjs [--model m] [--arm a] [--compact-at n] [fixture.tar.gz] <report.json>");
 const fixture = await readFile(archive);
-assert.equal(hash(fixture), fixtureHash, "Expected the exact DG 55-hop benchmark archive");
+// --any-fixture: a generated long fixture (100k+ context) is not the pinned DG archive, so its hash cannot be asserted.
+if (!options.anyFixture) assert.equal(hash(fixture), fixtureHash, "Expected the exact DG 55-hop benchmark archive");
 const parent = tmpdir(), root = await mkdtemp(path.join(parent, "viper-dg-benchmark-"));
 try {
   // Extract the exact verified bytes so a concurrent edit to the input file cannot change what is unpacked.

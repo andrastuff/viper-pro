@@ -73,18 +73,27 @@ async function readConfirmedLimit(client: RunClient, snapshot: Snapshot, cursor:
  * "⚠️ Pekerjaan gagal. Detail ada di UI." line for every real failure. A string is still accepted because
  * older persisted events and hand-written tests used that shape.
  */
+function reasonFields(raw: unknown): { code?: unknown; limit?: unknown } | undefined {
+  return raw !== null && typeof raw === "object" ? raw as { code?: unknown; limit?: unknown } : undefined;
+}
+
+function textOrUndefined(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function failureOf(reason: string | undefined, modelFailureCode: string | undefined, limit: string | undefined): FailureReason | undefined {
+  const failure: FailureReason = { ...(reason ? { reason } : {}), ...(modelFailureCode ? { modelFailureCode } : {}), ...(limit ? { limit } : {}) };
+  return Object.keys(failure).length ? failure : undefined;
+}
+
 function readFailureReason(event: DurableEventView, status: string): FailureReason | undefined {
   if (event.type !== `run.${status}`) return undefined;
   const payload = event.payload;
-  const raw = payload.reason;
-  const object = raw !== null && typeof raw === "object" ? raw as { code?: unknown; limit?: unknown } : undefined;
-  const code = object ? object.code : raw;
-  const reason = typeof code === "string" ? code : undefined;
-  const modelFailureCode = typeof payload.modelFailureCode === "string" ? payload.modelFailureCode : undefined;
-  const limit = (object && typeof object.limit === "string" ? object.limit : undefined)
-    ?? (typeof payload.limit === "string" ? payload.limit : undefined);
-  const failure: FailureReason = { ...(reason ? { reason } : {}), ...(modelFailureCode ? { modelFailureCode } : {}), ...(limit ? { limit } : {}) };
-  return Object.keys(failure).length ? failure : undefined;
+  const object = reasonFields(payload.reason);
+  const reason = textOrUndefined(object ? object.code : payload.reason);
+  const modelFailureCode = textOrUndefined(payload.modelFailureCode);
+  const limit = textOrUndefined(object?.limit) ?? textOrUndefined(payload.limit);
+  return failureOf(reason, modelFailureCode, limit);
 }
 
 interface FollowHooks {

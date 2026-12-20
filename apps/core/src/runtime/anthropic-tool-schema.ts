@@ -16,17 +16,21 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
  * zod `.int()` emits `maximum: 9007199254740991` / `minimum: -9007199254740991`: bounds no model can exceed, paid as
  * tokens on every call. Dropping them changes nothing the model can do; arguments are still validated server-side.
  */
-function dropNoOpBounds(node: unknown): unknown {
-  if (Array.isArray(node)) {
-    let changed = false;
-    const items = node.map(item => { const next = dropNoOpBounds(item); if (next !== item) changed = true; return next; });
-    return changed ? items : node;
-  }
-  if (!node || typeof node !== "object") return node;
+function isNoOpBound(key: string, value: unknown): boolean {
+  return (key === "maximum" && value === Number.MAX_SAFE_INTEGER) || (key === "minimum" && value === Number.MIN_SAFE_INTEGER);
+}
+
+function dropBoundsInArray(node: readonly unknown[]): unknown {
+  let changed = false;
+  const items = node.map(item => { const next = dropNoOpBounds(item); if (next !== item) changed = true; return next; });
+  return changed ? items : node;
+}
+
+function dropBoundsInObject(node: Record<string, unknown>): unknown {
   let changed = false;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(node)) {
-    if ((key === "maximum" && value === Number.MAX_SAFE_INTEGER) || (key === "minimum" && value === Number.MIN_SAFE_INTEGER)) { changed = true; continue; }
+    if (isNoOpBound(key, value)) { changed = true; continue; }
     const next = dropNoOpBounds(value);
     if (next !== value) changed = true;
     out[key] = next;
@@ -34,14 +38,32 @@ function dropNoOpBounds(node: unknown): unknown {
   return changed ? out : node;
 }
 
+function dropNoOpBounds(node: unknown): unknown {
+  if (Array.isArray(node)) return dropBoundsInArray(node);
+  if (!node || typeof node !== "object") return node;
+  return dropBoundsInObject(node as Record<string, unknown>);
+}
+
+function slimDescription(tool: Tool, own: boolean): string | undefined {
+  return own ? DESCRIPTIONS[tool.name] ?? tool.description : tool.description;
+}
+
+/** Draft-07 `$schema` is implied by the MCP client, so it is not worth its tokens on every call. */
+function slimSchema(tool: Tool, own: boolean): Tool["inputSchema"] {
+  if (!tool.inputSchema) return tool.inputSchema;
+  const { $schema: dialect, ...schema } = tool.inputSchema;
+  const base = own && dialect === MCP_DRAFT_07 ? schema : tool.inputSchema;
+  return dropNoOpBounds(base) as Tool["inputSchema"];
+}
+
+function slimTool(tool: Tool): Tool {
+  const own = tool.name.startsWith("os__");
+  const description = slimDescription(tool, own);
+  const inputSchema = slimSchema(tool, own);
+  if (inputSchema === tool.inputSchema && description === tool.description) return tool;
+  return { ...tool, inputSchema, ...(description === undefined ? {} : { description }) };
+}
+
 export function slimAnthropicMcpTools(tools: readonly Tool[]): readonly Tool[] {
-  return tools.map(tool => {
-    const own = tool.name.startsWith("os__");
-    const { $schema: dialect, ...schema } = tool.inputSchema ?? {};
-    const description = own ? DESCRIPTIONS[tool.name] ?? tool.description : tool.description;
-    const base = own && tool.inputSchema && dialect === MCP_DRAFT_07 ? schema : tool.inputSchema;
-    const inputSchema = base === undefined ? base : dropNoOpBounds(base) as typeof tool.inputSchema;
-    if (inputSchema === tool.inputSchema && description === tool.description) return tool;
-    return { ...tool, inputSchema, ...(description === undefined ? {} : { description }) };
-  });
+  return tools.map(slimTool);
 }

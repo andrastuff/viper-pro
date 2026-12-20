@@ -19,35 +19,56 @@ const LINE_NUMBER = /^\s*\d{1,6}\s*[|:]\s?/;
 const SKIP_KEYS = new Set(["http", "https", "file", "data", "mailto"]);
 const cache = new WeakMap<Message, string>();
 
+const MAX_JSON_STRINGS = 64;
+const MAX_JSON_DEPTH = 6;
+
 function strings(value: unknown, out: string[], depth = 0): void {
-  if (out.length > 64 || depth > 6) return;
+  if (out.length > MAX_JSON_STRINGS || depth > MAX_JSON_DEPTH) return;
   if (typeof value === "string") { if (value.includes(":")) out.push(value); return; }
-  if (Array.isArray(value)) { for (const item of value) strings(item, out, depth + 1); return; }
-  if (value && typeof value === "object") for (const item of Object.values(value)) strings(item, out, depth + 1);
+  if (Array.isArray(value)) { value.forEach(item => strings(item, out, depth + 1)); return; }
+  if (value && typeof value === "object") Object.values(value).forEach(item => strings(item, out, depth + 1));
+}
+
+function messageTexts(message: Message): string[] {
+  const texts: string[] = [];
+  for (const block of message.content) {
+    if (block.type === "text") texts.push(block.text);
+    else if (block.type === "json") strings(block.data, texts);
+  }
+  return texts;
+}
+
+/** The kept line for one raw output line, or undefined when it is noise, a duplicate or too long. */
+function factLine(raw: string, facts: readonly string[]): string | undefined {
+  const line = raw.replace(LINE_NUMBER, "").trim();
+  const match = KEY_VALUE.exec(line);
+  if (!match) return undefined;
+  if (SKIP_KEYS.has(match[1]!.toLowerCase())) return undefined;
+  if (line.length > MAX_LINE || facts.includes(line)) return undefined;
+  return line;
+}
+
+interface FactBudget { chars: number; scanned: number; readonly facts: string[] }
+
+function collectFacts(texts: readonly string[], budget: FactBudget): void {
+  outer: for (const text of texts) {
+    for (const raw of text.split(/\r?\n/)) {
+      if (++budget.scanned > MAX_SCAN_LINES || budget.facts.length >= MAX_FACTS) break outer;
+      const line = factLine(raw, budget.facts);
+      if (line === undefined) continue;
+      if (budget.chars + line.length > MAX_CHARS) break outer;
+      budget.facts.push(line);
+      budget.chars += line.length + 3;
+    }
+  }
 }
 
 /** Short `key: value` lines of a tool output, in order, without duplicates. */
 export function keyValueLines(message: Message): string {
   const cached = cache.get(message);
   if (cached !== undefined) return cached;
-  const texts: string[] = [];
-  for (const block of message.content) {
-    if (block.type === "text") texts.push(block.text);
-    else if (block.type === "json") strings(block.data, texts);
-  }
   const facts: string[] = [];
-  let chars = 0, scanned = 0;
-  outer: for (const text of texts) {
-    for (const raw of text.split(/\r?\n/)) {
-      if (++scanned > MAX_SCAN_LINES || facts.length >= MAX_FACTS) break outer;
-      const line = raw.replace(LINE_NUMBER, "").trim();
-      const match = KEY_VALUE.exec(line);
-      if (!match || SKIP_KEYS.has(match[1]!.toLowerCase()) || line.length > MAX_LINE || facts.includes(line)) continue;
-      if (chars + line.length > MAX_CHARS) break outer;
-      facts.push(line);
-      chars += line.length + 3;
-    }
-  }
+  collectFacts(messageTexts(message), { chars: 0, scanned: 0, facts });
   const result = facts.join(" | ");
   cache.set(message, result);
   return result;

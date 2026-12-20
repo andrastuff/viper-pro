@@ -61,14 +61,15 @@ const enabled = (value: string | undefined) => /^(1|true|on|yes)$/i.test(value?.
 /**
  * PLAN-KOMPAKSI §8 candidates, all OFF unless set: VIPER_CONTEXT_ASSISTANT_NOTES (1B), VIPER_CONTEXT_SUMMARY_ANCHORS (1C),
  * VIPER_CONTEXT_SUMMARY_FACTS (1D, v4: v3 plus inline quantities and code symbols).
- * They need an engine pack that knows these budget keys. (1A, VIPER_CONTEXT_TOOL_FACTS, was removed: no measured gain.)
+ * They need an engine pack that knows these budget keys. (1A, VIPER_CONTEXT_TOOL_FACTS, was removed: no measured gain;
+ * 1E, VIPER_CONTEXT_SUMMARY_LABELS (v5 labelled facts), was closed: recall already answers the question, so v5 never
+ * beat v4 on retention and only added modules and tests.)
  */
 function contextCandidates(env: Readonly<Record<string, string | undefined>>): Partial<ContextBudget> {
   return {
     ...(enabled(env.VIPER_CONTEXT_ASSISTANT_NOTES) ? { intraTurnAssistantNotes: true } : {}),
     ...(enabled(env.VIPER_CONTEXT_SUMMARY_ANCHORS) ? { historySummaryAnchors: true } : {}),
     ...(enabled(env.VIPER_CONTEXT_SUMMARY_FACTS) ? { historySummaryFacts: true } : {}),
-    ...(enabled(env.VIPER_CONTEXT_SUMMARY_LABELS) ? { historySummaryLabels: true } : {}),
   } as Partial<ContextBudget>;
 }
 

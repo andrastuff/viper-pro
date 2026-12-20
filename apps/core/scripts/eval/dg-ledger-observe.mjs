@@ -15,8 +15,6 @@ export const MODEL_PROFILES = {
 export const FEATURE_ENV = {
   "1b": { VIPER_CONTEXT_ASSISTANT_NOTES: "true" }, "1c": { VIPER_CONTEXT_SUMMARY_ANCHORS: "true" },
   "1d": { VIPER_CONTEXT_SUMMARY_FACTS: "true" },
-  // 1E = summary v5 (labelled facts): requires 1d, because v5 extends v4 rather than replacing it.
-  "1e": { VIPER_CONTEXT_SUMMARY_FACTS: "true", VIPER_CONTEXT_SUMMARY_LABELS: "true" },
 };
 
 export function featureEnv(features) {

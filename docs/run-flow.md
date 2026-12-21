@@ -109,6 +109,11 @@ See also [runtime-prompt-context.md](runtime-prompt-context.md).
 - Tool schemas are ~6% of effective input; pinning changes are < 1%. Not worth tuning.
 - Tool results are ~15% of effective input. `os_file_read` is 46.7% of carried tool tokens (avg 1,190 tokens);
   dedupe (15.4) only catches byte-identical reads, not overlapping ranges.
+  MEASURED 2026-12-22 (480 `os_file_read` calls since 16 Dec, result sizes from the DB): 23% of all tool bytes, avg 3.8 KB.
+  152 reads hit a file already read in the same run: 18 identical, 91 overlapping line ranges (the rest other ranges/symbols).
+  Redundant bytes are estimated at ~224 KB, i.e. 12.5% of file-read bytes, 2.9% of tool bytes (overlap counted at 50%;
+  re-reads after an edit are legitimate and not separable here). Roughly 0.4% of effective input: NOT worth a new
+  overlap-merging layer; it would add complexity and risk hiding changed content.
 - CORRECTED 2026-12-22: the earlier "`os_image_read` averages 21k tokens per call" counted base64 characters / 4. Billed input
   tokens (`model_calls`, next call minus previous call, 8 images since 16 Dec) are 0.4k-1.5k on deepseek and 4k-5.9k on
   claude-sonnet (upper bound: the delta also contains the assistant message). Images are 50-180 KB of stored bytes but cheap

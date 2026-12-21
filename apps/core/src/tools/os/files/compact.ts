@@ -1,0 +1,35 @@
+import path from "node:path";
+import { normalizeOsPath } from "../paths.js";
+import type { DirectoryListOptions, GrepOptions } from "../types.js";
+import { listDirectory } from "./list.js";
+import { grepFiles } from "./grep.js";
+
+/**
+ * Model-facing shape of os_directory_list / os_grep. Every tool result is re-read by the model on all later calls of the run,
+ * so repeated absolute prefixes and redundant flags cost tokens again and again (2026-12-22 bench: these two tools were ~85%
+ * of all tool-result text). The information is kept: paths become relative to the listed/searched root (given once),
+ * directories end with "/", and the modification time keeps its date.
+ */
+const posix = (value: string) => value.split(path.sep).join("/");
+
+export async function listDirectoryCompact(options: DirectoryListOptions) {
+  const full = await listDirectory(options);
+  const items = full.items.map(item => {
+    const name = posix(path.relative(full.path, item.path)) + (item.isDirectory ? "/" : "");
+    return item.isDirectory ? { name, modified: item.modifiedAt.slice(0, 10) }
+      : { name, sizeBytes: item.sizeBytes, modified: item.modifiedAt.slice(0, 10) };
+  });
+  return { path: full.path, note: "name is relative to path; a trailing / marks a directory", items, totalCount: full.totalCount, truncated: full.truncated };
+}
+
+export async function grepFilesCompact(options: GrepOptions, signal?: AbortSignal) {
+  const full = await grepFiles(options, signal);
+  const root = normalizeOsPath(options.path);
+  const files = new Set(full.matches.map(match => match.file));
+  // A search of one file: the file is named once instead of in every match.
+  if (files.size === 1 && files.has(root)) {
+    return { ...full, file: root, matches: full.matches.map(({ line, text }) => ({ line, text })) };
+  }
+  const { matches, ...rest } = full;
+  return { ...rest, root, matches: matches.map(match => ({ ...match, file: posix(path.relative(root, match.file)) })) };
+}

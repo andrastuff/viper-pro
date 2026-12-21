@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { define, location, digest } from "./definition.js";
-import { readFileChunk, writeFileAtomic, editFilePrecision, listDirectory, grepFiles } from "../filesystem.js";
+import { readFileChunk, writeFileAtomic, editFilePrecision } from "../filesystem.js";
+import { listDirectoryCompact, grepFilesCompact } from "../files/compact.js";
 import { codeOutline } from "../files/outline.js";
 import { navigateCode } from "../code/language-service.js";
 import { buildRepoMap } from "../code/repo-graph.js";
@@ -28,8 +29,8 @@ export const fileTools = [
       expectedSha256: digest, replaceAll: z.boolean().optional() }, false, editFilePrecision),
   define("os_directory_list", "List bounded workspace entries. Symlinks are skipped; truncated means more may exist.",
     { path: location, recursive: z.boolean().optional(), maxDepth: z.number().int().min(1).max(10).optional(),
-      limit: z.number().int().min(1).max(1000).optional() }, true, listDirectory),
+      limit: z.number().int().min(1).max(1000).optional() }, true, listDirectoryCompact),
   define("os_grep", "Search workspace files with bounded matches (auto-skips node_modules, .git, dist, .next, .venv and generated files such as *.tsbuildinfo, *.min.js, *.map, lockfiles; pass such a file as path to search it). Supports substring or glob filePattern (e.g. '*.ts'). Literal by default; regex has an isolated execution timeout.",
     { path: location, pattern: z.string().min(1).max(256), isRegex: z.boolean().optional(), caseSensitive: z.boolean().optional(),
-      recursive: z.boolean().optional(), filePattern: z.string().max(128).optional(), limit: z.number().int().min(1).max(200).optional() }, true, grepFiles),
+      recursive: z.boolean().optional(), filePattern: z.string().max(128).optional(), limit: z.number().int().min(1).max(200).optional() }, true, grepFilesCompact),
 ];

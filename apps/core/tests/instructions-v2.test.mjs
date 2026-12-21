@@ -99,3 +99,10 @@ test('sub-agent topic: only when sub-agents are on, also for large-scope work, w
   assert.match(parent.dynamic, /same model as the main agent/); assert.doesNotMatch(parent.dynamic, /profile tier/);
   assert.ok(!createProInstructionsV2({ userText: ['halo'], subAgents: { enabled: true, followParentModel: false } }).topics.includes('subagents'));
 });
+
+test('core prompt scales verification to risk: no duplicate check for read-only lookups, changes stay verified', () => {
+  // 2026-12-22 bench vs Hermes: long read-only tasks took 10 model calls vs 7 because of a second verification method.
+  assert.match(CORE_PROMPT, /one deterministic tool result is enough for a read-only lookup or count/);
+  assert.match(CORE_PROMPT, /unless the result is truncated, ambiguous, or the user asked for a check/);
+  assert.match(CORE_PROMPT, /always verify changes \(edits, deletes, deploys, config\)/);
+});

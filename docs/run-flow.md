@@ -109,7 +109,16 @@ See also [runtime-prompt-context.md](runtime-prompt-context.md).
 - Tool schemas are ~6% of effective input; pinning changes are < 1%. Not worth tuning.
 - Tool results are ~15% of effective input. `os_file_read` is 46.7% of carried tool tokens (avg 1,190 tokens);
   dedupe (15.4) only catches byte-identical reads, not overlapping ranges.
-- `os_image_read` averages 21k tokens per call (6% of carried tokens) and has no dedicated trimming.
+- CORRECTED 2026-12-22: the earlier "`os_image_read` averages 21k tokens per call" counted base64 characters / 4. Billed input
+  tokens (`model_calls`, next call minus previous call, 8 images since 16 Dec) are 0.4k-1.5k on deepseek and 4k-5.9k on
+  claude-sonnet (upper bound: the delta also contains the assistant message). Images are 50-180 KB of stored bytes but cheap
+  in tokens, so image trimming is NOT a lever. Do not use stored bytes or chars/4 to rank tool cost; use billed deltas.
+- Text tool outputs are already small: of 4,586 tool messages since 16 Dec, p50 814 B, p90 3.7 KB, p99 10.7 KB. Only 11
+  exceeded 30 KB: 7 were images and 4 were text (a 73 KB `viper_usage`, a 31 KB git diff, two 30 KB follow-up lists).
+  A new global output cap would not change cost and could hide data, so none was added.
+- The >300k-token calls (37 runs) all come from 6 very long Telegram conversations (290k-1.4M tokens of history), 120 of
+  their 125 calls before the engine swap of 20 Dec 09:17 UTC; since then only 5 calls (one run) exceed 300k and the
+  largest other call is 176k. The step-4 trigger is not shown to fail with the current engine (509 calls, short window).
 - Compaction trigger (~102k, step 4) vs. average context of 96k per call: the main lever, untested.
 - Steps 4-5: limits and output caps are loose; they do not protect cost.
 - `observationMasking` is forced off (`runtime/optimization-settings.ts`); the only lossy shrink is engine compaction.

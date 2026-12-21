@@ -2,6 +2,7 @@ import { CONTINUE_TEXT, continueDecision } from "../continue.js";
 import { TelegramActivity, type ActivityOptions } from "./activity.js";
 import type { TelegramApprovals } from "./approvals.js";
 import type { TelegramPort } from "./api.js";
+import { TelegramApiError } from "./api.js";
 import { richChunks } from "./markdown.js";
 import { followRun, type FollowOptions, type RunOutcome } from "./runs.js";
 import type { ChatState } from "./state.js";
@@ -100,7 +101,13 @@ async function finish(ctx: Delivery, outcome: Final, notes: InterimNotes) {
     return;
   }
   const text = decision === "exhausted" ? '⏸ Batas pengerjaan tercapai. Ketik "lanjut" untuk meneruskan.' : finalText(outcome);
-  await sendFinal(ctx, text, notes);
+  // A transient failure keeps activeRunId on purpose: the next poll resumes at the last delivered part. A permanent
+  // rejection (400 "message is too long", 403 blocked, 401 revoked) would otherwise retry forever while the chat
+  // answers every new message with "Viper sedang bekerja" (observed 2026-12-21: 579 retries over 4 hours).
+  try { await sendFinal(ctx, text, notes); } catch (error) {
+    if (transient(error)) throw error;
+    throw await releaseAfterFailure(ctx, error);
+  }
   if (!current(ctx)) return;
   if (outcome.status === "completed" || outcome.status === "partial") await sendRunDocuments(ctx, outcome.evidence);
   if (!current(ctx)) return;
@@ -112,6 +119,36 @@ async function finish(ctx: Delivery, outcome: Final, notes: InterimNotes) {
   delete chat.deliveredNoteSequence;
   delete chat.deliveredDocuments;
   await ctx.persist();
+}
+
+/** Network hiccups, rate limits and 5xx are worth retrying; everything else will fail again the same way. */
+function transient(error: unknown): boolean {
+  if (!(error instanceof TelegramApiError)) return true;
+  return error.status === 429 || error.status >= 500;
+}
+
+/**
+ * The run is over even when its answer never reached the chat: clear the busy marker so the chat is usable again, then
+ * return the error that surfaces to the user in the HARD_FAILURE_TEXT wording instead of the generic retry notice.
+ */
+async function releaseAfterFailure(ctx: Delivery, error: unknown) {
+  const { chat } = ctx;
+  ctx.forgetNotice();
+  ctx.markDelivered?.();
+  delete chat.activeRunId;
+  delete chat.waitingRunId;
+  delete chat.deliveredParts;
+  delete chat.deliveredNoteSequence;
+  await ctx.persist().catch(() => undefined);
+  return new UndeliverableAnswer(error);
+}
+
+/** Telegram refused the answer itself (too long, blocked, revoked): retrying cannot help. */
+export class UndeliverableAnswer extends Error {
+  constructor(readonly detail: unknown) {
+    super(detail instanceof Error ? detail.message.slice(0, 200) : "unknown error");
+    this.name = "UndeliverableAnswer";
+  }
 }
 
 /** A run that ends right after a note (limit, failure) can repeat that note as its final text: show it once. */

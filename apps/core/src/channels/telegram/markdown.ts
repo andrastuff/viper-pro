@@ -207,13 +207,53 @@ function openFence(text: string): string | undefined {
 }
 const fenceMarker = (opener: string) => /^[`~]{3,}/.exec(opener)![0];
 
-/** Splits long Markdown for Telegram. A code block cut by the limit is closed and reopened, so each part renders on its own. */
+/** Splits long Markdown for Telegram. A code block cut by the limit is closed and reopened, so each part renders on its own.
+ *
+ * The limit applies to the RENDERED text, not to the Markdown source: table padding, bullets and entities can make the
+ * rendered part much longer than the source slice (a 4000-char source was rendered to 4827 and rejected by Telegram with
+ * "message is too long", retried for hours on 2026-12-21). So a rendered part that is too long is re-split from its own
+ * source with a proportionally smaller size, and a single line that cannot be split is hard-cut on the rendered text.
+ */
 export function richChunks(markdown: string, size = LIMIT): RichPart[] {
+  return splitRich(markdown, size, 0);
+}
+
+/** Telegram's hard cap per message; the rendered text must always stay below this. */
+export const HARD_LIMIT = 4096;
+const SHRINK_ATTEMPTS = 6;
+
+function splitRich(markdown: string, size: number, depth: number): RichPart[] {
   let carried: string | undefined;
-  return chunks(markdown, size).map(part => {
+  const parts: RichPart[] = [];
+  for (const part of chunks(markdown, size)) {
     const body = carried ? `${carried}\n${part}` : part;
     carried = openFence(body);
     const closed = carried ? `${body}\n${fenceMarker(carried)}` : body;
-    return { ...toRich(closed), raw: part };
-  });
+    const rich = { ...toRich(closed), raw: part };
+    if (rich.text.length < HARD_LIMIT) { parts.push(rich); continue; }
+    const sourceLength = closed.length;
+    const ratio = sourceLength / rich.text.length;
+    const smaller = Math.max(200, Math.floor(size * ratio * 0.95));
+    if (depth < SHRINK_ATTEMPTS && smaller < size) {
+      carried = undefined;
+      parts.push(...splitRich(body, smaller, depth + 1));
+      continue;
+    }
+    parts.push(...hardCut(rich));
+  }
+  return parts;
+}
+
+/** Last resort: a rendered part that is still too long (one huge line) is cut on the rendered text, losing formatting. */
+function hardCut(rich: RichPart): RichPart[] {
+  const text = rich.text;
+  const out: RichPart[] = [];
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(start + LIMIT, text.length);
+    if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]!)) end -= 1;
+    out.push({ text: text.slice(start, end), entities: [], raw: text.slice(start, end) });
+    start = end;
+  }
+  return out;
 }

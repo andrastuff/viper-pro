@@ -9,7 +9,7 @@ import Fastify from "fastify";
 import { migrateDatabase } from "viper-engine";
 import { registerAccountRoutes } from "../src/auth/account-routes.ts";
 import { AuthStore } from "../src/auth/store.ts";
-import { TelegramApi } from "../src/channels/telegram/api.ts";
+import { TelegramApi, TelegramApiError } from "../src/channels/telegram/api.ts";
 import { TelegramGateway } from "../src/channels/telegram/gateway.ts";
 import { TELEGRAM_BASE } from "../src/channels/telegram/routes.ts";
 import { parseAppConfig } from "../src/config/env.ts";
@@ -293,6 +293,77 @@ test("a failed final delivery resumes at the last successful message part", asyn
   await gateway.idle();
   assert.equal(f.sent.filter(item => item.text.startsWith("a")).length, 1);
   assert.equal(f.sent.at(-1).text, "b".repeat(501));
+});
+
+// A permanent rejection used to retry forever and left the chat answering "Viper sedang bekerja"
+// while nothing was running (2026-12-21: 579 retries over 4 hours).
+test("a permanently rejected answer releases the chat instead of retrying forever", async () => {
+  const f = fixtures({ ...ok });
+  const send = f.api.send;
+  let rejections = 0;
+  f.api.send = async (id, text, buttons, options) => {
+    if (text === ok.finalMessage.content[0].text) {
+      rejections += 1;
+      throw new TelegramApiError("Bad Request: message is too long", 400);
+    }
+    return send(id, text, buttons, options);
+  };
+  const gateway = await f.create();
+  await gateway.handle(update("Buat laporan"));
+  await gateway.idle();
+  assert.equal(rejections, 1, "the rejected answer is attempted once");
+  assert.match(f.sent.at(-1).text, /tidak bisa dikirim/i, "the chat is told the answer failed");
+  const before = rejections;
+  await gateway.poll(0);
+  await gateway.idle();
+  assert.equal(rejections, before, "no retry of a permanent rejection");
+  await gateway.handle(update("halo", 2));
+  await gateway.idle();
+  assert.ok(!/Viper sedang bekerja/.test(f.sent.at(-1).text), "the chat is not stuck on the busy marker");
+  assert.equal(f.started.length, 2, "a new message starts real work again");
+});
+
+// A non-API error (a plain bug) is "transient", and reconcile() retried it on every poll without end.
+test("a delivery that keeps failing with a non-API error gives up after a bounded number of attempts", async () => {
+  const f = fixtures({ ...ok });
+  const send = f.api.send;
+  let attempts = 0;
+  f.api.send = async (id, text, buttons, options) => {
+    if (text === ok.finalMessage.content[0].text) { attempts += 1; throw new TypeError("boom"); }
+    return send(id, text, buttons, options);
+  };
+  const gateway = await f.create();
+  await gateway.handle(update("Buat laporan"));
+  await gateway.idle();
+  for (let i = 0; i < 20; i += 1) { await gateway.poll(0); await gateway.idle(); }
+  assert.ok(attempts >= 2 && attempts <= 10, `bounded retries, got ${attempts}`);
+  const before = attempts;
+  await gateway.poll(0);
+  await gateway.idle();
+  assert.equal(attempts, before, "no further retries after giving up");
+  assert.ok(f.sent.some(item => /Chat dibebaskan/.test(item.text)), "the chat is told it was released");
+  await gateway.handle(update("halo", 2));
+  await gateway.idle();
+  assert.ok(!/Viper sedang bekerja/.test(f.sent.at(-1).text), "the chat is not stuck on the busy marker");
+});
+
+test("/stop frees a chat whose finished run could not be delivered", async () => {
+  const f = fixtures({ ...ok });
+  const send = f.api.send;
+  f.api.send = async (id, text, buttons, options) => {
+    if (text === ok.finalMessage.content[0].text) throw new TypeError("boom");
+    return send(id, text, buttons, options);
+  };
+  const gateway = await f.create();
+  await gateway.handle(update("Buat laporan"));
+  await gateway.idle();
+  await gateway.handle(update("/stop", 2));
+  await gateway.idle();
+  await gateway.handle(update("/resume", 3));
+  await gateway.idle();
+  await gateway.handle(update("halo", 4));
+  await gateway.idle();
+  assert.ok(!/Viper sedang bekerja/.test(f.sent.at(-1).text), "the chat is usable after /stop");
 });
 
 async function fixtureSession(config) {

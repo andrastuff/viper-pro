@@ -247,5 +247,7 @@ Global model catalog edits and synchronization require the onboarded owner or a 
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tests, CI, and the documentation policy.
 Use the [UI architecture](apps/ui/docs/architecture.md), [design decisions](apps/ui/docs/decisions.md), and
-[roadmap](PLAN.md) for shared context. Agents also read [AGENTS.md](AGENTS.md). Claim shared areas before editing them.
+[roadmap](PLAN.md) for shared context. Agents also read [AGENTS.md](AGENTS.md).
+For audits and optimisation work, read the [run flow](docs/run-flow.md) first: the path from the first user message to the
+output, with every token/cache optimisation listed at the step where it acts. Claim shared areas before editing them.
 `npm run claims -- claim <agent> <area>` (areas: `pro-restart`, `engine-repack`, `env`, `monorepo`).

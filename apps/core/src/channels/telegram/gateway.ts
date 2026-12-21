@@ -4,7 +4,7 @@ import type { TelegramCallback, TelegramUpdate } from "./api.js";
 import { hasOpenCards, type ChatState, type GatewayState } from "./state.js";
 import { BOT_COMMANDS, HELP, refusalText } from "./format.js";
 import { TelegramApprovals } from "./approvals.js";
-import { deliverRun } from "./delivery.js";
+import { deliverRun, UndeliverableAnswer } from "./delivery.js";
 import { MODE_COMMANDS } from "./controls.js";
 import { changeApprovalMode, sendStatus } from "./mode.js";
 import { clearWaiting, TelegramQuestions } from "./questions.js";
@@ -21,6 +21,7 @@ import { TelegramSchedules } from "./schedules.js";
 import { answerLeakedAsk, isLeakedAskCallback } from "./leaked-ask.js";
 import { routeTelegramCallback } from "./callback-gate.js";
 import { cancelTelegramRun, stopTelegramRun } from "./cancel-run.js";
+const MAX_FOLLOW_FAILURES = 10;
 interface Follower { readonly stop: AbortController; readonly task: Promise<void> }
 export type { GatewayDeps, TelegramEngineClient } from "./deps.js";
 
@@ -35,6 +36,8 @@ export class TelegramGateway {
   private readonly starting = new Set<number>();
   private readonly lifetime = new AbortController();
   private readonly notified = new Set<string>();
+  /** Consecutive failed follow attempts per run; reconcile() retries on every poll, so without a cap a bug retries forever. */
+  private readonly followFailures = new Map<string, number>();
   private work = new AbortController();
   private readonly groups: TelegramGroups;
   private readonly models: TelegramModels;
@@ -201,6 +204,7 @@ export class TelegramGateway {
       persist: () => this.persist(), notify: text => this.notifyOnce(chatId, runId, text),
       forgetNotice: () => this.notified.delete(runId), startNext: (text, key, count) => this.start(chatId, text, key, count),
       markDelivered: () => this.markDelivered(chatId, runId) })
+      .then(() => { this.followFailures.delete(runId); })
       .catch(error => this.followFailed(chatId, runId, signal, error))
       .finally(() => { this.followers.delete(runId); this.groups.reopen(chatId); });
     this.followers.set(runId, { stop, task });
@@ -215,6 +219,21 @@ export class TelegramGateway {
   private async followFailed(chatId: number, runId: string, signal: AbortSignal, error: unknown) {
     if (signal.aborted) return;
     this.log({ event: "telegram_follow_failed", runId, error: message(error) });
+    // A permanent rejection has already cleared the chat and will not be retried; say so instead of "trying again".
+    if (error instanceof UndeliverableAnswer) {
+      await this.notifyOnce(chatId, runId, `⚠️ Hasil run tidak bisa dikirim ke Telegram: ${error.message}\nBuka Web UI untuk melihat jawabannya.`);
+      return;
+    }
+    const failures = (this.followFailures.get(runId) ?? 0) + 1;
+    this.followFailures.set(runId, failures);
+    if (failures >= MAX_FOLLOW_FAILURES) {
+      // Give up: keeping activeRunId would answer every new message with "Viper sedang bekerja" forever.
+      this.log({ event: "telegram_follow_given_up", runId, failures });
+      this.followFailures.delete(runId);
+      await this.clearRun(chatId, this.chat(chatId), runId).catch(() => undefined);
+      await this.say(chatId, `⚠️ Hasil run tidak bisa diambil setelah ${failures} percobaan. Chat dibebaskan; buka Web UI untuk melihat jawabannya.`).catch(() => undefined);
+      return;
+    }
     await this.notifyOnce(chatId, runId, "⚠️ Gagal mengambil hasil dari Viper. Telegram akan mencoba lagi.");
   }
 
@@ -269,7 +288,15 @@ export class TelegramGateway {
     return cancelTelegramRun(this.deps.client, runId, async () => {
       await this.followers.get(runId)?.task;
       await this.clearRun(chatId, chat, runId);
-    }, error => this.log({ event: "telegram_cancel_failed", runId, error: message(error) }));
+    }, error => this.log({ event: "telegram_cancel_failed", runId, error: message(error) }))
+      .then(async result => {
+        // The run is over but its delivery already failed: "the result will still be sent" is false, so /stop frees the chat.
+        if (result === "finished" && this.followFailures.has(runId)) {
+          this.followFailures.delete(runId);
+          await this.clearRun(chatId, chat, runId);
+        }
+        return result;
+      });
   }
 
   private async clearRun(chatId: number, chat: ChatState, runId: string) {

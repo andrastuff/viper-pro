@@ -6,6 +6,7 @@ import test from 'node:test';
 import { TelegramGateway } from '../src/channels/telegram/gateway.ts';
 import { GatewayStateStore } from '../src/channels/telegram/state.ts';
 import { chunks, parseCallback, approvalText } from '../src/channels/telegram/format.ts';
+import { richChunks } from '../src/channels/telegram/markdown.ts';
 import { continueDecision, parseAutoContinue } from '../src/channels/continue.ts';
 import { parseTelegramConfig } from '../src/channels/telegram/main.ts';
 import { TelegramApi } from '../src/channels/telegram/api.ts';
@@ -256,6 +257,45 @@ test('/model shows where each API key comes from and switches between .env and t
   assert.ok(!api.sent.at(-1).buttons.flat().some(b => b.callback_data.startsWith('mdk:')), 'one source only: no switch buttons');
 });
 
+test('/model offers Claude Pro as a third key source next to .env and the saved key', async () => {
+  const catalog = { current: { provider: 'anthropic', model: 'claude-sonnet-5-5' }, providers: [
+    { id: 'anthropic', name: 'Anthropic Claude', enabled: true, models: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }] }] };
+  // Claude Pro active: three sources exist, the subscription one is ticked.
+  let keys = { anthropic: { active: 'oauth', hasEnv: true, hasSaved: true, hasOauth: true, envHint: '…ab12', savedHint: '…cd34' } };
+  const switched = [];
+  const models = { catalog: async () => catalog, select: async () => ({ ok: true }), keySources: async () => keys,
+    selectKeySource: async (provider, source) => { switched.push([provider, source]); keys = { ...keys, anthropic: { ...keys.anthropic, active: source } }; return { ok: true }; } };
+  const { gw, api } = await gateway([], { client: { models } });
+  await gw.handle(text(OWNER, '/model'));
+  assert.equal(api.sent.at(-1).buttons[0][0].text, '✅ Anthropic Claude (1) · 🔑 Claude Pro ⇄');
+  const tap = (data, id) => gw.handle({ update_id: id, callback_query: { id: `cb${id}`, from: { id: OWNER }, data, message: { message_id: api.sent.length, chat: { id: OWNER } } } });
+  await tap('mdp:0', 2);
+  const page = api.sent.at(-1);
+  assert.deepEqual(page.buttons.at(-1).map(b => [b.text, b.callback_data]),
+    [['.env …ab12', 'mdk:0:e'], ['Tersimpan …cd34', 'mdk:0:s'], ['✅ Claude Pro', 'mdk:0:o']]);
+  // Switching back to the subscription is its own source, not an API key.
+  await tap('mdk:0:o', 3);
+  assert.equal(api.answers.at(-1).text, 'Sumber ini sudah aktif.');
+  await tap('mdk:0:s', 4);
+  assert.deepEqual(switched, [['anthropic', 'saved']]);
+  await tap('mdk:0:o', 5);
+  assert.deepEqual(switched, [['anthropic', 'saved'], ['anthropic', 'oauth']]);
+});
+
+test('/model shows no Claude Pro button when the subscription is not connected', async () => {
+  const catalog = { current: { provider: 'anthropic', model: 'claude-sonnet-5-5' }, providers: [
+    { id: 'anthropic', name: 'Anthropic Claude', enabled: true, models: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }] }] };
+  const keys = { anthropic: { active: 'environment', hasEnv: true, hasSaved: true, hasOauth: false, envHint: '…ab12', savedHint: '…cd34' } };
+  const models = { catalog: async () => catalog, select: async () => ({ ok: true }), keySources: async () => keys,
+    selectKeySource: async () => ({ ok: true }) };
+  const { gw, api } = await gateway([], { client: { models } });
+  await gw.handle(text(OWNER, '/model'));
+  const tap = (data, id) => gw.handle({ update_id: id, callback_query: { id: `cb${id}`, from: { id: OWNER }, data, message: { message_id: api.sent.length, chat: { id: OWNER } } } });
+  await tap('mdp:0', 2);
+  const datas = api.sent.at(-1).buttons.at(-1).map(b => b.callback_data);
+  assert.deepEqual(datas, ['mdk:0:e', 'mdk:0:s'], 'no oauth button without a connected subscription');
+});
+
 test('a question leaked as JSON text becomes a question with buttons, never raw JSON', async () => {
   const leaked = 'Restart\n\nKetiga fitur sudah dikerjakan.{"allowFreeText":true,"context":"Restart via {tool} resmi.","header":"Restart","kind":"viper_ask_user_v1","multiSelect":false,'
     + '"options":[{"description":"Core restart ~10 detik","id":"restart","label":"Ya, restart sekarang","recommended":true},{"id":"later","label":"Nanti saja"}],'
@@ -280,4 +320,25 @@ test('a broken leaked question is hidden instead of shown raw', async () => {
   await gw.handle(text(OWNER, 'cek')); await gw.idle();
   assert.equal(api.sent.at(-1).text, 'Selesai.');
   assert.ok(!api.sent.some(m => m.text.includes('viper_ask_user_v1')));
+});
+
+// A rendered part over Telegram's 4096 cap was rejected with "message is too long" and retried for hours.
+test('every rendered part stays under Telegram\'s cap, even when tables pad the text', () => {
+  const table = '| Modul | Bukti | Penilaian |\n|---|---|---|\n' +
+    Array.from({ length: 40 }, (_, i) => `| \`modul-panjang-${i}\` dengan catatan | bukti ${i} yang panjang sekali | aman |`).join('\n');
+  const markdown = `## Ringkasan\n\n${table}\n\n${'Kalimat penjelas yang cukup panjang. '.repeat(80)}\n\n${table}`;
+  assert.ok(markdown.length > 4000, 'fixture is long enough to split');
+  const parts = richChunks(markdown);
+  assert.ok(parts.length > 1, 'long markdown is split');
+  for (const [index, part] of parts.entries()) assert.ok(part.text.length < 4096, `part ${index} is ${part.text.length} chars`);
+  const joined = parts.map(part => part.text).join('');
+  assert.match(joined, /Ringkasan/);
+  assert.match(joined, /modul-panjang-0/);
+});
+
+test('a single unbreakable line is hard-cut instead of sent over the cap', () => {
+  const parts = richChunks('x'.repeat(20000));
+  assert.ok(parts.length >= 5);
+  for (const part of parts) assert.ok(part.text.length < 4096);
+  assert.equal(parts.map(part => part.text).join('').length, 20000, 'no text is lost');
 });

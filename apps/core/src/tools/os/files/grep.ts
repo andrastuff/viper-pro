@@ -189,7 +189,18 @@ async function scanMatches(files: readonly string[], options: GrepOptions, limit
   return { matches, truncated };
 }
 
-export async function grepFiles(options: GrepOptions, signal?: AbortSignal) {
+/**
+ * Models often write PCRE-style `(?i)pattern`; JavaScript RegExp rejects it and the failure surfaced only as a generic
+ * INVALID_ARGUMENTS (2026-12-22 bench: a failed os_grep made a correct run end as `partial`). A leading `(?i)` means
+ * case-insensitive, so honour it instead of failing.
+ */
+export function normalizeRegexFlags(options: GrepOptions): GrepOptions {
+  if (!options.isRegex || !options.pattern.startsWith("(?i)") || options.pattern.length <= 4) return options;
+  return { ...options, pattern: options.pattern.slice(4), caseSensitive: false };
+}
+
+export async function grepFiles(rawOptions: GrepOptions, signal?: AbortSignal) {
+  const options = normalizeRegexFlags(rawOptions);
   signal?.throwIfAborted();
   const limit = options.limit ?? 50;
   validate(options.pattern, limit);

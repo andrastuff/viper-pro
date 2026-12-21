@@ -11,9 +11,10 @@ export interface ModelCatalogView {
 /** Where one provider's API key comes from (server-wide); hints are the last 4 characters only. */
 export interface KeySourceView {
   readonly active: string; readonly hasEnv: boolean; readonly hasSaved: boolean;
+  readonly hasOauth?: boolean;
   readonly envHint?: string; readonly savedHint?: string;
 }
-export type KeySourceChoice = "environment" | "saved";
+export type KeySourceChoice = "environment" | "saved" | "oauth";
 /** Talks to the same per-account model preference the Web UI uses (GET/POST /api/v1/models). */
 export interface ModelsPort {
   catalog(signal: AbortSignal): Promise<ModelCatalogView>;
@@ -29,29 +30,32 @@ const PROVIDER = /^mdp:(\d{1,3})$/;
 const NAV = /^mdn:(\d{1,3}):(\d{1,3})$/;
 const MODEL = /^mdm:(\d{1,3})$/;
 const EFFORT = /^mde:(low|medium|high)$/;
-const KEY = /^mdk:(\d{1,3}):(e|s)$/;
+const KEY = /^mdk:(\d{1,3}):(e|s|o)$/;
 export const isModelCallback = (data?: string) => [PROVIDER, NAV, MODEL, EFFORT, KEY].some(pattern => pattern.test(data ?? ""));
 type View = ModelCatalogView["providers"][number];
 interface Listing { providers: readonly View[]; current: ModelCatalogView["current"]; models: readonly ModelChoice[];
   keys?: Readonly<Record<string, KeySourceView>> | undefined }
 
-const SOURCE_LABEL = { environment: ".env server", saved: "API key tersimpan (Web)" } as const;
+const SOURCE_LABEL = { environment: ".env server", saved: "API key tersimpan (Web)", oauth: "Claude Pro (langganan)" } as const;
 const withHint = (label: string, hint?: string) => hint ? `${label} ${hint}` : label;
 
 /** "🔑 Kunci: .env server …ab12" plus, when both sources exist, two buttons to switch (the active one ticked). */
 export function keySourceLine(key: KeySourceView | undefined): string | undefined {
-  if (!key || (!key.hasEnv && !key.hasSaved)) return undefined;
+  if (!key || (!key.hasEnv && !key.hasSaved && !key.hasOauth)) return undefined;
+  if (key.active === "oauth") return `🔑 Kunci: ${SOURCE_LABEL.oauth}`;
   if (key.active === "environment") return `🔑 Kunci: ${withHint(SOURCE_LABEL.environment, key.envHint)}`;
   if (key.active === "saved") return `🔑 Kunci: ${withHint(SOURCE_LABEL.saved, key.savedHint)}`;
   return undefined;
 }
 
 export function keySourceButtons(providerIndex: number, key: KeySourceView | undefined): InlineButton[] {
-  if (!key?.hasEnv || !key.hasSaved) return [];
-  return [
-    { text: withHint(`${key.active === "environment" ? "✅ " : ""}.env`, key.envHint), callback_data: `mdk:${providerIndex}:e` },
-    { text: withHint(`${key.active === "saved" ? "✅ " : ""}Tersimpan`, key.savedHint), callback_data: `mdk:${providerIndex}:s` },
-  ];
+  if (!key) return [];
+  const buttons: InlineButton[] = [];
+  if (key.hasEnv) buttons.push({ text: withHint(`${key.active === "environment" ? "✅ " : ""}.env`, key.envHint), callback_data: `mdk:${providerIndex}:e` });
+  if (key.hasSaved) buttons.push({ text: withHint(`${key.active === "saved" ? "✅ " : ""}Tersimpan`, key.savedHint), callback_data: `mdk:${providerIndex}:s` });
+  // Claude Pro carries no API key: the subscription token goes through the local bridge instead.
+  if (key.hasOauth) buttons.push({ text: `${key.active === "oauth" ? "✅ " : ""}Claude Pro`, callback_data: `mdk:${providerIndex}:o` });
+  return buttons.length > 1 ? buttons : [];
 }
 
 /**
@@ -93,7 +97,7 @@ export class TelegramModels {
     if (provider) return this.provider(query, chatId, listing, Number(provider[1]));
     if (nav) return this.page(query, chatId, listing, Number(nav[1]), Number(nav[2]));
     if (chosen) return this.pick(query, chatId, listing, Number(chosen[1]));
-    if (key) return this.switchKey(query, chatId, listing, Number(key[1]), key[2] === "e" ? "environment" : "saved");
+    if (key) return this.switchKey(query, chatId, listing, Number(key[1]), key[2] === "e" ? "environment" : key[2] === "s" ? "saved" : "oauth");
     return this.api.answer(query.id, "Daftar kedaluwarsa. Ketik /model lagi.");
   }
 
@@ -196,7 +200,8 @@ function pageNavigation(provider: number, page: number, total: number) {
 }
 
 function sourceTag(key: KeySourceView | undefined): string {
-  if (!key || (!key.hasEnv && !key.hasSaved)) return "";
-  const tag = key.active === "saved" ? "tersimpan" : key.active === "environment" ? ".env" : "";
-  return tag ? ` · 🔑 ${tag}${key.hasEnv && key.hasSaved ? " ⇄" : ""}` : "";
+  if (!key || (!key.hasEnv && !key.hasSaved && !key.hasOauth)) return "";
+  const tag = key.active === "saved" ? "tersimpan" : key.active === "environment" ? ".env" : key.active === "oauth" ? "Claude Pro" : "";
+  const choices = [key.hasEnv, key.hasSaved, key.hasOauth].filter(Boolean).length;
+  return tag ? ` · 🔑 ${tag}${choices > 1 ? " ⇄" : ""}` : "";
 }

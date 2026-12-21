@@ -94,7 +94,7 @@ function registerRoutes(app: FastifyInstance, options: ProEngineHostOptions, pre
   registerKeySourceRoutes(app, options, identity);
 }
 
-const keySourceBody = z.object({ provider: z.string().min(1).max(40), source: z.enum(["environment", "saved"]) }).strict();
+const keySourceBody = z.object({ provider: z.string().min(1).max(40), source: z.enum(["environment", "saved", "oauth"]) }).strict();
 
 /** Telegram /model: read and switch where a provider's API key comes from. Owner/operator only (same gate as model management). */
 function registerKeySourceRoutes(app: FastifyInstance, options: ProEngineHostOptions,

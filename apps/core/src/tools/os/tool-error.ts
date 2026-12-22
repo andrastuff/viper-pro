@@ -23,14 +23,59 @@ function systemDetail(error: unknown, workspaceRoot?: string) {
   const shown = typeof file === "string" ? relativeTo(file, workspaceRoot) : undefined;
   // A relative path that does not exist usually means the wrong base folder. The root itself is not echoed (it may hold a user name).
   const hints = missingFileHints(code, file, shown, workspaceRoot);
-  return [code, syscall, shown, ...hints].filter(Boolean).join(" ").slice(0, 500);
+  return [code, syscall, shown, ...hints].filter(Boolean).join(" ").slice(0, 800);
 }
 
 function missingFileHints(code: string, file: string | undefined, shown: string | undefined, root: string | undefined) {
-  if (!root || shown === undefined || shown === file || (code !== "ENOENT" && code !== "ENOTDIR")) return [];
-  const found = existingNearby(shown, root);
-  return ["(resolved from the workspace root, see viper_status; files elsewhere need an absolute path)",
-    found.length ? `It exists at ${found.join(" and ")} - retry with the absolute path you meant.` : undefined];
+  if (code !== "ENOENT" && code !== "ENOTDIR") return [];
+  const relative = root !== undefined && shown !== undefined && shown !== file;
+  const found = relative ? existingNearby(shown, root) : [];
+  // The agent often guesses the folder but knows the name (2026-12-22 bench: 2 of 14 runs asked for <folder>/standard-models.json
+  // while the file sat in a sub-folder, then recovered by a grep). Same name below the nearest existing folder saves that detour.
+  // Three or more hits means a common name (index.ts): no suggestion then, a wrong guess would cost more than the search.
+  const hits = found.length === 0 && typeof file === "string" ? sameNameBelow(file) : [];
+  const similar = hits.length <= 2 ? hits : [];
+  return [relative ? "(resolved from the workspace root, see viper_status; files elsewhere need an absolute path)" : undefined,
+    found.length ? `It exists at ${found.join(" and ")} - retry with the absolute path you meant.` : undefined,
+    similar.length ? `Same name exists at ${similar.map(hit => relativeTo(hit, root)).join(" and ")} - use it if that is the one you meant.` : undefined];
+}
+
+const SEARCH_DIR_BUDGET = 1500;
+const SEARCH_MAX_DEPTH = 8;
+const SEARCH_SKIP = new Set(["node_modules", "dist", "build", "coverage", "__pycache__", "venv"]);
+/**
+ * Bounded breadth-first lookup (at most SEARCH_DIR_BUDGET folders, only on a failed lookup, symlinks not followed) for an
+ * entry with the same name (case-insensitive) below the nearest folder of `missing` that exists. Returns at most three hits,
+ * shallowest first. Nothing is searched when that folder is a filesystem root or the home folder. A search cut short by the
+ * folder budget returns nothing: hits would not be known to be the only ones (a suggestion must not guess).
+ */
+export function sameNameBelow(missing: string, home: string = homedir()): string[] {
+  const wanted = path.basename(missing).toLowerCase();
+  const target = path.resolve(missing);
+  let base = path.dirname(target);
+  while (!existsSync(base)) {
+    const up = path.dirname(base);
+    if (up === base) return [];
+    base = up;
+  }
+  if (base === path.parse(base).root || base === home || wanted === "") return [];
+  const hits: string[] = [];
+  const queue: { dir: string; depth: number }[] = [{ dir: base, depth: 0 }];
+  let visited = 0;
+  for (; queue.length > 0 && visited < SEARCH_DIR_BUDGET && hits.length < 3; visited++) {
+    const { dir, depth } = queue.shift()!;
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); } catch { continue; }
+    for (const entry of entries) {
+      const candidate = path.join(dir, entry.name);
+      if (entry.name.toLowerCase() === wanted && candidate !== target && hits.length < 3) hits.push(candidate);
+    }
+    if (depth >= SEARCH_MAX_DEPTH) continue;
+    for (const entry of entries) {
+      if (entry.isDirectory() && !entry.name.startsWith(".") && !SEARCH_SKIP.has(entry.name)) queue.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
+    }
+  }
+  return queue.length > 0 && hits.length < 3 ? [] : hits;
 }
 
 const MAX_CHILDREN = 60;

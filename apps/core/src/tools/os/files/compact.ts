@@ -14,12 +14,19 @@ const posix = (value: string) => value.split(path.sep).join("/");
 
 export async function listDirectoryCompact(options: DirectoryListOptions) {
   const full = await listDirectory(options);
-  const items = full.items.map(item => {
+  // A directory that has a listed descendant is implied by that descendant's path ("a/b.ts" names "a/"), so its own
+  // entry is dropped. Directories with nothing listed below them (empty, or at the depth limit) stay.
+  const implied = new Set<string>();
+  for (const item of full.items) {
+    let dir = path.dirname(item.path);
+    while (dir.length > full.path.length && !implied.has(dir)) { implied.add(dir); dir = path.dirname(dir); }
+  }
+  const items = full.items.filter(item => !(item.isDirectory && implied.has(item.path))).map(item => {
     const name = posix(path.relative(full.path, item.path)) + (item.isDirectory ? "/" : "");
     return item.isDirectory ? { name, modified: item.modifiedAt.slice(0, 10) }
       : { name, sizeBytes: item.sizeBytes, modified: item.modifiedAt.slice(0, 10) };
   });
-  return { path: full.path, note: "name is relative to path; a trailing / marks a directory", items, totalCount: full.totalCount, truncated: full.truncated };
+  return { path: full.path, note: "name is relative to path; a trailing / marks a directory; a directory with listed contents is not listed itself", items, totalCount: full.totalCount, truncated: full.truncated };
 }
 
 export async function grepFilesCompact(options: GrepOptions, signal?: AbortSignal) {

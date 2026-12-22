@@ -13,7 +13,7 @@ async function fixture() {
   return root;
 }
 
-test('compact directory listing keeps every entry, relative to the root, directories marked', async () => {
+test('compact directory listing keeps every file, relative to the root; directories with listed contents are implied', async () => {
   const root = await fixture();
   const full = await listDirectory({ path: root, recursive: true });
   const compact = await listDirectoryCompact({ path: root, recursive: true });
@@ -21,7 +21,14 @@ test('compact directory listing keeps every entry, relative to the root, directo
   assert.equal(compact.totalCount, full.totalCount);
   assert.equal(compact.truncated, full.truncated);
   const rebuilt = compact.items.map(item => path.join(root, item.name.replace(/\/$/, '')));
-  assert.deepEqual([...rebuilt].sort(), full.items.map(item => item.path).sort());
+  // sub/ and sub/deep/ are implied by the files below them; every file is still present.
+  assert.deepEqual([...rebuilt].sort(), full.items.filter(item => !item.isDirectory).map(item => item.path).sort());
+  assert.equal(compact.items.some(item => item.name.endsWith('/')), false);
+  const empty = path.join(root, 'empty'); await fs.mkdir(empty);
+  const withEmpty = await listDirectoryCompact({ path: root, recursive: true });
+  assert.ok(withEmpty.items.some(item => item.name === 'empty/'), 'empty directory is still listed');
+  const shallow = await listDirectoryCompact({ path: root, recursive: true, maxDepth: 1 });
+  assert.ok(shallow.items.some(item => item.name === 'sub/'), 'directory at the depth limit is still listed');
   for (const item of compact.items) {
     const orig = full.items.find(entry => entry.path === path.join(root, item.name.replace(/\/$/, '')));
     assert.equal(item.name.endsWith('/'), orig.isDirectory);

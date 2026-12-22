@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -91,9 +92,13 @@ function selectedChecks(options: ProjectCheckOptions): readonly CheckKind[] {
   return checks;
 }
 
+/** npm sits next to node.exe on Windows and in ../lib on Linux/macOS; a service has no npm_execpath to fall back on. */
 function npmPath() {
-  return process.env.npm_execpath && /\.(c|m)?js$/.test(process.env.npm_execpath) ? process.env.npm_execpath
-    : path.join(path.dirname(process.execPath), "node_modules/npm/bin/npm-cli.js");
+  if (process.env.npm_execpath && /\.(c|m)?js$/.test(process.env.npm_execpath)) return process.env.npm_execpath;
+  const bin = path.dirname(process.execPath);
+  const beside = path.join(bin, "node_modules/npm/bin/npm-cli.js");
+  const unix = path.join(bin, "../lib/node_modules/npm/bin/npm-cli.js");
+  return !existsSync(beside) && existsSync(unix) ? unix : beside;
 }
 
 function outcome(r: Awaited<ReturnType<Runner>>) {
@@ -151,12 +156,31 @@ async function resolvePaths(cwd: string, items?: readonly string[]) {
 }
 
 async function checkTests(options: ProjectCheckOptions, run: Runner) {
-  if (!options.tests?.length) return { name: "test", ok: false, skipped: "provide tests: [relative test file paths]" };
+  if (!options.tests?.length) return testScriptFallback(options, run);
   const files = await resolvePaths(options.cwd, options.tests);
   const tsx = await fs.stat(path.join(options.cwd, "node_modules/tsx")).then(() => true, () => false);
   const r = await run(process.execPath, [...(tsx ? ["--import", "tsx"] : []), "--test", "--test-reporter=tap", ...files]);
   const parsed = parseTap(r.stdout);
   return { name: "test", [CHECK_COVERAGE]: { kind: "test", files }, ...outcome(r), summary: parsed.summary, failures: parsed.failures, ...(r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(r.stdout + "\n" + r.stderr) } : {}) };
+}
+
+async function hasPackageScript(cwd: string, name: string): Promise<boolean> {
+  const pkg = await fs.readFile(path.join(cwd, "package.json"), "utf8").then(text => JSON.parse(text) as { scripts?: Record<string, unknown> } | null).catch(() => undefined);
+  return typeof pkg?.scripts?.[name] === "string";
+}
+
+/**
+ * checks: ["test"] without files means "run this project's tests": use its own test script.
+ * 2026-12-23 bench: the skip was reported as a failed command and ended correct runs as `partial`.
+ * The output tail is kept on success too, so a run that executed 0 tests stays visible.
+ */
+async function testScriptFallback(options: ProjectCheckOptions, run: Runner): Promise<Record<string, unknown>> {
+  const skipped = { name: "test", ok: false, skipped: "provide tests: [relative test file paths] (package.json has no test script)" };
+  if (!await hasPackageScript(options.cwd, "test")) return skipped;
+  const npm = npmPath();
+  if (!await fs.stat(npm).then(() => true, () => false)) return { ...skipped, skipped: "npm CLI not resolvable from this process" };
+  const r = await run(process.execPath, [npm, "run", "--silent", "test"]);
+  return { name: "test", via: "npm run test", [CHECK_COVERAGE]: { kind: "script", cwd: options.cwd }, ...outcome(r), tail: tail(r.stdout + "\n" + r.stderr) };
 }
 
 type PytestRun = Awaited<ReturnType<Runner>> & { readonly missingExe?: boolean };
@@ -230,8 +254,7 @@ async function checkLint(options: ProjectCheckOptions, run: Runner) {
  */
 async function lintScriptFallback(options: ProjectCheckOptions, run: Runner): Promise<Record<string, unknown>> {
   const skipped = { name: "lint", ok: false, skipped: "eslint is not installed in cwd/node_modules and package.json has no lint script" };
-  const pkg = await fs.readFile(path.join(options.cwd, "package.json"), "utf8").then(text => JSON.parse(text) as { scripts?: Record<string, unknown> }, () => undefined);
-  if (typeof pkg?.scripts?.lint !== "string") return skipped;
+  if (!await hasPackageScript(options.cwd, "lint")) return skipped;
   const npm = npmPath();
   if (!await fs.stat(npm).then(() => true, () => false)) return { ...skipped, skipped: "npm CLI not resolvable from this process" };
   const r = await run(process.execPath, [npm, "run", "--silent", "lint"]);

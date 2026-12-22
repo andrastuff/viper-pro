@@ -23,10 +23,13 @@ export async function listDirectoryCompact(options: DirectoryListOptions) {
   }
   const items = full.items.filter(item => !(item.isDirectory && implied.has(item.path))).map(item => {
     const name = posix(path.relative(full.path, item.path)) + (item.isDirectory ? "/" : "");
-    return item.isDirectory ? { name, modified: item.modifiedAt.slice(0, 10) }
-      : { name, sizeBytes: item.sizeBytes, modified: item.modifiedAt.slice(0, 10) };
+    // Recursive listings are long and re-read on every later call: dates are kept only for flat listings.
+    const modified = options.recursive ? {} : { modified: item.modifiedAt.slice(0, 10) };
+    return item.isDirectory ? { name, ...modified } : { name, sizeBytes: item.sizeBytes, ...modified };
   });
-  return { path: full.path, note: "name is relative to path; a trailing / marks a directory; a directory with listed contents is not listed itself", items, totalCount: full.totalCount, truncated: full.truncated };
+  const note = "name is relative to path; a trailing / marks a directory; a directory with listed contents is not listed itself"
+    + (options.recursive ? "; recursive listings omit modified dates (list the folder non-recursively for them)" : "");
+  return { path: full.path, note, items, totalCount: full.totalCount, truncated: full.truncated };
 }
 
 export async function grepFilesCompact(options: GrepOptions, signal?: AbortSignal) {

@@ -32,9 +32,11 @@ test('compact directory listing keeps every file, relative to the root; director
   for (const item of compact.items) {
     const orig = full.items.find(entry => entry.path === path.join(root, item.name.replace(/\/$/, '')));
     assert.equal(item.name.endsWith('/'), orig.isDirectory);
-    assert.equal(item.modified, orig.modifiedAt.slice(0, 10));
+    assert.equal('modified' in item, false, 'recursive listing omits dates');
     if (orig.isDirectory) assert.equal('sizeBytes' in item, false); else assert.equal(item.sizeBytes, orig.sizeBytes);
   }
+  const flat = await listDirectoryCompact({ path: root });
+  assert.ok(flat.items.every(item => /^\d{4}-\d\d-\d\d$/.test(item.modified)), 'flat listing keeps dates');
   assert.ok(JSON.stringify(compact).length < JSON.stringify(full).length * 0.6, 'at least 40% smaller');
 });
 

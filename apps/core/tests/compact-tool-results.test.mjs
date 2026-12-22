@@ -40,6 +40,27 @@ test('compact directory listing keeps every file, relative to the root; director
   assert.ok(JSON.stringify(compact).length < JSON.stringify(full).length * 0.6, 'at least 40% smaller');
 });
 
+test('single-folder chains do not use depth, so a shallow listing of a monorepo reaches its files', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'chain-'));
+  await fs.mkdir(path.join(root, 'apps', 'core', 'src', 'channels'), { recursive: true });
+  await fs.mkdir(path.join(root, 'apps', 'core', 'src', 'models'), { recursive: true });
+  await fs.writeFile(path.join(root, 'apps', 'core', 'src', 'channels', 'x.ts'), '');
+  await fs.writeFile(path.join(root, 'apps', 'core', 'src', 'models', 'y.ts'), '');
+  const listed = await listDirectoryCompact({ path: root, recursive: true, maxDepth: 3 });
+  assert.deepEqual(listed.items.map(item => item.name).sort(), ['apps/core/src/channels/x.ts', 'apps/core/src/models/y.ts']);
+  assert.equal(listed.truncated, false);
+  // A branching folder still uses a level: depth 1 stops at the first fork.
+  const one = await listDirectoryCompact({ path: root, recursive: true, maxDepth: 1 });
+  assert.deepEqual(one.items.map(item => item.name).sort(), ['apps/core/src/channels/', 'apps/core/src/models/']);
+  assert.equal(one.truncated, true);
+  // maxDepth without recursive means recursive; an explicit recursive: false stays flat.
+  const implicit = await listDirectoryCompact({ path: root, maxDepth: 3 });
+  assert.deepEqual(implicit.items.map(item => item.name).sort(), ['apps/core/src/channels/x.ts', 'apps/core/src/models/y.ts']);
+  const flat = await listDirectoryCompact({ path: root, maxDepth: 3, recursive: false });
+  assert.deepEqual(flat.items.map(item => item.name), ['apps/']);
+  await fs.rm(root, { recursive: true, force: true });
+});
+
 test('compact grep keeps file, line and text for every match; one-file search names the file once', async () => {
   const root = await fixture();
   const full = await grepFiles({ path: root, pattern: 'export function' });

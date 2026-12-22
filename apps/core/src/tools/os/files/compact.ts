@@ -12,7 +12,10 @@ import { grepFiles } from "./grep.js";
  */
 const posix = (value: string) => value.split(path.sep).join("/");
 
-export async function listDirectoryCompact(options: DirectoryListOptions) {
+export async function listDirectoryCompact(requested: DirectoryListOptions) {
+  // maxDepth above 1 only means something for a recursive listing; without recursive it was silently a flat listing and
+  // the agent kept listing deeper folders one by one (2026-12-22 bench). An explicit recursive: false is respected.
+  const options = requested.recursive === undefined && (requested.maxDepth ?? 1) > 1 ? { ...requested, recursive: true } : requested;
   const full = await listDirectory(options);
   // A directory that has a listed descendant is implied by that descendant's path ("a/b.ts" names "a/"), so its own
   // entry is dropped. Directories with nothing listed below them (empty, or at the depth limit) stay.

@@ -134,13 +134,30 @@ async function parseOutline(file: string, ext: string, text: string) {
   }
   if ([".py", ".pyw", ".pyi"].includes(ext)) return outlinePython(text);
   if ([".md", ".mdx"].includes(ext)) return outlineMarkdown(text);
-  throw new Error("Code outline supports TypeScript, JavaScript, Python, Go, Rust, PHP, Java, C/C++, C#, Ruby, Kotlin, Swift, Dart, and Markdown files");
+  throw new UnsupportedOutlineError(ext);
+}
+
+/**
+ * A data/text file (.json, .yaml, .txt ...) has no code outline. This used to throw an Error that surfaced to the model as the
+ * opaque EXECUTION_FAILED and marked an otherwise correct run `partial` (2026-12-22 bench: a correct answer was relabelled
+ * after one outline call on a .json file). It is a normal answer ("no symbols, use these tools"), not a failure.
+ */
+class UnsupportedOutlineError extends DetailedToolError {
+  constructor(readonly ext: string) {
+    super("Unsupported file type", `No code outline for ${ext || "this"} files; use os_grep (pattern search) or os_file_read (line range).`);
+  }
 }
 
 export async function codeOutline(input: { path: string; query?: string | undefined; limit?: number | undefined }) {
   const file = normalizeOsPath(input.path);
   const data = await boundedRead(file);
-  const parsed = await parseSourceOutline(file, data);
+  let parsed;
+  try { parsed = await parseSourceOutline(file, data); }
+  catch (error) {
+    if (!(error instanceof UnsupportedOutlineError)) throw error;
+    return { path: file, sha256: createHash("sha256").update(data.bytes).digest("hex"), symbols: [], matchedCount: 0, truncated: false,
+      syntaxErrors: 0, supported: false, hint: error.detail };
+  }
   const query = input.query?.toLowerCase() ?? "";
   const filtered = parsed.rows.filter(row => row.name.toLowerCase().includes(query));
   const limit = Math.min(input.limit ?? 100, 200);
@@ -152,7 +169,7 @@ export async function codeOutline(input: { path: string; query?: string | undefi
 }
 
 async function parseSourceOutline(file: string, data: Awaited<ReturnType<typeof boundedRead>>) {
-  if (data.partial || !isUtf8(data.bytes) || data.bytes.includes(0)) throw new Error("Code outline requires a complete UTF-8 source file within 2 MiB");
+  if (data.partial || !isUtf8(data.bytes) || data.bytes.includes(0)) throw new DetailedToolError("Unreadable source", "Code outline needs a complete UTF-8 text file within 2 MiB; use os_grep or os_file_read with a line range.");
   return parseOutline(file, path.extname(file).toLowerCase(), data.bytes.toString("utf8"));
 }
 

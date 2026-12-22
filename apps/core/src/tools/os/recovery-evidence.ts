@@ -1,0 +1,65 @@
+import { createHash } from "node:crypto";
+import path from "node:path";
+
+/**
+ * Evidence for the engine's run status, sent as private `_meta` (never shown to the model).
+ *  - notExecuted: the shell guard refused the command, nothing ran;
+ *  - checks: IDs of the verifications whose verdict this call reports. The engine clears a failed one only when the same
+ *    ID passes later, so an ID is given only when the exit status is the verdict: one plain test/build/lint command.
+ *    A pipe, `;`, `||` or `&` can hide a failure (`npm test | tail` exits 0), so those get no ID.
+ */
+export const RECOVERY_META_KEY = "viper/recovery";
+export const NOT_EXECUTED = Symbol("viper.shell.notExecuted");
+
+export interface RecoveryEvidence { readonly notExecuted?: true; readonly checks?: readonly string[] }
+
+const SCRIPT = String.raw`(?:test|build|lint|typecheck|check)(?::[\w:-]+)?`;
+const CHECK_RE = new RegExp(String.raw`^(?:npm test|npm run ${SCRIPT}|npx (?:tsc|eslint|vitest|jest)|node (?:--[\w=./-]+ )*--test|(?:python3? -m )?pytest|tsc)(?: [\w@%+=:,./-]+)*$`);
+const CD_RE = /^cd ([\w@%+=:,./-]+) && (.+)$/;
+
+function checkId(cwd: string, check: string): string {
+  return createHash("sha256").update(`${path.resolve(cwd)}\0${check}`).digest("hex").slice(0, 24);
+}
+
+function shellCheck(command: string, cwd: string): string | undefined {
+  const trimmed = command.trim();
+  if (/[\r\n]/.test(trimmed)) return undefined;
+  const plain = trimmed.replace(/[ \t]+/g, " ").replace(/ 2>&1$/, "");
+  const cd = CD_RE.exec(plain);
+  const text = cd ? cd[2]! : plain;
+  if (!CHECK_RE.test(text)) return undefined;
+  return checkId(cd ? path.resolve(cwd, cd[1]!) : cwd, text.replace(/^npm test\b/, "npm run test"));
+}
+
+function shellEvidence(command: string, cwd: string, result: Record<string, unknown>): RecoveryEvidence | undefined {
+  if (result.timedOut === true || result.cancelled === true || typeof result.exitCode !== "number") return undefined;
+  const check = shellCheck(command, cwd);
+  return check === undefined ? undefined : { checks: [check] };
+}
+
+/** The package script a passed check ran in full; a check on selected files is not comparable with it. */
+function packageScript(check: Record<string, unknown>): string[] {
+  if (check.ok !== true) return [];
+  if (typeof check.via === "string") return [check.via];
+  return typeof check.name === "string" && check.name.startsWith("script:") ? [`npm run ${check.name.slice("script:".length)}`] : [];
+}
+
+function projectCheckEvidence(result: Record<string, unknown>): RecoveryEvidence | undefined {
+  const { cwd, checks } = result;
+  if (typeof cwd !== "string" || !Array.isArray(checks)) return undefined;
+  const ids = (checks as Record<string, unknown>[]).flatMap(packageScript).map(command => checkId(cwd, command));
+  return ids.length ? { checks: ids } : undefined;
+}
+
+export function recoveryEvidenceOf(toolName: string, raw: unknown, args: Record<string, unknown>, workspaceRoot = process.cwd()): RecoveryEvidence | undefined {
+  if (raw === null || typeof raw !== "object") return undefined;
+  if ((raw as Record<symbol, unknown>)[NOT_EXECUTED] === true) return { notExecuted: true };
+  const result = raw as Record<string, unknown>;
+  if (toolName === "os_project_check") return projectCheckEvidence(result);
+  if (toolName !== "os_shell_exec" || typeof args.command !== "string") return undefined;
+  return shellEvidence(args.command, path.resolve(workspaceRoot, typeof args.cwd === "string" ? args.cwd : "."), result);
+}
+
+export function withRecoveryEvidence<T extends object>(result: T, evidence: RecoveryEvidence | undefined): T & { _meta?: Record<string, unknown> } {
+  return evidence === undefined ? result : { ...result, _meta: { [RECOVERY_META_KEY]: evidence } };
+}

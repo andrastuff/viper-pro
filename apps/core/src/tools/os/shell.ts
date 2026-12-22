@@ -5,6 +5,7 @@ import type { ShellExecOptions, ShellExecResult } from "./types.js";
 import { existsSync } from "node:fs";
 import { missingPathHint, shellHint, timeoutHint } from "./shell-hints.js";
 import { findShellPitfall, findShellReadBypass, rewritePowerShellAndChain, splitTopLevelAndChain, type ShellPitfall } from "./shell-guard.js";
+import { NOT_EXECUTED } from "./recovery-evidence.js";
 import { isCompactShellOutputEnabled } from "../../runtime/optimization-settings.js";
 
 function shellArgs(platform: string, command: string): string[] {
@@ -13,8 +14,9 @@ function shellArgs(platform: string, command: string): string[] {
 }
 
 function pitfallResult(shell: string, command: string, pitfall: ShellPitfall): ShellExecResult {
-  return { shell, command, stdout: "", stderr: pitfall.stderr, suggestion: pitfall.suggestion,
+  const refused = { shell, command, stdout: "", stderr: pitfall.stderr, suggestion: pitfall.suggestion,
     exitCode: 2, durationMs: 0, timedOut: false, truncated: false };
+  return Object.assign(refused, { [NOT_EXECUTED]: true });
 }
 
 function validateShellInput(command: string, options: ShellExecOptions): void {

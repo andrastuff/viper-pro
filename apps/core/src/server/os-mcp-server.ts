@@ -19,6 +19,7 @@ import { finishVerification, snapshotVerification } from "../tools/os/revision-v
 import { withEditSnapshot } from "../tools/os/code/importer-diagnostics.js";
 import { compactShellEnvelope } from "./shell-envelope.js";
 import { withImage, withClaims, formatted, syncCodeGraphAfterTool } from "./mcp-result-pipeline.js";
+import { recoveryEvidenceOf, withRecoveryEvidence, type RecoveryEvidence } from "../tools/os/recovery-evidence.js";
 import { withPublishedScreenshot } from "../browser/publish-screenshot.js";
 import type { SkillEngine } from "../skills/index.js";
 import { registerSkillTools } from "../skills/mcp.js";
@@ -83,15 +84,17 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
       try {
         const unrestricted = options.workspaceContext?.operator === true;
         const verification = tool.name === "os_project_check" ? await snapshotVerification(options.workspaceRoot, args.cwd) : undefined;
+        let evidence: RecoveryEvidence | undefined;
         const synced = await withEditSnapshot(tool.name, args, options.workspaceRoot, unrestricted, async snapshot => {
           const executed = await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted });
+          evidence = recoveryEvidenceOf(tool.name, executed, args, options.workspaceRoot);
           return syncCodeGraphAfterTool(tool.name, args, executed, unrestricted, options.workspaceRoot, snapshot);
         });
         const tracked = verification === undefined ? sharedDirtyTracker.syncToolResult(tool.name, args, synced, options.workspaceRoot) : await finishVerification(synced, verification);
         const withClaim = await withClaims(tool.name, tracked, options.claims);
         const enriched = await withPublishedScreenshot(tool.name, withClaim, publish, options.workspaceRoot);
         const result = await formatted(tool.name, compactShellEnvelope(tool.name, args, enriched), options.workspaceRoot, args);
-        return withImage(result, await screenshotImage(tool.name, enriched, options.workspaceRoot));
+        return withImage(withRecoveryEvidence(result, evidence), await screenshotImage(tool.name, enriched, options.workspaceRoot));
       }
       catch (error) { return toolFailure(error, options.workspaceRoot); }
       finally { stopHeartbeat?.(); }

@@ -18,8 +18,8 @@ test('real persistent venv installs/reuses packages, runs creative code without 
  const root=await fs.mkdtemp(path.resolve('artifacts/p05-runtime-'));const config=parsePythonConfig({},false);
  let workspace=new PythonWorkspace(new PythonRuntime(config,root));let server,client;
  try{
-  const first=await workspace.prepare('creative-demo',['pillow==13.0.0']);assert.equal(first.reused,false);
-  assert.ok(first.resolved.some(row=>row.toLowerCase()==='pillow==13.0.0'));
+  const first=await workspace.prepare('creative-demo',['pillow==12.3.0']);assert.equal(first.reused,false);
+  assert.ok(first.resolved.some(row=>row.toLowerCase()==='pillow==12.3.0'));
   const again=await workspace.prepare('creative-demo',['Pillow']);assert.equal(again.reused,true);assert.equal(again.revision,first.revision);
   const request={project:'creative-demo',revision:first.revision};process.env.VIPER_PHASE5_SECRET='never-forward';
   const state=await workspace.execute({...request,code:'import sys,site,os,json,PIL\nvalue=40\nprint(json.dumps({"prefix":sys.prefix,"base":sys.base_prefix,"userSite":site.ENABLE_USER_SITE,"secret":os.environ.get("VIPER_PHASE5_SECRET")}))'});

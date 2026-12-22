@@ -323,6 +323,26 @@ test("a permanently rejected answer releases the chat instead of retrying foreve
   assert.equal(f.started.length, 2, "a new message starts real work again");
 });
 
+// Review 2026-12-22: the release cleared activeRunId unconditionally, so a rejection that lands after the chat moved to a
+// newer run (e.g. /stop then a new message) wiped the newer run's busy marker.
+test("a permanently rejected answer of an older run leaves a newer run's chat state alone", async () => {
+  const f = fixtures({ ...ok });
+  const send = f.api.send;
+  let gateway;
+  f.api.send = async (id, text, buttons, options) => {
+    if (text === ok.finalMessage.content[0].text) {
+      gateway.chat(id).activeRunId = "run-newer";
+      throw new TelegramApiError("Forbidden: bot was blocked by the user", 403);
+    }
+    return send(id, text, buttons, options);
+  };
+  gateway = await f.create();
+  await gateway.handle(update("Buat laporan"));
+  await gateway.idle();
+  const chatId = f.sent.at(-1)?.id ?? f.sent[0].id;
+  assert.equal(gateway.chat(chatId).activeRunId, "run-newer");
+});
+
 // A non-API error (a plain bug) is "transient", and reconcile() retried it on every poll without end.
 test("a delivery that keeps failing with a non-API error gives up after a bounded number of attempts", async () => {
   const f = fixtures({ ...ok });

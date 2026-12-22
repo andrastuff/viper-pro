@@ -63,6 +63,9 @@ test("same-name lookup is bounded: shallowest first, case-insensitive, never the
   assert.equal(hits[0], path.join(workspace, "a/Target.txt"));
   assert.equal(hits.length, 3);
   assert.deepEqual(sameNameBelow("/definitely-missing-folder/target.txt", "/nowhere"), []);
+  // Top-level system folders, users' homes and pseudo filesystems are never walked.
+  assert.deepEqual(sameNameBelow("/etc/definitely-missing-folder/passwd", "/nowhere"), []);
+  assert.deepEqual(sameNameBelow("/proc/self/definitely-missing/status", "/nowhere"), []);
   assert.deepEqual(sameNameBelow(path.join(workspace, "x/target.txt"), workspace), []);
 });
 

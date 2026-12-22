@@ -12,7 +12,7 @@ const sh = { hello: win ? "Write-Output 'hello'; Write-Output 'PROGRESS 50%'" : 
 test('shell jobs: success, failure, timeout, cancel, wait, limits and restart recovery', { timeout: 120000 }, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'viper-jobs-')); let jobs = new JobManager(root);
   try {
-    const ok = await jobs.start({ kind: 'shell', command: sh.hello, label: 'greet' }); assert.equal(ok.state, 'running'); assert.match(ok.jobId, /^\d{8}-\d{6}-[a-f0-9]{6}$/);
+    const ok = await jobs.start({ kind: 'shell', command: sh.hello, label: 'greet' }); assert.ok(['running', 'succeeded'].includes(ok.state), `fast job may finish before start() returns, got ${ok.state}`); assert.match(ok.jobId, /^\d{8}-\d{6}-[a-f0-9]{6}$/);
     const done = await jobs.status(ok.jobId, { waitMs: 30000 });
     assert.equal(done.state, 'succeeded'); assert.equal(done.exitCode, 0); assert.match(done.stdoutTail, /hello/); assert.equal(done.progress, 'PROGRESS 50%');
     const bad = await jobs.start({ kind: 'shell', command: sh.fail }); const failed = await jobs.status(bad.jobId, { waitMs: 30000 });

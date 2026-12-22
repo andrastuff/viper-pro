@@ -5,7 +5,7 @@
  * Deliberately narrow so a real failure is never hidden: POSIX shells only; exit code exactly 1; empty stderr (a real error such as a
  * bad pattern or missing file exits 2 or writes stderr); not timed out/cancelled/truncated; the LAST command must be one of the
  * predicate programs, joined by `;`, newline or `|` only. Any `&&`, `||`, `set -e`, `pipefail`, subshell/brace group or
- * substitution at top level makes the exit status ambiguous, so the call stays a failure.
+ * substitution at top level makes the exit status ambiguous, so the call stays a failure (also `set -o errexit` and `bash -e`).
  */
 const PREDICATES = new Set(["grep", "egrep", "fgrep", "rg", "diff", "cmp", "test", "[", "[["]);
 
@@ -46,7 +46,8 @@ export function isPredicateExit(command: string, result: Record<string, unknown>
   if (platform === "win32" || result.exitCode !== 1) return false;
   if (result.timedOut === true || result.cancelled === true || result.truncated === true) return false;
   if (typeof result.stderr === "string" && result.stderr.trim() !== "") return false;
-  if (/\b(?:set\s+-[a-z]*e|pipefail)\b/.test(command)) return false;
+  // set -e / -o errexit / pipefail, or a shell started with -e: an earlier silent failure can be the exit 1.
+  if (/\b(?:set\s+-[a-z]*e|errexit|pipefail)\b|\b(?:ba|da|z|k)?sh\s+-[a-z]*e/.test(command)) return false;
   const segments = topLevelSegments(command);
   if (!segments) return false;
   const last = segments.filter(segment => segment.text.trim() !== "").at(-1);

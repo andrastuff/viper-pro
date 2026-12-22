@@ -43,10 +43,12 @@ function missingFileHints(code: string, file: string | undefined, shown: string 
 const SEARCH_DIR_BUDGET = 1500;
 const SEARCH_MAX_DEPTH = 8;
 const SEARCH_SKIP = new Set(["node_modules", "dist", "build", "coverage", "__pycache__", "venv"]);
+const PSEUDO_FS = new Set(["proc", "sys", "dev", "run"]);
 /**
  * Bounded breadth-first lookup (at most SEARCH_DIR_BUDGET folders, only on a failed lookup, symlinks not followed) for an
  * entry with the same name (case-insensitive) below the nearest folder of `missing` that exists. Returns at most three hits,
- * shallowest first. Nothing is searched when that folder is a filesystem root or the home folder. A search cut short by the
+ * shallowest first. Nothing is searched when that folder is a filesystem root, a top-level folder such as /etc or /home, a
+ * user's home (/home/<name> or the home folder), or below /proc, /sys, /dev or /run. A search cut short by the
  * folder budget returns nothing: hits would not be known to be the only ones (a suggestion must not guess).
  */
 export function sameNameBelow(missing: string, home: string = homedir()): string[] {
@@ -58,7 +60,10 @@ export function sameNameBelow(missing: string, home: string = homedir()): string
     if (up === base) return [];
     base = up;
   }
-  if (base === path.parse(base).root || base === home || wanted === "") return [];
+  // A filesystem root, a top-level system folder (/etc, /usr, /home, ...), pseudo filesystems and the home folder are never
+  // walked: a guessed path there would read whole foreign trees (other users' homes, all of /etc) for one hint.
+  const parts = path.relative(path.parse(base).root, base).split(path.sep).filter(Boolean);
+  if (parts.length <= 1 || (parts[0] === "home" && parts.length === 2) || PSEUDO_FS.has(parts[0]!) || base === home || wanted === "") return [];
   const hits: string[] = [];
   const queue: { dir: string; depth: number }[] = [{ dir: base, depth: 0 }];
   let visited = 0;

@@ -27,6 +27,10 @@ test('real failures and ambiguous statuses stay failures', () => {
   no('grep foo a && grep bar b');
   no('grep foo a || exit 1');
   no('set -e; grep foo a');
+  no('set -o errexit; test -f a; grep foo b');
+  no('set -ue; grep foo a');
+  no('bash -e -c "test -f a; grep foo b"');
+  no('sh -ec "grep foo b"');
   no('set -o pipefail; cat f | grep foo');
   no('for f in *.ts; do grep -q x "$f"; done');
   no('echo $(grep foo a)');

@@ -132,14 +132,18 @@ function transient(error: unknown): boolean {
  * return the error that surfaces to the user in the HARD_FAILURE_TEXT wording instead of the generic retry notice.
  */
 async function releaseAfterFailure(ctx: Delivery, error: unknown) {
-  const { chat } = ctx;
+  const { chat, runId } = ctx;
   ctx.forgetNotice();
-  ctx.markDelivered?.();
-  delete chat.activeRunId;
-  delete chat.waitingRunId;
-  delete chat.deliveredParts;
-  delete chat.deliveredNoteSequence;
-  await ctx.persist().catch(() => undefined);
+  // Only this run's markers: after /stop the chat may already belong to a newer run whose state must survive.
+  if (chat.activeRunId === runId) {
+    ctx.markDelivered?.();
+    delete chat.activeRunId;
+    delete chat.waitingRunId;
+    delete chat.deliveredParts;
+    delete chat.deliveredNoteSequence;
+    delete chat.deliveredDocuments;
+    await ctx.persist().catch(() => undefined);
+  }
   return new UndeliverableAnswer(error);
 }
 

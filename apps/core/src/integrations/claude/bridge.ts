@@ -157,13 +157,17 @@ export class ClaudeBridgeServer {
     proxyRequest(url, req.method ?? "GET", headers, body.length > 0 ? body : null, res, { clientReq: req });
   }
 
-  public async stop(): Promise<void> {
+  /** `force` also drops open connections: at process shutdown a held stream must not delay the exit. */
+  public async stop(force = false): Promise<void> {
     if (this.startPromise) await this.startPromise.catch(() => undefined);
     if (!this.server) return;
     this.restoreEnv();
     const srv = this.server;
     this.server = null;
     this.port = 0;
-    await new Promise<void>((resolve) => srv.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      srv.close(() => resolve());
+      if (force) srv.closeAllConnections();
+    });
   }
 }

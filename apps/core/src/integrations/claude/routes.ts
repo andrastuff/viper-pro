@@ -256,6 +256,11 @@ export async function initClaudeIntegration(workspaceRoot: string): Promise<void
   }
 }
 
+/** A listening bridge keeps the Node process alive: without this, systemd had to SIGKILL the core after 90 s on every restart. */
+export async function stopClaudeIntegration(): Promise<void> {
+  await activeBridge?.stop(true);
+}
+
 export function registerClaudeRoutes(app: FastifyInstance, deps: ClaudeRouteDeps) {
   void initClaudeIntegration(deps.workspaceRoot);
   app.get(CLAUDE_BASE, withAuth(deps, async () => readStatus(deps), false));

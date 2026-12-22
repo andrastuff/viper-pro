@@ -39,7 +39,7 @@ import { BUILTIN_SKILLS, registerSkillsRoutes } from "../skills/route.js";
 import { registerGitHubSkillRoutes } from "../skills/github-route.js";
 import { recommendSkills } from "../skills/recommend.js";
 import { telegramLiveStatus } from "./telegram-status.js";
-import { claudeAuthSource, initClaudeIntegration } from "../integrations/claude/routes.js";
+import { claudeAuthSource, initClaudeIntegration, stopClaudeIntegration } from "../integrations/claude/routes.js";
 import { userModelSelection } from "../models/user-selection.js";
 import { registerTelegramRunDiscovery } from "../channels/telegram/run-discovery.js";
 import type { TrustedScope } from "viper-engine";
@@ -234,7 +234,7 @@ async function startProLocked(config: AppConfig, dependencies: ProDependencies,
   let dreaming: ReturnType<typeof createProDreaming> | undefined;
   const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor()), followups = new FollowupStore(pool);
   const close = createShutdown(() => [
-    () => dreaming?.stop(), () => chatgpt.close(), () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => os?.close(), () => workspaces.close(),
+    () => dreaming?.stop(), () => chatgpt.close(), () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => stopClaudeIntegration(), () => os?.close(), () => workspaces.close(),
     () => closeSharedBrowserPool(), () => pool.end(), () => lock.release(),
   ]);
   try {

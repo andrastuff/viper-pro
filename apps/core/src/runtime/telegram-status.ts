@@ -4,11 +4,11 @@ import type { prepareAccounts } from "../auth/bootstrap.js";
 import { status as fetchTelegramStatus } from "../channels/telegram/routes.js";
 
 function formatTelegramLiveStatus(res: NonNullable<Awaited<ReturnType<typeof fetchTelegramStatus>>>) {
-  if (!res.connected) return "Belum ada bot Telegram yang terhubung untuk akun ini.";
-  const state = res.paused ? "DIJEDA" : (res.state === "running" ? "AKTIF" : res.state.toUpperCase());
-  const chat = res.chat?.username ? `, paired dengan @${res.chat.username}` : "";
-  const users = res.allowedUsers.length ? res.allowedUsers.join(", ") : "semua (belum dibatasi)";
-  return `Bot Telegram @${res.bot.username} sedang ${state}${chat}. Allowed user IDs: ${users}.`;
+  if (!res.connected) return "No Telegram bot is connected for this account.";
+  const state = res.paused ? "PAUSED" : (res.state === "running" ? "ACTIVE" : res.state.toUpperCase());
+  const chat = res.chat?.username ? `, paired with @${res.chat.username}` : "";
+  const users = res.allowedUsers.length ? res.allowedUsers.join(", ") : "all (unrestricted)";
+  return `Telegram bot @${res.bot.username} is ${state}${chat}. Allowed user IDs: ${users}.`;
 }
 
 export async function telegramLiveStatus(accounts: AuthStore, telegram: Awaited<ReturnType<typeof prepareAccounts>>["telegram"], scope?: TrustedScope) {

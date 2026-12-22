@@ -137,7 +137,7 @@ test("external delivery uses the approved recipient once and reports run failure
     assert.equal(await store.enqueueDue(), 1);
     assert.equal(sent.length, 0);
     const [occurrence] = await store.list(scope);
-    assert.match(await promptOf(db, occurrence.runId), /sumber yang dibaca/);
+    assert.match(await promptOf(db, occurrence.runId), /cite the sources read/);
     await db.query("UPDATE viper_engine.runs SET status='failed' WHERE id=$1", [occurrence.runId]);
     const restarted = new FollowupStore(db, () => clock.now);
     restarted.delivery = delivery;

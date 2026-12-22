@@ -421,12 +421,12 @@ test("Phase 2 (2.2 & 2.4): smart-gateway detects multi-key compactedArgs, avoids
       content: [{ type: "text", text: "Catatan kerja asisten tetap utuh." }],
       toolCalls: [{ id: "tc-1", name: "os__os_file_read", arguments: { _compacted: true, path: "ledger-app/START.txt", startLine: 1 } }],
     },
-    // 2.2: 1A/2.2 tool output already embeds `Source messageId: t-1` -> should NOT get duplicate `Arsip messageId=t-1.`
+    // 2.2: 1A/2.2 tool output already embeds `Source messageId: t-1` -> should NOT get duplicate `Archive messageId=t-1.`
     {
       id: "t-1", role: "tool", toolCallId: "tc-1", outcome: "success",
       content: [{ type: "text", text: "[Tool output compacted (512 bytes omitted)]\nSource messageId: t-1\n- value: 84" }],
     },
-    // Legacy compacted tool output without embedded Source messageId -> still gets `Arsip messageId=t-2.`
+    // Legacy compacted tool output without embedded Source messageId -> still gets `Archive messageId=t-2.`
     {
       id: "t-2", role: "tool", toolCallId: "tc-2", outcome: "success",
       content: [{ type: "text", text: "[Tool output compacted (900 bytes omitted)]" }],
@@ -448,11 +448,11 @@ test("Phase 2 (2.2 & 2.4): smart-gateway detects multi-key compactedArgs, avoids
   const t1Texts = projected.find(m => m.id === "t-1").content.map(b => b.text);
   const t2Texts = projected.find(m => m.id === "t-2").content.map(b => b.text).join("\n");
 
-  assert.match(a1Texts, /Arsip messageId=a-1\./, "2.4: compactedArgs with retained locator keys must still emit Arsip messageId");
-  assert.match(a1Texts, /Ambil bukti lama lewat os__conversation_read/);
-  assert.match(a1Texts, /cari dengan os__conversation_search/, "the recall hint names search whenever the search tool is offered");
-  assert.equal(t1Texts.some(t => t.includes("Arsip messageId=t-1")), false, "2.2: must not duplicate messageId when Source messageId is already embedded");
-  assert.match(t2Texts, /Arsip messageId=t-2\./, "legacy compacted tool result still gets Arsip messageId");
+  assert.match(a1Texts, /Archive messageId=a-1\./, "2.4: compactedArgs with retained locator keys must still emit Arsip messageId");
+  assert.match(a1Texts, /Fetch old evidence with os__conversation_read/);
+  assert.match(a1Texts, /find it with os__conversation_search/, "the recall hint names search whenever the search tool is offered");
+  assert.equal(t1Texts.some(t => t.includes("Archive messageId=t-1")), false, "2.2: must not duplicate messageId when Source messageId is already embedded");
+  assert.match(t2Texts, /Archive messageId=t-2\./, "legacy compacted tool result still gets Arsip messageId");
 });
 
 test("Real MCP transport with Recall V2 recovers compacted active-chat fact in <= 2 calls without tool re-execution", async () => {

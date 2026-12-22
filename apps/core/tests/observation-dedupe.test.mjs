@@ -31,10 +31,10 @@ test("exact repeats of read-only observations point to the first copy; everythin
   const messages = history();
   const out = tools(applySmartContext(messages).messages), orig = tools(messages);
   assert.deepEqual(out.map((t, i) => t === orig[i]), [true, true, false, false, true, false, true, true, true]);
-  assert.match(out[2], /identik dengan langkah #1 \(pembacaan ke-2/);
-  assert.match(out[3], /identik dengan langkah #1 \(pembacaan ke-3/);
-  assert.match(out[5], /identik dengan langkah #2 \(pembacaan ke-2/);
-  assert.match(out[2], /jangan baca ulang/);
+  assert.match(out[2], /identical to step #1 \(read #2/);
+  assert.match(out[3], /identical to step #1 \(read #3/);
+  assert.match(out[5], /identical to step #2 \(read #2/);
+  assert.match(out[2], /do not re-read/);
   assert.ok(out[2].length < orig[2].length / 5, "the pointer is far smaller than the copy it replaces");
 });
 
@@ -80,10 +80,10 @@ test("early fitting keeps original evidence for loop guards and does not dedupe 
   ];
   const projected = projectRepeatedObservations(input);
   assert.equal(projected[1], input[1]);
-  assert.match(projected[3].content[0].text, /identik dengan langkah #1/);
+  assert.match(projected[3].content[0].text, /identical to step #1/);
   assert.deepEqual(projected.slice(6), input.slice(6));
   const smart = applySmartContext(projected);
   assert.equal(smart.analysis.steps[1].result, input[3]);
   assert.equal(smart.analysis.steps[2].text, result);
-  assert.match(smart.messages[3].content[0].text, /identik dengan langkah #1/);
+  assert.match(smart.messages[3].content[0].text, /identical to step #1/);
 });

@@ -38,7 +38,7 @@ test("exact deduplication keeps both unique ranges and points to the first copy"
   const out = tools(applySmartContext(messages).messages);
   assert.equal(out[0], a1);
   assert.equal(out[1], a50, "lines 50+ are not erased by a read of lines 1+");
-  assert.match(out[2], /identik dengan langkah #1/);
+  assert.match(out[2], /identical to step #1/);
 });
 
 test("read loop: a file re-read 3x without edits gets a permanent steering note; an edit resets the count", () => {
@@ -46,7 +46,7 @@ test("read loop: a file re-read 3x without edits gets a permanent steering note;
   const out = tools(applySmartContext(messages).messages);
   const notes = out.filter((t) => t.includes("[READ LOOP]"));
   assert.ok(notes.length >= 16, `each looping file is flagged (${notes.length})`);
-  assert.match(notes[0], /dibaca 3x tanpa diubah/);
+  assert.match(notes[0], /read 3x without changes/);
   const edited = [
     ...step(0, "os_file_read", { path: "b.ts" }, "x"), ...step(1, "os_file_read", { path: "b.ts", startLine: 5 }, "y"),
     ...step(2, "os_file_edit", { path: "b.ts" }, "ok"), ...step(3, "os_file_read", { path: "b.ts" }, "z"),

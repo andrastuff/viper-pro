@@ -311,7 +311,7 @@ test("thrashing guard triggers on repeated identical failures or edit-fail loops
   assert.equal(seenReq.messages[1], base[1], "the dynamic system message is forwarded untouched");
   const text = (id) => seenReq.messages.find(m => m.id === id).content.map(b => b.text ?? "").join("");
   assert.doesNotMatch(text("t1") + text("t2") + text("t3"), /THRASHING GUARD/, "no alert before the pattern exists");
-  assert.match(text("t4"), /\[THRASHING GUARD\].*npm test|\[THRASHING GUARD\][\s\S]*berulang/, "attached to the step that caused it: the 2nd identical failing check");
+  assert.match(text("t4"), /\[THRASHING GUARD\].*npm test|\[THRASHING GUARD\][\s\S]*repeatedly/, "attached to the step that caused it: the 2nd identical failing check");
   assert.doesNotMatch(text("t5") + text("t6") + text("t7"), /THRASHING GUARD/, "and not repeated while the same alert stays active");
   assert.doesNotMatch(JSON.stringify(seenReq.messages), /src\/extra\.ts/, "the tracker's per-step list is not injected");
   assert.equal(recovered.length, 1);
@@ -601,9 +601,9 @@ test("ProjectMemoryStore caches workspace search index across queries and invali
 });
 
 test("distillPitfallRule keeps actionable rules and recordRecoveredPitfall respects noise filter & autoPitfallMemory switch", async () => {
-  assert.match(distillPitfallRule("os__browser_fetch", "RESOURCE_LIMIT exceeded", '{"maxChars":4000}') ?? "", /Batasi ukuran output/);
+  assert.match(distillPitfallRule("os__browser_fetch", "RESOURCE_LIMIT exceeded", '{"maxChars":4000}') ?? "", /Limit output size/);
   assert.equal(distillPitfallRule("os__email_send", "RESOURCE_LIMIT exceeded", '{"to":"a@b.c"}'), undefined, "no narrowing parameter, no lesson");
-  assert.match(distillPitfallRule("os__os_file_edit", "expectedSha256 must match", "{}") ?? "", /SHA-256 hex 64 karakter/);
+  assert.match(distillPitfallRule("os__os_file_edit", "expectedSha256 must match", "{}") ?? "", /64-character hex SHA-256/);
 
   const saved = [];
   const fakeMem = { save: async (_s, input) => { saved.push(input); return input; } };
@@ -645,5 +645,5 @@ test("distillPitfallRule keeps actionable rules and recordRecoveredPitfall respe
   // Switch on records a real, reusable lesson
   assert.equal(await recordRecoveredPitfall(fakeMem, scope, "os__os_file_edit", "expectedSha256 must match", '{"expectedSha256":"ab"}'), true);
   assert.equal(saved.length, 1);
-  assert.match(saved[0].body, /SHA-256 hex 64 karakter/);
+  assert.match(saved[0].body, /64-character hex SHA-256/);
 });

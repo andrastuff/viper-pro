@@ -21,7 +21,7 @@ test("detectThrashing alerts on 3 consecutive shell failures even with different
     step(3, "sandbox_exec", { command: "node -e 'c'" }, false, "ENOENT: no such file"),
   ];
   const alert = detectThrashing(steps);
-  assert.ok(alert && alert.includes("3x berturut-turut"));
+  assert.ok(alert && alert.includes("failed 3x in a row"));
 });
 
 test("detectThrashing does not alert when an edit or success breaks the shell failure streak", () => {
@@ -48,7 +48,7 @@ test("MCP-prefixed os__* tool names work uniformly in thrashing guard, pitfall c
     step(4, "os__os_project_check", { path: "b" }, false, "TS2322"),
     step(5, "os__os_file_edit", { path: "src/a.ts", oldText: "3" }, true, "ok"),
   ];
-  assert.match(detectThrashing(thrashed) ?? "", /diedit 3x sambil gagal verifikasi 2x/);
+  assert.match(detectThrashing(thrashed) ?? "", /edited 3x while verification failed 2x/);
 
   const pitfalls = collectRecoveredPitfalls([
     step(1, "os__os_shell_exec", { command: "bad" }, false, "Unexpected token"),

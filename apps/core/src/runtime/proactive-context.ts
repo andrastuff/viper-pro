@@ -225,14 +225,14 @@ export function distillPitfallRule(tool: string, errorSnippet: string, recoveryS
   if (/RESOURCE_LIMIT/i.test(errorSnippet)) {
     // Only a lesson when the recovery actually narrowed the output; tools without such a parameter learn nothing.
     return /maxChars|limit|format/i.test(recoverySnippet)
-      ? `${tool}: Batasi ukuran output (perkecil maxChars atau gunakan format ringkas).` : undefined;
+      ? `${tool}: Limit output size (lower maxChars or use a compact format).` : undefined;
   }
   if (/expectedSha256/i.test(errorSnippet)) {
-    return `${tool}: expectedSha256 wajib berupa hash SHA-256 hex 64 karakter dari pembacaan/penulisan terakhir.`;
+    return `${tool}: expectedSha256 must be the 64-character hex SHA-256 from the latest read/write.`;
   }
   const cleanOk = summarizeToolSnippet(recoverySnippet, 120);
-  const recoveryHint = cleanOk && !cleanOk.startsWith("keys:") ? `; gunakan pola: ${cleanOk}` : "";
-  return clip(`${tool}: Hindari error "${cleanErr}"${recoveryHint}.`, 220);
+  const recoveryHint = cleanOk && !cleanOk.startsWith("keys:") ? `; use pattern: ${cleanOk}` : "";
+  return clip(`${tool}: Avoid error "${cleanErr}"${recoveryHint}.`, 220);
 }
 
 /** Auto-records a concise recovered tool pitfall into project memory (idempotent upsert, 7-day TTL). */

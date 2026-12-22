@@ -19,7 +19,7 @@ test("protocol JSON in a compacted excerpt becomes plain text; ordinary data sta
   assert.doesNotMatch(out, /viper_ask_user_v1|viper_input_origin_v1|ask_user_answer|allowFreeText/);
   assert.match(out, /\[Viper bertanya: "Restart core sekarang \(lewat jalur resmi\) agar fitur baru aktif di Telegram\?" — pilihan: Ya, restart sekarang \/ Nanti saja\]/);
   assert.match(out, /Ketiga fitur sudah dikerjakan\. \[Viper bertanya/);
-  assert.match(out, /\[jawaban pengguna: later\]/);
+  assert.match(out, /\[user answer: later\]/);
   assert.match(out, /\(via Telegram\)/);
   assert.match(out, /\{"durationMs":7,"exitCode":0,"stdout":"ok"\}/, "tool data is evidence, kept as JSON");
   assert.match(out, /lanjut \[pertanyaan Viper, terpotong\]$/);
@@ -34,7 +34,7 @@ test("the JSON envelope becomes one header line; other messages and non-summarie
     { id: "u1", role: "user", content: [{ type: "text", text: '{"kind":"viper_ask_user_v1"}' }] }];
   const out = projectHistorySummary(messages);
   const text = out[1].content[0].text;
-  assert.match(text, /^\[Ringkasan riwayat: 558 pesan lama diringkas/);
+  assert.match(text, /^\[History summary: 558 older messages condensed/);
   assert.doesNotMatch(text, /historical_excerpts_v1|sourceDigest|\\"/);
   assert.equal(out[0], messages[0]);
   assert.equal(out[2], messages[2]);

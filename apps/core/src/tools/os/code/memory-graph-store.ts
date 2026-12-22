@@ -65,7 +65,7 @@ export function peekActiveRepoMapSummary(workspaceRoot: string | undefined, maxC
   if (!entry.cachedGraph) {
     const name = path.basename(entry.activeProjectRoot);
     const touched = entry.touchedFiles.slice(0, 5).join(", ");
-    const line = `- [repo-map:${name}] file aktif: ${touched || "."} (pakai os_code_navigate / os_repo_map untuk detail caller & tipe)`;
+    const line = `- [repo-map:${name}] active files: ${touched || "."} (use os_code_navigate / os_repo_map for callers and types)`;
     return line.length > maxChars ? `${line.slice(0, maxChars - 1)}…` : line;
   }
   const top = entry.cachedGraph.nodes.slice(0, 5).map(n => {

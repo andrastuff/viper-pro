@@ -43,9 +43,9 @@ export function observationDedupeEnabled(env: NodeJS.ProcessEnv = process.env): 
 function pointer(first: ToolStepRecord, repeat: ToolStepRecord, times: number): string {
   const args = repeat.call.arguments as Record<string, unknown>;
   const target = normalizedPath(args.path) ?? String(args.pattern ?? "");
-  return `[Hasil ${baseName(repeat.call.name)}${target ? `(${target.slice(0, 80)})` : ""} identik dengan langkah #${first.callIndex} `
-    + `(pembacaan ke-${times}, ${repeat.text.length} karakter): isinya sama persis dan sudah ada di konteks di atas. `
-    + "Pakai itu, jangan baca ulang; lanjutkan ke edit atau eksekusi.]";
+  return `[Result of ${baseName(repeat.call.name)}${target ? `(${target.slice(0, 80)})` : ""} identical to step #${first.callIndex} `
+    + `(read #${times}, ${repeat.text.length} chars): exactly the same and already in context above. `
+    + "Use that; do not re-read; continue to edit or execute.]";
 }
 
 function incomplete(block: ToolResultMessage["content"][number]): boolean {

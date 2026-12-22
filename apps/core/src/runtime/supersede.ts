@@ -58,7 +58,7 @@ function recordReadStep(
   const args = step.call.arguments as Record<string, unknown>;
   const key = `${file}#${String(args.startLine ?? args.offset ?? "")}-${String(args.endLine ?? args.limit ?? "")}`;
   const prev = lastReadByFile.get(key);
-  if (prev) superseded.set(prev.msgIndex, `[Superseded: file ${file} dibaca ulang pada langkah #${step.callIndex}.]`);
+  if (prev) superseded.set(prev.msgIndex, `[Superseded: file ${file} was re-read at step #${step.callIndex}.]`);
   lastReadByFile.set(key, { msgIndex: step.msgIndex, file });
 }
 
@@ -72,7 +72,7 @@ function recordWriteStep(
   if (isTrackableCodeFile(file)) dirty.add(file);
   for (const [key, prev] of [...lastReadByFile]) {
     if (prev.file !== file) continue;
-    superseded.set(prev.msgIndex, `[Superseded: file ${file} telah diubah pada langkah #${step.callIndex}; baca ulang jika perlu isi terbaru.]`);
+    superseded.set(prev.msgIndex, `[Superseded: file ${file} was changed at step #${step.callIndex}; re-read it if you need the latest content.]`);
     lastReadByFile.delete(key);
   }
 }

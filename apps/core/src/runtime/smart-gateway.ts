@@ -43,9 +43,9 @@ function buildRecallGuidance(request: ModelRequest, readerName: string): string 
   const conversation = JSON.stringify(request.conversationId);
   const searcher = request.tools.find(tool => tool.name === "os__conversation_search" || tool.name === "conversation_search");
   if (!searcher) {
-    return `Ambil bukti lama lewat ${readerName} dengan conversationId=${conversation} dan messageId. Untuk mencari ID, gunakan includeToolIndex, lalu nextPosition atau offset bila perlu.`;
+    return `Fetch old evidence with ${readerName} using conversationId=${conversation} and messageId. To find an ID, use includeToolIndex, then page with nextPosition or offset.`;
   }
-  return `Ambil bukti lama lewat ${readerName} dengan conversationId=${conversation} dan messageId (atau includeToolIndex dengan locator argumen). Bila ID sudah keluar dari konteks, cari dengan ${searcher.name} pada conversationId=${conversation} (sertakan includeTools: true untuk hasil tool terkompaksi).`;
+  return `Fetch old evidence with ${readerName} using conversationId=${conversation} and messageId (or includeToolIndex for argument locators). If an ID is no longer in context, find it with ${searcher.name} on conversationId=${conversation} (add includeTools: true for compacted tool results).`;
 }
 
 function withRecallHint(request: ModelRequest, messages: ModelRequest["messages"]): ModelRequest["messages"] {
@@ -57,7 +57,7 @@ function withRecallHint(request: ModelRequest, messages: ModelRequest["messages"
   if (index < 0) return messages;
   const general = buildRecallGuidance(request, reader.name);
   return messages.map((message, i) => {
-    const reference = compactedOutput(message) && !hasEmbeddedMessageId(message) ? `Arsip messageId=${message.id}.` : "";
+    const reference = compactedOutput(message) && !hasEmbeddedMessageId(message) ? `Archive messageId=${message.id}.` : "";
     const text = i === index ? [reference, general].filter(Boolean).join(" ") : reference;
     return text ? { ...message, content: [...message.content, { type: "text", text }] } : message;
   });

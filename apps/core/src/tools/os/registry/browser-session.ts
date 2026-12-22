@@ -227,7 +227,7 @@ export const browserSessionTools = [
         handoverRequired: true,
         url: targetUrl || "",
         reason: args.reason,
-        message: args.message ?? "Silakan lakukan login atau selesaikan verifikasi di jendela browser, lalu konfirmasi selesai.",
+        message: args.message ?? "Log in or complete the verification in the browser window, then confirm when done.",
         sessionId: session?.id,
         status: "waiting_for_user",
       };

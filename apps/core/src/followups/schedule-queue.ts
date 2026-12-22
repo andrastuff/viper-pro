@@ -26,8 +26,8 @@ function materialize(pool: ProPool, row: ScheduleRow, now: number, pendingLimit:
     if (!current?.next_run_at) return;
     const caller = { conversationId: current.conversation_id, runId: current.source_run_id, effort: current.effort ?? undefined };
     const model = current.provider && current.model ? { provider: current.provider, model: current.model } : undefined;
-    const prompt = `${current.prompt}\n\nJika tugas ini berupa riset, cantumkan sumber yang dibaca dan waktu pengambilan data. Laporkan kegagalan riset secara jelas.`
-      + (current.target === "chat" ? "" : "\nTulis hasil di jawaban akhir. Scheduler mengurus pengiriman ke tujuan yang disetujui, jadi tidak perlu memanggil tool pengiriman.");
+    const prompt = `${current.prompt}\n\nIf this task is research, cite the sources read and when the data was fetched. Report research failures clearly.`
+      + (current.target === "chat" ? "" : "\nWrite the result in the final answer. The scheduler delivers it to the approved target, so do not call a delivery tool.");
     const followup = buildFollowupRow(scope, caller, prompt, Date.parse(current.next_run_at), now, 1, model);
     await insertFollowupRow(tx, { ...followup, token_budget: current.max_tokens_per_run });
     await tx.query("INSERT INTO viper_pro.schedule_runs (schedule_id,due_at,followup_id) VALUES ($1,$2,$3)", [current.id, current.next_run_at, followup.id]);

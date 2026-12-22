@@ -175,12 +175,12 @@ export function readLoopNotes(steps: readonly ToolStepRecord[]): Map<number, str
   for (const [index, entry] of stepCounts) {
     if (entry.count < READ_LOOP_THRESHOLD || entry.count % READ_LOOP_THRESHOLD !== 0) continue;
     if (entry.file.startsWith(CONVERSATION_KEY_PREFIX)) {
-      notes.set(index, `[READ LOOP] conversation_read halaman/pesan yang sama sudah dibaca ${entry.count}x; isinya sudah ada di konteks di atas. `
-        + "Jangan pakai conversation_read untuk mengambil ulang hasil tool run ini: pakai hasil yang ada, atau jalankan ulang perintah kecilnya bila butuh angka terbaru.");
+      notes.set(index, `[READ LOOP] the same conversation_read page/message was read ${entry.count}x; its content is already in context above. `
+        + "Do not use conversation_read to re-fetch this run's tool results: use what is there, or re-run the small command if you need fresh numbers.");
       continue;
     }
-    notes.set(index, `[READ LOOP] ${entry.file} bagian yang sama sudah dibaca ${entry.count}x tanpa diubah; isinya sudah ada di konteks di atas. `
-      + "Berhenti membaca ulang: putuskan perubahannya lalu edit atau jalankan, atau tanyakan ke pengguna jika informasinya kurang.");
+    notes.set(index, `[READ LOOP] ${entry.file}: the same part was read ${entry.count}x without changes; its content is already in context above. `
+      + "Stop re-reading: decide the change and edit or run, or ask the user if information is missing.");
   }
   return notes;
 }

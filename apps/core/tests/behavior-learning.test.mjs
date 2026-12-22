@@ -64,7 +64,7 @@ test("habits already covered by a saved preference are flagged and drop out of t
   assert.ok(report.candidates.every(c => c.alreadySaved));
   assert.equal(behaviorHintLine(report), undefined);
   const open = behaviorHintLine(behaviorCandidates(real));
-  assert.match(open, /\[preferensi\] \d kebiasaan berulang belum tersimpan/);
+  assert.match(open, /\[preference\] \d recurring habits not yet saved/);
   assert.match(open, /behavior_learning_candidates/);
 });
 
@@ -75,11 +75,11 @@ test("proactive hint appears on the first turn or when preferences are discussed
   const scope = { actorId: "a", appId: "viper-pro" };
   const user = text => ({ role: "user", content: [{ type: "text", text }] });
   const first = await buildProactiveContext(sources, scope, [user("tolong cek performa server")]);
-  assert.match(first, /\[preferensi\]/);
+  assert.match(first, /\[preference\]/);
   const later = await buildProactiveContext(sources, scope, [user("halo"), user("tolong cek performa server")]);
   assert.equal(later, undefined);
   const asked = await buildProactiveContext(sources, scope, [user("halo"), user("apa kebiasaan saya yang kamu pelajari?")]);
-  assert.match(asked, /\[preferensi\]/);
+  assert.match(asked, /\[preference\]/);
   assert.equal(reads, 2);
 });
 

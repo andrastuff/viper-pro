@@ -76,13 +76,13 @@ test("every compacted output gets a stable archive ID and the request includes o
   assert.match(sent.messages[2].content.at(-1).text, /messageId=archived-result/);
   assert.match(sent.messages[2].content.at(-1).text, /fixture-archive/);
   assert.deepEqual(sent.messages.slice(0, 2), messages.slice(0, 2));
-  assert.equal(sent.messages[3].content.at(-1).text, "Arsip messageId=old-assistant.");
-  assert.equal(sent.messages[4].content.at(-1).text, "Arsip messageId=result-two.");
+  assert.equal(sent.messages[3].content.at(-1).text, "Archive messageId=old-assistant.");
+  assert.equal(sent.messages[4].content.at(-1).text, "Archive messageId=result-two.");
   const summary = { id: "context-test", role: "user", content: [{ type: "text", text: JSON.stringify({ kind: "historical_excerpts_v1", excerpt: "Archived section" }) }] };
   await binding.gateway.generate({ ...request, messages: [summary, ...messages] });
   assert.match(sent.messages[0].content.at(-1).text, /includeToolIndex/);
-  assert.equal(sent.messages[3].content.at(-1).text, "Arsip messageId=archived-result.");
-  assert.equal(sent.messages[5].content.at(-1).text, "Arsip messageId=result-two.");
+  assert.equal(sent.messages[3].content.at(-1).text, "Archive messageId=archived-result.");
+  assert.equal(sent.messages[5].content.at(-1).text, "Archive messageId=result-two.");
   await binding.gateway.generate({ ...request, tools: [] });
   assert.deepEqual(sent.messages, messages);
 });

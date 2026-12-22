@@ -177,8 +177,8 @@ export function behaviorCandidates(rows: readonly UserMessageRow[], savedNotes: 
     analysedMessages: total,
     analysedConversations: new Set(messages.map(message => message.conversationId)).size,
     candidates: ranked.slice(0, limit),
-    note: "Kandidat hanya usulan dari pesan Anda sendiri. Tawarkan lewat viper_memory_suggest (satu kartu per preferensi); "
-      + "tidak ada yang tersimpan sebelum pengguna menyetujui kartunya. Lewati kandidat alreadySaved=true.",
+    note: "Candidates are only proposals drawn from the user's own messages. Offer them via viper_memory_suggest (one card per preference); "
+      + "nothing is saved until the user approves the card. Skip candidates with alreadySaved=true.",
   };
 }
 
@@ -187,6 +187,6 @@ export function behaviorHintLine(report: BehaviorReport): string | undefined {
   const open = report.candidates.filter(candidate => !candidate.alreadySaved && candidate.confidence === "high");
   if (!open.length) return undefined;
   const names = open.slice(0, 3).map(candidate => candidate.id).join(", ");
-  return `- [preferensi] ${open.length} kebiasaan berulang belum tersimpan (${names}). Di akhir jawaban, bila tidak mengganggu tugas, `
-    + "panggil behavior_learning_candidates lalu tawarkan lewat viper_memory_suggest (pengguna yang menyetujui).";
+  return `- [preference] ${open.length} recurring habits not yet saved (${names}). At the end of the answer, if it does not disturb the task, `
+    + "call behavior_learning_candidates and offer them via viper_memory_suggest (the user approves).";
 }

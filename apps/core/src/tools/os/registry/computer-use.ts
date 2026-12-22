@@ -166,7 +166,7 @@ async function captureAction(mode?: ComputerUseArgs["mode"]) {
     return {
       ok: false, error: "SCREEN_CAPTURE_RESTRICTED",
       detail: err instanceof Error ? err.message : String(err),
-      hint: "Desktop capture membutuhkan izin Screen Recording di macOS. Untuk browsing web, gunakan browser_session_open dan browser_screenshot.",
+      hint: "Desktop capture needs the Screen Recording permission on macOS. For web browsing, use browser_session_open and browser_screenshot.",
     };
   }
 }

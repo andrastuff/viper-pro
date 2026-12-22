@@ -49,7 +49,7 @@ function detectRepeatedCall(recent: readonly ToolStepRecord[]): string | undefin
   }
   for (const entry of counts.values()) {
     if (entry.count >= 3 || (entry.count >= 2 && entry.failures === entry.count)) {
-      return `Tool '${entry.name}' dipanggil berulang (${entry.count}x) dengan argumen identik (${entry.failures}x gagal). Ubah pendekatan atau periksa akar errornya.`;
+      return `Tool '${entry.name}' called repeatedly (${entry.count}x) with identical arguments (${entry.failures}x failed). Change approach or check the root cause of the error.`;
     }
   }
   return undefined;
@@ -64,7 +64,7 @@ function detectEditThrashing(recent: readonly ToolStepRecord[]): string | undefi
     const file = normalizedPath(step.call.arguments.path);
     if (!file) continue;
     const next = (editsByFile.get(file) ?? 0) + 1;
-    if (next >= 3) return `File '${file}' diedit ${next}x sambil gagal verifikasi ${verifyFailures}x. Berhenti mengedit berulang: baca file pemanggil/error lengkap atau gunakan os_git_rollback.`;
+    if (next >= 3) return `File '${file}' edited ${next}x while verification failed ${verifyFailures}x. Stop repeated edits: read the caller file/full error or use os_git_rollback.`;
     editsByFile.set(file, next);
   }
   return undefined;
@@ -87,7 +87,7 @@ function detectShellFailureStreak(recent: readonly ToolStepRecord[]): string | u
     const multiLineHint = process.platform === "win32"
       ? "here-string (@' ... '@ | node --input-type=module -)"
       : "heredoc (node --input-type=module - <<'EOF' ... EOF)";
-    return `os_shell_exec/sandbox_exec gagal 3x berturut-turut. Hentikan one-liner/tebakan: periksa file/skema dengan os_grep atau os_file_read, atau gunakan ${multiLineHint} / file skrip.`;
+    return `os_shell_exec/sandbox_exec failed 3x in a row. Stop one-liners/guessing: inspect the file/schema with os_grep or os_file_read, or use ${multiLineHint} / a script file.`;
   }
   return undefined;
 }

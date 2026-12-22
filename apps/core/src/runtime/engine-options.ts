@@ -14,6 +14,7 @@ import type { McpHub } from "../integrations/mcp/hub.js";
 import { MEMORY_READ_TOOLS } from "../memory/schema.js";
 import { LEARNING_READ_TOOLS } from "../learning/mcp.js";
 import { resolveModelContextBudget } from "../models/context-window.js";
+import { reuseWarmContext } from "../models/prompt-cache-reuse.js";
 export { createProInstructions } from "./instructions.js";
 export interface EngineAdaptersOptions {
   readonly config: AppConfig;
@@ -81,6 +82,7 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
     context: { ...resolveModelContextBudget("", ""), ...(config.conversationHistory ? { inheritedHistoryTokens: 20_000 } : {}) },
     contextForModel: ({ provider, model }) => ({ ...resolveModelContextBudget(provider ?? "", model),
       ...(config.conversationHistory ? { inheritedHistoryTokens: 20_000 } : {}) }),
+    inheritContext: reuseWarmContext,
     onEvent: event => {
       if (event.type === "model_call_started" && event.contextCheckpoint?.report.toolRecall) {
         const { report } = event.contextCheckpoint;

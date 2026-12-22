@@ -1,0 +1,58 @@
+/**
+ * Exit status 1 from grep/rg/diff/cmp/test is a normal answer ("no match", "files differ", "condition false"), not a failure.
+ * Measured 2026-12-22 (14 days, 256 partial runs): ~60 shell-only "failures" were exactly this and turned correct runs into `partial`.
+ *
+ * Deliberately narrow so a real failure is never hidden: POSIX shells only; exit code exactly 1; empty stderr (a real error such as a
+ * bad pattern or missing file exits 2 or writes stderr); not timed out/cancelled/truncated; the LAST command must be one of the
+ * predicate programs, joined by `;`, newline or `|` only. Any `&&`, `||`, `set -e`, `pipefail`, subshell/brace group or
+ * substitution at top level makes the exit status ambiguous, so the call stays a failure.
+ */
+const PREDICATES = new Set(["grep", "egrep", "fgrep", "rg", "diff", "cmp", "test", "[", "[["]);
+
+interface Segment { text: string; separator: string }
+
+/** Quote-aware split on top-level `;`, newline, `|`; returns undefined when an ambiguous construct is present. */
+function topLevelSegments(command: string): Segment[] | undefined {
+  const segments: Segment[] = [];
+  let current = ""; let quote = ""; let depth = 0;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    if (quote) { current += ch; if (ch === "\\" && quote === "\"") { current += command[++i] ?? ""; } else if (ch === quote) quote = ""; continue; }
+    if (ch === "\\") { current += ch + (command[++i] ?? ""); continue; }
+    if (ch === "'" || ch === "\"") { quote = ch; current += ch; continue; }
+    if (ch === "`") return undefined;
+    if (ch === "$" && command[i + 1] === "(") return undefined;
+    if (ch === "(" || ch === "{") { depth++; return undefined; }
+    if (ch === "&" && command[i + 1] === "&") return undefined;
+    if (ch === "|" && command[i + 1] === "|") return undefined;
+    if (ch === ";" || ch === "\n" || ch === "|") { segments.push({ text: current, separator: ch }); current = ""; continue; }
+    current += ch;
+  }
+  if (quote || depth !== 0) return undefined;
+  segments.push({ text: current, separator: "" });
+  return segments;
+}
+
+function programOf(segment: string): string | undefined {
+  const words = segment.trim().split(/\s+/);
+  let index = 0;
+  while (index < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[index]!)) index++;
+  const word = words[index];
+  return word === undefined ? undefined : word.replace(/^.*\//, "");
+}
+
+/** True when `command` ended with exit 1 from a predicate program and nothing else can explain the status. */
+export function isPredicateExit(command: string, result: Record<string, unknown>, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform === "win32" || result.exitCode !== 1) return false;
+  if (result.timedOut === true || result.cancelled === true || result.truncated === true) return false;
+  if (typeof result.stderr === "string" && result.stderr.trim() !== "") return false;
+  if (/\b(?:set\s+-[a-z]*e|pipefail)\b/.test(command)) return false;
+  const segments = topLevelSegments(command);
+  if (!segments) return false;
+  const last = segments.filter(segment => segment.text.trim() !== "").at(-1);
+  if (!last) return false;
+  const program = programOf(last.text);
+  return program !== undefined && PREDICATES.has(program);
+}
+
+export const PREDICATE_EXIT_NOTE = "Exit 1 from grep/diff/test means no match, files differ or condition false; it is a normal result, not a failure.";

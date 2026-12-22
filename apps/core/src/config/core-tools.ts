@@ -6,6 +6,10 @@
  * greeting but cost 18% more input tokens overall, because tasks then searched for tools first (2 -> 4-5 model calls,
  * each resending the history). Keep the list unless a new A/B says otherwise.
  *
+ * Measured 2026-12-22 (DeepSeek, 14 tasks x3 + 12 coverage runs per side): trimming to 21 pins saved 7-9% on the 14 tasks (inside the
+ * 115-150k noise band) and every extra `partial` came from the model's own failing shell side-commands, not from a cache break
+ * (0 breaks). Not proven, so the list stays. Re-test only with a bigger n; the real lever found was shell exit semantics (shell-exit.ts).
+ *
  * Measured 2026-11-26 on Claude runs (viper_usage topTools, 215 runs / 3 days): the first call of a tool that is NOT pinned loads it,
  * the model's tool list changes, and the provider's prompt cache for the whole conversation is thrown away (run e6b84cdf: toolsChanged
  * with cacheRead 0, ~311k tokens rewritten, twice in a row). At a 300k context that costs far more than the schemas of a few extra

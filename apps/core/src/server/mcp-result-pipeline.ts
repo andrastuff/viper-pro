@@ -7,6 +7,7 @@ import { invalidateWorkspaceGraph, touchActiveCodeFile } from "../tools/os/code/
 import { hostError } from "./error-taxonomy.js";
 import type { AttachedImage } from "./image-result.js";
 import { claimsFor, type WorkClaims } from "../coordination/claims.js";
+import { isPredicateExit, PREDICATE_EXIT_NOTE } from "../tools/os/shell-exit.js";
 
 /** Result post-processing of one OS tool call: bound the payload, attach checks, then enrich. */
 export function withImage(result: Awaited<ReturnType<typeof formatted>>, image: AttachedImage) {
@@ -41,13 +42,14 @@ function mcpSummaryText(error: boolean, findingOnly: boolean): string {
 }
 
 export async function formatted(toolName: string, value: unknown, workspaceRoot?: string, args?: Record<string, unknown>) {
-  const result = asRecord(value);
+  const predicateExit = toolName === "os_shell_exec" && typeof args?.command === "string" && isPredicateExit(args.command, asRecord(value));
+  const result = predicateExit ? { ...asRecord(value), note: PREDICATE_EXIT_NOTE } : asRecord(value);
   const checks = compactProjectChecks(toolName, result);
   const limit = resolveMcpResultLimit(toolName, args);
   const reserve = checks === undefined ? 0 : Buffer.byteLength(JSON.stringify({ checks })) + 1;
   const preserveChecks = reserve <= limit / 2;
   const findingOnly = isDiagnosticFindingOnly(toolName, result);
-  const error = !findingOnly && hasToolFailure(result);
+  const error = !findingOnly && !predicateExit && hasToolFailure(result);
   const bounded = await boundMcpResult(result, workspaceRoot, preserveChecks ? limit - reserve : limit);
   const evidence = checks !== undefined && preserveChecks && bounded !== result ? { ...bounded, checks } : bounded;
   return { isError: error, structuredContent: error ? withCode(evidence) : evidence, content: [{ type: "text" as const, text: mcpSummaryText(error, findingOnly) }] };

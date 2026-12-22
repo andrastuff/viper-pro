@@ -25,7 +25,9 @@ function registerCoreSkillTools(server: McpServer, engine: SkillEngine, requireD
       const limit = args.limit ?? 20;
       const found = findSkills(catalog, args.query ?? "");
       const items = found.slice(0, limit).map(item => ({ name: item.name, description: item.description.slice(0, 512) }));
-      return json({ items, hasMore: found.length > limit, diagnostics: catalog.diagnostics });
+      // total/catalogSize let the model answer "how many skills" from one call; without them it dug through the shell and a failed
+      // side command turned a correct run into `partial` (A/B 2026-12-22, task K2).
+      return json({ items, hasMore: found.length > limit, total: found.length, catalogSize: catalog.size, diagnostics: catalog.diagnostics });
     } catch (error) { return toolFailure(error); }
   });
   server.registerTool("skill_read", { description: "Read one skill SOP, revision and schema, or read a specific file inside the skill (e.g. references/guide.md).",

@@ -64,17 +64,53 @@ function adjustThinking(body: Record<string, unknown>): void {
   }
 }
 
-export function handleModelsRoute(res: http.ServerResponse): void {
-  const models = {
-    data: [
-      { id: "claude-sonnet-5-5", display_name: "Claude Sonnet 5.5 (Claude Pro)" },
-      { id: "claude-opus-5-5", display_name: "Claude Opus 5.5 (Claude Pro)" },
-      { id: "claude-haiku-5-5", display_name: "Claude Haiku 5.5 (Claude Pro)" },
-      { id: "claude-fable-5-2", display_name: "Claude Fable 5.2 (Claude Pro)" },
-    ],
-  };
+/** Used only when Anthropic's own model list cannot be read (no token, offline, error). */
+export const FALLBACK_CLAUDE_MODELS: readonly { readonly id: string; readonly display_name: string }[] = [
+  { id: "claude-opus-5-6", display_name: "Claude Opus 5.6" },
+  { id: "claude-sonnet-5-6", display_name: "Claude Sonnet 5.6" },
+  { id: "claude-sonnet-5-5", display_name: "Claude Sonnet 5.5" },
+  { id: "claude-opus-5-5", display_name: "Claude Opus 5.5" },
+  { id: "claude-haiku-5-5", display_name: "Claude Haiku 5.5" },
+  { id: "claude-fable-5-2", display_name: "Claude Fable 5.2" },
+];
+
+const MODELS_TTL_MS = 10 * 60_000;
+let modelsCache: { readonly at: number; readonly body: string } | undefined;
+
+/** Test hook: forget the cached upstream model list. */
+export function resetClaudeModelsCache(): void { modelsCache = undefined; }
+
+/**
+ * The account's real model list from Anthropic (GET /v1/models with the Claude Pro token), so a newly released model shows
+ * up in the Web picker and Telegram /model without a code change. The list was hard-coded before, so Claude 5.6 stayed
+ * invisible although the account could already use it (2026-12-23). Cached for 10 minutes; any failure falls back to the
+ * built-in list, never to an error, because the picker must keep working offline.
+ */
+export async function handleModelsRoute(res: http.ServerResponse, ctx?: ProxyContext, fetcher: typeof fetch = fetch): Promise<void> {
+  const body = await liveModelsBody(ctx, fetcher) ?? JSON.stringify({ data: FALLBACK_CLAUDE_MODELS });
   res.writeHead(200, { "Content-Type": "application/json" });
-  res.end(JSON.stringify(models));
+  res.end(body);
+}
+
+async function liveModelsBody(ctx: ProxyContext | undefined, fetcher: typeof fetch): Promise<string | undefined> {
+  if (modelsCache && Date.now() - modelsCache.at < MODELS_TTL_MS) return modelsCache.body;
+  const token = await ctx?.manager.getToken().catch(() => null);
+  if (!token) return undefined;
+  try {
+    const res = await fetcher("https://api.anthropic.com/v1/models?limit=100", {
+      headers: { authorization: `Bearer ${token}`, "user-agent": CLAUDE_USER_AGENT, "x-app": "cli",
+        "anthropic-version": "2023-06-01", "anthropic-beta": CLAUDE_BETAS },
+      signal: AbortSignal.timeout(8_000), redirect: "error",
+    });
+    if (!res.ok) return undefined;
+    const json = (await res.json()) as { data?: unknown };
+    if (!Array.isArray(json?.data) || json.data.length === 0) return undefined;
+    const body = JSON.stringify({ data: json.data });
+    modelsCache = { at: Date.now(), body };
+    return body;
+  } catch {
+    return undefined;
+  }
 }
 
 function normalizeApiPath(path: string): string {

@@ -1,6 +1,18 @@
 {
   "anthropic": [
     {
+      "id": "claude-opus-5-6",
+      "name": "Claude Opus 5.6",
+      "contextWindow": 1000000,
+      "description": "Model Opus terbaru: penalaran mendalam untuk masalah kompleks & arsitektur"
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "name": "Claude Sonnet 5.6",
+      "contextWindow": 1000000,
+      "description": "Model Sonnet terbaru: performa cerdas, coding, dan kecepatan"
+    },
+    {
       "id": "claude-opus-5-5",
       "name": "Claude Opus 5.5",
       "contextWindow": 1000000,

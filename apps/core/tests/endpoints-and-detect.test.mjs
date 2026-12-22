@@ -53,6 +53,30 @@ test("detectProviderModels auto-detects live models across all API providers", a
   assert.deepEqual(oai.models.map((m) => m.id), ["gpt-4.1"]);
 });
 
+// 2026-12-23: with Claude Pro the sentinel key made detection bail out, so Claude 5.6 never reached the picker or /model.
+test("Claude Pro detects the account's live models through the loopback bridge, without sending the sentinel key", async () => {
+  const seen = [];
+  const env = { ANTHROPIC_API_KEY: "claude-pro-active", ANTHROPIC_BASE_URL: "http://127.0.0.1:47291" };
+  const res = await detectProviderModels("anthropic", env, async (url, init) => {
+    seen.push({ url: String(url), headers: init.headers });
+    return Response.json({ data: [
+      { id: "claude-opus-5-6", display_name: "Claude Opus 5.6", max_input_tokens: 1000000, lifecycle: "active" },
+      { id: "claude-old-1", display_name: "Old", lifecycle: "retired" },
+      { id: "claude-sonnet-5-5", display_name: "Claude Sonnet 5.5" },
+    ] });
+  });
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.models.map((m) => m.id), ["claude-opus-5-6", "claude-sonnet-5-5"], "retired models are dropped, order kept");
+  assert.equal(seen[0].url, "http://127.0.0.1:47291/v1/models?limit=100");
+  assert.equal(seen[0].headers["x-api-key"], undefined, "the bridge attaches the token itself");
+  // The sentinel only means something for the local bridge: never call a remote host with it.
+  let called = false;
+  const remote = await detectProviderModels("anthropic", { ANTHROPIC_API_KEY: "claude-pro-active", ANTHROPIC_BASE_URL: "https://api.anthropic.com" },
+    async () => { called = true; return Response.json({ data: [] }); });
+  assert.equal(remote.ok, false);
+  assert.equal(called, false);
+});
+
 test("hideUnconfiguredModels leaves unconfigured providers with empty model lists", () => {
   const saved = { ...process.env };
   try {

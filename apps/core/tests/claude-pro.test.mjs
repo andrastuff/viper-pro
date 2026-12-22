@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import Fastify from "fastify";
 import { ClaudeBridgeServer } from "../src/integrations/claude/bridge.js";
+import { handleModelsRoute, resetClaudeModelsCache } from "../src/integrations/claude/bridge-proxy.js";
 import { ClaudeCredentialsManager, detectSystemClaude } from "../src/integrations/claude/credentials.js";
 import { getClaudeBridge, registerClaudeRoutes, resolveActiveAuthSource } from "../src/integrations/claude/routes.js";
 
@@ -38,6 +39,40 @@ test("ClaudeCredentialsManager stores and clears manual credentials", async () =
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
+});
+
+function fakeRes() {
+  const out = { status: 0, body: "" };
+  return { out, writeHead(status) { out.status = status; }, end(body) { out.body = body; } };
+}
+
+test("bridge /v1/models serves the account's live list, cached, and falls back to the built-in list on failure", async () => {
+  resetClaudeModelsCache();
+  const ctx = { manager: { getToken: async () => "tok-live" } };
+  let calls = 0; let auth;
+  const live = async (_url, init) => { calls += 1; auth = init.headers.authorization;
+    return Response.json({ data: [{ id: "claude-opus-5-6", display_name: "Claude Opus 5.6" }] }); };
+  const first = fakeRes();
+  await handleModelsRoute(first, ctx, live);
+  assert.equal(first.out.status, 200);
+  assert.deepEqual(JSON.parse(first.out.body).data.map((m) => m.id), ["claude-opus-5-6"]);
+  assert.equal(auth, "Bearer tok-live");
+  const second = fakeRes();
+  await handleModelsRoute(second, ctx, live);
+  assert.equal(calls, 1, "cached for the next request");
+
+  resetClaudeModelsCache();
+  const failed = fakeRes();
+  await handleModelsRoute(failed, ctx, async () => new Response("no", { status: 401 }));
+  const ids = JSON.parse(failed.out.body).data.map((m) => m.id);
+  assert.equal(failed.out.status, 200);
+  assert.ok(ids.includes("claude-opus-5-6") && ids.includes("claude-sonnet-5-5"), "fallback still offers 5.6 and 5.5");
+  resetClaudeModelsCache();
+  const noToken = fakeRes();
+  let fetched = false;
+  await handleModelsRoute(noToken, { manager: { getToken: async () => null } }, async () => { fetched = true; return Response.json({}); });
+  assert.equal(fetched, false, "no token, no upstream call");
+  resetClaudeModelsCache();
 });
 
 test("ClaudeBridgeServer starts loopback server and serves /v1/models", async () => {

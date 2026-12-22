@@ -5,7 +5,9 @@ import { formatQwenModelName, isQwenChatModelId, rankQwenModelId } from "./qwen-
 import STANDARD_MODELS from "./standard-models.json" with { type: "json" };
 
 interface OpenAiItem { readonly id?: unknown }
-interface AnthropicItem { readonly id?: unknown; readonly display_name?: unknown }
+interface AnthropicItem {
+  readonly id?: unknown; readonly display_name?: unknown; readonly max_input_tokens?: unknown; readonly lifecycle?: unknown;
+}
 interface GeminiNativeItem { readonly name?: unknown; readonly displayName?: unknown }
 
 const EXCLUDED_OPENAI = /^(whisper|dall-e|tts|text-embedding|babbage|davinci|canary|moderation|sora|gpt-image)/i;
@@ -40,29 +42,46 @@ function anthropicRootUrl(env: ModelEnvironment): string {
   return providerEndpoint("anthropic", env).replace(/\/v1\/?$/, "").replace(/\/+$/, "");
 }
 
+/**
+ * With Claude Pro the key is the sentinel `claude-pro-active` and ANTHROPIC_BASE_URL points at the local bridge, which
+ * answers /v1/models with the account's live list (token attached there). Skipping that case hid every new Claude model
+ * (2026-12-23: 5.6 was usable but absent from the Web picker and Telegram /model).
+ */
 async function detectAnthropicModels(env: ModelEnvironment, fetcher: typeof fetch): Promise<DetectModelsResult> {
   const key = env.ANTHROPIC_API_KEY?.trim();
   const endpoint = anthropicRootUrl(env);
-  if (!key || key === "claude-pro-active" || key === "not-configured") {
+  const viaBridge = key === "claude-pro-active";
+  if (!key || key === "not-configured" || (viaBridge && !isLoopback(endpoint))) {
     return { ok: false, reason: "ANTHROPIC_API_KEY belum diisi", endpoint };
   }
   try {
     const res = await fetcher(`${endpoint}/v1/models?limit=100`, {
-      headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
-      signal: AbortSignal.timeout(8_000), redirect: "error",
+      headers: { ...(viaBridge ? {} : { "x-api-key": key }), "anthropic-version": "2023-06-01" },
+      signal: AbortSignal.timeout(10_000), redirect: "error",
     });
     if (!res.ok) return { ok: false, status: res.status, reason: `Anthropic answered ${res.status}`, endpoint };
     const body = (await res.json()) as { data?: readonly AnthropicItem[] };
     if (!Array.isArray(body?.data)) return { ok: false, reason: "Respons Anthropic tidak valid", endpoint };
     const raw = body.data
-      .filter((m): m is { id: string; display_name?: string } => typeof m?.id === "string" && m.id.length > 0)
-      .map(m => ({ id: m.id, name: typeof m.display_name === "string" ? m.display_name : m.id, description: "Model Anthropic Claude" }));
+      .filter((m): m is AnthropicItem & { id: string } => typeof m?.id === "string" && m.id.length > 0
+        && (m.lifecycle === undefined || m.lifecycle === "active"))
+      .map(m => ({ id: m.id, name: typeof m.display_name === "string" ? m.display_name : m.id, description: "Model Anthropic Claude",
+        ...(typeof m.max_input_tokens === "number" && m.max_input_tokens > 0 ? { contextWindow: m.max_input_tokens } : {}) }));
     const models = enrichModelsWithMetadata(raw, STANDARD_MODELS.anthropic);
     return models.length > 0
       ? { ok: true, models, endpoint }
       : { ok: false, reason: "Tidak ada model tersedia di akun Anthropic ini", endpoint };
   } catch {
     return { ok: false, reason: "Endpoint Anthropic tidak dapat dihubungi", endpoint };
+  }
+}
+
+function isLoopback(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+  } catch {
+    return false;
   }
 }
 

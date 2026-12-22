@@ -116,7 +116,7 @@ export class ClaudeBridgeServer {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ status: "ok" }));
         } else if (url.startsWith("/v1/models")) {
-          handleModelsRoute(res);
+          void handleModelsRoute(res, this.ctx).catch(() => res.destroy());
         } else if (url.startsWith("/v1/messages") && req.method === "POST") {
           void handleMessagesRoute(req, res, this.ctx).catch(() => res.destroy());
         } else {

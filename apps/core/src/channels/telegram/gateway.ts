@@ -1,7 +1,7 @@
 import type { ApprovalMode } from "../../auth/approval-mode.js";
 import type { GatewayDeps } from "./deps.js";
 import type { TelegramCallback, TelegramUpdate } from "./api.js";
-import { hasOpenCards, type ChatState, type GatewayState } from "./state.js";
+import { hasOpenCards, type ChatState, type GatewayState, type QueuedMessage } from "./state.js";
 import { BOT_COMMANDS, HELP, refusalText } from "./format.js";
 import { TelegramApprovals } from "./approvals.js";
 import { deliverRun, UndeliverableAnswer } from "./delivery.js";
@@ -15,7 +15,8 @@ import { prepareTelegramRun } from "./start-run.js";
 import { TelegramGroups } from "./group-router.js";
 import { isGroupType, textOf } from "./groups.js";
 import { hasAttachment, promptWithAttachment } from "./inbound-media.js";
-import { rememberRunDelivery, startAdopter } from "./adopt.js";
+import { rememberRunDelivery, startAdopter, type AdopterHandle } from "./adopt.js";
+import { conversationBusy, TelegramQueue } from "./queue.js";
 import { TelegramModels } from "./models.js";
 import { TelegramSchedules } from "./schedules.js";
 import { answerLeakedAsk, isLeakedAskCallback } from "./leaked-ask.js";
@@ -33,7 +34,7 @@ export class TelegramGateway {
   private readonly cleanup: TelegramCardCleanup;
   private readonly followers = new Map<string, Follower>();
   private readonly cancelling = new Set<string>();
-  private readonly starting = new Set<number>();
+  private readonly starting = new Map<number, Promise<void>>();
   private readonly lifetime = new AbortController();
   private readonly notified = new Set<string>();
   /** Consecutive failed follow attempts per run; reconcile() retries on every poll, so without a cap a bug retries forever. */
@@ -42,14 +43,18 @@ export class TelegramGateway {
   private readonly groups: TelegramGroups;
   private readonly models: TelegramModels;
   private readonly schedules: TelegramSchedules;
-  private stopAdopting: (() => void) | undefined;
+  private readonly queue: TelegramQueue;
+  private adopter: AdopterHandle | undefined;
 
   constructor(private readonly deps: GatewayDeps) {
     this.groups = new TelegramGroups({ deps, state: () => this.state, chat: id => this.chat(id), persist: () => this.persist(), say: (id, text) => this.say(id, text),
-      forbidden: id => this.isUserForbidden(id), paused: () => this.state.paused, log: event => this.log(event), cancel: id => this.cancelChat(id),
+      forbidden: id => this.isUserForbidden(id), paused: () => this.state.paused, log: event => this.log(event), halt: id => this.haltGroup(id),
       userText: (id, text, updateId, label) => this.onUserText(id, text, updateId, label), attach: (msg, text) => this.withAttachment(msg, text), newChat: (id, chat) => this.newChat(id, chat),
       resume: async () => { await this.setPaused(false); this.reconcile(); }, mode: (id, mode, queryId) => this.setMode(id, mode, queryId, "group"),
       effort: id => this.models.showEffort(id), models: id => this.models.show(id) });
+    this.queue = new TelegramQueue({ chat: id => this.chat(id), chatIds: () => this.groups.chatIds(), persist: () => this.persist(), say: (id, text) => this.say(id, text),
+      ready: id => !this.state.paused && !this.lifetime.signal.aborted && !this.chat(id).activeRunId && !this.starting.has(id),
+      start: (id, item) => this.start(id, item.text, item.key, 0, item.updateId), log: event => this.log(event) });
     this.cleanup = new TelegramCardCleanup(deps.api, () => this.persist());
     this.models = new TelegramModels(deps.api, deps.client.models, () => this.controlSignal());
     this.schedules = new TelegramSchedules(deps.api, deps.client.followups, () => this.controlSignal(), deps.now);
@@ -60,16 +65,17 @@ export class TelegramGateway {
 
   async init() {
     this.state = await this.deps.store.load();
+    this.groups.followSchedules();
     this.reconcile();
-    if (this.deps.adoptPollMs && this.deps.client.discoverRun) this.stopAdopting = startAdopter({ client: this.deps.client, signal: this.lifetime.signal, allowed: this.deps.allowedChats, paused: () => this.state.paused,
-      eligible: id => !this.groups.isGroup(id) && !this.isUserForbidden(id) && !this.starting.has(id), chat: id => this.state.chats[String(id)], followed: runId => this.followers.has(runId),
+    if (this.deps.adoptPollMs && this.deps.client.discoverRun) this.adopter = startAdopter({ client: this.deps.client, signal: this.lifetime.signal, chatIds: () => this.groups.chatIds(), scheduledOnly: id => this.groups.isGroup(id), paused: () => this.state.paused,
+      eligible: id => (this.groups.isGroup(id) || !this.isUserForbidden(id)) && !this.starting.has(id), chat: id => this.state.chats[String(id)], followed: runId => this.followers.has(runId),
       persist: () => this.persist(), log: event => this.log(event), follow: (chatId, runId) => this.follow(chatId, runId) }, this.deps.adoptPollMs);
     return this;
   }
 
   async setPaused(paused: boolean) {
     this.state.paused = paused;
-    if (paused) this.work.abort();
+    if (paused) { this.work.abort(); this.queue.clearAll(); }
     else if (this.work.signal.aborted) this.work = new AbortController();
     await this.persist();
     return paused ? this.cancelAll() : [];
@@ -86,7 +92,7 @@ export class TelegramGateway {
 
   async idle() { while (this.followers.size) await Promise.allSettled([...this.followers.values()].map(follower => follower.task)); }
 
-  async close() { this.stopAdopting?.(); this.lifetime.abort(); await this.idle(); await this.cleanup.idle(); }
+  async close() { this.adopter?.stop(); this.lifetime.abort(); await this.idle(); await this.cleanup.idle(); }
 
   private reconcile(waitingOnly = false) {
     if (this.lifetime.signal.aborted) return;
@@ -94,8 +100,8 @@ export class TelegramGateway {
       const chat = this.state.chats[String(id)];
       if (!chat || (!this.groups.isGroup(id) && this.isUserForbidden(id))) continue;
       void this.cleanup.flush(id, chat);
-      if (waitingOnly && !hasOpenCards(chat)) continue;
-      if (chat.activeRunId) this.follow(id, chat.activeRunId);
+      if (!chat.activeRunId) void this.queue.drain(id);
+      else if (!waitingOnly || hasOpenCards(chat)) this.follow(id, chat.activeRunId);
     }
   }
 
@@ -129,10 +135,17 @@ export class TelegramGateway {
     if (this.state.paused) return this.say(chatId, "⏸ Viper sedang dijeda. Ketik /resume untuk mengaktifkan lagi.");
     if (!text) return;
     const chat = this.chat(chatId);
-    if (chat.lastTextUpdateId === updateId) { this.reconcile(); return; }
+    if (chat.lastTextUpdateId === updateId || this.queue.has(chatId, updateId)) { this.reconcile(); return; }
     if (await this.questions.answerText(chatId, chat, text, updateId, this.inputSignal())) return;
-    if (chat.activeRunId || this.starting.has(chatId)) return this.busy(chatId);
-    await this.start(chatId, label ? `${label} ${text}` : text, telegramUpdateKey(chatId, updateId), 0, updateId);
+    return this.startOrQueue(chatId, chat, { text: label ? `${label} ${text}` : text, key: telegramUpdateKey(chatId, updateId), updateId });
+  }
+  private async startOrQueue(chatId: number, chat: ChatState, item: QueuedMessage) {
+    if (chat.activeRunId || this.starting.has(chatId) || chat.queue?.length) return this.queue.add(chatId, item);
+    try { await this.start(chatId, item.text, item.key, 0, item.updateId); }
+    catch (error) {
+      if (!conversationBusy(error)) throw error;
+      await this.queue.add(chatId, item); // a run this gateway does not know (scheduled seconds ago, or started in Web)
+    }
   }
 
   private isUserForbidden(fromId?: number): boolean {
@@ -179,21 +192,33 @@ export class TelegramGateway {
   }
 
   private async stop(chatId: number) {
+    const queued = this.queue.clearAll();
     const runs = await this.setPaused(true);
     this.log({ event: "telegram_kill_switch", chatId, cancelled: runs.length });
-    return this.say(chatId, `⏹ Dihentikan. ${runs.length} pekerjaan dibatalkan, Viper dijeda. Ketik /resume untuk melanjutkan.`);
+    return this.say(chatId, `⏹ Dihentikan. ${runs.length} pekerjaan dibatalkan${queued ? `, ${queued} pesan antrean dibuang` : ""}, Viper dijeda. Ketik /resume untuk melanjutkan.`);
   }
 
-  private async start(chatId: number, text: string, key: string, autoContinues: number, updateId?: number) {
+  private start(chatId: number, text: string, key: string, autoContinues: number, updateId?: number): Promise<void> {
+    const task = this.begin(chatId, text, key, autoContinues, updateId)
+      .finally(() => { if (this.starting.get(chatId) === task) this.starting.delete(chatId); });
+    this.starting.set(chatId, task);
+    return task;
+  }
+  private async begin(chatId: number, text: string, key: string, autoContinues: number, updateId?: number) {
     const work = this.work.signal;
     delete this.chat(chatId).leakedAsk; // a typed answer or a new task retires its buttons
-    this.starting.add(chatId);
-    try {
-      const runId = await prepareTelegramRun(this.deps.client, this.chat(chatId), text, key, autoContinues,
-        () => this.persist(), AbortSignal.any([work, this.lifetime.signal]), updateId);
-      if (runId && work.aborted) await this.cancelChat(chatId);
-      else if (runId) this.follow(chatId, runId, true);
-    } finally { this.starting.delete(chatId); }
+    const runId = await prepareTelegramRun(this.deps.client, this.chat(chatId), text, key, autoContinues,
+      () => this.persist(), AbortSignal.any([work, this.lifetime.signal]), updateId);
+    if (runId && work.aborted) await this.cancelChat(chatId);
+    else if (runId) this.follow(chatId, runId, true);
+  }
+
+  /** Group /stop: nothing queued may start after it, a start in flight is waited for, and a scheduled run is looked up first. */
+  private async haltGroup(chatId: number) {
+    const queued = this.queue.clear(chatId);
+    await this.starting.get(chatId)?.catch(() => undefined);
+    if (!this.chat(chatId).activeRunId) await this.adopter?.check(chatId);
+    return { run: await this.cancelChat(chatId), queued };
   }
 
   private follow(chatId: number, runId: string, showActivity = false) {
@@ -206,7 +231,7 @@ export class TelegramGateway {
       markDelivered: () => this.markDelivered(chatId, runId) })
       .then(() => { this.followFailures.delete(runId); })
       .catch(error => this.followFailed(chatId, runId, signal, error))
-      .finally(() => { this.followers.delete(runId); this.groups.reopen(chatId); });
+      .finally(() => { this.followers.delete(runId); this.groups.reopen(chatId); return this.queue.drain(chatId); });
     this.followers.set(runId, { stop, task });
   }
 
@@ -310,7 +335,7 @@ export class TelegramGateway {
 
   private chat(chatId: number): ChatState { return this.state.chats[String(chatId)] ??= {}; }
   private markDelivered(chatId: number, runId: string) {
-    if (this.deps.adoptPollMs && this.deps.client.discoverRun && this.deps.allowedChats.has(chatId)) rememberRunDelivery(this.chat(chatId), runId);
+    if (this.deps.adoptPollMs && this.deps.client.discoverRun && (this.deps.allowedChats.has(chatId) || this.groups.isGroup(chatId))) rememberRunDelivery(this.chat(chatId), runId);
   }
   private persist() {
     const saved = this.pendingSave.then(() => this.deps.store.save(this.state));

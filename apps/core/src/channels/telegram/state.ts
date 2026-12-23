@@ -24,6 +24,8 @@ export interface ChatState {
   deliveredNoteSequence?: number;
   deliveredDocuments?: string[];
   lastTextUpdateId?: number;
+  /** Messages received while Viper was busy, oldest first. */
+  queue?: QueuedMessage[];
   /** Groups only: until this time (ms) plain messages from allowed senders continue the conversation without a mention. */
   stickyUntil?: number;
   pendingTextAnswer?: { readonly updateId: number; readonly runId: string; readonly revision: number };
@@ -34,6 +36,8 @@ export interface ChatState {
   /** A question the model leaked as JSON text, shown with buttons; a tap sends the option label as the next message. */
   leakedAsk?: { readonly messageId: number; readonly options: readonly string[] };
 }
+/** `key` is the run's idempotency key, so a message replayed after a crash cannot run twice. */
+export interface QueuedMessage { readonly key: string; readonly text: string; readonly updateId: number }
 export interface QuestionCard {
   readonly key: string;
   readonly messageId: number;
@@ -41,7 +45,9 @@ export interface QuestionCard {
   selected: number[];
 }
 /** A group the owner activated with /aktifkan. Unregistered groups are ignored without any reply. */
-export interface GroupInfo { readonly registeredAt: number; readonly registeredBy: number; readonly title?: string }
+export interface GroupInfo { readonly registeredAt: number; readonly registeredBy: number; readonly title?: string;
+  /** Scheduled runs are followed from here on; without it the chat's run cursor predates that and would replay old answers. */
+  readonly followsSchedules?: true }
 /** Persisted gateway state. `paused` is the kill switch: no new runs until /resume. */
 export interface GatewayState { offset: number; paused: boolean; chats: Record<string, ChatState>; groups?: Record<string, GroupInfo> }
 

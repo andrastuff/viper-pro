@@ -2,6 +2,7 @@ import type { TelegramEngineClient } from "./gateway.js";
 import type { ChatState } from "./state.js";
 import { telegramInput } from "./origin.js";
 import { rejectedRunModel } from "./polling.js";
+import { dropQueued } from "./queue.js";
 
 /** "Telegram · <first message>": the sidebar shows what the chat is about; reader.ts still detects the source from the prefix. */
 export function telegramConversationTitle(text: string): string {
@@ -32,6 +33,7 @@ export async function prepareTelegramRun(
   });
   const delivered = chat.pendingStart?.deliveredRunIds?.includes(run.runId);
   delete chat.pendingStart;
+  dropQueued(chat, key);
   if (updateId !== undefined) chat.lastTextUpdateId = updateId;
   if (delivered) { await persist(); return undefined; }
   chat.activeRunId = run.runId;

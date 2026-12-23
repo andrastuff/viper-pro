@@ -52,7 +52,7 @@ export async function reportUpdateFailure(api: TelegramPort, update: TelegramUpd
   catch (deliveryError) { if (!undeliverable(deliveryError)) throw deliveryError; }
 }
 
-function coreInputNotice(error: EngineClientFailure): string | undefined {
+export function coreInputNotice(error: EngineClientFailure): string | undefined {
   if (error.recovery?.action === "retry_later") return undefined;
   if (rejectedRunModel(error)) return "Model aktif tidak dapat menjalankan tugas dari Telegram. Ketik /model untuk memilih model lain.";
   if (error.code === "INVALID_STATE") return "Percakapan ini masih memiliki pekerjaan aktif. Coba lagi setelah pekerjaan selesai.";

@@ -5,7 +5,8 @@ import { bearer, fail } from "../../auth/http.js";
 import { isSqlite, type ProQuery } from "../../runtime/database.js";
 
 export const TELEGRAM_RUN_DISCOVERY = "/api/pro/telegram/runs";
-export type DiscoveredRun = { readonly position: number; readonly runId?: string };
+/** `scheduled`: started by a follow-up, not by a message in Web. A follow-up's run ID is fixed when it is created, so this never lags. */
+export type DiscoveredRun = { readonly position: number; readonly runId?: string; readonly scheduled?: boolean };
 
 const query = z.object({ conversationId: z.string().min(1).max(256),
   after: z.coerce.number().int().nonnegative().optional() }).strict();
@@ -21,7 +22,8 @@ export async function discoverTelegramRun(db: ProQuery, scope: TrustedScope, con
         JOIN viper_pro.schedule_runs sr ON sr.followup_id=f.id
         JOIN viper_pro.schedules s ON s.id=sr.schedule_id
         WHERE f.run_id=r.id AND s.target IN ('telegram','email')
-      ) THEN 1 ELSE 0 END AS dispatched_separately
+      ) THEN 1 ELSE 0 END AS dispatched_separately,
+      CASE WHEN EXISTS (SELECT 1 FROM viper_pro.followups own WHERE own.run_id=r.id) THEN 1 ELSE 0 END AS scheduled
     FROM viper_engine.conversations c
     JOIN viper_engine.messages m ON m.conversation_id=c.id AND m.position>$5
     JOIN viper_engine.runs r ON r.id=m.run_id AND r.conversation_id=c.id AND r.parent_run_id IS NULL
@@ -34,7 +36,8 @@ export async function discoverTelegramRun(db: ProQuery, scope: TrustedScope, con
   if (!row) return after === undefined ? { position: 0 } : null;
   const position = Number(row.position);
   const baseline = after === undefined && settled.has(String(row.status));
-  return baseline || Number(row.dispatched_separately) === 1 ? { position } : { position, runId: String(row.id) };
+  return baseline || Number(row.dispatched_separately) === 1 ? { position }
+    : { position, runId: String(row.id), scheduled: Number(row.scheduled) === 1 };
 }
 
 export function registerTelegramRunDiscovery(app: FastifyInstance, db: ProQuery, authenticate: EngineHttpOptions["authenticate"]) {

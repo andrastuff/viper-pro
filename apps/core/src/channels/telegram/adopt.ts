@@ -3,14 +3,17 @@ import type { TelegramEngineClient } from "./deps.js";
 
 /** Runs the engine itself starts in a Telegram conversation (scheduled follow-ups) have no gateway follower. */
 export const ADOPT_POLL_MS = 4_000;
+const MAX_CATCH_UP = 50;
 
 export interface Adopter {
   readonly client: TelegramEngineClient;
   readonly signal: AbortSignal;
-  readonly allowed: ReadonlySet<number>;
+  readonly chatIds: () => readonly number[];
   readonly paused: () => boolean;
-  /** Private, permitted chats only: groups and forbidden users never receive adopted runs. */
+  /** Registered groups and permitted private chats. */
   readonly eligible: (chatId: number) => boolean;
+  /** Groups: a run the owner started in Web stays private, only scheduled runs are shown. */
+  readonly scheduledOnly: (chatId: number) => boolean;
   readonly chat: (chatId: number) => ChatState | undefined;
   readonly followed: (runId: string) => boolean;
   readonly persist: () => Promise<void>;
@@ -25,7 +28,8 @@ async function adopt(host: Adopter, chatId: number) {
   const { conversationId, runCursor: cursor } = chat;
   const next = await host.client.discoverRun?.(conversationId, cursor, host.signal);
   if (!next || !stillDiscovering(host, chatId, chat, conversationId, cursor)) return;
-  await acceptDiscovery(host, chatId, chat, next.position, next.runId);
+  const hidden = host.scheduledOnly(chatId) && !next.scheduled;
+  await acceptDiscovery(host, chatId, chat, next.position, next.runId, hidden);
 }
 
 function stillDiscovering(host: Adopter, chatId: number, chat: ChatState, conversationId: string, cursor: number | undefined) {
@@ -33,9 +37,9 @@ function stillDiscovering(host: Adopter, chatId: number, chat: ChatState, conver
     && chat.conversationId === conversationId && chat.runCursor === cursor && !chat.activeRunId;
 }
 
-async function acceptDiscovery(host: Adopter, chatId: number, chat: ChatState, position: number, runId?: string) {
+async function acceptDiscovery(host: Adopter, chatId: number, chat: ChatState, position: number, runId: string | undefined, hidden: boolean) {
   if (position <= (chat.runCursor ?? -1) || (runId && host.followed(runId))) return;
-  if (!runId || chat.deliveredRunIds?.includes(runId)) return acknowledge(host, chat, position, runId);
+  if (!runId || hidden || chat.deliveredRunIds?.includes(runId)) return acknowledge(host, chat, position, runId);
   await followDiscoveredRun(host, chatId, chat, position, runId);
 }
 
@@ -96,20 +100,30 @@ function recordPendingDelivery(chat: ChatState, runId: string) {
   }
 }
 
-/** Starts polling; the returned function stops it. */
-export function startAdopter(host: Adopter, everyMs: number): () => void {
+export interface AdopterHandle { stop(): void; /** Looks for a run in one chat right now, past every run already dealt with, instead of at the next tick. */ check(chatId: number): Promise<void> }
+
+export function startAdopter(host: Adopter, everyMs: number): AdopterHandle {
   let busy = false;
+  const check = (chatId: number) => adopt(host, chatId).catch(() => {
+    if (!host.signal.aborted) host.log({ event: "telegram_run_discovery_failed", chatId });
+  });
   const tick = async () => {
     if (busy || host.signal.aborted || host.paused()) return;
     busy = true;
     try {
-      for (const chatId of host.allowed) await adopt(host, chatId).catch(() => {
-        if (!host.signal.aborted) host.log({ event: "telegram_run_discovery_failed", chatId });
-      });
+      for (const chatId of host.chatIds()) await check(chatId);
     } finally { busy = false; }
   };
   const timer = setInterval(() => { void tick(); }, everyMs);
   timer.unref();
   void tick();
-  return () => clearInterval(timer);
+  const catchUp = async (chatId: number) => {
+    for (let step = 0; step < MAX_CATCH_UP; step++) {
+      const before = host.chat(chatId)?.runCursor;
+      await check(chatId);
+      const chat = host.chat(chatId);
+      if (!chat || chat.activeRunId || chat.runCursor === before) return;
+    }
+  };
+  return { stop: () => clearInterval(timer), check: catchUp };
 }

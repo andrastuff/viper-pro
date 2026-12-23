@@ -19,7 +19,8 @@ export interface GroupHost {
   userText(chatId: number, text: string, updateId: number, label: string): Promise<unknown>;
   /** Downloads the message's (or replied-to message's) photo/document and prefixes the prompt with its path. */
   attach(msg: TelegramMessage, text: string): Promise<string>;
-  cancel(chatId: number): Promise<"cancelled" | "finished" | undefined>;
+  /** Empties the queue, then cancels the run, including a scheduled one that was not picked up yet. */
+  halt(chatId: number): Promise<{ readonly run: "cancelled" | "finished" | undefined; readonly queued: number }>;
   newChat(chatId: number, chat: ChatState): Promise<unknown>;
   resume(): Promise<unknown>;
   /** Account-wide approval mode; in a group only the owner reaches `mode` (see `command`). */
@@ -27,6 +28,12 @@ export interface GroupHost {
   effort(chatId: number): Promise<unknown>;
   models(chatId: number): Promise<unknown>;
   log(event: Record<string, unknown>): void;
+}
+
+function stopText(run: "cancelled" | "finished" | undefined, chat: ChatState) {
+  if (run === "cancelled") return "⏹ Pekerjaan di grup ini dihentikan. Sebut saya lagi untuk melanjutkan.";
+  if (run === "finished") return "Pekerjaan itu sudah selesai. Hasilnya tetap dikirim.";
+  return chat.activeRunId ? "⚠️ Penghentian belum berhasil. Coba /stop lagi." : "Tidak ada pekerjaan yang berjalan di grup ini.";
 }
 
 type Mine = Extract<GroupCommand, { kind: "mine" }>;
@@ -45,6 +52,19 @@ export class TelegramGroups {
   private get idleMs() { return this.host.deps.groupIdleMs ?? GROUP_IDLE_MS; }
   isGroup(chatId: number) { return Boolean(this.host.state().groups?.[String(chatId)]); }
   chatIds(): number[] { return [...new Set([...this.host.deps.allowedChats, ...Object.keys(this.host.state().groups ?? {}).map(Number)])]; }
+  /**
+   * Groups registered before scheduled runs were followed have a run cursor that never moved: forget it, so following
+   * starts at the newest run instead of posting old answers again.
+   */
+  followSchedules() {
+    const { groups, chats } = this.host.state();
+    for (const [id, info] of Object.entries(groups ?? {})) {
+      if (info.followsSchedules) continue;
+      groups![id] = { ...info, followsSchedules: true };
+      delete chats[id]?.runCursor;
+      delete chats[id]?.deliveredRunIds;
+    }
+  }
   /** A private chat id equals its user id, so the owner is whoever the paired private chat belongs to. */
   isOwner(userId?: number) { return userId !== undefined && this.host.deps.allowedChats.has(userId) && !this.host.forbidden(userId); }
   /** An empty user list never means "everyone" in a group: then only the owner may speak. */
@@ -112,6 +132,7 @@ export class TelegramGroups {
   private async register(msg: TelegramMessage, bot: TelegramBot) {
     const { host } = this, chatId = msg.chat.id, state = host.state();
     state.groups = { ...state.groups, [String(chatId)]: { registeredAt: this.now(), registeredBy: msg.from!.id, ...(msg.chat.title ? { title: msg.chat.title } : {}) } };
+    this.followSchedules();
     await host.persist();
     host.log({ event: "telegram_group_registered", chatId, fromId: msg.from!.id });
     const others = [...(host.deps.allowedUsers ?? [])].filter(id => !host.deps.allowedChats.has(id)).length;
@@ -146,14 +167,15 @@ export class TelegramGroups {
 
   /** This group only: it never pauses the account or touches the owner's private chat. */
   private async stop(chatId: number, chat: ChatState) {
-    const stopped = await this.host.cancel(chatId);
+    const { run, queued } = await this.host.halt(chatId);
     delete chat.stickyUntil;
     await this.host.persist();
-    await this.host.say(chatId, stopped === "cancelled" ? "⏹ Pekerjaan di grup ini dihentikan. Sebut saya lagi untuk melanjutkan." : "Tidak ada pekerjaan yang berjalan di grup ini.");
+    const dropped = queued ? ` ${queued} pesan antrean dibuang.` : "";
+    await this.host.say(chatId, `${stopText(run, chat)}${dropped}`);
   }
 
   private async deactivate(chatId: number, chat: ChatState) {
-    await this.host.cancel(chatId);
+    await this.host.halt(chatId);
     delete this.host.state().groups?.[String(chatId)];
     delete chat.stickyUntil;
     await this.host.persist();
@@ -164,7 +186,8 @@ export class TelegramGroups {
     const minutes = Math.ceil(Math.max(0, (chat.stickyUntil ?? 0) - this.now()) / 60_000);
     const open = minutes > 0 ? `Percakapan terbuka: ±${minutes} menit lagi tanpa mention` : chat.waitingRunId ? "Percakapan terbuka (menunggu jawaban)"
       : `Percakapan tertutup: sebut @${this.bot?.username ?? "bot"} atau balas pesan saya.`;
-    return [this.host.paused() ? "⏸ Viper dijeda" : "▶️ Viper aktif di grup ini", chat.activeRunId ? "Tugas: sedang berjalan" : "Tugas: tidak ada", open,
+    return [this.host.paused() ? "⏸ Viper dijeda" : "▶️ Viper aktif di grup ini", chat.activeRunId ? "Tugas: sedang berjalan" : "Tugas: tidak ada",
+      ...(chat.queue?.length ? [`Antrean: ${chat.queue.length} pesan`] : []), open,
       "Persetujuan tool: hanya pemilik. Mode: /izinkan atau /tanya (pemilik)."].join("\n");
   }
 }

@@ -6,7 +6,7 @@ import { PythonWorkspace } from "./workspace.js";
 import { PythonOperationError } from "./errors.js";
 import { utf8Prefix } from "../tools/os/files/read.js";
 import { ScriptNotFoundError } from "../tools/os/tool-error.js";
-import { withRecoveryEvidence } from "../tools/os/recovery-evidence.js";
+import { pythonScriptEvidence, withRecoveryEvidence } from "../tools/os/recovery-evidence.js";
 import { TOOL_TIMEOUT_MAX_MS } from "../config/limits.js";
 const project = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
 const revision = z.string().regex(/^[a-f0-9]{64}$/);
@@ -50,7 +50,10 @@ export function registerPythonTools(server: McpServer, workspace: PythonWorkspac
       file: z.string().min(1).max(4096).optional().describe("Script path from the workspace root, e.g. projects/<project>/script.py"), expectedSha256: revision.optional(), params: z.record(z.string(), z.unknown()).optional(),
       keepKernel: z.boolean().optional().describe("Keep the kernel alive after this call. Default: true for code or when kernelId is given; false for a file run without kernelId (one-shot, frees the slot)."),
       timeoutMs: z.number().int().min(1000).max(TOOL_TIMEOUT_MAX_MS).optional().describe("Optional; defaults to and is capped by the configured limit shown in python_environment_info") }).strict(), annotations: { readOnlyHint: false } }, async (args, extra) => {
-    try { return result(await workspace.execute(args, extra.signal)); }
+    try {
+      const executed = await workspace.execute(args, extra.signal);
+      return withRecoveryEvidence(result(executed), args.file === undefined ? undefined : pythonScriptEvidence(workspace.runtime.paths.workspace, args, executed.ok));
+    }
     catch (error) { return withRecoveryEvidence(failure(error), error instanceof ScriptNotFoundError ? { notExecuted: true } : undefined); }
   });
   server.registerTool("python_kernel_close", { description: "Close a temporary Python kernel and release its resources. Variables are lost; project scripts, package locks and venv remain reusable.",

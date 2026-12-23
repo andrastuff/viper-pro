@@ -50,6 +50,15 @@ export function artifactSigner(secret: Uint8Array, ttlMs = 7 * 24 * 3600_000, no
 }
 export type ArtifactSigner = ReturnType<typeof artifactSigner>;
 
+/** The file exists in the workspace but outside output/: nothing was published and nothing is broken. */
+export class OutsideOutputError extends Error {}
+
+async function outsideOutput(root: string, candidate: string): Promise<boolean> {
+  const canonical = await workspacePath(root, path.resolve(root, candidate)).catch(() => undefined);
+  if (canonical === undefined || !isInside(path.resolve(root), canonical) || isInside(path.resolve(root, OUTPUT_DIR), canonical)) return false;
+  return fs.stat(canonical).then(stat => stat.isFile(), () => false);
+}
+
 function validateArtifactRelPath(candidate: string, relPath: string): void {
   if (path.isAbsolute(candidate) || relPath.startsWith("../")) {
     throw new Error("Only files inside the workspace output/ folder can be downloaded");
@@ -68,7 +77,11 @@ function validateCanonicalPath(expected: string, canonical: string, output: stri
 /** Only regular files under <workspace>/output with an allowed extension; symlinks/junctions that leave the folder are rejected. */
 export async function resolveArtifact(root: string, candidate: string): Promise<ArtifactFile> {
   const relPath = path.posix.normalize(candidate.replaceAll("\\", "/")).replace(/^\.\//, "");
-  validateArtifactRelPath(candidate, relPath);
+  try { validateArtifactRelPath(candidate, relPath); }
+  catch (error) {
+    if (await outsideOutput(root, candidate)) throw new OutsideOutputError((error as Error).message);
+    throw error;
+  }
   const ext = path.extname(relPath).slice(1).toLowerCase(), mime = ARTIFACT_TYPES[ext];
   if (!mime) throw new Error(`File type .${ext || "?"} is not downloadable`);
   const expected = path.resolve(root, relPath);

@@ -72,6 +72,16 @@ export function recoveryEvidenceOf(toolName: string, raw: unknown, args: Record<
 }
 
 /**
+ * A script file run by python_execute: its verdict is whether that script, with the same params, ends without an exception.
+ * The content may change in between (that is the fix). Inline code has no identity, and a timeout or a lost kernel throws
+ * before this point, so neither gets an ID and both stay failures.
+ */
+export function pythonScriptEvidence(workspaceRoot: string, args: { readonly project: string; readonly file?: string | undefined; readonly params?: Record<string, unknown> | undefined }, ok: unknown): RecoveryEvidence | undefined {
+  if (args.file === undefined || typeof ok !== "boolean") return undefined;
+  return { checks: [checkId(path.resolve(workspaceRoot, args.file), `python\0${args.project}\0${JSON.stringify(args.params ?? {})}`)] };
+}
+
+/**
  * Looking at or snapshotting a folder that is not a repository does nothing (2026-12-23: 5 correct runs in 14 days ended
  * partial only because of it). Rollback, merge and worktree tools are left out: there the user asked for an effect.
  */

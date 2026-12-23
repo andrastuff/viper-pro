@@ -10,6 +10,11 @@ export class DetailedToolError extends Error {
   constructor(message: string, readonly detail: string) { super(message); this.name = "DetailedToolError"; }
 }
 
+/** Raised before any git work starts: the folder simply is not a repository. */
+export class NotAGitRepositoryError extends DetailedToolError {
+  constructor() { super("Invalid git workspace", "cwd is not inside a git repository; run `git init` first."); }
+}
+
 const SYSTEM_CODES = new Set(["ENOENT", "ENOTDIR", "EISDIR", "EACCES", "EPERM", "EBUSY", "EEXIST", "ENOTEMPTY", "ELOOP", "EMFILE", "ENAMETOOLONG"]);
 
 /**

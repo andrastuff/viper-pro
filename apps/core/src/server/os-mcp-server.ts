@@ -19,7 +19,7 @@ import { finishVerification, snapshotVerification } from "../tools/os/revision-v
 import { withEditSnapshot } from "../tools/os/code/importer-diagnostics.js";
 import { compactShellEnvelope } from "./shell-envelope.js";
 import { withImage, withClaims, formatted, syncCodeGraphAfterTool } from "./mcp-result-pipeline.js";
-import { recoveryEvidenceOf, withRecoveryEvidence, type RecoveryEvidence } from "../tools/os/recovery-evidence.js";
+import { recoveryEvidenceOf, recoveryEvidenceOfError, withRecoveryEvidence, type RecoveryEvidence } from "../tools/os/recovery-evidence.js";
 import { withPublishedScreenshot } from "../browser/publish-screenshot.js";
 import type { SkillEngine } from "../skills/index.js";
 import { registerSkillTools } from "../skills/mcp.js";
@@ -96,7 +96,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
         const result = await formatted(tool.name, compactShellEnvelope(tool.name, args, enriched), options.workspaceRoot, args);
         return withImage(withRecoveryEvidence(result, evidence), await screenshotImage(tool.name, enriched, options.workspaceRoot));
       }
-      catch (error) { return toolFailure(error, options.workspaceRoot); }
+      catch (error) { return withRecoveryEvidence(await toolFailure(error, options.workspaceRoot), recoveryEvidenceOfError(tool.name, error)); }
       finally { stopHeartbeat?.(); }
     });
   }

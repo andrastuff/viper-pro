@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createOsMcpServerInstance } from '../src/server/os-mcp-server.ts';
-import { recoveryEvidenceOf, withRecoveryEvidence, RECOVERY_META_KEY } from '../src/tools/os/recovery-evidence.ts';
+import { recoveryEvidenceOf, recoveryEvidenceOfError, withRecoveryEvidence, RECOVERY_META_KEY } from '../src/tools/os/recovery-evidence.ts';
+import { NotAGitRepositoryError } from '../src/tools/os/tool-error.ts';
 import { executeShell } from '../src/tools/os/shell.ts';
 
 const shell = (command, extra = {}, cwd = 'app') => recoveryEvidenceOf('os_shell_exec', { exitCode: 1, ...extra }, { command, cwd }, '/work');
@@ -64,4 +66,22 @@ test('the evidence reaches the MCP client as private _meta, not as model-visible
   assert.equal(failed.isError, true);
   assert.equal(failed._meta?.[RECOVERY_META_KEY]?.checks?.length, 1);
   assert.equal((await call('exit 3'))._meta?.[RECOVERY_META_KEY], undefined);
+});
+
+test('a git probe outside a repository is marked as not executed; other git errors and tools are not', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'recovery-norepo-'));
+  const server = createOsMcpServerInstance({ workspaceRoot: root, unrestricted: true });
+  const client = new Client({ name: 'recovery-norepo-test', version: '1' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport); await client.connect(clientTransport);
+  t.after(async () => { await client.close(); await server.close(); await fs.rm(root, { recursive: true, force: true }); });
+  const call = (name, args = {}) => client.callTool({ name, arguments: { cwd: root, ...args } });
+  for (const name of ['os_git_status', 'os_git_checkpoint', 'os_git_diff']) {
+    const result = await call(name);
+    assert.equal(result.isError, true, name);
+    assert.match(JSON.stringify(result.structuredContent), /not inside a git repository/, name);
+    assert.deepEqual(result._meta?.[RECOVERY_META_KEY], { notExecuted: true }, name);
+  }
+  assert.equal(recoveryEvidenceOfError('os_git_rollback', new NotAGitRepositoryError()), undefined);
+  assert.equal(recoveryEvidenceOfError('os_git_status', new Error('git command failed')), undefined);
 });

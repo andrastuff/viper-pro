@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { executeProgram } from "./shell.js";
-import { DetailedToolError } from "./tool-error.js";
+import { DetailedToolError, NotAGitRepositoryError } from "./tool-error.js";
 import { workspacePath } from "./workspace.js";
 
 /**
@@ -26,7 +26,7 @@ async function git(cwd: string, args: readonly string[], options: { env?: Record
 }
 async function top(cwd: string) {
   const result = await git(cwd, ["rev-parse", "--show-toplevel"], { allowFail: true });
-  if (result.exitCode !== 0) throw new DetailedToolError("Invalid git workspace", "cwd is not inside a git repository; run `git init` first.");
+  if (result.exitCode !== 0) throw new NotAGitRepositoryError();
   return path.resolve(result.stdout.trim());
 }
 export async function assertGitWorkspace(cwd: string, workspaceRoot: string) {

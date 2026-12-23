@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { NotAGitRepositoryError } from "./tool-error.js";
 
 /**
  * Evidence for the engine's run status, sent as private `_meta` (never shown to the model).
- *  - notExecuted: the shell guard refused the command, nothing ran;
+ *  - notExecuted: the shell guard refused the command, or a git probe found no repository; nothing ran;
  *  - checks: IDs of the verifications whose verdict this call reports. The engine clears a failed one only when the same
  *    ID passes later, so an ID is given only when the exit status is the verdict: one plain test/build/lint command.
  *    A pipe, `;`, `||` or `&` can hide a failure (`npm test | tail` exits 0), so those get no ID.
@@ -58,6 +59,16 @@ export function recoveryEvidenceOf(toolName: string, raw: unknown, args: Record<
   if (toolName === "os_project_check") return projectCheckEvidence(result);
   if (toolName !== "os_shell_exec" || typeof args.command !== "string") return undefined;
   return shellEvidence(args.command, path.resolve(workspaceRoot, typeof args.cwd === "string" ? args.cwd : "."), result);
+}
+
+/**
+ * Looking at or snapshotting a folder that is not a repository does nothing (2026-12-23: 5 correct runs in 14 days ended
+ * partial only because of it). Rollback, merge and worktree tools are left out: there the user asked for an effect.
+ */
+const REPOSITORY_PROBES: ReadonlySet<string> = new Set(["os_git_status", "os_git_diff", "os_git_checkpoint"]);
+
+export function recoveryEvidenceOfError(toolName: string, error: unknown): RecoveryEvidence | undefined {
+  return error instanceof NotAGitRepositoryError && REPOSITORY_PROBES.has(toolName) ? { notExecuted: true } : undefined;
 }
 
 export function withRecoveryEvidence<T extends object>(result: T, evidence: RecoveryEvidence | undefined): T & { _meta?: Record<string, unknown> } {

@@ -19,6 +19,10 @@ test('predicate programs ending the command are normal exits', () => {
   yes('test -f /nope');
   yes('[ -n "$(true)" ]'.replace('$(true)', 'x'));
   yes('rg "a && b" src');
+  yes('cd /srv/app && grep -c foo file');
+  yes('cd /srv/app && ls | grep foo');
+  yes('cd /srv/app && git status --short; ls -t | head -8; grep -n foo a');
+  yes('test -f a && echo ada || echo tidak; grep foo b');
 });
 
 test('real failures and ambiguous statuses stay failures', () => {
@@ -34,6 +38,14 @@ test('real failures and ambiguous statuses stay failures', () => {
   no('set -o pipefail; cat f | grep foo');
   no('for f in *.ts; do grep -q x "$f"; done');
   no('echo $(grep foo a)');
+  no('npm test && grep foo a');
+  no('npm test &&\n grep foo a');
+  no('npm test && ls | grep foo');
+  no('cd /x 2>/dev/null && grep foo a');
+  no('npm test || exit 1; grep foo a');
+  no('if ! npm test; then exit 1; fi; grep foo a');
+  no('grep foo a; npm test');
+  no('cat > f <<EOF\nx\nEOF\ngrep foo f');
   no('(grep foo a)');
   no('grep foo a', { stderr: 'grep: a: No such file or directory' });
   no('grep foo a', { exitCode: 2 });

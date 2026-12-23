@@ -9,7 +9,7 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
   os__os_grep: "Search workspace files with bounded matches. Literal by default; regex is time-limited. Supports filePattern globs. Skips dependencies, VCS/build directories and generated files unless the file is named directly.",
   os__project_memory_search: "Recall project decisions, facts and pitfalls before nontrivial work or retrying a failure. Keyword search with Indonesian/English stemming; empty query lists recent notes. Verify relevant notes before acting.",
   os__workspace_briefing: "Read stored workspace progress, decisions, pitfalls, background jobs and suggestions. Use at session start, resumption or before multi-step work. An optional project narrows the report.",
-  os__progress_update: "Show progress in the UI. Record the plan before multi-step work, then update steps and evidence after milestones and completion. expectedRevision=0 creates a record. Read the current revision first when updating or after a conflict. The database is authoritative.",
+  os__progress_update: "Show progress in the UI. Record the plan before multi-step work, then update steps and evidence after milestones and completion. Send it together with the next tool calls, not as a step of its own. expectedRevision=0 creates a record. Read the current revision first when updating or after a conflict. The database is authoritative.",
 };
 
 /**

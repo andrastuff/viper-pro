@@ -37,7 +37,7 @@ test('no ID when the exit status may hide a failure or the command is not a veri
 });
 
 test('a guard refusal is marked as not executed; a command that ran and failed is not', async () => {
-  const refused = await executeShell('npm run build && cat dist/bundle.json');
+  const refused = await executeShell('echo build && cat dist/bundle.json');
   assert.equal(refused.exitCode, 2);
   assert.deepEqual(recoveryEvidenceOf('os_shell_exec', refused, { command: refused.command }), { notExecuted: true });
   assert.equal(JSON.stringify(refused).includes('notExecuted'), false);

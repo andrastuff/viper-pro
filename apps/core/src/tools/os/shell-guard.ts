@@ -164,6 +164,25 @@ export function findShellReadBypass(command: string): ShellPitfall | undefined {
   return undefined;
 }
 
+/** Programs whose run makes a trailing `&& cat result` worth keeping: refusing the chain costs a second build plus a read. */
+const RUNS_PROGRAM_RE = /^(?:npm|pnpm|yarn|npx|node|tsc|python3?|pytest|make|cargo|go|php|composer)\s+\S/;
+
+/**
+ * The read/listing guard on the whole command and on each `&&` part. A bare read after a build or program run is let
+ * through (2026-12-23: `npm run build && cat dist/bundle.json`); its output is bounded by the shell result limit.
+ */
+export function findChainReadBypass(command: string): ShellPitfall | undefined {
+  const whole = findShellReadBypass(command);
+  if (whole) return whole;
+  let ranProgram = false;
+  for (const part of splitTopLevelAndChain(command) ?? []) {
+    const bypass = findShellReadBypass(part);
+    if (bypass && !(ranProgram && STANDALONE_READ_RE.test(part))) return bypass;
+    ranProgram ||= RUNS_PROGRAM_RE.test(part);
+  }
+  return undefined;
+}
+
 /** Rejects common shell syntax mistakes and read-bypass patterns immediately with a concrete repair hint. */
 export function findShellPitfall(platform: string, defaultShell: string, command: string): ShellPitfall | undefined {
   const bypass = findShellReadBypass(command);

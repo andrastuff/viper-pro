@@ -4,7 +4,7 @@ import { TOOL_TIMEOUT_DEFAULT_MS, TOOL_TIMEOUT_MAX_MS } from "../../config/limit
 import type { ShellExecOptions, ShellExecResult } from "./types.js";
 import { existsSync } from "node:fs";
 import { missingPathHint, shellHint, timeoutHint } from "./shell-hints.js";
-import { findShellPitfall, findShellReadBypass, rewritePowerShellAndChain, splitTopLevelAndChain, type ShellPitfall } from "./shell-guard.js";
+import { findChainReadBypass, findShellPitfall, rewritePowerShellAndChain, type ShellPitfall } from "./shell-guard.js";
 import { NOT_EXECUTED } from "./recovery-evidence.js";
 import { isCompactShellOutputEnabled } from "../../runtime/optimization-settings.js";
 
@@ -34,7 +34,7 @@ export async function executeShell(command: string, options: ShellExecOptions = 
   const os = await detectOs();
   // The read/listing guard runs before the && rewrite (review 2026-11-30: 'cd src && cat big.log' skipped it), on the
   // whole command and on each part, since patterns such as a bare 'cat file' only match one part.
-  const bypass = [command, ...(splitTopLevelAndChain(command) ?? [])].map(findShellReadBypass).find(Boolean);
+  const bypass = findChainReadBypass(command);
   if (bypass) return pitfallResult(os.defaultShell, command, bypass);
   const rewritten = rewritePowerShellAndChain(os.platform, os.defaultShell, command);
   if (rewritten) {

@@ -48,6 +48,13 @@ export function clearVerified(dirty: Set<string>, step: ToolStepRecord): void {
   for (const file of [...dirty]) if (scope.test(file)) dirty.delete(file);
 }
 
+/** A script that ran to the end through python_execute was checked by running it: no pytest nudge for that file. */
+export function clearExecutedScript(dirty: Set<string>, step: ToolStepRecord): void {
+  if (baseToolName(step.call.name) !== "python_execute" || !step.logicalOk) return;
+  const file = normalizedPath(step.call.arguments.file);
+  if (file) dirty.delete(file);
+}
+
 function recordReadStep(
   step: ToolStepRecord,
   file: string,
@@ -83,6 +90,7 @@ export function findSupersededReadsAndDirty(steps: readonly ToolStepRecord[]) {
   const dirty = new Set<string>();
   for (const step of steps) {
     if (isVerificationCommand(step)) clearVerified(dirty, step);
+    clearExecutedScript(dirty, step);
     const file = normalizedPath(step.call.arguments.path);
     if (!file || !step.logicalOk) continue;
     const name = baseToolName(step.call.name);

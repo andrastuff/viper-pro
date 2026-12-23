@@ -1,3 +1,4 @@
+import { PYTEST_MISSING } from "./check-outcome.js";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -220,7 +221,7 @@ async function checkPytest(options: ProjectCheckOptions, run: Runner) {
   const files = await resolvePaths(options.cwd, options.tests);
   const res = await resolveAndRunPytest(options, run, files);
   if ("skipped" in res) return { name: "pytest", ok: false, skipped: res.skipped };
-  if (isMissingPytest(res.r, res.output)) return { name: "pytest", ok: false, skipped: "pytest is not installed in python environment" };
+  if (isMissingPytest(res.r, res.output)) return { name: "pytest", ok: false, skipped: PYTEST_MISSING };
   const parsed = parsePytest(res.output);
   const tailOut = res.r.exitCode !== 0 && !parsed.failures.length ? { tail: tail(res.output) } : {};
   const envField = res.chosen.project ? { pythonEnvironment: res.chosen.project } : {};

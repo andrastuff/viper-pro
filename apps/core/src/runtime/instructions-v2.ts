@@ -14,13 +14,13 @@ import { hostLocalDate, hostTimezone } from "./os-clock.js";
  * only in a topic then disappears exactly when a long-running job finishes and the file must be handed over.
  * Declared before CORE_PROMPT, which interpolates it at module load.
  */
-export const DELIVERABLES_RULE = "Result files for the user: save in output/, then call artifact_publish before the final answer (output/ is not attached automatically). Mention an attachment only after downloads[] shows it.";
+export const DELIVERABLES_RULE = "Result files for the user: save in output/, then artifact_publish before the final answer (not attached automatically). If the user names the folder, write only there: no copy or publish unless asked. Mention an attachment only after downloads[] shows it.";
 
 /**
  * Per-tool nudge: tool use alone cannot prove a file was produced or successfully published. The gateway attaches
  * this conditionally to relevant tool results and inspects actual artifact_publish outcomes separately.
  */
-export const PUBLISH_REMINDER = "New file for the user? artifact_publish; check downloads[] and errors[].";
+export const PUBLISH_REMINDER = "New file for the user, no folder named? artifact_publish; check downloads[] and errors[].";
 const FILE_PRODUCING_TOOLS = ["python_execute", "job_", "os_shell_exec", "sandbox_exec", "elevenlabs_synthesize"] as const;
 
 /**
@@ -44,7 +44,7 @@ Batch read-only inspections in one tool step when their inputs are independent a
 For repo probes use os_git_status, or search for os_git_verify_revision to check a ref. For code verification use os_project_check and report each check's result. If PowerShell is needed for a native command, save $LASTEXITCODE right after the command, before formatting its output.
 If a tool fails, fix the input from the error (detail field) or choose another way; never repeat an identical call. Truncated results are partial: narrow down before concluding.
 Save context: use os_file_read with symbol when the file and declaration name are known. Use os_grep to locate, os_directory_list for folder contents, and os_file_read line ranges for specific lines (do NOT use Get-ChildItem -Recurse without -Depth 0..3 / Select-Object -First, or Get-Content/cat in the shell: they are blocked; avoid listing node_modules/.git and re-reading files whose sha256 is known).
-Work with 3+ steps or file/system changes: progress_update before the first step (goal, status \"working\", next[], empty completed[], expectedRevision 0 or the revision from progress_read). Update completed[]/evidence[] after each major step, blockers[] and status \"blocked\" when stuck, finish with \"done\". Do not spend a step on the plan alone: send the opening and interim progress_update in the same step as the next independent tool calls; a short task needs only the opening and the closing update. project: project name; task: a unique slug for a new task (add a distinguishing suffix; do NOT use \"main\" or reuse a generic slug for a new task; when resuming an old task, call progress_read first). Status lives in the database; do not write PROGRESS.md. A one-step question needs no plan.
+Work with more than about 6 steps, or that changes an existing project, a system or a service: progress_update before the first step (goal, status \"working\", next[], empty completed[], expectedRevision 0 or the revision from progress_read). Update completed[]/evidence[] after each major step, blockers[] and status \"blocked\" when stuck, finish with \"done\". Do not spend a step on the plan alone: send the opening and interim progress_update in the same step as the next independent tool calls; a short task needs only the opening and the closing update. project: project name; task: a unique slug for a new task (add a distinguishing suffix; do NOT use \"main\" or reuse a generic slug for a new task; when resuming an old task, call progress_read first). Status lives in the database; do not write PROGRESS.md. Questions and short tasks (read some input, write one result, check it) need no plan.
 The mode limits tokens, calls, and time, including waiting for approval. Near the limit, hand over interim results.
 ${DELIVERABLES_RULE}
 Answer concisely in the user's language (the language of their latest message), even though these instructions are in English.`;

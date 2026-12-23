@@ -1,3 +1,4 @@
+import { ScriptNotFoundError } from "../tools/os/tool-error.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -9,6 +10,8 @@ import type { ExecuteInput } from "./types.js";
 import { projectId } from "./paths.js";
 import type { ProgressReader } from "./progress-reader.js";
 import type { Admission } from "../runtime/resource-gate.js";
+const isFile = (file: string) => fs.stat(file).then(stat => stat.isFile(), () => false);
+
 export class PythonWorkspace {
   readonly environments: PythonEnvironments; readonly kernels: PythonKernels;
   private readonly abort = new AbortController(); private readonly pending = new Set<Promise<unknown>>();
@@ -85,7 +88,14 @@ export class PythonWorkspace {
     const paths = this.runtime.paths; const native = this.runtime.config.backend === "native";
     return { workspaceRoot: paths.workspace, cwd: project ? await paths.runtimePath(await paths.taskDirectory(project)) : null,
       pathHint: (native ? "" : "Container: only the workspace is mounted, at /workspace. ")
-        + "Kernel cwd is projects/<project>; relative paths resolve there. Use absolute paths for files outside it." };
+        + "Kernel cwd is projects/<project>; relative paths inside the code resolve there. The file parameter resolves from the workspace root: projects/<project>/script.py. Use absolute paths for files outside it." };
+  }
+  /** `file` resolves from the workspace root, relative paths in the code from projects/<project>: agents mix the two up. */
+  private async scriptHint(input: ExecuteInput) {
+    const inProject = path.posix.join("projects", input.project, input.file!.replace(/\\/g, "/"));
+    const candidate = path.isAbsolute(input.file!) ? undefined : await workspacePath(this.runtime.paths.workspace, inProject).catch(() => undefined);
+    const base = `${input.file} does not exist; file resolves from the workspace root.`;
+    return candidate !== undefined && await isFile(candidate) ? `${base} It exists at ${inProject}: retry with that path.` : base;
   }
   private async source(input: ExecuteInput) {
     if ((input.code === undefined) === (input.file === undefined)) throw new Error("Provide exactly one of code or file");
@@ -94,7 +104,8 @@ export class PythonWorkspace {
       return { code: input.code, filename: "<viper>" };
     }
     const file = await workspacePath(this.runtime.paths.workspace, input.file!);
-    if (path.extname(file) !== ".py" || !(await fs.stat(file)).isFile() || (await fs.stat(file)).size > 262144) throw new Error("Invalid workspace Python script");
+    if (!await isFile(file)) throw new ScriptNotFoundError(await this.scriptHint(input));
+    if (path.extname(file) !== ".py" || (await fs.stat(file)).size > 262144) throw new Error("Invalid workspace Python script");
     const bytes = await fs.readFile(file);
     if (!input.expectedSha256 || createHash("sha256").update(bytes).digest("hex") !== input.expectedSha256) throw new Error("File changed; read it and approve the current script hash");
     return { code: bytes.toString("utf8").replace(/^\uFEFF/, ""), filename: await this.runtime.paths.runtimePath(file) };

@@ -1,5 +1,5 @@
 import { boundMcpResult, resolveMcpResultLimit } from "./mcp-output.js";
-import { compactProjectChecks, isDiagnosticFindingOnly } from "../tools/os/check-outcome.js";
+import { compactProjectChecks, isDiagnosticFindingOnly, isPytestSkippedOnly, PYTEST_SKIPPED_NOTE } from "../tools/os/check-outcome.js";
 import { checkEditedFileDiagnostics } from "../tools/os/code/post-edit-check.js";
 import { afterEdit, matchesRevision, type EditSnapshot } from "../tools/os/code/importer-diagnostics.js";
 import { PREVIOUS_FILE_SHA256 } from "../tools/os/files/edit-revision.js";
@@ -41,15 +41,22 @@ function mcpSummaryText(error: boolean, findingOnly: boolean): string {
   return findingOnly ? "Check ran and reported issues; inspect structured checks and fix them." : "OS result attached.";
 }
 
+/** Outcomes that look like failures but are not, with the note that tells the model what they mean. */
+function benignNote(toolName: string, result: Record<string, unknown>, args?: Record<string, unknown>): string | undefined {
+  if (isPytestSkippedOnly(toolName, result)) return PYTEST_SKIPPED_NOTE;
+  return toolName === "os_shell_exec" && typeof args?.command === "string" && isPredicateExit(args.command, result) ? PREDICATE_EXIT_NOTE : undefined;
+}
+
 export async function formatted(toolName: string, value: unknown, workspaceRoot?: string, args?: Record<string, unknown>) {
-  const predicateExit = toolName === "os_shell_exec" && typeof args?.command === "string" && isPredicateExit(args.command, asRecord(value));
-  const result = predicateExit ? { ...asRecord(value), note: PREDICATE_EXIT_NOTE } : asRecord(value);
+  const raw = asRecord(value);
+  const note = benignNote(toolName, raw, args);
+  const result = note === undefined ? raw : { ...raw, note };
   const checks = compactProjectChecks(toolName, result);
   const limit = resolveMcpResultLimit(toolName, args);
   const reserve = checks === undefined ? 0 : Buffer.byteLength(JSON.stringify({ checks })) + 1;
   const preserveChecks = reserve <= limit / 2;
   const findingOnly = isDiagnosticFindingOnly(toolName, result);
-  const error = !findingOnly && !predicateExit && hasToolFailure(result);
+  const error = !findingOnly && note === undefined && hasToolFailure(result);
   const bounded = await boundMcpResult(result, workspaceRoot, preserveChecks ? limit - reserve : limit);
   const evidence = checks !== undefined && preserveChecks && bounded !== result ? { ...bounded, checks } : bounded;
   return { isError: error, structuredContent: error ? withCode(evidence) : evidence, content: [{ type: "text" as const, text: mcpSummaryText(error, findingOnly) }] };

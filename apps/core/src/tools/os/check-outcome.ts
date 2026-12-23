@@ -35,6 +35,16 @@ export function compactProjectChecks(toolName: string, result: Record<string, un
   }));
 }
 
+export const PYTEST_MISSING = "pytest is not installed in python environment";
+export const PYTEST_SKIPPED_NOTE = "pytest was skipped because it is not installed: no test ran, so nothing is verified by it. For a one-off script, running it and checking its output is enough; for a project with tests, install pytest with python_environment_prepare and pass pythonProject.";
+
+/** pytest is absent and every other check passed: a skipped check, not a failed command. `ok` stays false, it proves nothing. */
+export function isPytestSkippedOnly(toolName: string, result: Record<string, unknown>): boolean {
+  if (toolName !== "os_project_check" || result.ok !== false) return false;
+  const open = checkListForTool(toolName, result).filter(check => check.ok !== true);
+  return open.length > 0 && open.every(check => check.skipped === PYTEST_MISSING);
+}
+
 /**
  * Distinguishes structured verification findings (check ran cleanly and reported code errors)
  * from genuine tool or environment execution failures so final-answer outcome accounting stays accurate.

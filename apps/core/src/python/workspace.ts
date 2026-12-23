@@ -50,7 +50,8 @@ export class PythonWorkspace {
     return Promise.all(found.slice(0, limit).map(async item => ({ project: item.project, ...(await this.progress(item.project, 600))! })));
   }
   prepare(project: string, packages: readonly string[] = [], signal?: AbortSignal) {
-    this.enabled(); return this.track(this.environments.prepare(project, packages, this.signal(signal)));
+    this.enabled();
+    return this.track(this.environments.prepare(project, packages, this.signal(signal)).then(async ready => ({ ...ready, ...await this.location(project) })));
   }
   async execute(input: ExecuteInput, signal?: AbortSignal) {
     this.enabled(); signal?.throwIfAborted();
@@ -63,7 +64,8 @@ export class PythonWorkspace {
     // One-shot default: a file run without kernelId closes its kernel afterwards so slots are not exhausted.
     const keepKernel = input.keepKernel ?? !(input.file !== undefined && input.kernelId === undefined);
     const result = await this.track(this.kernels.execute(environment, { ...source, params, timeoutMs, kernelId: input.kernelId, keepKernel }, this.signal(signal)));
-    return { ...result, ...await this.location(input.project) };
+    const hint = await this.missingDataHint(result);
+    return { ...result, ...(hint ? { hint } : {}), ...await this.location(input.project) };
   }
   close() {
     return this.closing ??= (async () => { this.abort.abort(); await this.kernels.shutdown(); await Promise.allSettled([...this.pending]); })();
@@ -96,6 +98,15 @@ export class PythonWorkspace {
     const candidate = path.isAbsolute(input.file!) ? undefined : await workspacePath(this.runtime.paths.workspace, inProject).catch(() => undefined);
     const base = `${input.file} does not exist; file resolves from the workspace root.`;
     return candidate !== undefined && await isFile(candidate) ? `${base} It exists at ${inProject}: retry with that path.` : base;
+  }
+  /** The code opened a relative path that exists below the workspace root, not below the kernel cwd. */
+  private async missingDataHint(result: { readonly ok?: boolean; readonly stderr?: string }) {
+    if (result.ok !== false) return undefined;
+    const missing = /FileNotFoundError: \[Errno 2\][^\n]*: '([^'\n]+)'\s*$/.exec(result.stderr ?? "")?.[1];
+    if (missing === undefined || path.isAbsolute(missing)) return undefined;
+    const file = await workspacePath(this.runtime.paths.workspace, missing).catch(() => undefined);
+    if (file === undefined || !await fs.stat(file).then(() => true, () => false)) return undefined;
+    return `Relative paths in the code resolve from cwd, not the workspace root. The file is at ${await this.runtime.paths.runtimePath(file)}: use that absolute path.`;
   }
   private async source(input: ExecuteInput) {
     if ((input.code === undefined) === (input.file === undefined)) throw new Error("Provide exactly one of code or file");

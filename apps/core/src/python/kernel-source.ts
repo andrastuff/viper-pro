@@ -36,6 +36,8 @@ for line in sys.stdin:
   if parent and parent not in sys.path: sys.path.insert(0,parent)
   with contextlib.redirect_stdout(output),contextlib.redirect_stderr(error):
    try: exec(compile(request['code'],scope['__file__'],'exec'),scope,scope)
+   except SystemExit as leaving:
+    if leaving.code not in (None,0): ok=False;error.write(traceback.format_exc(limit=6))
    except BaseException:
     ok=False;error.write(traceback.format_exc(limit=6))
   reply({'type':'result','id':request['id'],'ok':ok,'stdout':output.value,'stderr':error.value,

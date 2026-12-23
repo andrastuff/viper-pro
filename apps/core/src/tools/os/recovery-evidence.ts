@@ -7,10 +7,12 @@ import { NotAGitRepositoryError } from "./tool-error.js";
  *  - notExecuted: the shell guard refused the command, or a git probe found no repository; nothing ran;
  *  - checks: IDs of the verifications whose verdict this call reports. The engine clears a failed one only when the same
  *    ID passes later, so an ID is given only when the exit status is the verdict: one plain test/build/lint command.
- *    A pipe, `;`, `||` or `&` can hide a failure (`npm test | tail` exits 0), so those get no ID.
+ *    `check | tail` counts only when it ran with pipefail (see PIPEFAIL). Any other pipe, `;`, `||` or `&` can hide a failure (`npm test | tail` exits 0), so those get no ID.
  */
 export const RECOVERY_META_KEY = "viper/recovery";
 export const NOT_EXECUTED = Symbol("viper.shell.notExecuted");
+/** The shell ran `check | tail` with pipefail, so its exit status is the verdict of the check. */
+export const PIPEFAIL = Symbol("viper.shell.pipefail");
 
 export interface RecoveryEvidence { readonly notExecuted?: true; readonly checks?: readonly string[] }
 
@@ -32,9 +34,17 @@ function shellCheck(command: string, cwd: string): string | undefined {
   return checkId(cd ? path.resolve(cwd, cd[1]!) : cwd, text.replace(/^npm test\b/, "npm run test"));
 }
 
+const TAIL_RE = /[ \t]*\|[ \t]*tail(?:[ \t]+(?:-n[ \t]*)?-?\d+)?[ \t]*$/;
+
+/** One verification piped into tail only. tail reads all its input, so pipefail cannot fail on a closed pipe (unlike head). */
+export function isCheckIntoTail(command: string): boolean {
+  return TAIL_RE.test(command) && shellCheck(command.replace(TAIL_RE, ""), ".") !== undefined;
+}
+
 function shellEvidence(command: string, cwd: string, result: Record<string, unknown>): RecoveryEvidence | undefined {
   if (result.timedOut === true || result.cancelled === true || typeof result.exitCode !== "number") return undefined;
-  const check = shellCheck(command, cwd);
+  const piped = (result as Record<symbol, unknown>)[PIPEFAIL] === true;
+  const check = shellCheck(piped ? command.replace(TAIL_RE, "") : command, cwd);
   return check === undefined ? undefined : { checks: [check] };
 }
 

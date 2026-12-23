@@ -5,7 +5,7 @@ import type { ShellExecOptions, ShellExecResult } from "./types.js";
 import { existsSync } from "node:fs";
 import { missingPathHint, shellHint, timeoutHint } from "./shell-hints.js";
 import { findChainReadBypass, findShellPitfall, rewritePowerShellAndChain, type ShellPitfall } from "./shell-guard.js";
-import { NOT_EXECUTED } from "./recovery-evidence.js";
+import { NOT_EXECUTED, PIPEFAIL, isCheckIntoTail } from "./recovery-evidence.js";
 import { isCompactShellOutputEnabled } from "../../runtime/optimization-settings.js";
 
 function shellArgs(platform: string, command: string): string[] {
@@ -27,6 +27,14 @@ function validateShellInput(command: string, options: ShellExecOptions): void {
   validate(options.maxBufferBytes ?? 16384, 128, 65536, "maxBufferBytes");
 }
 
+/** `npm test | tail` exits 0 while tests fail: pipefail makes the exit status the verdict of the check. */
+async function runDirect(platform: string, shell: string, command: string, options: ShellExecOptions): Promise<ShellExecResult> {
+  const args = shellArgs(platform, command);
+  const pipefail = /(?:^|\/)bash$/.test(shell) && isCheckIntoTail(command);
+  const result = finalizeShellResult({ ...(await spawnShell(shell, pipefail ? ["-o", "pipefail", ...args] : args, command, options)), shell });
+  return pipefail ? Object.assign(result, { [PIPEFAIL]: true }) : result;
+}
+
 export async function executeShell(command: string, options: ShellExecOptions = {}): Promise<ShellExecResult> {
   validateShellInput(command, options);
   if (options.signal?.aborted) return { command, stdout: "", stderr: "Execution cancelled before launch", exitCode: 130,
@@ -44,7 +52,7 @@ export async function executeShell(command: string, options: ShellExecOptions = 
   }
   const pitfall = findShellPitfall(os.platform, os.defaultShell, command);
   if (pitfall) return pitfallResult(os.defaultShell, command, pitfall);
-  return finalizeShellResult({ ...(await spawnShell(os.defaultShell, shellArgs(os.platform, command), command, options)), shell: os.defaultShell });
+  return runDirect(os.platform, os.defaultShell, command, options);
 }
 /**
  * Runs the command dot-sourced, i.e. in script scope (variables persist; no `& { }` child scope; no global Stop that

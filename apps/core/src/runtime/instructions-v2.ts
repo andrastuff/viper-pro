@@ -5,9 +5,9 @@ import { hostLocalDate, hostTimezone } from "./os-clock.js";
 
 /**
  * System prompt v2: a thin core that every run needs (identity, safety, evidence, context economy) plus topic modules
- * injected only when the conversation or the run's own tool use shows they matter. The first system message (core and
- * autonomy) never changes, so every provider's prompt cache hits on it; topics and per-run facts (active model, today)
- * go in the second message. Compared with v1 (one 13k-character block on every run) a greeting carries only the core.
+ * injected only when the conversation or the run's own tool use shows they matter. The first system message (core,
+ * autonomy, identity) never changes, so every provider's prompt cache hits on it; topics and per-run facts (today, live
+ * status) go in the second message. Compared with v1 (one 13k-character block on every run) a greeting carries only the core.
  */
 /**
  * Always in the core (not a keyword topic): a short reply such as "lanjut" matches no topic words, and a rule that lives
@@ -68,9 +68,9 @@ export interface PromptContext {
 }
 
 export interface PromptV2 {
-  /** Static: core and autonomy only, byte-identical for every run of this host (cache hit on every step and run). */
+  /** Static: core, autonomy and identity only, byte-identical for every run of this host (cache hit on every step and run). */
   readonly system: string;
-  /** Per run: selected topics, active model and today; the second system message. */
+  /** Per run: selected topics and today; the second system message. */
   readonly dynamic: string;
   readonly topics: readonly string[];
 }
@@ -86,7 +86,7 @@ export function selectTopics(context: Pick<PromptContext, "userText" | "usedTool
 
 export function createProInstructionsV2(context: PromptContext = {}): PromptV2 {
   const topics = selectTopics(context);
-  const system = [CORE_PROMPT, AUTONOMY[context.autonomy ?? "balanced"]].join("\n");
+  const system = [CORE_PROMPT, AUTONOMY[context.autonomy ?? "balanced"], MODEL_IDENTITY].join("\n");
   const topicText = topics.map(topic => topic.id === "subagents" ? subAgentText(context) : topic.text);
   return { system, dynamic: [...topicText, dynamicPart(context)].join("\n"), topics: topics.map(topic => topic.id) };
 }
@@ -101,9 +101,9 @@ function subAgentText(context: PromptContext): string {
 
 function dynamicPart(context: PromptContext): string {
   const today = context.today ?? hostLocalDate();
-  // The model name is deliberately NOT injected: the run-level value could disagree with the
-  // account selection and the agent then repeated a wrong name. viper_status is the source of truth.
-  return `${MODEL_IDENTITY}\n${DATE_LABEL} ${today} (${hostTimezone()}). Current time: check os_info.`;
+  // The model name is deliberately NOT injected (see MODEL_IDENTITY in the static part): the run-level value could disagree
+  // with the account selection and the agent then repeated a wrong name. viper_status is the source of truth.
+  return `${DATE_LABEL} ${today} (${hostTimezone()}). Current time: check os_info.`;
 }
 
 interface HistoryMessage {

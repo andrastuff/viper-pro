@@ -55,7 +55,7 @@ test('the first message is identical across topics, days and models (cache hit o
     assert.ok(!/qwen3\.8-flash|claude-opus-5-5|ditenagai/.test(text), 'prompt must not name the model');
     assert.ok(!/ditenagai/.test(createProInstructions('balanced', model)), 'v1 prompt must not say ditenagai');
   }
-  assert.match(a.dynamic, /viper_status/);
+  assert.ok(a.system.includes(MODEL_IDENTITY) && !a.dynamic.includes(MODEL_IDENTITY), 'a line every run needs is sent once, in the cacheable part');
   assert.ok(!/Today:|Hari ini|2026-/.test(a.system), 'no date in the cacheable part');
   assert.ok(createProInstructionsV2({ userText: ['halo'] }).system.startsWith(CORE_PROMPT), 'every prompt starts with the same core');
 });
@@ -85,7 +85,7 @@ test('promptMessagesV2: static message first, run context last; topics from user
   assert.match(dyn.content[0].text, /PYTHON:/); assert.doesNotMatch(dyn.content[0].text, /BACKGROUND JOBS/);
   assert.doesNotMatch(stat.content[0].text, /PYTHON:/, 'topics never enter the cached first message');
   assert.doesNotMatch(dyn.content[0].text, /qwen3\.8-flash/, 'the model name never enters the prompt');
-  assert.match(dyn.content[0].text, /viper_status/);
+  assert.match(stat.content[0].text, /viper_status/);
   assert.equal(promptVersion(), 'v2');
 });
 

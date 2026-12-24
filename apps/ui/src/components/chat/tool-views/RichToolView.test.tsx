@@ -2,6 +2,7 @@ import { describe, expect, it, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import * as React from "react";
 import { isRichTool, RichToolView } from "./RichToolView";
+import { parseSearchMatches } from "@/lib/chat/search-matches";
 import { I18nProvider } from "@/lib/i18n";
 import type { ToolActivity } from "@/lib/chat/types";
 
@@ -76,6 +77,23 @@ describe("RichToolView components", () => {
     expect(screen.getByText("src/auth.ts")).toBeDefined();
     expect(screen.getByText("src/api.ts")).toBeDefined();
     expect(screen.getByText("// TODO: implement refresh")).toBeDefined();
+  });
+
+  it("renders the grouped text layout of os_grep, for many files and for one", () => {
+    const grouped = parseSearchMatches({ matches: "src/auth.ts\n12:  // TODO: a:b\n45:\n\nsrc/api.ts\n5:// TODO: c" });
+    expect(grouped).toEqual([
+      { file: "src/auth.ts", line: 12, text: "  // TODO: a:b" },
+      { file: "src/auth.ts", line: 45, text: "" },
+      { file: "src/api.ts", line: 5, text: "// TODO: c" },
+    ]);
+    expect(parseSearchMatches({ file: "/w/a.ts", matches: "3:x" })).toEqual([{ file: "/w/a.ts", line: 3, text: "x" }]);
+    expect(parseSearchMatches({ matches: "" })).toEqual([]);
+
+    const tool: ToolActivity = { id: "t2b", name: "os_grep", title: "Search Files", status: "succeeded",
+      arguments: { pattern: "TODO" }, resultData: { matches: "src/api.ts\n5:// TODO: c" } };
+    renderWithI18n(<RichToolView tool={tool} />);
+    expect(screen.getByText("src/api.ts")).toBeDefined();
+    expect(screen.getByText("// TODO: c")).toBeDefined();
   });
 
   it("renders system stats with memory and cpu", () => {

@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n";
 import type { ToolActivity } from "@/lib/chat/types";
 import { toolKind } from "@/lib/chat/tool-views";
 import { splitLines } from "@/lib/chat/line-diff";
+import { parseSearchMatches, type SearchMatch } from "@/lib/chat/search-matches";
 
 function hasDataKey(tool: ToolActivity, key: string): boolean {
   return Boolean(tool.resultData && typeof tool.resultData === "object" && key in tool.resultData);
@@ -80,12 +81,6 @@ function extractReadContent(tool: ToolActivity): string {
   return tool.result ?? "";
 }
 
-interface MatchItem {
-  readonly file: string;
-  readonly line: number;
-  readonly text: string;
-}
-
 function SearchView({ tool }: { readonly tool: ToolActivity }) {
   const { t } = useI18n();
   const pattern = typeof tool.arguments?.pattern === "string" ? tool.arguments.pattern : "";
@@ -120,18 +115,15 @@ function SearchView({ tool }: { readonly tool: ToolActivity }) {
   );
 }
 
-function extractSearchMatches(tool: ToolActivity): MatchItem[] {
+function extractSearchMatches(tool: ToolActivity): SearchMatch[] {
   if (tool.resultData && typeof tool.resultData === "object") {
-    const data = tool.resultData as { matches?: unknown };
-    if (Array.isArray(data.matches)) {
-      return data.matches.filter((m): m is MatchItem => typeof m?.file === "string" && typeof m?.line === "number" && typeof m?.text === "string");
-    }
+    return parseSearchMatches(tool.resultData as Record<string, unknown>);
   }
   return [];
 }
 
-function groupMatchesByFile(matches: readonly MatchItem[]): Map<string, MatchItem[]> {
-  const grouped = new Map<string, MatchItem[]>();
+function groupMatchesByFile(matches: readonly SearchMatch[]): Map<string, SearchMatch[]> {
+  const grouped = new Map<string, SearchMatch[]>();
   for (const m of matches) {
     const list = grouped.get(m.file) ?? [];
     list.push(m);

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { type Dirent, existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -40,20 +40,54 @@ function missingFileHints(code: string, file: string | undefined, shown: string 
   if (code !== "ENOENT" && code !== "ENOTDIR") return [];
   const relative = root !== undefined && shown !== undefined && shown !== file;
   const found = relative ? existingNearby(shown, root) : [];
-  // The agent often guesses the folder but knows the name (2026-12-22 bench: 2 of 14 runs asked for <folder>/standard-models.json
-  // while the file sat in a sub-folder, then recovered by a grep). Same name below the nearest existing folder saves that detour.
-  // Three or more hits means a common name (index.ts): no suggestion then, a wrong guess would cost more than the search.
-  const hits = found.length === 0 && typeof file === "string" ? sameNameBelow(file) : [];
-  const similar = hits.length <= 2 ? hits : [];
   return [relative ? "(resolved from the workspace root, see viper_status; files elsewhere need an absolute path)" : undefined,
     found.length ? `It exists at ${found.join(" and ")} - retry with the absolute path you meant.` : undefined,
-    similar.length ? `Same name exists at ${similar.map(hit => relativeTo(hit, root)).join(" and ")} - use it if that is the one you meant.` : undefined];
+    found.length === 0 ? sameNameHint(file, root) : undefined];
+}
+
+// The agent often guesses the folder but knows the name (2026-12-22 bench: 2 of 14 runs asked for <folder>/standard-models.json
+// while the file sat in a sub-folder, then recovered by a grep). Same name below the nearest existing folder saves that detour.
+// Three or more hits means a common name (index.ts): no suggestion then, a wrong guess would cost more than the search.
+function sameNameHint(file: string | undefined, root: string | undefined): string | undefined {
+  const hits = typeof file === "string" ? sameNameBelow(file) : [];
+  if (hits.length === 0 || hits.length > 2) return undefined;
+  return `Same name exists at ${hits.map(hit => relativeTo(hit, root)).join(" and ")} - use it if that is the one you meant.`;
 }
 
 const SEARCH_DIR_BUDGET = 1500;
 const SEARCH_MAX_DEPTH = 8;
 const SEARCH_SKIP = new Set(["node_modules", "dist", "build", "coverage", "__pycache__", "venv"]);
 const PSEUDO_FS = new Set(["proc", "sys", "dev", "run"]);
+
+/** Nearest folder above `missing` that exists; undefined when there is no name to look for. */
+function nearestExisting(missing: string): string | undefined {
+  if (path.basename(missing) === "") return undefined;
+  let base = path.dirname(path.resolve(missing));
+  while (!existsSync(base)) {
+    const up = path.dirname(base);
+    if (up === base) return undefined;
+    base = up;
+  }
+  return base;
+}
+
+/**
+ * A filesystem root, a top-level system folder (/etc, /usr, /home, ...), pseudo filesystems and the home folder are never
+ * walked: a guessed path there would read whole foreign trees (other users' homes, all of /etc) for one hint.
+ */
+function neverWalked(base: string, home: string): boolean {
+  const parts = path.relative(path.parse(base).root, base).split(path.sep).filter(Boolean);
+  return parts.length <= 1 || (parts[0] === "home" && parts.length === 2) || PSEUDO_FS.has(parts[0]!) || base === home;
+}
+
+function walkable(entry: Dirent): boolean {
+  return entry.isDirectory() && !entry.name.startsWith(".") && !SEARCH_SKIP.has(entry.name);
+}
+
+function sortedEntries(dir: string): Dirent[] {
+  try { return readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); } catch { return []; }
+}
+
 /**
  * Bounded breadth-first lookup (at most SEARCH_DIR_BUDGET folders, only on a failed lookup, symlinks not followed) for an
  * entry with the same name (case-insensitive) below the nearest folder of `missing` that exists. Returns at most three hits,
@@ -64,31 +98,17 @@ const PSEUDO_FS = new Set(["proc", "sys", "dev", "run"]);
 export function sameNameBelow(missing: string, home: string = homedir()): string[] {
   const wanted = path.basename(missing).toLowerCase();
   const target = path.resolve(missing);
-  let base = path.dirname(target);
-  while (!existsSync(base)) {
-    const up = path.dirname(base);
-    if (up === base) return [];
-    base = up;
-  }
-  // A filesystem root, a top-level system folder (/etc, /usr, /home, ...), pseudo filesystems and the home folder are never
-  // walked: a guessed path there would read whole foreign trees (other users' homes, all of /etc) for one hint.
-  const parts = path.relative(path.parse(base).root, base).split(path.sep).filter(Boolean);
-  if (parts.length <= 1 || (parts[0] === "home" && parts.length === 2) || PSEUDO_FS.has(parts[0]!) || base === home || wanted === "") return [];
+  const base = nearestExisting(missing);
+  if (base === undefined || neverWalked(base, home)) return [];
   const hits: string[] = [];
   const queue: { dir: string; depth: number }[] = [{ dir: base, depth: 0 }];
-  let visited = 0;
-  for (; queue.length > 0 && visited < SEARCH_DIR_BUDGET && hits.length < 3; visited++) {
+  for (let visited = 0; queue.length > 0 && visited < SEARCH_DIR_BUDGET && hits.length < 3; visited++) {
     const { dir, depth } = queue.shift()!;
-    let entries;
-    try { entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); } catch { continue; }
-    for (const entry of entries) {
-      const candidate = path.join(dir, entry.name);
-      if (entry.name.toLowerCase() === wanted && candidate !== target && hits.length < 3) hits.push(candidate);
-    }
+    const entries = sortedEntries(dir);
+    const found = entries.filter(entry => entry.name.toLowerCase() === wanted).map(entry => path.join(dir, entry.name));
+    hits.push(...found.filter(candidate => candidate !== target).slice(0, 3 - hits.length));
     if (depth >= SEARCH_MAX_DEPTH) continue;
-    for (const entry of entries) {
-      if (entry.isDirectory() && !entry.name.startsWith(".") && !SEARCH_SKIP.has(entry.name)) queue.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
-    }
+    queue.push(...entries.filter(walkable).map(entry => ({ dir: path.join(dir, entry.name), depth: depth + 1 })));
   }
   return queue.length > 0 && hits.length < 3 ? [] : hits;
 }

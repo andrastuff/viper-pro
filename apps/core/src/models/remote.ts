@@ -51,7 +51,7 @@ async function detectAnthropicModels(env: ModelEnvironment, fetcher: typeof fetc
   const key = env.ANTHROPIC_API_KEY?.trim();
   const endpoint = anthropicRootUrl(env);
   const viaBridge = key === "claude-pro-active";
-  if (!key || key === "not-configured" || (viaBridge && !isLoopback(endpoint))) {
+  if (!key || !usableAnthropicKey(key, endpoint)) {
     return { ok: false, reason: "ANTHROPIC_API_KEY belum diisi", endpoint };
   }
   try {
@@ -62,18 +62,26 @@ async function detectAnthropicModels(env: ModelEnvironment, fetcher: typeof fetc
     if (!res.ok) return { ok: false, status: res.status, reason: `Anthropic answered ${res.status}`, endpoint };
     const body = (await res.json()) as { data?: readonly AnthropicItem[] };
     if (!Array.isArray(body?.data)) return { ok: false, reason: "Respons Anthropic tidak valid", endpoint };
-    const raw = body.data
-      .filter((m): m is AnthropicItem & { id: string } => typeof m?.id === "string" && m.id.length > 0
-        && (m.lifecycle === undefined || m.lifecycle === "active"))
-      .map(m => ({ id: m.id, name: typeof m.display_name === "string" ? m.display_name : m.id, description: "Model Anthropic Claude",
-        ...(typeof m.max_input_tokens === "number" && m.max_input_tokens > 0 ? { contextWindow: m.max_input_tokens } : {}) }));
-    const models = enrichModelsWithMetadata(raw, STANDARD_MODELS.anthropic);
+    const models = enrichModelsWithMetadata(activeAnthropicModels(body.data), STANDARD_MODELS.anthropic);
     return models.length > 0
       ? { ok: true, models, endpoint }
       : { ok: false, reason: "Tidak ada model tersedia di akun Anthropic ini", endpoint };
   } catch {
     return { ok: false, reason: "Endpoint Anthropic tidak dapat dihubungi", endpoint };
   }
+}
+
+/** The Claude Pro sentinel is only meaningful to the local bridge; it must never be sent to a remote endpoint. */
+function usableAnthropicKey(key: string, endpoint: string): boolean {
+  return key !== "not-configured" && (key !== "claude-pro-active" || isLoopback(endpoint));
+}
+
+function activeAnthropicModels(items: readonly AnthropicItem[]) {
+  return items
+    .filter((m): m is AnthropicItem & { id: string } => typeof m?.id === "string" && m.id.length > 0
+      && (m.lifecycle === undefined || m.lifecycle === "active"))
+    .map(m => ({ id: m.id, name: typeof m.display_name === "string" ? m.display_name : m.id, description: "Model Anthropic Claude",
+      ...(typeof m.max_input_tokens === "number" && m.max_input_tokens > 0 ? { contextWindow: m.max_input_tokens } : {}) }));
 }
 
 function isLoopback(url: string): boolean {

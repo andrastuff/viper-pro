@@ -31,45 +31,55 @@ export interface KeySourceAdmin {
 const hint = (value: string | undefined) => value && value.length >= 12 ? `…${value.slice(-4)}` : undefined;
 const isKeyProvider = (provider: string): provider is KeyProvider => Object.hasOwn(KEY_ENV, provider);
 
+type RebindableModels = Pick<DynamicModelManager, "rebindCurrent" | "refreshCatalog">;
+
+/**
+ * Claude Pro on the subscription: connected when the integration holds a token, active when its local bridge carries
+ * requests (authMode claude_pro). Read-only, and never thrown: a key list must not fail because this is unavailable.
+ */
+function claudeState(workspaceRoot: string | undefined): { connected: boolean; active: boolean } {
+  if (!workspaceRoot) return { connected: false, active: false };
+  try {
+    const { manager, bridge } = getClaudeBridge(workspaceRoot);
+    const creds = manager.getCredentials();
+    const connected = Boolean(creds?.accessToken);
+    return { connected, active: connected && creds?.authMode !== "api_key" && bridge.isRunning };
+  } catch {
+    return { connected: false, active: false };
+  }
+}
+
+/** Switches Anthropic back to the Claude Pro subscription: start the bridge, then rebind the active model to it. */
+async function selectOauth(provider: string, models: RebindableModels, workspaceRoot: string | undefined) {
+  if (provider !== "anthropic") return { ok: false as const, message: "Hanya Anthropic yang punya mode Claude Pro." };
+  if (!workspaceRoot) return { ok: false as const, message: "Claude Pro belum tersedia di server ini." };
+  try {
+    const { manager, bridge } = getClaudeBridge(workspaceRoot);
+    if (!manager.getCredentials()?.accessToken) {
+      return { ok: false as const, message: "Akun Claude Pro belum terhubung. Hubungkan dulu di Pengaturan Web." };
+    }
+    await manager.setAuthMode("claude_pro");
+    await bridge.start();
+    models.rebindCurrent();
+    await models.refreshCatalog(true);
+    return { ok: true as const };
+  } catch (error) {
+    return { ok: false as const, message: error instanceof Error ? error.message : "Claude Pro tidak dapat diaktifkan." };
+  }
+}
+
 /**
  * Same switch as Settings → Model (model.key_source.<provider>), for Telegram: server-wide, so the HTTP route lets only a
  * model manager (owner/verified operator) use it. Switching rebinds the active model and refreshes that provider's list.
  */
-export function keySourceAdmin(store: AuthStore, box: SecretBox, models: Pick<DynamicModelManager, "rebindCurrent" | "refreshCatalog">,
+export function keySourceAdmin(store: AuthStore, box: SecretBox, models: RebindableModels,
   workspaceRoot?: string, env: NodeJS.ProcessEnv = process.env): KeySourceAdmin {
-  /**
-   * Claude Pro on the subscription: connected when the integration holds a token, active when its local bridge carries
-   * requests (authMode claude_pro). Read-only, and never thrown: a key list must not fail because this is unavailable.
-   */
-  function claudeState(): { connected: boolean; active: boolean } {
-    if (!workspaceRoot) return { connected: false, active: false };
-    try {
-      const { manager, bridge } = getClaudeBridge(workspaceRoot);
-      const creds = manager.getCredentials();
-      const connected = Boolean(creds?.accessToken);
-      return { connected, active: connected && creds?.authMode !== "api_key" && bridge.isRunning };
-    } catch {
-      return { connected: false, active: false };
-    }
-  }
-
-  /** Switches Anthropic back to the Claude Pro subscription: start the bridge, then rebind the active model to it. */
-  async function selectOauth(provider: string) {
-    if (provider !== "anthropic") return { ok: false as const, message: "Hanya Anthropic yang punya mode Claude Pro." };
-    if (!workspaceRoot) return { ok: false as const, message: "Claude Pro belum tersedia di server ini." };
-    try {
-      const { manager, bridge } = getClaudeBridge(workspaceRoot);
-      if (!manager.getCredentials()?.accessToken) {
-        return { ok: false as const, message: "Akun Claude Pro belum terhubung. Hubungkan dulu di Pengaturan Web." };
-      }
-      await manager.setAuthMode("claude_pro");
-      await bridge.start();
-      models.rebindCurrent();
-      await models.refreshCatalog(true);
-      return { ok: true as const };
-    } catch (error) {
-      return { ok: false as const, message: error instanceof Error ? error.message : "Claude Pro tidak dapat diaktifkan." };
-    }
+  async function describe(provider: KeyProvider, info: Awaited<ReturnType<typeof keySources>>[string]): Promise<KeySourceChoice> {
+    const envHint = info.hasEnv ? hint(activeKeyValueForSource(provider, "environment", env)) : undefined;
+    const savedHint = info.hasSaved ? hint(await storedKeyValue(store, box, provider)) : undefined;
+    const claude = provider === "anthropic" ? claudeState(workspaceRoot) : null;
+    return { ...info, ...(envHint ? { envHint } : {}), ...(savedHint ? { savedHint } : {}),
+      hasOauth: Boolean(claude?.connected), ...(claude?.active ? { active: "oauth" as const } : {}) };
   }
 
   return {
@@ -78,16 +88,12 @@ export function keySourceAdmin(store: AuthStore, box: SecretBox, models: Pick<Dy
       const out: Record<string, KeySourceChoice> = {};
       for (const [provider, info] of Object.entries(sources)) {
         if (!isKeyProvider(provider)) { out[provider] = { ...info, hasOauth: false }; continue; }
-        const envHint = info.hasEnv ? hint(activeKeyValueForSource(provider, "environment", env)) : undefined;
-        const savedHint = info.hasSaved ? hint(await storedKeyValue(store, box, provider)) : undefined;
-        const claude = provider === "anthropic" ? claudeState() : null;
-        out[provider] = { ...info, ...(envHint ? { envHint } : {}), ...(savedHint ? { savedHint } : {}),
-          hasOauth: Boolean(claude?.connected), ...(claude?.active ? { active: "oauth" as const } : {}) };
+        out[provider] = await describe(provider, info);
       }
       return out;
     },
     async select(provider, source) {
-      if (source === "oauth") return selectOauth(provider);
+      if (source === "oauth") return selectOauth(provider, models, workspaceRoot);
       if (!isKeyProvider(provider)) return { ok: false, message: "Provider ini tidak memakai API key." };
       if (workspaceRoot) await syncClaudeBridgeForSource(provider as Provider, source, false, { workspaceRoot } as Parameters<typeof syncClaudeBridgeForSource>[3]);
       const switched = await selectKeySource(store, box, provider as Provider, source, env);

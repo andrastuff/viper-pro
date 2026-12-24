@@ -85,20 +85,23 @@ async function retireCards(ctx: Delivery, snapshot: Awaited<ReturnType<TelegramE
   await ctx.approvals.closeCards(chatId, chat);
 }
 
+async function continueAutomatically(ctx: Delivery, outcome: Final, attempt: number) {
+  await sendRunDocuments(ctx, outcome.evidence);
+  if (!current(ctx)) return;
+  await ctx.notify(`⏳ Batas pengerjaan tercapai. Lanjut otomatis (${attempt}/${ctx.maxAutoContinue})…`);
+  if (current(ctx)) {
+    ctx.markDelivered?.();
+    await ctx.startNext(CONTINUE_TEXT, `${ctx.runId}-continue`, attempt);
+  }
+  ctx.forgetNotice();
+}
+
 async function finish(ctx: Delivery, outcome: Final, notes: InterimNotes) {
-  const { chat, runId, maxAutoContinue: max } = ctx;
+  const { chat, maxAutoContinue: max } = ctx;
   const used = chat.autoContinues ?? 0;
   const decision = continueDecision(outcome.confirmedLimit, used, max);
   if (decision === "continue") {
-    await sendRunDocuments(ctx, outcome.evidence);
-    if (!current(ctx)) return;
-    await ctx.notify(`⏳ Batas pengerjaan tercapai. Lanjut otomatis (${used + 1}/${max})…`);
-    if (current(ctx)) {
-      ctx.markDelivered?.();
-      await ctx.startNext(CONTINUE_TEXT, `${runId}-continue`, used + 1);
-    }
-    ctx.forgetNotice();
-    return;
+    return continueAutomatically(ctx, outcome, used + 1);
   }
   const text = decision === "exhausted" ? '⏸ Batas pengerjaan tercapai. Ketik "lanjut" untuk meneruskan.' : finalText(outcome);
   // A transient failure keeps activeRunId on purpose: the next poll resumes at the last delivered part. A permanent

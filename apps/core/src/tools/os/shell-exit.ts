@@ -16,26 +16,55 @@ const LEAVES_EARLY = /(?:^|[\s;&|])(?:exit|return|exec|trap)\b/;
 
 interface Segment { text: string; separator: string }
 
+/** Substitutions, groups and here-docs: which program sets the status can no longer be read from the text. */
+function ambiguousAt(command: string, index: number): boolean {
+  return "`({".includes(command[index]!) || ["$(", "<<"].includes(command.slice(index, index + 2));
+}
+
+function separatorAt(command: string, index: number): string {
+  const pair = command.slice(index, index + 2);
+  if (pair === "&&" || pair === "||") return pair;
+  const ch = command[index]!;
+  return ";\n|".includes(ch) ? ch : "";
+}
+
+/** Index after the quoted text that starts at `start`; undefined when the quote is never closed. */
+function quoteEnd(command: string, start: number): number | undefined {
+  const quote = command[start];
+  for (let i = start + 1; i < command.length; i++) {
+    if (command[i] === "\\" && quote === "\"") i++;
+    else if (command[i] === quote) return i + 1;
+  }
+  return undefined;
+}
+
+/** Index after the escaped character, quoted text or plain character at `index`. */
+function literalEnd(command: string, index: number): number | undefined {
+  const ch = command[index]!;
+  if (ch === "\\") return index + 2;
+  return ch === "'" || ch === "\"" ? quoteEnd(command, index) : index + 1;
+}
+
 /** Quote-aware split on top-level `;`, newline, `|`, `&&`, `||`; returns undefined when an ambiguous construct is present. */
 function topLevelSegments(command: string): Segment[] | undefined {
   const segments: Segment[] = [];
-  let current = ""; let quote = ""; let depth = 0;
-  for (let i = 0; i < command.length; i++) {
-    const ch = command[i]!;
-    if (quote) { current += ch; if (ch === "\\" && quote === "\"") { current += command[++i] ?? ""; } else if (ch === quote) quote = ""; continue; }
-    if (ch === "\\") { current += ch + (command[++i] ?? ""); continue; }
-    if (ch === "'" || ch === "\"") { quote = ch; current += ch; continue; }
-    if (ch === "`") return undefined;
-    if (ch === "$" && command[i + 1] === "(") return undefined;
-    if (ch === "(" || ch === "{") { depth++; return undefined; }
-    if (ch === "<" && command[i + 1] === "<") return undefined;
-    if ((ch === "&" || ch === "|") && command[i + 1] === ch) { segments.push({ text: current, separator: ch + ch }); current = ""; i++; continue; }
+  let current = "";
+  for (let i = 0; i < command.length;) {
+    if (ambiguousAt(command, i)) return undefined;
+    const separator = separatorAt(command, i);
+    if (separator === "") {
+      const end = literalEnd(command, i);
+      if (end === undefined) return undefined;
+      current += command.slice(i, end);
+      i = end;
+      continue;
+    }
+    i += separator.length;
     // A newline right after `&&`, `||` or `|` continues the statement; treating it as an end would hide the operator.
-    if (ch === "\n" && current.trim() === "" && CONTINUES.has(segments.at(-1)?.separator ?? "")) continue;
-    if (ch === ";" || ch === "\n" || ch === "|") { segments.push({ text: current, separator: ch }); current = ""; continue; }
-    current += ch;
+    if (separator === "\n" && current.trim() === "" && CONTINUES.has(segments.at(-1)?.separator ?? "")) continue;
+    segments.push({ text: current, separator });
+    current = "";
   }
-  if (quote || depth !== 0) return undefined;
   segments.push({ text: current, separator: "" });
   return segments;
 }
@@ -48,22 +77,37 @@ function programOf(segment: string): string | undefined {
   return word === undefined ? undefined : word.replace(/^.*\//, "");
 }
 
+/** Exit 1 of a run that finished by itself and reported nothing on stderr. */
+function quietExitOne(result: Record<string, unknown>): boolean {
+  if (result.exitCode !== 1) return false;
+  if (result.timedOut === true || result.cancelled === true || result.truncated === true) return false;
+  return typeof result.stderr !== "string" || result.stderr.trim() === "";
+}
+
+/** True when only pipes or a plain `cd dir &&` come before the last segment inside its statement. */
+function lastDecides(segments: readonly Segment[]): boolean {
+  for (let i = segments.length - 2; i >= 0 && CONTINUES.has(segments[i]!.separator); i--) {
+    const { text, separator } = segments[i]!;
+    if (separator !== "|" && !(separator === "&&" && PLAIN_CD.test(text))) return false;
+  }
+  return true;
+}
+
+/** The program that decides the status, or undefined when an earlier part of the last statement could have set it. */
+function decidingProgram(command: string): string | undefined {
+  const segments = topLevelSegments(command)?.filter(segment => segment.text.trim() !== "");
+  const last = segments?.at(-1);
+  if (!segments || !last || CONTINUES.has(last.separator)) return undefined;
+  return lastDecides(segments) ? programOf(last.text) : undefined;
+}
+
 /** True when `command` ended with exit 1 from a predicate program and nothing else can explain the status. */
 export function isPredicateExit(command: string, result: Record<string, unknown>, platform: NodeJS.Platform = process.platform): boolean {
-  if (platform === "win32" || result.exitCode !== 1) return false;
-  if (result.timedOut === true || result.cancelled === true || result.truncated === true) return false;
-  if (typeof result.stderr === "string" && result.stderr.trim() !== "") return false;
+  if (platform === "win32" || !quietExitOne(result)) return false;
   // set -e / -o errexit / pipefail, or a shell started with -e: an earlier silent failure can be the exit 1.
   if (/\b(?:set\s+-[a-z]*e|errexit|pipefail)\b|\b(?:ba|da|z|k)?sh\s+-[a-z]*e/.test(command)) return false;
   if (LEAVES_EARLY.test(command)) return false;
-  const segments = topLevelSegments(command)?.filter(segment => segment.text.trim() !== "");
-  const last = segments?.at(-1);
-  if (!segments || !last || CONTINUES.has(last.separator)) return false;
-  for (let i = segments.length - 2; i >= 0 && CONTINUES.has(segments[i]!.separator); i--) {
-    const { text, separator } = segments[i]!;
-    if (separator === "||" || (separator === "&&" && !PLAIN_CD.test(text))) return false;
-  }
-  const program = programOf(last.text);
+  const program = decidingProgram(command);
   return program !== undefined && PREDICATES.has(program);
 }
 

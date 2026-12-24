@@ -1,3 +1,4 @@
+import { compactToolsFor } from "./compact-tools.js";
 import type { AnthropicToolSearchOptions, Clock, EngineModel } from "viper-engine";
 import { createConfiguredModelBinding, parseConfiguredModelConfig } from "viper-engine";
 import type { ConfiguredModel, RunEffortLookup } from "viper-engine";
@@ -83,8 +84,9 @@ export function createProModelBinding(config: ProModelConfig, clock: Clock, runE
       gateway: new ResilientModelGateway(tracked, clock, engineGuardOptions()),
     });
   }
-  const binding = createConfiguredModelBinding(config, clock, runEffort, nativeSearchFor(config, toolSearch));
-  const provider = "compatibility" in config && config.compatibility ? config.compatibility : binding.provider;
+  const compatibility = "compatibility" in config ? config.compatibility : undefined;
+  const binding = createConfiguredModelBinding(config, clock, runEffort, nativeSearchFor(config, toolSearch), compactToolsFor(compatibility));
+  const provider = compatibility ?? binding.provider;
   const tracked = withRateLimitTracking(provider, binding.gateway);
   const gateway = qwenKeyFallbackGateway(new ResilientModelGateway(tracked, clock, engineGuardOptions()),
     provider, config, clock, runEffort, toolSearch, enableKeyFallback);

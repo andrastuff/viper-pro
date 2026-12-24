@@ -38,7 +38,7 @@ async function until(check, ms = 4000) {
   assert.fail("Telegram did not reach the expected state");
 }
 
-function fixtures(initial = { status: "running" }) {
+function fixtures(initial = { status: "running" }, statusDelayMs = 12) {
   let snapshot = initial;
   let state = { offset: 0, paused: false, chats: {} };
   let mode = "ask";
@@ -72,7 +72,7 @@ function fixtures(initial = { status: "running" }) {
     store: { load: async () => structuredClone(state), save: async value => { state = structuredClone(value); } },
     readApprovalMode: async () => mode,
     ...(managed ? { writeApprovalMode: async next => { mode = next; } } : {}),
-    activity: { typingDelayMs: 1, typingIntervalMs: 8, statusDelayMs: 12, statusUpdateMs: 12 },
+    activity: { typingDelayMs: 1, typingIntervalMs: 8, statusDelayMs, statusUpdateMs: 12 },
     follow: { pollMs: 4, timeoutMs: 1000 },
   }).init();
   return { create, snapshot: next => { snapshot = next; }, mode: next => { mode = next; }, api, client,
@@ -153,7 +153,8 @@ test("a stale Always Allow card cannot change the account mode", async () => {
 
 test("Telegram uses the account's approval choice with exact engine revisions for multiple approvals", async () => {
   const pending = [approval(), approval("a-2")];
-  const f = fixtures(waiting(...pending));
+  // The status notice also has a button; keep it out of this run so a slow host cannot be mistaken for an approval card.
+  const f = fixtures(waiting(...pending), 60_000);
   f.mode("always_allow");
   const gateway = await f.create();
   await gateway.handle(update("Buat laporan"));

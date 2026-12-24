@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { normalizeOsPath } from "../paths.js";
+import { DetailedToolError } from "../tool-error.js";
 import { boundedRead, utf8Prefix } from "./read-source.js";
 import type { GrepOptions, GrepMatch } from "../types.js";
 
@@ -14,6 +15,8 @@ const GENERATED_FILE = /(?:\.tsbuildinfo|\.min\.(?:js|css)|\.map|package-lock\.j
 const BINARY_EXT = /\.(?:png|jpe?g|webp|gif|bmp|ico|mp4|mov|webm|mkv|avi|mp3|wav|ogg|zip|gz|tar|7z|rar|pdf|exe|dll|so|dylib|node|wasm|db|sqlite|db-wal|db-shm|woff2?|ttf|eot)$/i;
 const MAX_SCAN_DEPTH = 12;
 const MAX_SCAN_FILES = 5000;
+const MAX_GLOBS = 64;
+const BRACE_GROUP = /\{([^{}]*,[^{}]*)\}/;
 const DIR_BATCH = 8;
 const FILE_BATCH = 16;
 
@@ -71,10 +74,30 @@ function literalLines(text: string, pattern: string, caseSensitive: boolean): nu
 
 function buildFileMatcher(pattern?: string): (name: string) => boolean {
   if (!pattern) return () => true;
-  if (!/[*?]/.test(pattern)) return name => name.includes(pattern);
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
-  const re = new RegExp(`^${escaped}$`, "i");
-  return name => re.test(name);
+  const globs = expandBraces(pattern);
+  if (globs.length === 1 && !/[*?]/.test(pattern)) return name => name.includes(pattern);
+  const expressions = globs.map(glob => {
+    const escaped = glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+    return new RegExp(`^${escaped}$`, "i");
+  });
+  return name => expressions.some(expression => expression.test(name));
+}
+
+/**
+ * `*.{ts,tsx}` is the usual glob for several extensions. It used to be matched literally, so the search looked at no file
+ * and still reported "0 matches" (2026-12-25), which reads as "not in the code". Groups are expanded left to right.
+ */
+function expandBraces(pattern: string): string[] {
+  let done = [""], rest = pattern;
+  for (let group = BRACE_GROUP.exec(rest); group; group = BRACE_GROUP.exec(rest)) {
+    const before = rest.slice(0, group.index), options = group[1]!.split(",");
+    if (done.length * options.length > MAX_GLOBS) {
+      throw new DetailedToolError("Invalid file pattern", `filePattern expands to more than ${MAX_GLOBS} globs; use fewer {a,b} groups.`);
+    }
+    done = done.flatMap(head => options.map(option => head + before + option));
+    rest = rest.slice(group.index + group[0].length);
+  }
+  return done.map(head => head + rest);
 }
 
 interface ScanState {
@@ -208,7 +231,10 @@ export async function grepFiles(rawOptions: GrepOptions, signal?: AbortSignal) {
   const runner = options.isRegex ? createRegexRunner(options.pattern, Boolean(options.caseSensitive)) : undefined;
   try {
     const { matches, truncated } = await scanMatches(scan.files, options, limit, runner, scan.truncated, signal);
-    const hint = regexHint(options.pattern, options.isRegex, matches.length);
+    // "No file was searched" and "searched, nothing found" are different answers.
+    const hint = scan.files.length === 0 && options.filePattern && !scan.truncated
+      ? `No file name matches filePattern ${JSON.stringify(options.filePattern)}, so nothing was searched. It is compared with the file name only, not the folder.`
+      : regexHint(options.pattern, options.isRegex, matches.length);
     return { pattern: options.pattern, matches, totalMatches: matches.length, truncated, ...(hint ? { hint } : {}) };
   } finally {
     runner?.close();

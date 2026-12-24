@@ -17,7 +17,7 @@ test('write returns sha256 usable as expectedSha256 without re-reading', async (
     assert.equal(written.sha256, sha('a\nb\nc\n')); assert.equal(written.totalLines, 3);
     assert.equal((await readFileChunk({ path: file })).sha256, written.sha256);
     const edited = await editFilePrecision({ path: file, target: 'b', replacement: 'B', expectedSha256: written.sha256 });
-    assert.equal(edited.sha256, sha('a\nB\nc\n')); assert.match(edited.snippets[0].text, /2\| B/);
+    assert.equal(edited.sha256, sha('a\nB\nc\n')); assert.match(edited.snippets[0].text, /2\|B/);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 
@@ -52,7 +52,7 @@ test('line-range edit replaces, inserts and deletes whole lines', async () => {
     await editFilePrecision({ path: file, startLine: 2, endLine: 3, replacement: 'TWO\nTHREE\nTHREE-B\n' });
     assert.equal(await fs.readFile(file, 'utf8'), 'one\nTWO\nTHREE\nTHREE-B\nfour');
     const inserted = await editFilePrecision({ path: file, startLine: 1, endLine: 0, replacement: 'zero' });
-    assert.equal(await fs.readFile(file, 'utf8'), 'zero\none\nTWO\nTHREE\nTHREE-B\nfour'); assert.match(inserted.snippets[0].text, /1\| zero/);
+    assert.equal(await fs.readFile(file, 'utf8'), 'zero\none\nTWO\nTHREE\nTHREE-B\nfour'); assert.match(inserted.snippets[0].text, /1\|zero/);
     await editFilePrecision({ path: file, startLine: 6, endLine: 6, replacement: '' });
     assert.equal(await fs.readFile(file, 'utf8'), 'zero\none\nTWO\nTHREE\nTHREE-B');
     await assert.rejects(editFilePrecision({ path: file, startLine: 9, replacement: 'x' }), /Invalid edit parameters/);

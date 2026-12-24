@@ -39,7 +39,7 @@ test('readFileChunk formats line numbers by default and grepFiles skips heavy di
     const src=path.join(root,'src.ts');
     await writeFileAtomic({path:src,content:'alpha\nbeta\ngamma'});
     const numbered=await readFileChunk({path:src,startLine:2,endLine:3});
-    assert.equal(numbered.content,'2| beta\n3| gamma');
+    assert.equal(numbered.content,'2|beta\n3|gamma');
     assert.equal(numbered.startLine,2); assert.equal(numbered.endLine,3);
     const raw=await readFileChunk({path:src,startLine:2,endLine:3,lineNumbers:false});
     assert.equal(raw.content,'beta\ngamma');
@@ -115,7 +115,7 @@ test('MCP os_file_read finds exact symbols and pages long JSON-escaped lines wit
 
   const symbol = await read({ symbol: 'wantedCopy' });
   assert.equal(symbol.isError, false);
-  assert.equal(symbol.structuredContent.content, `1| ${source[0]}`);
+  assert.equal(symbol.structuredContent.content, `1|${source[0]}`);
   assert.match(symbol.structuredContent.sha256, /^[a-f0-9]{64}$/);
   const ambiguous = await read({ symbol: 'duplicate' });
   assert.equal(ambiguous.isError, true);
@@ -139,6 +139,6 @@ test('MCP os_file_read finds exact symbols and pages long JSON-escaped lines wit
     if (page.startLine > previousEnd) fragments.push('\n');
     fragments.push(page.content);
   }
-  assert.equal(page.truncated, false);
+  assert.equal(page.truncated, undefined);
   assert.equal(fragments.join(''), source.slice(2, 4).join('\n'));
 });

@@ -101,7 +101,7 @@ function snippets(text: string, spans: readonly Span[]) {
     }, []);
   let budget = 6000;
   return windows.flatMap(([from, to]) => {
-    const end = Math.min(to, from + 39); const body = lines.slice(from - 1, end).map((line, i) => `${String(from + i).padStart(5)}| ${line}`).join("\n");
+    const end = Math.min(to, from + 39); const body = lines.slice(from - 1, end).map((line, i) => `${from + i}|${line}`).join("\n");
     if (budget <= 0) return []; const clipped = body.slice(0, budget); budget -= clipped.length;
     return [{ startLine: from, endLine: end, text: clipped + (end < to || clipped.length < body.length ? "\n  ...(clipped)" : "") }];
   });

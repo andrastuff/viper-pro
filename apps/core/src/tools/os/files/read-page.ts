@@ -19,7 +19,7 @@ export function clipFileRead(page: FileReadPage, prefix: string) {
     const nextStartLine = endLine + 1;
     return { content, endLine, truncated: true, nextStartLine, nextRead: continuation(page, nextStartLine) };
   }
-  const labelLength = page.lineNumbers === false ? 0 : `${page.startLine}| `.length;
+  const labelLength = page.lineNumbers === false ? 0 : `${page.startLine}|`.length;
   const units = prefix.length - labelLength;
   if (units <= 0) return undefined;
   const endLine = page.startLine;

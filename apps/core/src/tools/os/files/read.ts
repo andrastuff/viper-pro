@@ -52,7 +52,7 @@ async function prepareFileRead(file: string, options: FileReadOptions): Promise<
   sliceFirstLine(slice, column);
   const raw = options.lineNumbers === false;
   return {
-    path: file, content: (raw ? slice : slice.map((line, i) => `${startLine + i}| ${line}`)).join("\n"),
+    path: file, content: (raw ? slice : slice.map((line, i) => `${startLine + i}|${line}`)).join("\n"),
     sizeBytes: source.size, startLine, endLine: startLine + slice.length - 1,
     totalLines: source.partial ? null : lines.length, truncated: source.partial,
     ...(source.partial ? { warning: "The file exceeds the 2 MiB scan limit. Only its initial prefix is available." } : {}),

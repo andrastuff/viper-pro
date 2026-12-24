@@ -2,6 +2,7 @@ import { boundMcpResult, resolveMcpResultLimit } from "./mcp-output.js";
 import { compactProjectChecks, isDiagnosticFindingOnly, isPytestSkippedOnly, PYTEST_SKIPPED_NOTE } from "../tools/os/check-outcome.js";
 import { checkEditedFileDiagnostics } from "../tools/os/code/post-edit-check.js";
 import { afterEdit, matchesRevision, type EditSnapshot } from "../tools/os/code/importer-diagnostics.js";
+import { leanFileResult } from "../tools/os/files/lean-result.js";
 import { PREVIOUS_FILE_SHA256 } from "../tools/os/files/edit-revision.js";
 import { invalidateWorkspaceGraph, touchActiveCodeFile } from "../tools/os/code/memory-graph-store.js";
 import { hostError } from "./error-taxonomy.js";
@@ -58,7 +59,7 @@ export async function formatted(toolName: string, value: unknown, workspaceRoot?
   const findingOnly = isDiagnosticFindingOnly(toolName, result);
   const error = !findingOnly && note === undefined && hasToolFailure(result);
   const bounded = await boundMcpResult(result, workspaceRoot, preserveChecks ? limit - reserve : limit);
-  const evidence = checks !== undefined && preserveChecks && bounded !== result ? { ...bounded, checks } : bounded;
+  const evidence = leanFileResult(toolName, checks !== undefined && preserveChecks && bounded !== result ? { ...bounded, checks } : bounded);
   return { isError: error, structuredContent: error ? withCode(evidence) : evidence, content: [{ type: "text" as const, text: mcpSummaryText(error, findingOnly) }] };
 }
 

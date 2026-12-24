@@ -42,6 +42,7 @@ test("OS launchers use production and the default environment selects production
 });
 
 test("first-run production and development share the setup redirect", async () => {
+  fs.mkdirSync(path.join(repoRoot, "artifacts"), { recursive: true }); // absent in a fresh clone
   const root = fs.mkdtempSync(path.join(repoRoot, "artifacts", "onboarding-test-"));
   const previous = globalThis.fetch;
   try {

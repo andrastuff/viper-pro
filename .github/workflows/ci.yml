@@ -91,7 +91,13 @@ jobs:
       - name: Migrate the test database
         run: npm run db:migrate
       - name: Core test suite
-        run: npm test
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee "$RUNNER_TEMP/core-tests.tap"
+      - name: Name the failing tests
+        if: failure()
+        run: node ../../scripts/ci-report-failures.mjs "$RUNNER_TEMP/core-tests.tap"
 
   ui-windows-dependencies:
     name: UI clean install (windows-latest)

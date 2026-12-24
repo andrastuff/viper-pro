@@ -5,7 +5,7 @@ name: ci
 # (zsh/launchctl/lsof on macOS, systemctl/ss on Linux, PowerShell/netstat on Windows) actually work.
 on:
   push:
-    branches: [main]
+    branches: [main, "ci/**"]
   pull_request:
 
 permissions:

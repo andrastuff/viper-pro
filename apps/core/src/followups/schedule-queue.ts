@@ -1,5 +1,6 @@
 import { isSqlite, proTransaction, type ProPool, type ProQuery } from "../runtime/database.js";
 import { nextCronRun } from "./schedule-clock.js";
+import type { ScheduleGate } from "./schedule-gate.js";
 import { recurringEnabled, type ScheduleRow } from "./schedule-store.js";
 import { buildFollowupRow, insertFollowupRow, lockFollowupOwner, scopeFromRow, stamp } from "./store-helpers.js";
 
@@ -11,10 +12,22 @@ const READY = `s.status='active' AND s.next_run_at <= $1 AND ${recurringEnabled}
     AND f.tenant_key=s.tenant_key AND f.status='pending') < $2`;
 
 /** A materialized occurrence is a durable follow-up. Both records and the next due time commit together. */
-export async function materializeSchedules(pool: ProPool, now: number, pendingLimit: number, max: number) {
+export async function materializeSchedules(pool: ProPool, now: number, pendingLimit: number, max: number, gate?: ScheduleGate) {
   const due = await pool.query(`SELECT s.* FROM viper_pro.schedules s WHERE ${READY} ORDER BY s.next_run_at,s.id LIMIT $3`,
     [stamp(now), pendingLimit, max]);
-  for (const row of due.rows as ScheduleRow[]) await materialize(pool, row, now, pendingLimit);
+  for (const row of due.rows as ScheduleRow[]) {
+    const state = gate && row.cron ? await gate.state(row.id) : "none";
+    if (state === "closed") { await skipOccurrence(pool, row, now); continue; }
+    await materialize(pool, row, now, pendingLimit);
+    if (state === "open") await gate?.consume(row.id);
+  }
+}
+
+/** Gate closed: move on to the next occurrence without creating a run. */
+async function skipOccurrence(pool: ProPool, row: ScheduleRow, now: number) {
+  if (!row.cron) return;
+  await pool.query("UPDATE viper_pro.schedules SET next_run_at=$2 WHERE id=$1 AND status='active' AND next_run_at=$3",
+    [row.id, stamp(nextCronRun(row.cron, row.timezone, now)), row.next_run_at]);
 }
 
 function materialize(pool: ProPool, row: ScheduleRow, now: number, pendingLimit: number) {

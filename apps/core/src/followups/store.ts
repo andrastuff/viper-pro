@@ -29,7 +29,8 @@ export class FollowupStore {
   delivery?: ScheduleDelivery;
 
   constructor(private readonly pool: ProPool, private readonly now: () => number = Date.now,
-    private readonly log: (event: Record<string, unknown>) => void = event => console.log(JSON.stringify(event))) {
+    private readonly log: (event: Record<string, unknown>) => void = event => console.log(JSON.stringify(event)),
+    private readonly gate?: import("./schedule-gate.js").ScheduleGate) {
     this.dialect = isSqlite(pool) ? "sqlite" : "postgres";
     this.schedules = new ScheduleStore(pool, now);
   }
@@ -156,7 +157,7 @@ export class FollowupStore {
   async enqueueDue(maxPerTick = 4): Promise<number> {
     await this.ensureSchema();
     if (this.unavailable) return 0;
-    await materializeSchedules(this.pool, this.now(), MAX_PENDING, maxPerTick);
+    await materializeSchedules(this.pool, this.now(), MAX_PENDING, maxPerTick, this.gate);
     let queued = 0;
     for (let index = 0; index < maxPerTick; index++) {
       const outcome = await this.enqueueOne();

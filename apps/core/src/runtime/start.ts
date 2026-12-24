@@ -1,3 +1,4 @@
+import { fileScheduleGate } from "../followups/schedule-gate.js";
 import { assertSchemaReady, createEngineLearning, createEngineRecall, runEffortFromDatabase } from "viper-engine";
 import { ProcedureBank } from "../procedures/bank.js";
 import { ProcedureEvidenceReader } from "../procedures/evidence.js";
@@ -232,7 +233,7 @@ async function startProLocked(config: AppConfig, dependencies: ProDependencies,
   let host: Awaited<ReturnType<typeof startProEngineHost>> | undefined;
   let channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"] | undefined;
   let dreaming: ReturnType<typeof createProDreaming> | undefined;
-  const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor()), followups = new FollowupStore(pool);
+  const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor()), followups = new FollowupStore(pool, undefined, undefined, fileScheduleGate(config.workspaceRoot));
   const close = createShutdown(() => [
     () => dreaming?.stop(), () => chatgpt.close(), () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => stopClaudeIntegration(), () => os?.close(), () => workspaces.close(),
     () => closeSharedBrowserPool(), () => pool.end(), () => lock.release(),

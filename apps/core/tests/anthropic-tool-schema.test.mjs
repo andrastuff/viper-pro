@@ -13,6 +13,16 @@ const constraints = {
       properties: { kind: { type: "string", enum: ["literal", "regex"] } } },
   },
 };
+// What an own tool is sent: meaningful limits, patterns, enums and required stay; redundant keywords go.
+const compact = {
+  type: "object",
+  required: ["pattern"],
+  properties: {
+    pattern: { type: "string", maxLength: 256, pattern: "^[a-z]+$" },
+    limit: { type: "integer", minimum: 1, maximum: 200 },
+    flags: { type: "object", required: ["kind"], properties: { kind: { type: "string", enum: ["literal", "regex"] } } },
+  },
+};
 const schema = { $schema: "http://json-schema.org/draft-07/schema#", ...constraints };
 const tools = [
   { name: "os__os_grep", description: "Long baseline description", inputSchema: schema },
@@ -40,14 +50,31 @@ async function sentTools(provider, projected = false) {
 test("Anthropic uses compact schemas by default and preserves constraints, order, and third-party schemas", async () => {
   const outbound = await sentTools("anthropic", true);
   assert.deepEqual(outbound.map(tool => tool.name), tools.map(tool => tool.name));
-  assert.deepEqual(outbound[0].inputSchema, constraints);
+  assert.deepEqual(outbound[0].inputSchema, compact);
   assert.notEqual(outbound[0].description, tools[0].description);
   assert.equal(outbound[1], tools[1]);
-  assert.equal(outbound[2], tools[2]);
+  // A dialect other than draft-07 is kept, the redundant keywords still go.
+  assert.deepEqual(outbound[2].inputSchema, { ...compact, $schema: "https://json-schema.org/draft/2020-12/schema" });
   assert.equal(tools[0].inputSchema.$schema, "http://json-schema.org/draft-07/schema#");
   assert.deepEqual(outbound, await sentTools("anthropic"));
 });
 
 test("other providers receive the same compact catalog (schemas are paid on every call)", async () => {
   assert.deepEqual(await sentTools("qwen", true), await sentTools("anthropic", true));
+});
+
+test("a property that shares a keyword's name is kept, and a uuid keeps its format but not the long regex", async () => {
+  const inputSchema = { type: "object", additionalProperties: false, properties: {
+    minLength: { type: "integer" }, additionalProperties: { type: "boolean" }, pattern: { type: "string", pattern: "^a$" },
+    id: { type: "string", format: "uuid", pattern: "^[0-9a-f-]{36}$" } } };
+  let captured;
+  const binding = wrapSmartModel({ provider: "qwen", gateway: { capabilities: {}, async generate(value) {
+    captured = value;
+    return { ok: true, decision: { kind: "final", content: [{ type: "text", text: "ok" }] },
+      usage: { source: "provider", inputTokens: 1, outputTokens: 1, totalTokens: 2 } };
+  } } });
+  await binding.gateway.generate({ ...request, tools: [{ name: "agent_spawn", inputSchema }] });
+  assert.deepEqual(captured.tools[0].inputSchema, { type: "object", properties: {
+    minLength: { type: "integer" }, additionalProperties: { type: "boolean" }, pattern: { type: "string", pattern: "^a$" },
+    id: { type: "string", format: "uuid" } } });
 });

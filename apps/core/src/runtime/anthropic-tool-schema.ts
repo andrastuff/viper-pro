@@ -13,11 +13,28 @@ const DESCRIPTIONS: Readonly<Record<string, string>> = {
 };
 
 /**
- * zod `.int()` emits `maximum: 9007199254740991` / `minimum: -9007199254740991`: bounds no model can exceed, paid as
- * tokens on every call. Dropping them changes nothing the model can do; arguments are still validated server-side.
+ * Keywords that restate what the model already does or what the server enforces anyway, paid as tokens on every call:
+ * zod's safe-integer bounds, `minLength: 1`, `exclusiveMinimum: 0`, open/closed object markers, and the long uuid regex
+ * that repeats `format: "uuid"`. Arguments are still validated server-side against the full schema.
+ * Only schema keywords match: a property that happens to carry one of these names holds an object, not these values.
  */
-function isNoOpBound(key: string, value: unknown): boolean {
-  return (key === "maximum" && value === Number.MAX_SAFE_INTEGER) || (key === "minimum" && value === Number.MIN_SAFE_INTEGER);
+function isNoOpBound(key: string, value: unknown, node: Record<string, unknown>): boolean {
+  if (key === "maximum") return value === Number.MAX_SAFE_INTEGER;
+  if (key === "minimum") return value === Number.MIN_SAFE_INTEGER;
+  if (key === "minLength") return value === 1;
+  if (key === "exclusiveMinimum") return value === 0;
+  if (key === "additionalProperties") return value === false || isEmptyObject(value);
+  if (key === "propertyNames") return isPlainStringSchema(value);
+  return key === "pattern" && node.format === "uuid";
+}
+
+function isEmptyObject(value: unknown): boolean {
+  return !!value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0;
+}
+
+function isPlainStringSchema(value: unknown): boolean {
+  const schema = value as { type?: unknown } | null;
+  return schema?.type === "string" && Object.keys(schema).length === 1;
 }
 
 function dropBoundsInArray(node: readonly unknown[]): unknown {
@@ -30,7 +47,7 @@ function dropBoundsInObject(node: Record<string, unknown>): unknown {
   let changed = false;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(node)) {
-    if (isNoOpBound(key, value)) { changed = true; continue; }
+    if (isNoOpBound(key, value, node)) { changed = true; continue; }
     const next = dropNoOpBounds(value);
     if (next !== value) changed = true;
     out[key] = next;
@@ -44,6 +61,9 @@ function dropNoOpBounds(node: unknown): unknown {
   return dropBoundsInObject(node as Record<string, unknown>);
 }
 
+/** Viper's own tools: we know the server validates their arguments. Third-party (ext) schemas are left as published. */
+const OWN_TOOL = /^(os__|viper__|viper_|agent_)/;
+
 function slimDescription(tool: Tool, own: boolean): string | undefined {
   return own ? DESCRIPTIONS[tool.name] ?? tool.description : tool.description;
 }
@@ -53,11 +73,11 @@ function slimSchema(tool: Tool, own: boolean): Tool["inputSchema"] {
   if (!tool.inputSchema) return tool.inputSchema;
   const { $schema: dialect, ...schema } = tool.inputSchema;
   const base = own && dialect === MCP_DRAFT_07 ? schema : tool.inputSchema;
-  return dropNoOpBounds(base) as Tool["inputSchema"];
+  return (own ? dropNoOpBounds(base) : base) as Tool["inputSchema"];
 }
 
 function slimTool(tool: Tool): Tool {
-  const own = tool.name.startsWith("os__");
+  const own = OWN_TOOL.test(tool.name);
   const description = slimDescription(tool, own);
   const inputSchema = slimSchema(tool, own);
   if (inputSchema === tool.inputSchema && description === tool.description) return tool;

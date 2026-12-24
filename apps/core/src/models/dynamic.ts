@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import { withCompactTools } from "viper-engine";
 import type { Clock, RunEffortLookup, EngineModel } from "viper-engine";
 import { createProModelBinding, parseProModelConfig, withRateLimitTracking } from "./binding.js";
 import { getProviderCatalog, type ModelCatalog, type ModelInfo } from "./catalog.js";
+import { compactTools } from "./compact-tools.js";
 import { ensureDefaultEndpointsConfig, loadModelsConfig, setEndpointInConfig } from "./config-store.js";
 import {
   DEFAULT_ENDPOINTS,
@@ -92,7 +94,7 @@ export class DynamicModelManager {
 
   private bridgeBinding(provider: "chatgpt" | "antigravity", model: string, bridge: EngineModel["gateway"] | undefined, label: string): ModelBinding {
     if (!bridge) throw new Error(`${label} is not configured`);
-    return { provider, model, gateway: new ResilientModelGateway(withRateLimitTracking(provider, bridge), this.clock, { ...resilienceFromEnv(), retries: 0 }) };
+    return { provider, model, gateway: new ResilientModelGateway(withRateLimitTracking(provider, withCompactTools(bridge, compactTools())), this.clock, { ...resilienceFromEnv(), retries: 0 }) };
   }
 
   private instantiateBinding(provider: SupportedProvider, model: string): ModelBinding {

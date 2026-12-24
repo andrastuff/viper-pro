@@ -54,6 +54,24 @@ export const CORE_PINNED_TOOLS: readonly string[] = Object.freeze([
   // skill_execute and os_git_worktree_* (used deep into long runs, where a mid-run tool-list change is most expensive).
 ]);
 
+/** Built into the engine, so they carry no `os__` prefix and are always offered. */
+export const ENGINE_EAGER_TOOLS: readonly string[] = Object.freeze(["viper_ask_user", "agent_spawn", "agent_wait"]);
+
+/**
+ * Sent with their full schema to EVERY model; the other pinned tools are only listed or deferred (models/compact-tools.ts).
+ * One list on purpose: a model added later behaves like the others without its own tuning.
+ *
+ * Chosen from use: share of 2560 runs / 30 days over all providers (tool_calls, 2026-12-24), plus the engine tools with long rules.
+ * Every name must also be in CORE_PINNED_TOOLS, otherwise loading it mid-run would change the tool list and drop the cache.
+ */
+export const CORE_EAGER_TOOLS: readonly string[] = Object.freeze([
+  "os_shell_exec", "os_grep", "os_directory_list", "os_file_read", // 32-48%
+  "progress_update", "os_file_write", "os_file_edit", "python_execute", "job_status", "job_start", // 7.6-20%
+  "progress_read", "os_project_check", "os_info", "viper_status", "os_git_status", "artifact_publish", // 3.6-6.6%
+  "python_environment_info", // 2.9%, but python_execute and job_start need the revision it returns
+  ...ENGINE_EAGER_TOOLS,
+]);
+
 /** Pro default when the env does not choose its own pinned list; keeps recall tools pinned when history is enabled. */
 export function withCorePinned<T extends { readonly pinned: readonly string[] }>(config: T, env: Readonly<Record<string, string | undefined>>): T {
   if (env.VIPER_TOOL_PINNED?.trim()) return config;

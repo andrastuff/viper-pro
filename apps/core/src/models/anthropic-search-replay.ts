@@ -1,3 +1,4 @@
+import { CORE_EAGER_TOOLS, ENGINE_EAGER_TOOLS } from "../config/core-tools.js";
 import type { AnthropicToolSearchOptions, AnthropicToolSearchReplay } from "viper-engine";
 import { SecretBox } from "../auth/crypto.js";
 import type { ProQuery } from "../runtime/database.js";
@@ -53,14 +54,9 @@ export class AnthropicSearchReplayStore implements AnthropicToolSearchReplay {
   }
 }
 
-/** Sent in full on every call; every other tool is deferred and loaded by native search without breaking the prompt cache.
- * The tools real runs use most (tool_calls, 1435 runs / 30 days: nearly all >= 10% of runs) plus what they need to work. */
-export const ANTHROPIC_EAGER_TOOLS: readonly string[] = Object.freeze([
-  "os__os_file_read", "os__os_grep", "os__os_directory_list", "os__viper_status", "viper_ask_user",
-  "os__os_shell_exec", "os__os_file_write", "os__os_file_edit", "os__os_project_check",
-  "os__progress_update", "os__progress_read", "os__python_environment_info", "os__python_execute",
-  "os__job_start", "os__job_status",
-]);
+/** The global list in the exact names Claude's native tool search needs; every other tool is deferred there. */
+export const ANTHROPIC_EAGER_TOOLS: readonly string[] = Object.freeze(
+  CORE_EAGER_TOOLS.map(name => ENGINE_EAGER_TOOLS.includes(name) ? name : `os__${name}`));
 
 export function anthropicToolSearch(db: ProQuery, secret: Uint8Array | string): AnthropicToolSearchOptions {
   return { replay: new AnthropicSearchReplayStore(db, new SecretBox(secret)),

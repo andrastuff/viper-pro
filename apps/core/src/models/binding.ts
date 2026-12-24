@@ -1,4 +1,4 @@
-import { compactToolsFor } from "./compact-tools.js";
+import { compactTools } from "./compact-tools.js";
 import type { AnthropicToolSearchOptions, Clock, EngineModel } from "viper-engine";
 import { createConfiguredModelBinding, parseConfiguredModelConfig } from "viper-engine";
 import type { ConfiguredModel, RunEffortLookup } from "viper-engine";
@@ -77,7 +77,7 @@ export function createProModelBinding(config: ProModelConfig, clock: Clock, runE
   // ResilientModelGateway (`retries: 0`: Viper Engine owns retries so every attempt is accounted).
   if (config.provider === "antigravity" || config.provider === "chatgpt") throw new Error("Bridge models require their scoped gateway");
   if (config.provider === "gemini") {
-    const tracked = withRateLimitTracking("gemini", new GeminiModelGateway(config, clock));
+    const tracked = withRateLimitTracking("gemini", new GeminiModelGateway(config, clock, compactTools()));
     return Object.freeze({
       provider: "gemini",
       model: config.model,
@@ -85,7 +85,7 @@ export function createProModelBinding(config: ProModelConfig, clock: Clock, runE
     });
   }
   const compatibility = "compatibility" in config ? config.compatibility : undefined;
-  const binding = createConfiguredModelBinding(config, clock, runEffort, nativeSearchFor(config, toolSearch), compactToolsFor(compatibility));
+  const binding = createConfiguredModelBinding(config, clock, runEffort, nativeSearchFor(config, toolSearch), compactTools());
   const provider = compatibility ?? binding.provider;
   const tracked = withRateLimitTracking(provider, binding.gateway);
   const gateway = qwenKeyFallbackGateway(new ResilientModelGateway(tracked, clock, engineGuardOptions()),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CORE_PINNED_TOOLS } from "../src/config/core-tools.ts";
+import { CORE_PINNED_TOOLS, ENGINE_EAGER_TOOLS } from "../src/config/core-tools.ts";
 import { ANTHROPIC_EAGER_TOOLS } from "../src/models/anthropic-search-replay.ts";
 import { nativeToolSearchEnabled, reachesAnthropic } from "../src/models/binding.ts";
 
@@ -25,5 +25,5 @@ test("native tool search reaches Anthropic directly or through the Claude Pro br
 
 test("every eager tool for native search is pinned or built in, so none is silently missing", () => {
   const pinned = new Set(CORE_PINNED_TOOLS.map(name => `os__${name}`));
-  assert.deepEqual(ANTHROPIC_EAGER_TOOLS.filter(name => !pinned.has(name) && name !== "viper_ask_user"), []);
+  assert.deepEqual(ANTHROPIC_EAGER_TOOLS.filter(name => !pinned.has(name) && !ENGINE_EAGER_TOOLS.includes(name)), []);
 });

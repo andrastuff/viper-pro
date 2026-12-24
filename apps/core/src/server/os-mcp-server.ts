@@ -86,7 +86,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
         const verification = tool.name === "os_project_check" ? await snapshotVerification(options.workspaceRoot, args.cwd) : undefined;
         let evidence: RecoveryEvidence | undefined;
         const synced = await withEditSnapshot(tool.name, args, options.workspaceRoot, unrestricted, async snapshot => {
-          const executed = await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted });
+          const executed = await dispatchOsTool(tool.name, args, { ...options, signal: extra.signal, unrestricted, runId: callingRun(extra._meta) });
           evidence = recoveryEvidenceOf(tool.name, executed, args, options.workspaceRoot);
           return syncCodeGraphAfterTool(tool.name, args, executed, unrestricted, options.workspaceRoot, snapshot);
         });
@@ -102,6 +102,11 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
   }
   registerExtensions(server, options);
   return server;
+}
+/** Set by the engine for this server only (forwardRunId); absent for external MCP clients. */
+function callingRun(meta: Record<string, unknown> | undefined): string | undefined {
+  const runId = meta?.["viper/runId"];
+  return typeof runId === "string" && runId.length <= 200 ? runId : undefined;
 }
 /** Download links are bound to the authenticated workspace of this call, never to tool arguments. */
 function artifactPublisher(options: OsSuiteOptions): ArtifactPublisher | undefined {

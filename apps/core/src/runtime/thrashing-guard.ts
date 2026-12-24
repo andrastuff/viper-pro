@@ -40,6 +40,8 @@ function errorSignature(text: string): string {
 function detectRepeatedCall(recent: readonly ToolStepRecord[]): string | undefined {
   const counts = new Map<string, { count: number; failures: number; name: string }>();
   for (const step of recent) {
+    // Compacted arguments lost the command, so different calls would look identical.
+    if (step.call.arguments._compacted === true) continue;
     const name = baseToolName(step.call.name);
     const key = `${name}:${stableArgs(step.call.arguments as Record<string, unknown>)}`;
     const entry = counts.get(key) ?? { count: 0, failures: 0, name };

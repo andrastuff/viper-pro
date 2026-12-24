@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
+import { DetailedToolError } from "../tool-error.js";
 
 const WINDOW_SIZE = 10;
 const MAX_CONSECUTIVE = 2;
 const MAX_IN_WINDOW = 3;
+/** Scopes are per run, so old ones must be dropped: the least recently used goes first. */
+const MAX_SCOPES = 500;
 
 const MUTATING_TOOLS = new Set([
   "os_file_write",
@@ -22,6 +25,11 @@ const EXEMPT_TOOLS = new Set([
 ]);
 
 const recentByScope = new Map<string, string[]>();
+
+/** A repeat only means a loop within one run: other chats and sub-agents share the workspace, not the history. */
+export function loopScope(workspaceRoot: string | undefined, runId: string | undefined): string {
+  return JSON.stringify([workspaceRoot ?? "global", runId ?? ""]);
+}
 
 function normalizeValue(value: unknown): unknown {
   if (typeof value === "string") return value.trim().replace(/\s+/g, " ");
@@ -59,13 +67,14 @@ export function checkToolLoop(scopeKey: string, name: string, args: Record<strin
   const occurrences = history.filter(item => item === key).length;
 
   if (consecutive >= MAX_CONSECUTIVE || occurrences >= MAX_IN_WINDOW) {
-    throw new Error(
-      `Duplicate tool call blocked: '${name}' was already called with identical arguments without any intervening file edits. Use the previous result or change your parameters/approach.`,
-    );
+    throw new DetailedToolError("Duplicate tool call blocked",
+      `'${name}' already ran in this run with these exact arguments and no file was edited in between.`);
   }
 
   const next = [...history.slice(-(WINDOW_SIZE - 1)), key];
+  recentByScope.delete(scopeKey);
   recentByScope.set(scopeKey, next);
+  if (recentByScope.size > MAX_SCOPES) recentByScope.delete(recentByScope.keys().next().value!);
 }
 
 /** Clears loop-guard history (intended for isolated unit tests). */

@@ -18,6 +18,7 @@ const TABLE = [
   ['Invalid path argument', 'INVALID_ARGUMENTS', true],
   ['Docker sandbox requested but unavailable', 'SANDBOX_UNAVAILABLE', false],
   ['Output too large', 'RESOURCE_LIMIT', true],
+  ["Duplicate tool call blocked", 'DUPLICATE_CALL', false],
   ['something nobody anticipated', 'EXECUTION_FAILED', false],
   ["ENOENT: no such file or directory, scandir 'src'", 'PATH_NOT_FOUND', true],
   ["EPERM: operation not permitted, open '/Users/x/Desktop/a'", 'OS_PERMISSION_DENIED', false],

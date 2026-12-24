@@ -20,12 +20,12 @@ import { readImage, type ImageReadOptions } from "../../../browser/image-view.js
 import { recordPage, type RecordOptions } from "../../../browser/record.js";
 import { navigateCode } from "../code/language-service.js";
 import { buildRepoMap } from "../code/repo-graph.js";
-import { checkToolLoop } from "./loop-guard.js";
+import { checkToolLoop, loopScope } from "./loop-guard.js";
 import { targetedProjectCheck } from "../targeted-check.js";
 import { sharedDirtyTracker } from "../dirty-files.js";
 import type { ProjectCheckOptions } from "../project-check.js";
 /** `unrestricted`: the owner (super user) may use any host path; relative paths still start at the workspace root. */
-interface DispatchOptions { workspaceRoot?: string; signal?: AbortSignal; requireDocker?: boolean; isolation?: WorkspaceIsolation; unrestricted?: boolean }
+interface DispatchOptions { workspaceRoot?: string; signal?: AbortSignal; requireDocker?: boolean; isolation?: WorkspaceIsolation; unrestricted?: boolean; runId?: string | undefined }
 export const OS_REGISTRY = [
   ...systemTools, ...fileTools, ...dockerTools, ...sandboxTools,
   ...devTools, ...worktreeTools, ...browserTools, ...browserSessionTools,
@@ -83,7 +83,7 @@ export async function dispatchOsTool(name: string, args: Record<string, unknown>
   if (name.startsWith("sandbox_")) return dispatchSandbox(name, tool.schema.parse(args), options);
   const input: Record<string, unknown> = { ...args };
   if (options.workspaceRoot) await scopePaths(name, input, options.workspaceRoot, options.unrestricted === true);
-  checkToolLoop(options.workspaceRoot ?? "global", name, input);
+  checkToolLoop(loopScope(options.workspaceRoot, options.runId), name, input);
   return invokeScopedTool(tool, name, input, options);
 }
 function dispatchBounded(name: keyof typeof BOUNDARY_HANDLERS, parsed: Record<string, unknown>, options: DispatchOptions) {

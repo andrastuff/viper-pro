@@ -60,7 +60,7 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
     resolveEndpoint: server => {
       const url = server.endpointRef === osMcpUrl ? osMcpUrl : hub?.endpoint(server.endpointRef);
       if (server.transport !== "streamable_http" || !url) throw new Error("Unexpected Pro MCP endpoint");
-      return { kind: "streamable_http", url };
+      return { kind: "streamable_http", url, ...(url === osMcpUrl ? { forwardRunId: true } : {}) };
     },
     policy: { decide: (tool, call) => tool.context.connection.id === osConnectionId(tool.context.scope)
       ? (autoApprovedCheck(config, tool.definition.ref.name, call?.arguments) || autoApprovedReadOnlyShell(config, tool.definition.ref.name, call?.arguments) ? "execute"

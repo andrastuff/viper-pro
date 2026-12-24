@@ -53,7 +53,16 @@ export class AnthropicSearchReplayStore implements AnthropicToolSearchReplay {
   }
 }
 
+/** Sent in full on every call; every other tool is deferred and loaded by native search without breaking the prompt cache.
+ * The tools real runs use most (tool_calls, 1435 runs / 30 days: nearly all >= 10% of runs) plus what they need to work. */
+export const ANTHROPIC_EAGER_TOOLS: readonly string[] = Object.freeze([
+  "os__os_file_read", "os__os_grep", "os__os_directory_list", "os__viper_status", "viper_ask_user",
+  "os__os_shell_exec", "os__os_file_write", "os__os_file_edit", "os__os_project_check",
+  "os__progress_update", "os__progress_read", "os__python_environment_info", "os__python_execute",
+  "os__job_start", "os__job_status",
+]);
+
 export function anthropicToolSearch(db: ProQuery, secret: Uint8Array | string): AnthropicToolSearchOptions {
   return { replay: new AnthropicSearchReplayStore(db, new SecretBox(secret)),
-    eagerNames: ["os__os_file_read", "os__os_grep", "os__os_directory_list", "os__viper_status", "viper_ask_user"] };
+    eagerNames: ANTHROPIC_EAGER_TOOLS };
 }

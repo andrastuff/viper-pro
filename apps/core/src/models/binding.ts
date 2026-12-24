@@ -93,8 +93,15 @@ export function createProModelBinding(config: ProModelConfig, clock: Clock, runE
 
 function nativeSearchFor(config: ProModelConfig, toolSearch?: AnthropicToolSearchOptions) {
   if (config.provider !== "anthropic") return undefined;
-  const base = process.env.ANTHROPIC_BASE_URL?.trim().replace(/\/$/, "");
-  return (!base || base === "https://api.anthropic.com") && nativeToolSearchEnabled() ? toolSearch : undefined;
+  return reachesAnthropic() && nativeToolSearchEnabled() ? toolSearch : undefined;
+}
+
+/** Native Tool Search needs the real Messages API: called directly, or through Viper's own Claude Pro bridge, which forwards to
+ * api.anthropic.com with the tool-search beta. Any other base URL may be a compatible server that rejects `defer_loading`. */
+export function reachesAnthropic(env: NodeJS.ProcessEnv = process.env): boolean {
+  const base = env.ANTHROPIC_BASE_URL?.trim().replace(/\/$/, "");
+  if (!base || base === "https://api.anthropic.com") return true;
+  return env.ANTHROPIC_API_KEY === "claude-pro-active" && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base);
 }
 
 /**

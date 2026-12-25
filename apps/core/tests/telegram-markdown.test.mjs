@@ -82,8 +82,31 @@ test("an unclosed fence is rendered to the end instead of leaking backticks", ()
 
 test("tables turn into an aligned monospace block", () => {
   const rich = toRich("| Nama | Nilai |\n|------|-------|\n| **a** | 1 |\n| bb | 22 |\n\nSetelah");
-  assert.equal(rich.text, "Nama │ Nilai\n─────┼──────\na    │ 1\nbb   │ 22\n\nSetelah");
+  assert.equal(rich.text, "Nama | Nilai\n-----+------\na    | 1\nbb   | 22\n\nSetelah");
   assert.equal(find(rich, "pre").length, 1);
+});
+
+const widest = rich => Math.max(...find(rich, "pre").join("\n").split("\n").map(line => line.length));
+
+test("a table slightly wider than a phone wraps inside its columns and stays aligned", () => {
+  const rich = toRich("| Repo | Commit | Isi |\n|---|---|---|\n| viper-engine | fcdfbe2 | Perbaikan run yang berhenti |\n| viper-pro | a874a63 | Pemasangan engine baru |");
+  assert.equal(find(rich, "pre").length, 1);
+  assert.ok(widest(rich) <= 46, rich.text);
+  const rows = rich.text.split("\n").filter(line => !line.startsWith("-"));
+  assert.equal(new Set(rows.map(line => line.indexOf("|"))).size, 1, rich.text);
+  assert.match(rich.text, /-\+-[-+]*\nviper-pro/, "baris yang terlipat dipisah garis");
+});
+
+test("a table too wide for a phone becomes one titled list per row, with formatting kept", () => {
+  const rich = toRich("| | DS Flash: Viper | DS Flash: Hermes | Qwen4 Max: Viper | Qwen4 Max: Hermes |\n|---|---|---|---|---|\n| Panggilan ke model | **36** | 36 | 29 | 32 |\n| Waktu total | 54,5 dtk | 56,5 dtk | | 92,9 dtk |\n\nSetelah");
+  assert.equal(rich.text, "Panggilan ke model\n• DS Flash Viper: 36\n• DS Flash Hermes: 36\n• Qwen4 Max Viper: 29\n• Qwen4 Max Hermes: 32\n\nWaktu total\n• DS Flash Viper: 54,5 dtk\n• DS Flash Hermes: 56,5 dtk\n• Qwen4 Max Hermes: 92,9 dtk\n\nSetelah");
+  assert.deepEqual(find(rich, "bold"), ["Panggilan ke model", "36", "Waktu total"]);
+  assert.equal(find(rich, "pre").length, 0);
+});
+
+test("emoji count as two columns, and a header without rows never fails", () => {
+  assert.equal(toRich("| A | B |\n|---|---|\n| ✅ | x |\n| ab | y |").text, "A  | B\n---+--\n✅ | x\nab | y");
+  assert.ok(toRich(`| ${"x".repeat(60)} | B |\n|---|---|`).text.includes("B"));
 });
 
 test("blockquote is one entity", () => {

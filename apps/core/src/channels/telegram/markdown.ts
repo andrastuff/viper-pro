@@ -1,4 +1,5 @@
 import { chunks } from "./format.js";
+import { alignedTable } from "./table.js";
 
 /** Markdown (as models write it) -> plain text + Telegram entities. No parse_mode, so nothing needs escaping. */
 export interface OutEntity {
@@ -100,20 +101,38 @@ function closesFence(line: string, marker: string) {
 }
 
 const plainCell = (cell: string) => cell.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/`|\*\*|__|~~/g, "").trim();
-const cellsOf = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map(plainCell);
+const cellsOf = (line: string) => line.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
+
+/** Too wide for a phone: each row becomes a bold title followed by "header: value" bullets. */
+function tableAsList(rows: readonly (readonly string[])[], b: Builder) {
+  const [head, ...body] = rows;
+  body.forEach((row, index) => {
+    if (index) b.add("\n\n");
+    const start = b.len;
+    inline(row[0]!, b);
+    b.mark("bold", start);
+    row.slice(1).forEach((cell, k) => {
+      if (!cell) return;
+      if (b.len > start) b.add("\n");
+      const label = plainCell(head![k + 1]!).replace(/:\s*/g, " ").trim();
+      b.add(label ? `• ${label}: ` : "• ");
+      inline(cell, b);
+    });
+  });
+}
 
 const table: Handler = (lines, i, b) => {
   if (!lines[i]!.includes("|") || !SEPARATOR.test(lines[i + 1] ?? "")) return undefined;
   let end = i + 2;
   while (end < lines.length && lines[end]!.trim() && lines[end]!.includes("|")) end += 1;
-  const rows = [lines[i]!, ...lines.slice(i + 2, end)].map(cellsOf);
-  const cols = Math.max(...rows.map(row => row.length));
-  const widths = Array.from({ length: cols }, (_, k) => Math.max(1, ...rows.map(row => (row[k] ?? "").length)));
-  const format = (row: string[]) => widths.map((width, k) => (row[k] ?? "").padEnd(width)).join(" │ ").trimEnd();
-  const rule = widths.map(width => "─".repeat(width)).join("─┼─");
+  const source = [lines[i]!, ...lines.slice(i + 2, end)].map(cellsOf);
+  const cols = Math.max(...source.map(row => row.length));
+  const rows = source.map(row => Array.from({ length: cols }, (_, k) => row[k] ?? ""));
+  const text = alignedTable(rows.map(row => row.map(plainCell)));
   const start = b.len;
-  b.add([format(rows[0]!), rule, ...rows.slice(1).map(format)].join("\n"));
-  b.mark("pre", start);
+  if (text !== undefined) { b.add(text); b.mark("pre", start); }
+  else if (rows.length > 1) tableAsList(rows, b);
+  else b.add(rows[0]!.map(plainCell).join(" | "));
   return end;
 };
 

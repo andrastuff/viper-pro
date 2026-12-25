@@ -4,6 +4,8 @@ export interface JobMeta {
   id: string; kind: "shell" | "python"; label: string; summary: string; cwd: string; state: JobState;
   pid?: number | undefined; exitCode?: number | null; signal?: string | null; error?: string; containerId?: string;
   startedAt: number; endedAt?: number; timeoutMs: number; project?: string; file?: string;
+  /** Pending follow-up that continues the conversation when this job ends. */
+  followupId?: string;
   stdoutBytes: number; stderrBytes: number; logTruncated: boolean;
 }
 export interface JobStartInput {

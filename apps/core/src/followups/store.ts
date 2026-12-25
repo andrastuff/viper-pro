@@ -2,6 +2,7 @@ import { engineTransactionStores, parseId, parseMessage, type TrustedScope } fro
 import { isSqlite, proTransaction, type ProPool, type ProQuery } from "../runtime/database.js";
 import { accountDisabled, ACTIVE_RUN_STATUSES as ACTIVE, buildFollowupRow, buildRunCreateInput, insertFollowupRow, lockFollowupOwner, newId, owner, scopeFromRow, stamp, view, type Row } from "./store-helpers.js";
 import { FollowupError } from "./errors.js";
+import { Wakeups } from "./wakeups.js";
 import { canDispatchFollowup, finishOnceSchedule, materializeSchedules, pauseRecurringWithoutConversation } from "./schedule-queue.js";
 import { ScheduleStore, type CreateScheduleInput } from "./schedule-store.js";
 import { checkScheduleDelivery, deliverSchedules, type ScheduleDelivery } from "./schedule-delivery.js";
@@ -20,6 +21,7 @@ const CALLER = "'running','waiting_for_input','waiting_for_approval'";
 
 export class FollowupStore {
   readonly schedules: ScheduleStore;
+  readonly wakeups: Wakeups;
   private readonly dialect: "sqlite" | "postgres";
   private ready: Promise<void> | undefined;
   private unavailable: string | undefined;
@@ -33,6 +35,7 @@ export class FollowupStore {
     private readonly gate?: import("./schedule-gate.js").ScheduleGate) {
     this.dialect = isSqlite(pool) ? "sqlite" : "postgres";
     this.schedules = new ScheduleStore(pool, now);
+    this.wakeups = new Wakeups(pool, now);
   }
 
   /**
@@ -105,8 +108,7 @@ export class FollowupStore {
   }
 
   private async resolveFollowupModel(tx: ProQuery, runId: string | undefined) {
-    const model = runId ? await this.runModel(tx, runId) : undefined;
-    return model;
+    return runId ? await this.runModel(tx, runId) : undefined;
   }
 
   async list(scope: TrustedScope, limit = 20, status?: string): Promise<FollowupView[]> {
@@ -148,9 +150,8 @@ export class FollowupStore {
 
   private async findOwnedFollowup(tx: ProQuery, scope: TrustedScope, id: string) {
     const found = await tx.query("SELECT * FROM viper_pro.followups WHERE actor_id=$1 AND app_id=$2 AND tenant_key=$3 AND id=$4", [...owner(scope), id]);
-    const row = found.rows[0] as Row | undefined;
-    if (!row) throw new FollowupError("not_found", "Follow-up not found.");
-    return view(row);
+    if (!found.rows[0]) throw new FollowupError("not_found", "Follow-up not found.");
+    return view(found.rows[0] as Row);
   }
 
   /** Queues every due follow-up whose conversation is idle. Returns how many runs were queued. */

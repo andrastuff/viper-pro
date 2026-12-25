@@ -20,14 +20,14 @@ export class JobManager {
   constructor(private readonly workspace: string, private readonly options: { python?: PythonWorkspace | undefined; requireDocker?: boolean | undefined; admission?: Admission; unrestricted?: boolean } = {}) {
     this.store = new JobStorage(workspace);
   }
-  async start(input: JobStartInput) {
+  async start(input: JobStartInput, followupId?: string) {
     await this.init(); validate(input);
     if (this.closed) throw new Error("Job manager is shutting down");
     if (this.live.size + this.opening >= JOB_MAX_CONCURRENT) throw new DetailedToolError("Job limit reached", `Concurrent job limit: max ${JOB_MAX_CONCURRENT}. Wait for a job to finish or cancel it.`);
     const release = this.options.admission?.reserve() ?? (() => undefined); this.opening++;
-    try { return await this.launch(input, release); } catch (error) { release(); throw error; } finally { this.opening--; }
+    try { return await this.launch(input, release, followupId); } catch (error) { release(); throw error; } finally { this.opening--; }
   }
-  private async launch(input: JobStartInput, release: () => void) {
+  private async launch(input: JobStartInput, release: () => void, followupId?: string) {
     const defaultCwd = input.kind === "python" ? "projects/" + input.project : ".";
     const cwd = this.options.unrestricted ? normalizeOsPath(input.cwd ?? defaultCwd, this.workspace) : await workspacePath(this.workspace, input.cwd ?? defaultCwd);
     if (!(await fs.stat(cwd)).isDirectory()) throw new Error("Invalid job cwd");
@@ -35,7 +35,7 @@ export class JobManager {
     const directory = await this.store.directory(id); await fs.mkdir(directory, { recursive: true });
     const spec = input.kind === "python" ? await pythonSpec(input, this.options.python, directory, cwd, this.options.requireDocker) : await shellSpec(input, this.options.requireDocker);
     if (this.closed) throw new Error("Job manager is shutting down");
-    const meta = metadata(input, spec, id, this.store.relative(cwd));
+    const meta = metadata(input, spec, id, this.store.relative(cwd), followupId);
     await this.store.save(meta);
     const live = new RunningJob(meta, spec, directory, spec.containerId ? this.workspace : cwd, () => this.store.save(meta), () => { this.live.delete(id); release(); });
     // Native commands inherit the requested cwd; Docker's Python bootstrap sets its container cwd.
@@ -54,6 +54,11 @@ export class JobManager {
     const [stdoutTail, stderrTail] = await Promise.all([tail(stdout, size), tail(stderr, Math.min(size, 8192))]);
     return { ...meta, running: meta.state === "running", outcomeUnknown: meta.state === "lost", elapsedMs: (meta.endedAt ?? Date.now()) - meta.startedAt,
       progress: progress(stdoutTail) ?? progress(stderrTail) ?? null, stdoutTail, stderrTail, logDir: this.store.relative(directory) };
+  }
+  /** Resolves with the final metadata once the job has ended (immediately when it already has). */
+  async finished(id: string): Promise<JobMeta> {
+    const live = this.live.get(id); if (!live) return this.store.load(id);
+    await live.done; return live.meta;
   }
   async cancel(id: string) {
     await this.init(); const live = this.live.get(id);
@@ -84,8 +89,8 @@ function summary(meta: JobMeta) {
   return { id: meta.id, kind: meta.kind, label: meta.label, summary: meta.summary, state: meta.state, exitCode: meta.exitCode ?? null,
     startedAt: new Date(meta.startedAt).toISOString(), elapsedMs: (meta.endedAt ?? Date.now()) - meta.startedAt };
 }
-function metadata(input: JobStartInput, spec: JobSpec, id: string, cwd: string): JobMeta {
+function metadata(input: JobStartInput, spec: JobSpec, id: string, cwd: string, followupId?: string): JobMeta {
   return { id, kind: input.kind, label: input.label?.slice(0, 80) ?? "", summary: spec.summary, cwd,
     state: "running", startedAt: Date.now(), timeoutMs: input.timeoutMs ?? JOB_TIMEOUT_DEFAULT_MS, stdoutBytes: 0, stderrBytes: 0, logTruncated: false,
-    ...(spec.project ? { project: spec.project } : {}), ...(spec.file ? { file: spec.file } : {}), ...(spec.containerId ? { containerId: spec.containerId } : {}) };
+    ...(spec.project ? { project: spec.project } : {}), ...(spec.file ? { file: spec.file } : {}), ...(spec.containerId ? { containerId: spec.containerId } : {}), ...(followupId ? { followupId } : {}) };
 }

@@ -26,6 +26,7 @@ import { registerSkillTools } from "../skills/mcp.js";
 import { registerPythonTools } from "../python/mcp.js";
 import type { PythonWorkspace } from "../python/workspace.js";
 import type { JobManager } from "../jobs/manager.js";
+import { callingRun } from "./calling-run.js";
 import { registerJobTools } from "../jobs/mcp.js";
 import type { WorkspaceResourcesPool } from "../workspace/resources.js";
 import { permittedOsTool } from "../workspace/access.js";
@@ -103,11 +104,6 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
   registerExtensions(server, options);
   return server;
 }
-/** Set by the engine for this server only (forwardRunId); absent for external MCP clients. */
-function callingRun(meta: Record<string, unknown> | undefined): string | undefined {
-  const runId = meta?.["viper/runId"];
-  return typeof runId === "string" && runId.length <= 200 ? runId : undefined;
-}
 /** Download links are bound to the authenticated workspace of this call, never to tool arguments. */
 function artifactPublisher(options: OsSuiteOptions): ArtifactPublisher | undefined {
   const context = options.workspaceContext, signer = options.artifacts;
@@ -126,7 +122,11 @@ function registerCoreExtensions(server: McpServer, options: OsSuiteOptions, publ
   if (options.skills) registerSkillTools(server, options.skills, options.requireDocker, publish, options.onReloadMcp,
     options.workspaceContext?.operator !== false && options.workspaceContext?.workspace.kind !== "shared");
   if (options.python?.runtime.config.enabled) registerPythonTools(server, options.python);
-  if (options.jobs) registerJobTools(server, options.jobs);
+  registerJobs(server, options);
+}
+function registerJobs(server: McpServer, options: OsSuiteOptions) {
+  const scope = options.workspaceContext?.scope ?? options.scope;
+  if (options.jobs) registerJobTools(server, options.jobs, options.followups && scope ? { followups: options.followups, scope } : undefined);
 }
 function registerWorkspaceScopedTools(server: McpServer, options: OsSuiteOptions, scope: OsSuiteOptions["scope"]) {
   if (options.procedures) registerProcedureTools(server, options.procedures, options.scope);

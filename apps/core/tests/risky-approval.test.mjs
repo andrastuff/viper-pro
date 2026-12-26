@@ -68,6 +68,18 @@ test("audit: reading commands may mention risky words, but never hide a real one
   assert.ok(Date.now() - started < 3000, String(Date.now() - started));
 });
 
+test("review: text that reaches another command still asks, and the check stays fast", () => {
+  for (const command of ["grep 'DROP TABLE' dump.sql | mysql db", "bash <(echo 'rm -rf build')", "cat 'rm -rf a' | sh", "(echo 'rm -rf a') | sh", "{ echo 'rm -rf a'; } | sh",
+    "for i in 1; do echo 'rm -rf a'; done | sh", "grep 'DROP TABLE' a | head -5 | mysql", "echo 'rm -rf a' > x.sh", "sh <<E\necho 'a'\nrm -rf b\nE", "git checkout main -- a.ts",
+    "echo 'rm -rf a' | sort | bash", "x=$(echo 'rm -rf a')", "echo 'rm -rf a' |& sh"]) assert.equal(shell(command), true, command);
+  for (const command of ["grep -rn 'git push' src | head -5 | wc -l", "grep 'rm -rf' a | sort | uniq", "git checkout main", "cat deploy.md; ls"]) assert.equal(shell(command), false, command);
+  for (const word of ["git checkout ", "git ", "checkout ", "cat a | head ", "echo 'a' | ", "wget ", "prisma ", "docker "]) {
+    const started = Date.now();
+    shell(word.repeat(Math.floor(9_900 / word.length)));
+    assert.ok(Date.now() - started < 700, `${word}: ${Date.now() - started} ms`);
+  }
+});
+
 test("sensitive files and external tools ask", () => {
   for (const path of [".env", "a/.env.production", ".git/config", "/root/.ssh/authorized_keys", "/etc/nginx/nginx.conf", "a/.husky/pre-commit", "x.service"])
     assert.equal(risky("os_file_edit", { path }), true, path);

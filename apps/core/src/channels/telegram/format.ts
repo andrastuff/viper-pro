@@ -35,6 +35,11 @@ function redact(value: unknown, depth = 0): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, SECRET_KEY.test(key) ? "***" : redact(item, depth + 1)]));
 }
 
+/** Half an emoji left by clipping would make Telegram refuse the whole message. */
+const BROKEN_EMOJI = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+/** Telegram refuses more than 4096 characters; the rest is room for the heading and the decision label. */
+const CARD_MAX = 3800;
+
 /** The readable card body; for long commands the risky parts come first so clipping can never hide them. */
 function approvalLines(approval: ApprovalView) {
   const [label, ...rest] = approvalView(approval.proposal.tool.name, redact(approval.arguments)).lines;
@@ -46,7 +51,10 @@ function approvalLines(approval: ApprovalView) {
     const text = args[key];
     return typeof text === "string" && text.length > 300 ? [`(${name} dipotong, total ${text.length} karakter)`] : [];
   });
-  return [label!, ...(shown.length ? ["⚠️ Bagian berisiko:", ...shown, "Perintah:"] : []), ...rest.slice(0, -1), ...cut, rest.at(-1)!];
+  const top = [label!, ...(shown.length ? ["⚠️ Bagian berisiko:", ...shown, "Perintah:"] : [])], end = [...cut, rest.at(-1)!];
+  const room = CARD_MAX - [...top, ...end].join("\n").length, body = rest.slice(0, -1).join("\n");
+  const middle = body.length > room ? `${body.slice(0, Math.max(0, room - 2))}…` : body;
+  return [...top, ...(middle ? [middle] : []), ...end].map(line => line.replace(BROKEN_EMOJI, ""));
 }
 
 export function approvalText(approval: ApprovalView): string {

@@ -46,3 +46,34 @@ test("audit: clipped code says so", () => {
   python.arguments = { code: `${"x = 1\n".repeat(100)}shutil.rmtree('/data')` };
   assert.match(approvalText(python), /rmtree\('\/data'\)[\s\S]*kode dipotong, total \d+ karakter/);
 });
+
+test("review: masking, job arguments, emoji and joined lines never hide the risky part", () => {
+  const pad = "x".repeat(400);
+  for (const text of [approvalText(card(`echo ${pad}; TOKEN=$(rm -rf /data)`)), approvalSummary(card(`echo ${pad}; TOKEN=$(rm -rf /data)`))])
+    assert.match(text, /rm -rf \/data/);
+  assert.doesNotMatch(approvalText(card(`echo ${pad}; TOKEN=RAHASIA123 rm -rf /data`)), /RAHASIA123/);
+
+  const job = card("");
+  job.proposal.tool.name = "job_start";
+  job.arguments = { kind: "python", file: "sync.py", args: [...Array.from({ length: 10 }, (_, i) => `--opt${i}`), "--delete"] };
+  assert.match(approvalText(job), /--delete/);
+
+  assert.ok(approvalText(card(`${"echo ok\n".repeat(2600)}git \\\npush origin main`)).includes("push origin main"));
+  for (let shift = 0; shift < 4; shift++) {
+    const text = approvalText(card(`${"a".repeat(shift)}${"😀".repeat(1500)} | xargs rm -rf /data ${"😀".repeat(300)}`));
+    assert.ok(text.isWellFormed(), `shift ${shift}`);
+    assert.match(text, /rm -rf \/data/);
+  }
+});
+
+test("review: the card always fits in one Telegram message and keeps the risky parts", () => {
+  for (const unit of ["y", "<&>", "😀"]) {
+    const line = i => `rm -rf /srv/${i}/${unit.repeat(300)} | git push ${unit.repeat(300)}`;
+    const command = Array.from({ length: 40 }, (_, i) => line(i)).join("\n");
+    for (const text of [approvalText(card(command)), approvalSummary(card(command))]) {
+      assert.ok(text.length <= 4096, `${unit} ${text.length}`);
+      assert.match(text, /rm -rf \/srv\/0/);
+      assert.match(text, /bagian berisiko lagi/);
+    }
+  }
+});

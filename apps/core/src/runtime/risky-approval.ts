@@ -21,7 +21,7 @@ const RISKY_TEXT: readonly (readonly [string, RegExp])[] = [
   ["hapus", /\b(rmtree|rmSync|rmdirSync|unlinkSync|os\.remove|os\.unlink|os\.rmdir|fs\.rm|removedirs)\b|\.(unlink|rmdir)\(/],
   ["hapus", /\b(drop\s+(table|database|schema|index|view|user|column)|truncate\s+table|delete\s+from|flushall|flushdb)\b/i],
   // publish, send or rewrite history
-  ["git push / ubah riwayat", /\bgit\b[^\n;|&]*\s(push|clean|reset|restore|rebase|filter-branch|switch\s+(-f|--force|--discard-changes)|worktree\s+remove|checkout\s+(-f\b|[^\n;|&]*--\s|\.))|\bgit\b[^\n;|&]*\s(branch\s+(-D|-d|--delete)|stash\s+(drop|clear)|tag\s+-d)/],
+  ["git push / ubah riwayat", /\bgit\b[^\n;|&]*\s(push|clean|reset|restore|rebase|filter-branch|switch\s+(-f|--force|--discard-changes)|worktree\s+remove|checkout\s+(-f\b|\.))|\bcheckout\s[^\n;|&]*\s--\s|\bgit\b[^\n;|&]*\s(branch\s+(-D|-d|--delete)|stash\s+(drop|clear)|tag\s+-d)/],
   ["kirim / publikasi", /\b(sendmail|mailx|mutt|smtplib|sendMessage|sendDocument|npm\s+publish|twine\s+upload|gh\s+(pr|release|repo)\s+(create|merge|delete))\b/],
   ["kirim / publikasi", /\bcurl\b[^\n;|]*\s(-[a-zA-Z]*[dFT]|-[a-zA-Z]*X\s*(POST|PUT|PATCH|DELETE)|--request[\s=]+(POST|PUT|PATCH|DELETE)|--data[\w-]*|--json|--form|--upload-file)/],
   ["kirim / publikasi", /\b(requests|httpx|axios|session|client)\.(post|put|patch|delete)\(|method\s*[:=]\s*["'](POST|PUT|PATCH|DELETE)/i],
@@ -50,15 +50,16 @@ const RISKY_TEXT: readonly (readonly [string, RegExp])[] = [
 ];
 
 
-const TEXT_MAX = 20_000;
+// Longer text always asks: the patterns are quadratic on repeated words and run inside the server.
+const TEXT_MAX = 10_000;
 const GIT_MESSAGE = /(\bgit\s(?:[^\n;|&"']|"[^"$`]*"|'[^']*')*?\s-\w*m\s+)("[^"$`]*"|'[^']*')/g;
-// Arguments of commands that only read or print. Substitutions and redirects never match, and printing into a pipe is not
-// covered because the next command may execute it (`echo 'DROP TABLE x' | mysql`).
-const ARGS = `((?:[^\\n;|&<>()$\`"'\\\\]|"[^"$\`\\\\\\n;&]*"|'[^'\\n;&]*')*)`;
-const READ_ONLY = [
-  new RegExp(`((?:^|[\\n;|&(])[ \\t]*(?:cat|grep|egrep|fgrep|head|tail|ls|wc|stat|diff)[ \\t])${ARGS}(?=$|[\\n;|&)])`, "g"),
-  new RegExp(`((?:^|[\\n;|&(])[ \\t]*(?:echo|printf)[ \\t])${ARGS}(?=$|[\\n;&)])`, "g"),
-];
+// A whole pipeline of commands that only read, print or filter. Its output must end on the screen: redirects, substitutions
+// and pipes into anything else (`grep 'DROP TABLE' a.sql | mysql`) never match, so those still ask.
+const ARGS = `(?:[^\\n;|&<>()$\`"'\\\\]|"[^"$\`\\\\\\n;&]*"|'[^'\\n;&]*')*`;
+const READ_ONLY = new RegExp(`((?:^|[\\n;&])[ \\t]*(?:cat|grep|egrep|fgrep|head|tail|ls|wc|stat|diff|echo|printf)[ \\t])`
+  + `(${ARGS}(?:\\|[ \\t]*(?:head|tail|wc|grep|egrep|fgrep|sort|uniq|cut)(?=[ \\t\\n;&]|$)${ARGS})*)(?=$|[\\n;]|&(?!>))`, "g");
+// Groups, substitutions, loops and heredocs can hand the output of the whole block to another command.
+const BLOCK = /[`(){}]|<<|\b(do|then)\b/;
 
 /** Prose (commit messages, arguments of reading commands) blanked out at the same length, so positions still match the text. */
 function withoutProse(text: string) {
@@ -69,7 +70,7 @@ function withoutProse(text: string) {
     if (next === body) break;
     body = next;
   }
-  return READ_ONLY.reduce((current, pattern) => current.replace(pattern, blank), body);
+  return BLOCK.test(text) ? body : body.replace(READ_ONLY, blank);
 }
 
 /** Second view without quotes and backslashes, so `r\\m` or `"git" push` are still seen; `at` maps back to the text. */
@@ -136,9 +137,18 @@ function matches(text: string): Range[] {
   ]);
 }
 
+/** Masks secrets in one excerpt, except a value where a risky match starts or ends (`TOKEN=$(rm -rf x)`). */
+function masked(text: string, [start, end]: Range, risky: readonly Range[]) {
+  return text.slice(start, end).replace(SECRET_VALUE, (match: string, prefix: string, offset: number) => {
+    const from = start + offset + prefix.length, to = start + offset + match.length;
+    const inside = (at: number) => at >= from && at < to;
+    return risky.some(([first, last]) => inside(first) || inside(last - 1)) ? match : `${prefix}***`;
+  });
+}
+
 /** Some text around each match, within its line. A long match keeps both ends, because the dangerous word can be at either. */
-function windows(text: string): Range[] {
-  const ranges = matches(text).flatMap(([start, end]): Range[] => {
+function windows(text: string, risky: readonly Range[]): Range[] {
+  const ranges = risky.flatMap(([start, end]): Range[] => {
     while (start < end && /\s/.test(text[start]!)) start++;
     const left = Math.max(start - 60, text.lastIndexOf("\n", start - 1) + 1, 0);
     const newline = text.indexOf("\n", end), right = Math.min(end + 100, newline < 0 ? text.length : newline);
@@ -157,15 +167,17 @@ function windows(text: string): Range[] {
 function excerpts(text: string): string[] {
   // Too long to search: both ends, and the card already says the command is too long.
   if (text.length > TEXT_MAX) return [`${text.slice(0, 200)}…`, `…${text.slice(-200)}`];
-  return windows(text).map(([start, end]) => {
+  const risky = matches(text);
+  return windows(text, risky).map(([start, end]) => {
     const before = start > 0 && text[start - 1] !== "\n" ? "…" : "", after = end < text.length && text[end] !== "\n" ? "…" : "";
-    return before + text.slice(start, end).replace(SECRET_VALUE, "$1***").replace(/\s*\n\s*/g, " ⏎ ").trim() + after;
+    return before + masked(text, [start, end], risky).replace(/\s*\n\s*/g, " ⏎ ").trim() + after;
   });
 }
 
-/** The parts of a long command that made it risky (secrets masked). Empty when the whole text is short enough to show. */
+/** The parts of a long command that made it risky (secrets masked). Empty when the card shows the whole text anyway. */
 export function riskyParts(approval: ApprovalView): string[] {
   const { args } = unwrap(approval.proposal.tool.name, approval.arguments as Record<string, unknown>);
-  return textFields(args).filter(text => text.length > 200 || text.includes("\n"))
-    .flatMap(text => text.length > TEXT_MAX ? text.split("\n") : [text]).flatMap(excerpts);
+  // The card lists only the first few items of an argument array, so those always get excerpts.
+  const clipped = textFields(args).filter(text => Array.isArray(args["args"]) || text.length > 200 || text.includes("\n"));
+  return clipped.flatMap(text => text.length > TEXT_MAX ? text.split(/(?<!\\)\n/) : [text]).flatMap(excerpts);
 }

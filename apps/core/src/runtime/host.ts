@@ -194,7 +194,9 @@ export async function startProEngineHost(pool: ProPool, options: ProEngineHostOp
   const configured = { ...options.engine, isolatedTask: isolate };
   const engine = resolve ? { ...configured, resolveRunModel: agentRunModel(pool, queuedResolver(pool, resolve),
     () => options.modelManager.getCatalog().providers) } : configured;
-  const worker = createEngineWorker(pool, engine, { ...options.worker, schemaCheck: false });
+  const worker = createEngineWorker(pool, engine, {
+    // A step that keeps throwing ends the run (and tells the chat) after about 9 minutes instead of 1.5 hours.
+    maxDeliveryFailures: 10, ...options.worker, schemaCheck: false });
   const titleConversation = options.http.titleConversation ?? createProConversationTitler({
     defaultModel: options.engine.model,
     ...(resolve ? { resolveRunModel: resolve } : {}),

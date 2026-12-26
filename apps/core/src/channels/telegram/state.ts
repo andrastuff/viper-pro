@@ -35,6 +35,8 @@ export interface ChatState {
     readonly group?: number }>;
   /** A question the model leaked as JSON text, shown with buttons; a tap sends the option label as the next message. */
   leakedAsk?: { readonly messageId: number; readonly options: readonly string[] };
+  /** Last "save as skill" offer; `runId` is cleared once tapped, `at` stays for the cooldown. */
+  skillOffer?: { readonly at: number; readonly runId?: string; readonly conversationId?: string };
 }
 /** `key` is the run's idempotency key, so a message replayed after a crash cannot run twice. */
 export interface QueuedMessage { readonly key: string; readonly text: string; readonly updateId: number }

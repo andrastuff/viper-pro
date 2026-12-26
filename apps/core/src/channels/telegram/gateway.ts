@@ -22,6 +22,7 @@ import { TelegramSchedules } from "./schedules.js";
 import { answerLeakedAsk, isLeakedAskCallback } from "./leaked-ask.js";
 import { routeTelegramCallback } from "./callback-gate.js";
 import { stopTelegramRun } from "./cancel-run.js";
+import { acceptSkillOffer, isSkillCallback } from "./skill-offer.js";
 export type { GatewayDeps, TelegramEngineClient } from "./deps.js";
 
 export class TelegramGateway {
@@ -234,6 +235,12 @@ export class TelegramGateway {
     if (isLeakedAskCallback(query.data)) {
       const label = await answerLeakedAsk(this.deps.api, query, chat, Boolean(chat.activeRunId) || this.starting.has(chatId), () => this.persist());
       if (label) await this.start(chatId, label, `tg-${chatId}-lq-${query.id}`, 0);
+      return;
+    }
+    if (isSkillCallback(query.data)) {
+      const busy = Boolean(chat.activeRunId) || this.starting.has(chatId);
+      const prompt = await acceptSkillOffer(this.deps.api, query, chat, busy, () => this.persist());
+      if (prompt) await this.start(chatId, prompt, `tg-${chatId}-skill-${query.id}`, 0);
       return;
     }
     if (query.data?.startsWith("ask:")) return this.questions.respond(query, chatId, chat, signal);

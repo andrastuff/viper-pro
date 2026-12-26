@@ -1,3 +1,4 @@
+import { offerSkill } from "./skill-offer.js";
 import { CONTINUE_TEXT, continueDecision } from "../continue.js";
 import { TelegramActivity, type ActivityOptions } from "./activity.js";
 import type { TelegramApprovals } from "./approvals.js";
@@ -122,6 +123,7 @@ async function finish(ctx: Delivery, outcome: Final, notes: InterimNotes) {
   delete chat.deliveredNoteSequence;
   delete chat.deliveredDocuments;
   await ctx.persist();
+  await offerSkill(ctx, outcome);
 }
 
 /** Network hiccups, rate limits and 5xx are worth retrying; everything else will fail again the same way. */

@@ -4,7 +4,7 @@ import { approvalView, toolKey } from "../src/channels/telegram/approval-view.ts
 import { approvalText, approvalSummary } from "../src/channels/telegram/format.ts";
 
 const card = (name, args) => ({ approvalId: "a", revision: 1, status: "pending", expiresAt: Date.UTC(2026, 11, 13, 7, 20), arguments: args,
-  proposal: { runId: "r", toolCallId: "t", tool: { name } } });
+  proposal: { runId: "r", toolCallId: "t", tool: { name, serverId: "server-os", connectionId: "conn-os-u" } } });
 
 test("tool names are normalized with or without the server prefix", () => {
   assert.equal(toolKey("os__os_shell_exec"), "shell_exec");

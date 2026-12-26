@@ -14,42 +14,43 @@ const RISKY_TOOLS = new Set([
 // Files that run by themselves, hold credentials, or change how Viper and git behave.
 const SENSITIVE_PATH = /(^|[\\/])(\.env[^\\/]*|\.git|\.ssh|\.viper|\.husky|cron\.d|systemd|authorized_keys)([\\/]|$)|^\/(etc\/(?!viper\/(src|engine|data))|usr|boot)|\.(service|timer)$/i;
 
-const RISKY_TEXT: readonly RegExp[] = [
+const RISKY_TEXT: readonly (readonly [string, RegExp])[] = [
   // delete or destroy
-  /(^|[^\w.-])(rm|rmdir|unlink|shred|dd|mkfs(\.\w+)?|wipefs|truncate|userdel|groupdel)(?![\w.-])/,
-  /(^|\s)-(delete|-delete|-remove[\w-]*)\b/,
-  /\b(rmtree|rmSync|rmdirSync|unlinkSync|os\.remove|os\.unlink|os\.rmdir|fs\.rm|removedirs)\b|\.(unlink|rmdir)\(/,
-  /\b(drop\s+(table|database|schema|index|view|user|column)|truncate\s+table|delete\s+from|flushall|flushdb)\b/i,
+  ["hapus", /(^|[^\w.-])(rm|rmdir|unlink|shred|dd|mkfs(\.\w+)?|wipefs|truncate|userdel|groupdel)(?![\w.-])/],
+  ["hapus", /(^|\s)-(delete|-delete|-remove[\w-]*)\b/],
+  ["hapus", /\b(rmtree|rmSync|rmdirSync|unlinkSync|os\.remove|os\.unlink|os\.rmdir|fs\.rm|removedirs)\b|\.(unlink|rmdir)\(/],
+  ["hapus", /\b(drop\s+(table|database|schema|index|view|user|column)|truncate\s+table|delete\s+from|flushall|flushdb)\b/i],
   // publish, send or rewrite history
-  /\bgit\b[^\n;|&]*\s(push|clean|reset|restore|rebase|filter-branch|switch\s+(-f|--force|--discard-changes)|worktree\s+remove|checkout\s+(-f\b|[^\n;|&]*--\s|\.))|\bgit\b[^\n;|&]*\s(branch\s+(-D|-d|--delete)|stash\s+(drop|clear)|tag\s+-d)/,
-  /\b(sendmail|mailx|mutt|smtplib|sendMessage|sendDocument|npm\s+publish|twine\s+upload|gh\s+(pr|release|repo)\s+(create|merge|delete))\b/,
-  /\bcurl\b[^\n;|]*\s(-[a-zA-Z]*[dFT]|-[a-zA-Z]*X\s*(POST|PUT|PATCH|DELETE)|--request[\s=]+(POST|PUT|PATCH|DELETE)|--data[\w-]*|--json|--form|--upload-file)/,
-  /\b(requests|httpx|axios|session|client)\.(post|put|patch|delete)\(|method\s*[:=]\s*["'](POST|PUT|PATCH|DELETE)/i,
-  /\b(publish|deploy|wrangler|vercel)\b|\bgh\s+(pr|issue|workflow)\s+(comment|create|run|close)|\baws\s+s3\s+(cp|mv|rm|sync)\b/,
-  /\b(migrate:(fresh|reset)|db:wipe|dropdb|deleteMany|dropDatabase|terminate-instances|helm\s+uninstall)\b|\bredis-cli\b[^\n;|]*\s(del|unlink)\b/i,
-  /\btruncate\s+\w+/i,
-  /\bfs\.promises\.rm\b|\b(os|process)\.kill\(/,
-  /\b(fuser\s+-\w*k|nginx\s+-s|apachectl|npm\s+restart)\b|\/etc\/init\.d\/|\bkubectl\b[^\n;|]*\b(rollout|scale|drain)\b/,
+  ["git push / ubah riwayat", /\bgit\b[^\n;|&]*\s(push|clean|reset|restore|rebase|filter-branch|switch\s+(-f|--force|--discard-changes)|worktree\s+remove|checkout\s+(-f\b|[^\n;|&]*--\s|\.))|\bgit\b[^\n;|&]*\s(branch\s+(-D|-d|--delete)|stash\s+(drop|clear)|tag\s+-d)/],
+  ["kirim / publikasi", /\b(sendmail|mailx|mutt|smtplib|sendMessage|sendDocument|npm\s+publish|twine\s+upload|gh\s+(pr|release|repo)\s+(create|merge|delete))\b/],
+  ["kirim / publikasi", /\bcurl\b[^\n;|]*\s(-[a-zA-Z]*[dFT]|-[a-zA-Z]*X\s*(POST|PUT|PATCH|DELETE)|--request[\s=]+(POST|PUT|PATCH|DELETE)|--data[\w-]*|--json|--form|--upload-file)/],
+  ["kirim / publikasi", /\b(requests|httpx|axios|session|client)\.(post|put|patch|delete)\(|method\s*[:=]\s*["'](POST|PUT|PATCH|DELETE)/i],
+  ["kirim / publikasi", /\b(publish|deploy|wrangler|vercel)\b|\bgh\s+(pr|issue|workflow)\s+(comment|create|run|close)|\baws\s+s3\s+(cp|mv|rm|sync)\b/],
+  ["hapus data", /\b(migrate:(fresh|reset)|db:wipe|dropdb|deleteMany|dropDatabase|terminate-instances|helm\s+uninstall)\b|\bredis-cli\b[^\n;|]*\s(del|unlink)\b/i],
+  ["hapus data", /\btruncate\s+\w+/i],
+  ["hapus / matikan proses", /\bfs\.promises\.rm\b|\b(os|process)\.kill\(/],
+  ["restart / stop layanan", /\b(fuser\s+-\w*k|nginx\s+-s|apachectl|npm\s+restart)\b|\/etc\/init\.d\/|\bkubectl\b[^\n;|]*\b(rollout|scale|drain)\b/],
   // shell writes into sensitive files
-  /(>|\btee\b|\bsed\s+-i\b)[^\n;|&]*(\.env\b|\.ssh\/|\.git\/|authorized_keys|(?<![\w.-])\/etc\/(?!viper\/))/,
-  /(^|[;&|(]\s*|\bsudo\s+)(mail|passwd)\s/,
+  ["ubah file sensitif", /(>|\btee\b|\bsed\s+-i\b)[^\n;|&]*(\.env\b|\.ssh\/|\.git\/|authorized_keys|(?<![\w.-])\/etc\/(?!viper\/))/],
+  ["kirim email / ubah sandi", /(^|[;&|(]\s*|\bsudo\s+)(mail|passwd)\s/],
   // services, processes, machine
-  /\b(systemctl|service|supervisorctl|pm2)\b[^\n;|&]*\b(restart|stop|start|reload|disable|enable|mask|delete|kill|daemon-reload)\b/,
-  /(^|[^\w.-])(kill|pkill|killall|reboot|shutdown|poweroff|halt|crontab|iptables|nft|ufw|useradd|usermod)(?![\w.-])/,
-  /\bdocker\b[^\n;|&]*(?<![\w-])(rm|rmi|stop|kill|down|restart|prune|push|up|exec)\b|\b(kubectl|terraform)\b[^\n;|&]*\b(delete|apply|destroy)\b/,
-  /\b(apt|apt-get|yum|dnf)\b[^\n;|&]*\b(remove|purge|autoremove|upgrade|install)\b|\b(chmod|chown)\s+(-\w*R|--recursive)/,
+  ["restart / ubah sistem", /\b(systemctl|service|supervisorctl|pm2)\b[^\n;|&]*\b(restart|stop|start|reload|disable|enable|mask|delete|kill|daemon-reload)\b/],
+  ["matikan proses / ubah sistem", /(^|[^\w.-])(kill|pkill|killall|reboot|shutdown|poweroff|halt|crontab|iptables|nft|ufw|useradd|usermod)(?![\w.-])/],
+  ["restart / ubah sistem", /\bdocker\b[^\n;|&]*(?<![\w-])(rm|rmi|stop|kill|down|restart|prune|push|up|exec)\b|\b(kubectl|terraform)\b[^\n;|&]*\b(delete|apply|destroy)\b/],
+  ["restart / ubah sistem", /\b(apt|apt-get|yum|dnf)\b[^\n;|&]*\b(remove|purge|autoremove|upgrade|install)\b|\b(chmod|chown)\s+(-\w*R|--recursive)/],
   // another machine
-  /(^|[^\w.\/-])(ssh|scp|sftp|rsync|paramiko)(?![\w.\/-])/,
+  ["akses mesin lain", /(^|[^\w.\/-])(ssh|scp|sftp|rsync|paramiko)(?![\w.\/-])/],
 ];
 
-/** Quotes and backslashes are dropped as a second view, so `r\m` or `"git" push` are still seen. */
-function riskyText(text: unknown) {
-  if (typeof text !== "string") return false;
+
+/** Quotes and backslashes are dropped as a second view, so `r\\m` or `"git" push` are still seen. */
+function riskyText(text: unknown): string | undefined {
+  if (typeof text !== "string") return undefined;
+  if (text.length > 20_000) return "perintah terlalu panjang";
   // A commit message is prose, not a command.
-  if (text.length > 20_000) return true;
   const body = text.replace(/(\s-\w*m\s+)("[^"$`]*"|'[^']*')/g, "$1MSG");
   const plain = body.replace(/\\\n/g, " ").replace(/["'\\]/g, "").replace(/[[,\]]/g, " ");
-  return RISKY_TEXT.some(pattern => pattern.test(body) || pattern.test(plain));
+  return RISKY_TEXT.find(([, pattern]) => pattern.test(body) || pattern.test(plain))?.[0];
 }
 
 /** The generic wrapper carries the real tool name and its arguments one level down. */
@@ -62,14 +63,42 @@ function riskyTool(tool: string) {
   return RISKY_TOOLS.has(tool) || tool.startsWith("evolution_") || (tool.startsWith("telegram_") && !tool.endsWith("_status"));
 }
 
-export function riskyApproval(approval: ApprovalView): boolean {
+function textFields(args: Record<string, unknown>) {
+  return ["command", "code", "args"].flatMap(key => {
+    const value = args[key];
+    const text = Array.isArray(value) ? value.join(" ") : value;
+    return typeof text === "string" ? [text] : [];
+  });
+}
+
+/** Why this call needs a tap, in words for the card; undefined when it is ordinary. */
+export function riskReason(approval: ApprovalView): string | undefined {
   const { serverId, connectionId, name } = approval.proposal.tool;
   // External MCP tools act on other services and their names say nothing reliable.
-  if (serverId !== "server-os" || !connectionId.startsWith("conn-os-")) return true;
+  if (serverId !== "server-os" || !connectionId.startsWith("conn-os-")) return "alat layanan luar";
   const { tool, args } = unwrap(name, approval.arguments as Record<string, unknown>);
-  if (riskyTool(tool)) return true;
+  if (riskyTool(tool)) return "aksi penting";
   if (tool === "os_file_write" || tool === "os_file_edit") {
-    return typeof args["path"] !== "string" || SENSITIVE_PATH.test(args["path"]);
+    return typeof args["path"] !== "string" || SENSITIVE_PATH.test(args["path"]) ? "ubah file sensitif" : undefined;
   }
-  return ["command", "code", "args"].some(key => riskyText(Array.isArray(args[key]) ? (args[key] as unknown[]).join(" ") : args[key]));
+  return textFields(args).map(riskyText).find(Boolean);
+}
+
+export const riskyApproval = (approval: ApprovalView) => riskReason(approval) !== undefined;
+
+const SECRET_VALUE = /(bearer\s+|(?:token|password|passwd|secret|api[_-]?key)["']?\s*[=:]\s*["']?)[^\s"']+/gi;
+
+/** A long segment is windowed around the match, so the dangerous words are never cut off. */
+function around(segment: string) {
+  const at = Math.max(0, ...RISKY_TEXT.map(([, pattern]) => pattern.exec(segment)?.index ?? -1));
+  const from = segment.length > 200 ? Math.max(0, at - 60) : 0;
+  return `${from ? "…" : ""}${segment.slice(from, from + 200)}${segment.length > from + 200 ? "…" : ""}`;
+}
+
+/** The parts of a long command that made it risky (secrets masked). Empty when the whole text is short enough to show. */
+export function riskyParts(approval: ApprovalView): string[] {
+  const { args } = unwrap(approval.proposal.tool.name, approval.arguments as Record<string, unknown>);
+  return textFields(args).filter(text => text.length > 200 || text.includes("\n"))
+    .flatMap(text => text.replace(/\\\n/g, " ").replace(SECRET_VALUE, "$1***").split(/\n|&&|\|\||;/))
+    .map(segment => segment.trim()).filter(segment => riskyText(segment)).map(around);
 }

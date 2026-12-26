@@ -107,7 +107,7 @@ test('quoted limit notices, unknown outcomes, and an unavailable event stream do
 
 test('approvals arrive as buttons; accepting decides with the engine revision and resumes following', async () => {
   const approval = { approvalId: 'appr-1', revision: 3, status: 'pending', expiresAt: Date.now() + 60000, arguments: { command: 'git push', token: 'secret' },
-    proposal: { runId: 'run-1', toolCallId: 'c1', tool: { name: 'os_shell_exec', connectionId: 'x', serverId: 'y', definitionVersion: '1' }, argumentsDigest: 'd' } };
+    proposal: { runId: 'run-1', toolCallId: 'c1', tool: { name: 'os_shell_exec', connectionId: 'conn-os-u', serverId: 'server-os', definitionVersion: '1' }, argumentsDigest: 'd' } };
   const { gw, api, client } = await gateway([[{ status: 'waiting_for_approval', approvals: [approval] }, { status: 'completed', text: 'Sudah di-push.' }]]);
   await gw.handle(text(OWNER, 'push')); await gw.idle();
   const card = api.sent.at(-1);
@@ -116,7 +116,7 @@ test('approvals arrive as buttons; accepting decides with the engine revision an
   await gw.handle({ update_id: 5, callback_query: { id: 'cb', from: { id: OWNER }, data: 'ok:appr-1', message: { message_id: api.sent.length, chat: { id: OWNER }, text: card.text } } });
   await gw.idle();
   assert.deepEqual(client.decisions[0], { id: 'appr-1', expectedRevision: 3, proposal: approval.proposal, decision: 'accept' });
-  assert.match(card.text, /^🔐 Izin diperlukan\n💻 Jalankan perintah\n   git push\n/, 'readable card, not raw JSON');
+  assert.match(card.text, /^🔐 Izin diperlukan: git push \/ ubah riwayat\n💻 Jalankan perintah\n   git push\n/, 'readable card, not raw JSON');
   assert.ok(!card.text.includes('{'), 'no JSON braces on the card');
   assert.match(api.edits[0].text, /^✅ Disetujui\n💻 Jalankan perintah\n   git push\n[\s\S]*\(os_shell_exec\)$/, 'decided card keeps what was approved');
   assert.ok(!api.edits[0].text.includes('secret'), 'kept record stays redacted');

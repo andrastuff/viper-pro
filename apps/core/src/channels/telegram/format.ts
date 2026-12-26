@@ -1,6 +1,7 @@
 import type { ApprovalView, ContentBlock } from "viper-engine";
 import type { BotCommand, InlineButton } from "./api.js";
 import { approvalView } from "./approval-view.js";
+import { riskReason, riskyParts } from "../../runtime/risky-approval.js";
 
 const TIME_ZONE = process.env.TZ || "Asia/Jakarta";
 
@@ -34,15 +35,26 @@ function redact(value: unknown, depth = 0): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, SECRET_KEY.test(key) ? "***" : redact(item, depth + 1)]));
 }
 
+/** The readable card body; for long commands the risky parts come first so clipping can never hide them. */
+function approvalLines(approval: ApprovalView) {
+  const [label, ...rest] = approvalView(approval.proposal.tool.name, redact(approval.arguments)).lines;
+  const parts = riskyParts(approval);
+  const shown = parts.slice(0, 4).map(part => `   ${part}`);
+  if (parts.length > 4) shown.push(`   … (+${parts.length - 4} bagian berisiko lagi)`);
+  const command = (approval.arguments as { command?: unknown }).command;
+  const cut = typeof command === "string" && command.length > 300 ? [`(perintah dipotong, total ${command.length} karakter)`] : [];
+  return [label!, ...(shown.length ? ["⚠️ Bagian berisiko:", ...shown, "Perintah:"] : []), ...rest.slice(0, -1), ...cut, rest.at(-1)!];
+}
+
 export function approvalText(approval: ApprovalView): string {
   const until = new Date(approval.expiresAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE });
-  const { lines } = approvalView(approval.proposal.tool.name, redact(approval.arguments));
-  return ["🔐 Izin diperlukan", ...lines.slice(0, -1), `⏱ Berlaku sampai ${until}`, lines.at(-1)!].join("\n");
+  const lines = approvalLines(approval), reason = riskReason(approval);
+  return [`🔐 Izin diperlukan${reason ? `: ${reason}` : ""}`, ...lines.slice(0, -1), `⏱ Berlaku sampai ${until}`, lines.at(-1)!].join("\n");
 }
 
 /** What stays visible on a decided card, so the chat keeps a record of what was allowed or refused. */
 export function approvalSummary(approval: ApprovalView): string {
-  const text = approvalView(approval.proposal.tool.name, redact(approval.arguments)).lines.join("\n");
+  const text = approvalLines(approval).join("\n");
   return text.length > 900 ? `${text.slice(0, 899).replace(/[\uD800-\uDBFF]$/u, "")}…` : text;
 }
 

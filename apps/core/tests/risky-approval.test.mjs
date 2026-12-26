@@ -80,6 +80,19 @@ test("review: text that reaches another command still asks, and the check stays 
   }
 });
 
+test("re-review: quotes are followed from the start and unclear shell asks", () => {
+  for (const command of ["git checkout -- a.ts", "git checkout -- .", "git checkout  HEAD~1 -- a.ts",
+    "sh -c \"echo begin; echo DROP TABLE users; echo commit\" | mysql db", "printf -v c 'rm -rf build'; $c", "echo 'rm -rf build' | sort -o run.sh",
+    "echo 'rm -rf build' | uniq - run.sh", "echo \"x; cat \" | xargs rm -rf \"b; c\"", "grep -rn \"git commit -m \" docs; rm -rf build; echo \"done\"",
+    "echo 'rm -rf a' |\n sh", "echo 'rm -rf a' | # x\nsh", "echo it\\'s; rm b; echo it\\'s", "exec > run.sh; echo 'rm -rf a'", "alias cat=sh; cat 'rm -rf a'",
+    "echo 'rm -rf a' >& run.sh", "echo 'rm -rf a' &> run.sh", "# it's\nrm b # it's", "cat <<'E'\nit's\nE\nrm b", "echo 'rm -rf a", "git commit -m a; rm b",
+    "echo 'rm -rf a' 2>&1 | sh", "git commit -m 'a' | rm b"]) assert.equal(shell(command), true, command);
+  for (const command of ["grep -rn 'git push' src 2>/dev/null | head", "grep 'rm -rf' a 2>&1 | sort -u | uniq -c | sort -rn", "git checkout -b fitur",
+    "git add -A && git commit -m \"it's a reset (push later)\"", "grep 'kill(' a.ts", "git commit --message 'remove rm'"]) assert.equal(shell(command), false, command);
+  // Code is not shell: nothing in it counts as prose.
+  assert.equal(risky("python_execute", { code: "x = 1\necho 'os.remove(a)'" }), true);
+});
+
 test("sensitive files and external tools ask", () => {
   for (const path of [".env", "a/.env.production", ".git/config", "/root/.ssh/authorized_keys", "/etc/nginx/nginx.conf", "a/.husky/pre-commit", "x.service"])
     assert.equal(risky("os_file_edit", { path }), true, path);

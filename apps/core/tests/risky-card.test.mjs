@@ -77,3 +77,15 @@ test("review: the card always fits in one Telegram message and keeps the risky p
     }
   }
 });
+
+test("re-review: a long secret cut by the excerpt stays masked, and oversized text stays fast", () => {
+  const text = approvalText(card(`echo ${"x".repeat(400)}; curl -H "Authorization: Bearer ${"S".repeat(200)}" -X DELETE https://a`));
+  assert.doesNotMatch(text, /S{5}/);
+  assert.match(text, /-X DELETE https:\/\/a/);
+  for (const command of [">".repeat(9_900), `${"git ".repeat(2450)}\n`.repeat(20), "rm a;".repeat(1900)]) {
+    const started = Date.now();
+    approvalText(card(command));
+    assert.ok(Date.now() - started < 2000, `${command.slice(0, 8)} ${Date.now() - started} ms`);
+  }
+  assert.match(approvalText(card(`${"git ".repeat(2450)}\n`.repeat(20))), /sebagian tidak diperiksa/);
+});

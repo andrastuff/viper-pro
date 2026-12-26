@@ -38,18 +38,54 @@ const RISKY_TEXT: readonly (readonly [string, RegExp])[] = [
   ["matikan proses / ubah sistem", /(^|[^\w.-])(kill|pkill|killall|reboot|shutdown|poweroff|halt|crontab|iptables|nft|ufw|useradd|usermod)(?![\w.-])/],
   ["restart / ubah sistem", /\bdocker\b[^\n;|&]*(?<![\w-])(rm|rmi|stop|kill|down|restart|prune|push|up|exec)\b|\b(kubectl|terraform)\b[^\n;|&]*\b(delete|apply|destroy)\b/],
   ["restart / ubah sistem", /\b(apt|apt-get|yum|dnf)\b[^\n;|&]*\b(remove|purge|autoremove|upgrade|install)\b|\b(chmod|chown)\s+(-\w*R|--recursive)/],
+  // code that arrives through a pipe or the network cannot be read here
+  ["jalankan skrip yang tidak terlihat", /\|\s*(sudo\s+(-\w+\s+)*)?([\w./]*\/)?(ba|z|da|k)?sh(?=\s*($|[\n;|&)])|\s+-)/m],
+  ["jalankan skrip yang tidak terlihat", /\b(curl|wget)\b[^\n;]*\|\s*(sudo\s+)?(python3?|node|perl|ruby|php)(?=\s*($|[\n;|&)])|\s+-\s*($|[\n;|&)]))|(\b(ba|z|da|k)?sh|\beval|\bsource|\s\.)\s[^\n;|&]*[$<]\(\s*(curl|wget)\b/m],
+  // emptying a file, resetting a database, sending with wget
+  ["kosongkan file", /(^|&&|[;|(])[ \t]*(:|true)?[ \t]*>[ \t]*(?!\/dev\/)[^\s;|&<>()=]+[ \t]*($|[;|&)])|\b(cp|mv)\b[^\n;|&]*\s\/dev\/null(?![\w/])|\bcat\s+\/dev\/null\s*>/m],
+  ["hapus data", /\b(db|migrate|database|schema):(reset|drop|fresh|wipe|refresh|rollback)\b|\bprisma\b[^\n;|&]*\s(reset|--force-reset|--accept-data-loss)\b/i],
+  ["kirim / publikasi", /\bwget\b[^\n;|]*\s--(post-data|post-file|body-data|body-file|method[=\s]+(POST|PUT|PATCH|DELETE))\b/i],
   // another machine
   ["akses mesin lain", /(^|[^\w.\/-])(ssh|scp|sftp|rsync|paramiko)(?![\w.\/-])/],
 ];
 
 
-/** Quotes and backslashes are dropped as a second view, so `r\\m` or `"git" push` are still seen. */
-function riskyText(text: unknown): string | undefined {
-  if (typeof text !== "string") return undefined;
-  if (text.length > 20_000) return "perintah terlalu panjang";
-  // A commit message is prose, not a command.
-  const body = text.replace(/(\s-\w*m\s+)("[^"$`]*"|'[^']*')/g, "$1MSG");
-  const plain = body.replace(/\\\n/g, " ").replace(/["'\\]/g, "").replace(/[[,\]]/g, " ");
+const TEXT_MAX = 20_000;
+const GIT_MESSAGE = /(\bgit\s(?:[^\n;|&"']|"[^"$`]*"|'[^']*')*?\s-\w*m\s+)("[^"$`]*"|'[^']*')/g;
+// Arguments of commands that only read or print. Substitutions and redirects never match, and printing into a pipe is not
+// covered because the next command may execute it (`echo 'DROP TABLE x' | mysql`).
+const ARGS = `((?:[^\\n;|&<>()$\`"'\\\\]|"[^"$\`\\\\\\n;&]*"|'[^'\\n;&]*')*)`;
+const READ_ONLY = [
+  new RegExp(`((?:^|[\\n;|&(])[ \\t]*(?:cat|grep|egrep|fgrep|head|tail|ls|wc|stat|diff)[ \\t])${ARGS}(?=$|[\\n;|&)])`, "g"),
+  new RegExp(`((?:^|[\\n;|&(])[ \\t]*(?:echo|printf)[ \\t])${ARGS}(?=$|[\\n;&)])`, "g"),
+];
+
+/** Prose (commit messages, arguments of reading commands) blanked out at the same length, so positions still match the text. */
+function withoutProse(text: string) {
+  const blank = (_match: string, before: string, prose: string) => before + "M".repeat(prose.length);
+  let body = text;
+  for (let round = 0; round < 4; round++) {
+    const next = body.replace(GIT_MESSAGE, blank);
+    if (next === body) break;
+    body = next;
+  }
+  return READ_ONLY.reduce((current, pattern) => current.replace(pattern, blank), body);
+}
+
+/** Second view without quotes and backslashes, so `r\\m` or `"git" push` are still seen; `at` maps back to the text. */
+function unquoted(body: string) {
+  const at: number[] = [];
+  let plain = "";
+  for (const match of body.matchAll(/\\\n|[^"'\\]/g)) {
+    plain += /^[\\[,\]]/.test(match[0]) ? " " : match[0];
+    at.push(match.index);
+  }
+  return { plain, at };
+}
+
+function riskyText(text: string): string | undefined {
+  if (text.length > TEXT_MAX) return "perintah terlalu panjang";
+  const body = withoutProse(text), { plain } = unquoted(body);
   return RISKY_TEXT.find(([, pattern]) => pattern.test(body) || pattern.test(plain))?.[0];
 }
 
@@ -86,19 +122,50 @@ export function riskReason(approval: ApprovalView): string | undefined {
 
 export const riskyApproval = (approval: ApprovalView) => riskReason(approval) !== undefined;
 
-const SECRET_VALUE = /(bearer\s+|(?:token|password|passwd|secret|api[_-]?key)["']?\s*[=:]\s*["']?)[^\s"']+/gi;
+const SECRET_VALUE = /(bearer\s+|(?:token|password|passwd|secret|api[_-]?key)["']?\s*[=:]\s*["']?)[^\s"';|&]+/gi;
 
-/** A long segment is windowed around the match, so the dangerous words are never cut off. */
-function around(segment: string) {
-  const at = Math.max(0, ...RISKY_TEXT.map(([, pattern]) => pattern.exec(segment)?.index ?? -1));
-  const from = segment.length > 200 ? Math.max(0, at - 60) : 0;
-  return `${from ? "…" : ""}${segment.slice(from, from + 200)}${segment.length > from + 200 ? "…" : ""}`;
+type Range = readonly [start: number, end: number];
+const GLOBAL_PATTERNS = RISKY_TEXT.map(([, pattern]) => new RegExp(pattern.source, `${pattern.flags}g`));
+
+/** Every risky match as a position in the original text. */
+function matches(text: string): Range[] {
+  const body = withoutProse(text), { plain, at } = unquoted(body);
+  return GLOBAL_PATTERNS.flatMap(pattern => [
+    ...[...body.matchAll(pattern)].map((match): Range => [match.index, match.index + match[0].length]),
+    ...[...plain.matchAll(pattern)].filter(match => match[0]).map((match): Range => [at[match.index]!, at[match.index + match[0].length - 1]! + 1]),
+  ]);
+}
+
+/** Some text around each match, within its line. A long match keeps both ends, because the dangerous word can be at either. */
+function windows(text: string): Range[] {
+  const ranges = matches(text).flatMap(([start, end]): Range[] => {
+    while (start < end && /\s/.test(text[start]!)) start++;
+    const left = Math.max(start - 60, text.lastIndexOf("\n", start - 1) + 1, 0);
+    const newline = text.indexOf("\n", end), right = Math.min(end + 100, newline < 0 ? text.length : newline);
+    return end - start > 200 ? [[left, start + 100], [end - 100, right]] : [[left, right]];
+  }).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const merged: Range[] = [];
+  for (const range of ranges) {
+    const last = merged.at(-1);
+    if (last && range[1] <= last[1]) continue;
+    if (last && range[0] <= last[1] && range[1] - last[0] <= 360) merged[merged.length - 1] = [last[0], range[1]];
+    else merged.push(range);
+  }
+  return merged;
+}
+
+function excerpts(text: string): string[] {
+  // Too long to search: both ends, and the card already says the command is too long.
+  if (text.length > TEXT_MAX) return [`${text.slice(0, 200)}…`, `…${text.slice(-200)}`];
+  return windows(text).map(([start, end]) => {
+    const before = start > 0 && text[start - 1] !== "\n" ? "…" : "", after = end < text.length && text[end] !== "\n" ? "…" : "";
+    return before + text.slice(start, end).replace(SECRET_VALUE, "$1***").replace(/\s*\n\s*/g, " ⏎ ").trim() + after;
+  });
 }
 
 /** The parts of a long command that made it risky (secrets masked). Empty when the whole text is short enough to show. */
 export function riskyParts(approval: ApprovalView): string[] {
   const { args } = unwrap(approval.proposal.tool.name, approval.arguments as Record<string, unknown>);
   return textFields(args).filter(text => text.length > 200 || text.includes("\n"))
-    .flatMap(text => text.replace(/\\\n/g, " ").replace(SECRET_VALUE, "$1***").split(/\n|&&|\|\||;/))
-    .map(segment => segment.trim()).filter(segment => riskyText(segment)).map(around);
+    .flatMap(text => text.length > TEXT_MAX ? text.split("\n") : [text]).flatMap(excerpts);
 }

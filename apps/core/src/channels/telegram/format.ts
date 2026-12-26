@@ -39,10 +39,13 @@ function redact(value: unknown, depth = 0): unknown {
 function approvalLines(approval: ApprovalView) {
   const [label, ...rest] = approvalView(approval.proposal.tool.name, redact(approval.arguments)).lines;
   const parts = riskyParts(approval);
-  const shown = parts.slice(0, 4).map(part => `   ${part}`);
-  if (parts.length > 4) shown.push(`   … (+${parts.length - 4} bagian berisiko lagi)`);
-  const command = (approval.arguments as { command?: unknown }).command;
-  const cut = typeof command === "string" && command.length > 300 ? [`(perintah dipotong, total ${command.length} karakter)`] : [];
+  const shown = parts.slice(0, 6).map(part => `   ${part}`);
+  if (parts.length > 6) shown.push(`   … (+${parts.length - 6} bagian berisiko lagi)`);
+  const args = approval.arguments as Record<string, unknown>;
+  const cut = ([["command", "perintah"], ["code", "kode"]] as const).flatMap(([key, name]) => {
+    const text = args[key];
+    return typeof text === "string" && text.length > 300 ? [`(${name} dipotong, total ${text.length} karakter)`] : [];
+  });
   return [label!, ...(shown.length ? ["⚠️ Bagian berisiko:", ...shown, "Perintah:"] : []), ...rest.slice(0, -1), ...cut, rest.at(-1)!];
 }
 
@@ -55,7 +58,7 @@ export function approvalText(approval: ApprovalView): string {
 /** What stays visible on a decided card, so the chat keeps a record of what was allowed or refused. */
 export function approvalSummary(approval: ApprovalView): string {
   const text = approvalLines(approval).join("\n");
-  return text.length > 900 ? `${text.slice(0, 899).replace(/[\uD800-\uDBFF]$/u, "")}…` : text;
+  return text.length > 2500 ? `${text.slice(0, 2499).replace(/[\uD800-\uDBFF]$/u, "")}…` : text;
 }
 
 /** Where an "always allow" tap takes effect: the whole account, or DM and Web while the group keeps asking. */

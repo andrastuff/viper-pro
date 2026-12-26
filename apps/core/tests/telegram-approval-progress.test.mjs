@@ -114,7 +114,7 @@ test("managed Telegram upgrades a pending approval card and saves Always Allow i
   gateway = await f.create(true);
   await gateway.idle();
   const upgraded = f.edits.find(edit => edit.messageId === previous.message_id);
-  const always = upgraded.buttons.flat().find(button => button.text.includes("Selalu izinkan"));
+  const always = upgraded.buttons.flat().find(button => button.text.includes("Akses penuh"));
   assert.ok(always);
   const press = (id, data, actor = chat) => {
     const base = callback(id, undefined, actor);
@@ -128,11 +128,11 @@ test("managed Telegram upgrades a pending approval card and saves Always Allow i
   assert.ok(f.decisions.every(item => item.body.decision === "accept"));
   await gateway.handle(update("/status", 2));
   const status = f.sent.at(-1);
-  assert.match(status.text, /Mode persetujuan: Selalu izinkan/);
-  const revert = status.buttons.flat().find(button => button.text.includes("Tanya izin"));
+  assert.match(status.text, /Mode eksekusi: Akses penuh/);
+  const revert = status.buttons.flat().find(button => button.text.includes("Ketat"));
   await gateway.handle(press(status.message_id, revert.callback_data));
   await gateway.handle(update("/status", 3));
-  assert.match(f.sent.at(-1).text, /Mode persetujuan: Tanya izin/);
+  assert.match(f.sent.at(-1).text, /Mode eksekusi: Ketat/);
 });
 
 test("a stale Always Allow card cannot change the account mode", async () => {
@@ -148,7 +148,7 @@ test("a stale Always Allow card cannot change the account mode", async () => {
   await gateway.idle();
   assert.equal(f.decisions.length, 0);
   await gateway.handle(update("/status", 2));
-  assert.match(f.sent.at(-1).text, /Mode persetujuan: Tanya izin/);
+  assert.match(f.sent.at(-1).text, /Mode eksekusi: Ketat/);
 });
 
 test("Telegram uses the account's approval choice with exact engine revisions for multiple approvals", async () => {

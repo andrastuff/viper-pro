@@ -284,7 +284,7 @@ test("/status shows the account mode and the stop button cancels only its run", 
   const gateway = await f.create();
   await gateway.handle(text("Buat laporan"));
   await gateway.handle(text("/status", 2));
-  const status = f.sent.find(message => /Selalu izinkan/i.test(message.text));
+  const status = f.sent.find(message => /Akses penuh/i.test(message.text));
   assert.ok(status);
   assert.ok(status.buttons.flat().some(button => button.url === "https://viper.example.test/chat?settings=general"));
   const stop = status.buttons.flat().find(button => /hentikan/i.test(button.text));
@@ -305,7 +305,7 @@ test("tapping Stop as the Engine finishes preserves the completed answer", async
   const gateway = await f.create();
   await gateway.handle(text("Buat laporan"));
   await gateway.handle(text("/status", 2));
-  const status = f.sent.find(message => /Selalu izinkan/.test(message.text));
+  const status = f.sent.find(message => /Akses penuh/.test(message.text));
   const stop = status.buttons.flat().find(button => button.callback_data?.startsWith("stop:"));
   await gateway.handle(press(status, stop, 3));
   await until(() => f.sent.some(message => message.text === "Laporan selesai."));

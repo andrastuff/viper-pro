@@ -247,7 +247,7 @@ test("only the owner can run /izinkan in a group", async () => {
   await gateway.handle(msg("/izinkan", { id: 2, from: mate }));
   assert.match(f.sent.at(-1).text, /Hanya pemilik/);
   await gateway.handle(msg("/izinkan", { id: 3 }));
-  assert.match(f.sent.at(-1).text, /Selalu izinkan aktif.*grup/);
+  assert.match(f.sent.at(-1).text, /Akses penuh aktif.*grup/);
   await gateway.close();
 });
 

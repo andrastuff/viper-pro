@@ -5,6 +5,8 @@ import type { ChatState } from "./state.js";
 
 /** Both texts are deliberate: turning this on removes the confirmation step for every tool in Web, DM and groups. */
 export function modeChangedText(mode: ApprovalMode, scope: "dm" | "group" = "dm"): string {
+  if (mode === "ask_risky") return "🛡 Tanya yang berbahaya aktif. Di Telegram, membaca, mengedit file biasa, dan perintah aman jalan sendiri; " +
+    "hapus, kirim, push, restart, skrip, dan yang tidak dikenali tetap bertanya. Di Web semua masih bertanya.";
   if (mode !== "always_allow") return "✅ Tanya izin aktif. Setiap tool yang butuh izin akan meminta persetujuan.";
   const group = scope === "group" ? " Di grup, hanya pemilik yang bisa mengubah mode ini." : "";
   return `✅ Selalu izinkan aktif. Tool berjalan tanpa bertanya di Web, DM, dan grup.${group} Kembalikan dengan /tanya.`;

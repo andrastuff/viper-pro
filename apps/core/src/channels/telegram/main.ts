@@ -11,7 +11,7 @@ import { TelegramGateway } from "./gateway.js";
 import { GatewayStateStore } from "./state.js";
 import { parseAutoContinue } from "../continue.js";
 import { appRoot } from "../../config/app-root.js";
-import { APPROVAL_MODE_ROUTE, type ApprovalMode } from "../../auth/approval-mode.js";
+import { APPROVAL_MODE_ROUTE, parseApprovalMode, type ApprovalMode } from "../../auth/approval-mode.js";
 import { createTelegramClient } from "./core-client.js";
 import { telegramWebUrl } from "./controls.js";
 
@@ -58,7 +58,7 @@ async function legacyApprovalMode(config: ReturnType<typeof parseTelegramConfig>
   });
   if (!response.ok) return "ask";
   const status = await response.json() as { mode?: unknown };
-  return status?.mode === "always_allow" ? "always_allow" : "ask";
+  return parseApprovalMode(status?.mode);
 }
 
 if (process.argv[1] && /channels[\\/]telegram[\\/]main\.(ts|js)$/.test(process.argv[1])) {

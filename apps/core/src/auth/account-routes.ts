@@ -74,7 +74,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   registerApprovalModeRoutes(app, deps);
 }
 
-const approvalModeBody = z.object({ mode: z.enum(["ask", "always_allow"]), initialize: z.literal(true).optional() }).strict();
+const approvalModeBody = z.object({ mode: z.enum(["ask", "ask_risky", "always_allow"]), initialize: z.literal(true).optional() }).strict();
 
 function registerApprovalModeRoutes(app: FastifyInstance, deps: AuthRouteDeps) {
   const { store } = deps;

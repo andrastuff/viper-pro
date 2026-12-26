@@ -89,6 +89,7 @@ export const HELP = [
   "/jadwal  lihat atau batalkan lanjutan terjadwal",
   "/izinkan  selalu izinkan tool tanpa bertanya (berlaku di Web, DM, dan grup)",
   "/tanya  minta izin lagi sebelum menjalankan tool",
+  "/aman  tanya hanya untuk tindakan berbahaya",
   "/id  tampilkan chat ID Anda",
 ].join("\n");
 
@@ -102,6 +103,7 @@ export const GROUP_HELP = [
   "/mode  pilih mode berpikir (pemilik)",
   "/izinkan  selalu izinkan tool tanpa bertanya (pemilik)",
   "/tanya  minta izin lagi sebelum menjalankan tool (pemilik)",
+  "/aman  tanya hanya untuk tindakan berbahaya (pemilik)",
   "/nonaktifkan  cabut Viper dari grup (pemilik)",
 ].join("\n");
 

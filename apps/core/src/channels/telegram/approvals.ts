@@ -4,6 +4,7 @@ import { TelegramApiError, type TelegramCallback, type TelegramPort } from "./ap
 import { approvalButtons, approvalSummary, approvalText, parseCallback, type AlwaysOffer } from "./format.js";
 import type { ChatState } from "./state.js";
 import type { TelegramCardCleanup } from "./card-cleanup.js";
+import { routineApproval } from "../../runtime/routine-approval.js";
 
 const CLOSED = "Persetujuan ini sudah tidak menunggu keputusan.";
 const TRY_AGAIN = "Keputusan belum bisa dikirim. Coba lagi.";
@@ -51,7 +52,10 @@ export class TelegramApprovals {
       const id = approval.approvalId;
       const key = `${id}:${approval.revision}`;
       if (attempted.has(key) || !eligible(approval, runId)) continue;
-      if (!await this.autoEnabled(signal)) return progressed;
+      const mode = await this.currentMode(signal);
+      if (mode === "ask") return progressed;
+      // Not marked as attempted: switching to "always allow" later must still pick this one up.
+      if (mode === "ask_risky" && !routineApproval(approval)) continue;
       attempted.add(key);
       const decided = await this.decide(approval, "accept", signal).catch(() => false);
       if (!decided) return progressed;
@@ -61,10 +65,10 @@ export class TelegramApprovals {
     return progressed;
   }
 
-  private async autoEnabled(signal: AbortSignal) {
-    if (!this.readMode || signal.aborted) return false;
-    const mode = await this.readMode(signal).catch(() => "ask");
-    return mode === "always_allow" && !signal.aborted;
+  private async currentMode(signal: AbortSignal): Promise<ApprovalMode> {
+    if (!this.readMode || signal.aborted) return "ask";
+    const mode = await this.readMode(signal).catch(() => "ask" as const);
+    return signal.aborted ? "ask" : mode;
   }
 
   async publish(chatId: number, chat: ChatState, runId: string, approvals: readonly ApprovalView[], signal: AbortSignal) {

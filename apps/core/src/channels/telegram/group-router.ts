@@ -188,6 +188,6 @@ export class TelegramGroups {
       : `Percakapan tertutup: sebut @${this.bot?.username ?? "bot"} atau balas pesan saya.`;
     return [this.host.paused() ? "⏸ Viper dijeda" : "▶️ Viper aktif di grup ini", chat.activeRunId ? "Tugas: sedang berjalan" : "Tugas: tidak ada",
       ...(chat.queue?.length ? [`Antrean: ${chat.queue.length} pesan`] : []), open,
-      "Persetujuan tool: hanya pemilik. Mode: /izinkan atau /tanya (pemilik)."].join("\n");
+      "Persetujuan tool: hanya pemilik. Mode: /izinkan, /aman, atau /tanya (pemilik)."].join("\n");
   }
 }

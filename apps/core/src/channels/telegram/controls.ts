@@ -28,26 +28,33 @@ export function stopButton(runId?: string): InlineButton[] {
 
 export const ASK_APPROVAL_MODE = "approval:ask";
 export const ALLOW_APPROVAL_MODE = "approval:always";
+export const RISKY_APPROVAL_MODE = "approval:risky";
 
 /** Tap targets that switch the account-wide approval mode; owner-only inside a group. */
 export function approvalModeCallback(data?: string): ApprovalMode | undefined {
   if (data === ASK_APPROVAL_MODE) return "ask";
   if (data === ALLOW_APPROVAL_MODE) return "always_allow";
+  if (data === RISKY_APPROVAL_MODE) return "ask_risky";
   return undefined;
 }
 
-export const MODE_COMMANDS: Readonly<Record<string, ApprovalMode>> = { "/izinkan": "always_allow", "/tanya": "ask" };
+export const MODE_COMMANDS: Readonly<Record<string, ApprovalMode>> = { "/izinkan": "always_allow", "/tanya": "ask", "/aman": "ask_risky" };
 
+const MODE_LABELS: Readonly<Record<ApprovalMode, string>> = { ask: "Tanya izin", ask_risky: "Tanya yang berbahaya", always_allow: "Selalu izinkan" };
 export function modeLabel(mode: ApprovalMode | undefined) {
-  return mode === "always_allow" ? "Selalu izinkan" : mode === "ask" ? "Tanya izin" : "Belum dapat dibaca";
+  return mode ? MODE_LABELS[mode] : "Belum dapat dibaca";
 }
+
+const MODE_BUTTONS: readonly { readonly mode: ApprovalMode; readonly button: InlineButton }[] = [
+  { mode: "ask", button: { text: "↩️ Kembali ke Tanya izin", callback_data: ASK_APPROVAL_MODE } },
+  { mode: "ask_risky", button: { text: "🛡 Tanya yang berbahaya saja", callback_data: RISKY_APPROVAL_MODE } },
+  { mode: "always_allow", button: { text: "✅ Selalu izinkan", callback_data: ALLOW_APPROVAL_MODE } },
+];
 
 /** One account-wide switch (Web, DM and groups); inside a group only the owner may tap it. */
 export function modeButtons(mode: ApprovalMode | undefined, canChange: boolean, _scope: "dm" | "group" = "dm"): InlineButton[] {
-  if (!canChange) return [];
-  if (mode === "always_allow") return [{ text: "↩️ Kembali ke Tanya izin", callback_data: ASK_APPROVAL_MODE }];
-  if (mode === "ask") return [{ text: "✅ Selalu izinkan", callback_data: ALLOW_APPROVAL_MODE }];
-  return [];
+  if (!canChange || !mode) return [];
+  return MODE_BUTTONS.filter(entry => entry.mode !== mode).map(entry => entry.button);
 }
 
 function activityLabel(chat: ChatState, approvals: number): string {
@@ -62,7 +69,7 @@ function statusLines(chat: ChatState, paused: boolean, maxAutoContinue: number, 
   const groupNote = scope === "group" ? ["Di grup, hanya pemilik yang bisa mengubah mode."] : [];
   return [paused ? "⏸ Viper dijeda" : "▶️ Viper aktif", activityLabel(chat, approvals), `Mode persetujuan: ${modeLabel(mode)}`,
     ...groupNote,
-    ...(canChangeMode ? ["Ubah dengan /izinkan atau /tanya."] : ["Ubah mode persetujuan di Pengaturan Web → Umum."]),
+    ...(canChangeMode ? ["Ubah dengan /izinkan, /aman, atau /tanya."] : ["Ubah mode persetujuan di Pengaturan Web → Umum."]),
     `Persetujuan menunggu: ${approvals}`, `Lanjut otomatis: maksimal ${maxAutoContinue} kali per permintaan.`];
 }
 

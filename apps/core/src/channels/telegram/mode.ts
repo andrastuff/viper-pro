@@ -5,11 +5,11 @@ import type { ChatState } from "./state.js";
 
 /** Both texts are deliberate: turning this on removes the confirmation step for every tool in Web, DM and groups. */
 export function modeChangedText(mode: ApprovalMode, scope: "dm" | "group" = "dm"): string {
-  if (mode === "ask_risky") return "🛡 Rem aktif. Di Telegram semua jalan sendiri kecuali yang dikenali sebagai hapus, kirim, push, restart, " +
-    "mematikan proses, atau mesin lain. Ini pencegah kekeliruan, bukan pengaman: aksi di dalam skrip bisa lolos. Di Web semua masih bertanya.";
-  if (mode !== "always_allow") return "✅ Tanya izin aktif. Setiap tool yang butuh izin akan meminta persetujuan.";
   const group = scope === "group" ? " Di grup, hanya pemilik yang bisa mengubah mode ini." : "";
-  return `✅ Selalu izinkan aktif. Tool berjalan tanpa bertanya di Web, DM, dan grup.${group} Kembalikan dengan /tanya.`;
+  if (mode === "ask") return `🔒 Mode Ketat aktif. Viper bertanya sebelum menjalankan aksi.${group}`;
+  if (mode === "ask_risky") return "🛡 Mode Standar aktif. Viper jalan sendiri, tetapi bertanya sebelum hapus, kirim, push, deploy, restart, " +
+    `mematikan proses, atau mengakses mesin lain. Ini pencegah kekeliruan, bukan pengaman: aksi di dalam skrip bisa lolos.${group}`;
+  return `⚡ Akses penuh aktif. Semua aksi berjalan tanpa bertanya di Web, DM, dan grup.${group} Kembalikan dengan /standar atau /ketat.`;
 }
 
 /** Everything the approval-mode controls need from the gateway; keeps the update loop thin. */

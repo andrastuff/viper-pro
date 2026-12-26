@@ -139,12 +139,13 @@ function BehaviorGroup() {
       </Row>
       <Row label={t.approval.title} description={standaloneAuth()
         ? (locale === "id" ? "Berlaku di Web dan Telegram yang terhubung ke akun ini." : "Applies on the web and in Telegram linked to this account.")
-        : t.approval.modeAskDesc}>
+        : t.approval.modeStandardDesc}>
         <Segmented
           label={t.approval.title}
           value={approvalMode}
           options={[
             { value: "ask", label: t.approval.modeAsk, icon: <ShieldCheck className="size-3.5 text-amber-500" /> },
+            { value: "ask_risky", label: t.approval.modeStandard, icon: <ShieldCheck className="size-3.5 text-emerald-500" /> },
             { value: "always_allow", label: t.approval.modeAlwaysAllow, icon: <Zap className="size-3.5 text-[var(--brand-viper)]" /> },
           ]}
           onChange={(value) => void setApprovalMode(value)}

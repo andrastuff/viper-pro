@@ -145,8 +145,8 @@ export class TelegramApprovals {
   private async enableAlways(card: Card, runId: string): Promise<Response> {
     if (!card.alwaysOffer || !this.writeMode) return { text: "Ubah mode persetujuan di Pengaturan Web." };
     await this.writeMode("always_allow");
-    return { text: card.alwaysOffer === "group" ? "Selalu izinkan aktif untuk DM dan Web. Persetujuan di grup ini tetap manual."
-      : "Selalu izinkan aktif untuk Web, DM, dan grup.", runId };
+    return { text: card.alwaysOffer === "group" ? "Akses penuh aktif untuk DM dan Web. Persetujuan di grup ini tetap manual."
+      : "Akses penuh aktif untuk Web, DM, dan grup.", runId };
   }
 
   async closeCards(chatId: number, chat: ChatState, label = CLOSED, shouldClose: (id: string, card: Card) => boolean = () => true) {

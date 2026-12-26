@@ -38,17 +38,17 @@ export function approvalModeCallback(data?: string): ApprovalMode | undefined {
   return undefined;
 }
 
-export const MODE_COMMANDS: Readonly<Record<string, ApprovalMode>> = { "/izinkan": "always_allow", "/tanya": "ask", "/aman": "ask_risky" };
+export const MODE_COMMANDS: Readonly<Record<string, ApprovalMode>> = { "/ketat": "ask", "/standar": "ask_risky", "/penuh": "always_allow", "/tanya": "ask", "/izinkan": "always_allow" };
 
-const MODE_LABELS: Readonly<Record<ApprovalMode, string>> = { ask: "Tanya izin", ask_risky: "Tanya yang berbahaya", always_allow: "Selalu izinkan" };
+const MODE_LABELS: Readonly<Record<ApprovalMode, string>> = { ask: "Ketat", ask_risky: "Standar", always_allow: "Akses penuh" };
 export function modeLabel(mode: ApprovalMode | undefined) {
   return mode ? MODE_LABELS[mode] : "Belum dapat dibaca";
 }
 
 const MODE_BUTTONS: readonly { readonly mode: ApprovalMode; readonly button: InlineButton }[] = [
-  { mode: "ask", button: { text: "↩️ Kembali ke Tanya izin", callback_data: ASK_APPROVAL_MODE } },
-  { mode: "ask_risky", button: { text: "🛡 Tanya yang berbahaya saja", callback_data: RISKY_APPROVAL_MODE } },
-  { mode: "always_allow", button: { text: "✅ Selalu izinkan", callback_data: ALLOW_APPROVAL_MODE } },
+  { mode: "ask", button: { text: "🔒 Ketat", callback_data: ASK_APPROVAL_MODE } },
+  { mode: "ask_risky", button: { text: "🛡 Standar", callback_data: RISKY_APPROVAL_MODE } },
+  { mode: "always_allow", button: { text: "⚡ Akses penuh", callback_data: ALLOW_APPROVAL_MODE } },
 ];
 
 /** One account-wide switch (Web, DM and groups); inside a group only the owner may tap it. */
@@ -67,9 +67,9 @@ function statusLines(chat: ChatState, paused: boolean, maxAutoContinue: number, 
   scope: "dm" | "group" = "dm") {
   const approvals = Object.keys(chat.approvalCards ?? {}).length;
   const groupNote = scope === "group" ? ["Di grup, hanya pemilik yang bisa mengubah mode."] : [];
-  return [paused ? "⏸ Viper dijeda" : "▶️ Viper aktif", activityLabel(chat, approvals), `Mode persetujuan: ${modeLabel(mode)}`,
+  return [paused ? "⏸ Viper dijeda" : "▶️ Viper aktif", activityLabel(chat, approvals), `Mode eksekusi: ${modeLabel(mode)}`,
     ...groupNote,
-    ...(canChangeMode ? ["Ubah dengan /izinkan, /aman, atau /tanya."] : ["Ubah mode persetujuan di Pengaturan Web → Umum."]),
+    ...(canChangeMode ? ["Ubah dengan /ketat, /standar, atau /penuh."] : ["Ubah mode persetujuan di Pengaturan Web → Umum."]),
     `Persetujuan menunggu: ${approvals}`, `Lanjut otomatis: maksimal ${maxAutoContinue} kali per permintaan.`];
 }
 

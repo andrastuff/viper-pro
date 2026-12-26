@@ -93,7 +93,7 @@ describe("ApprovalCard UI", () => {
     expect(driver.decideApproval).toHaveBeenCalledWith("accept");
   });
 
-  it("triggers always allow and approves when Selalu Izinkan is clicked", async () => {
+  it("triggers always allow and approves when Akses Penuh is clicked", async () => {
     const driver = new MockDriver();
     driver.patch({
       approval: {
@@ -107,7 +107,7 @@ describe("ApprovalCard UI", () => {
     });
 
     mount(driver);
-    const alwaysAllowBtn = screen.getByRole("button", { name: /Selalu Izinkan/ });
+    const alwaysAllowBtn = screen.getByRole("button", { name: /Akses Penuh/ });
     expect(alwaysAllowBtn).toBeDefined();
     fireEvent.click(alwaysAllowBtn);
     await waitFor(() => expect(driver.decideApproval).toHaveBeenCalledWith("accept"));

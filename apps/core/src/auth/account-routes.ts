@@ -17,6 +17,8 @@ import type { Account } from "./store.js";
 import type { Provider } from "../models/providers.js";
 import { pickPreferredQwenModel } from "../models/qwen-catalog.js";
 import { syncProviderModels } from "../models/sync.js";
+import type { ApprovalView } from "viper-engine";
+import { riskyApproval } from "../runtime/risky-approval.js";
 import { accountApprovalMode, approvalModeKey, APPROVAL_MODE_ROUTE } from "./approval-mode.js";
 
 /**
@@ -74,11 +76,24 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   registerApprovalModeRoutes(app, deps);
 }
 
+const approvalCheckBody = z.object({
+  arguments: z.record(z.string(), z.unknown()),
+  tool: z.object({ name: z.string().max(200), serverId: z.string().max(400), connectionId: z.string().max(400) }),
+});
+
 const approvalModeBody = z.object({ mode: z.enum(["ask", "ask_risky", "always_allow"]), initialize: z.literal(true).optional() }).strict();
 
 function registerApprovalModeRoutes(app: FastifyInstance, deps: AuthRouteDeps) {
   const { store } = deps;
   app.get(APPROVAL_MODE_ROUTE, withAccount(deps, async account => accountApprovalMode(store, account.id)));
+  // "Standar" mode: the browser asks here, so Web and Telegram share one definition of what is risky.
+  app.post(`${APPROVAL_MODE_ROUTE}/check`, withAccount(deps, async (account, request, reply) => {
+    const body = approvalCheckBody.safeParse(request.body);
+    if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));
+    const { mode } = await accountApprovalMode(store, account.id);
+    const approval = { arguments: body.data.arguments, proposal: { tool: body.data.tool } } as unknown as ApprovalView;
+    return { auto: mode === "always_allow" || (mode === "ask_risky" && !riskyApproval(approval)) };
+  }, true));
   app.put(APPROVAL_MODE_ROUTE, withAccount(deps, async (account, request, reply) => {
     const body = approvalModeBody.safeParse(request.body);
     if (!body.success) return fail(reply, 400, "INVALID_INPUT", issues(body.error));

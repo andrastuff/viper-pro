@@ -96,7 +96,7 @@ export function SystemStatusDialog({ open, onClose, onNewChat }: SystemStatusDia
             <StatusRow label="Mode Penalaran" value={effortLabel(effort)} />
             <StatusRow
               label="Mode Eksekusi Alat"
-              value={isAlwaysAllow ? "Selalu Izinkan (Otomatis)" : "Konfirmasi Tiap Alat (Manual)"}
+              value={isAlwaysAllow ? "Akses Penuh" : approvalMode === "ask_risky" ? "Standar" : "Ketat"}
               highlight={isAlwaysAllow}
             />
           </SectionCard>

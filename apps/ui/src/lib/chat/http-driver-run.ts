@@ -89,7 +89,7 @@ export function handleApprovalRequest(
 ): void {
   const current = approvals.offer(view);
   if (current === null) return;
-  const allowed = automaticApproval();
+  const allowed = automaticApproval(view);
   if (allowed === true) {
     set({ status: "waiting_for_approval", approval: null });
     void decideApproval("accept");

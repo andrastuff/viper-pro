@@ -68,6 +68,8 @@ export const accountApi = {
   approvalMode: () => call<ApprovalModeView>("GET", "/approval-mode", undefined, AbortSignal.timeout(6_000)),
   setApprovalMode: (mode: ApprovalMode, initialize = false) =>
     call<ApprovalModeView>("PUT", "/approval-mode", { mode, ...(initialize ? { initialize: true } : {}) }, AbortSignal.timeout(6_000)),
+  checkApproval: (input: { arguments: unknown; tool: unknown }) =>
+    call<{ auto: boolean }>("POST", "/approval-mode/check", input, AbortSignal.timeout(6_000)),
   saveModel: (input: {
     provider: string;
     model: string;

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { approvalSessionVersion, isAlwaysAllowEnabled, updatePrefs, type ApprovalMode } from "@/lib/prefs";
+import { approvalSessionVersion, isAlwaysAllowEnabled, currentApprovalMode as readPrefs, updatePrefs, type ApprovalMode } from "@/lib/prefs";
+import type { ApprovalView } from "@/lib/viper/types";
 import { accountApi } from "./account-api";
 import { readBrowserToken, standaloneAuth } from "./session";
 
@@ -50,7 +51,7 @@ function subscribe(listener: () => void) {
 
 /** Explicit changes are serialized, and a late enable response can't override a newer request to ask. */
 export function setApprovalMode(mode: ApprovalMode): Promise<void> {
-  if (!accountSession() || mode === "ask") updatePrefs({ approvalMode: mode });
+  if (!accountSession() || mode !== "always_allow") updatePrefs({ approvalMode: mode });
   if (!accountSession()) return Promise.resolve();
   changes += 1;
   const change = stamp();
@@ -64,12 +65,20 @@ export function setApprovalMode(mode: ApprovalMode): Promise<void> {
   });
 }
 
-export function automaticApproval(): boolean | Promise<boolean> {
+export function automaticApproval(view?: ApprovalView): boolean | Promise<boolean> {
+  if (view && accountSession() && readPrefs() === "ask_risky") return standardApproval(view);
   if (!isAlwaysAllowEnabled()) return false;
   if (!accountSession()) return true;
   const change = stamp();
   return accountApi.approvalMode().then(result =>
     result.ok && result.data.mode === "always_allow" && unchanged(change) && isAlwaysAllowEnabled());
+}
+
+/** "Standar": core decides per action; any failure leaves the card for the user. */
+function standardApproval(view: ApprovalView) {
+  const change = stamp();
+  return accountApi.checkApproval({ arguments: view.arguments, tool: view.proposal.tool }).then(result =>
+    result.ok && result.data.auto && unchanged(change) && readPrefs() === "ask_risky");
 }
 
 /** Import the existing browser opt-in once. Core's insert-if-absent protects an account choice made on another device. */

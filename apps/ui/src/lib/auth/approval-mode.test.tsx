@@ -6,7 +6,7 @@ import { isAlwaysAllowEnabled, updatePrefs } from "@/lib/prefs";
 import { handleApprovalRequest } from "@/lib/chat/http-driver-run";
 import { ApprovalQueue } from "@/lib/chat/pending-approvals";
 import type { ApprovalView } from "@/lib/viper/types";
-import { refreshApprovalMode, setApprovalMode } from "./approval-mode";
+import { refreshApprovalMode, setApprovalMode, automaticApproval } from "./approval-mode";
 
 describe("shared approval preference", () => {
   beforeEach(() => {
@@ -25,8 +25,8 @@ describe("shared approval preference", () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json({ mode: "always_allow", configured: true }));
     vi.stubGlobal("fetch", fetcher);
     render(<I18nProvider><ApprovalModePicker /></I18nProvider>);
-    fireEvent.click(screen.getByRole("button", { name: /tanya izin/i }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /selalu izinkan/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Ketat/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Akses Penuh/i }));
     await waitFor(() => expect(fetcher).toHaveBeenCalledWith(expect.stringContaining("/api/pro/account/approval-mode"),
       expect.objectContaining({ method: "PUT", body: JSON.stringify({ mode: "always_allow" }),
         headers: expect.objectContaining({ Authorization: "Bearer session" }) })));
@@ -64,5 +64,22 @@ describe("shared approval preference", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: { code: "UNAVAILABLE" } }, { status: 503 })));
     await setApprovalMode("always_allow");
     expect(isAlwaysAllowEnabled()).toBe(false);
+  });
+});
+
+describe("Standard mode", () => {
+  afterEach(() => { document.cookie = "viper_signed_in=; path=/; max-age=0"; vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+  it("approves only what core says is safe, and keeps the card when the check fails", async () => {
+    vi.stubEnv("STANDALONE_AUTH", "true");
+    document.cookie = "viper_signed_in=1; path=/";
+    updatePrefs({ approvalMode: "ask_risky" });
+    const view = { arguments: { command: "ls" }, proposal: { tool: { name: "os_shell_exec" } } } as never;
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ auto: true })).mockResolvedValueOnce(Response.json({ auto: false }))
+      .mockRejectedValueOnce(new Error("offline"));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(automaticApproval(view)).resolves.toBe(true);
+    await expect(automaticApproval(view)).resolves.toBe(false);
+    await expect(automaticApproval(view)).resolves.toBe(false);
+    expect(fetcher.mock.calls[0]![0]).toContain("/approval-mode/check");
   });
 });

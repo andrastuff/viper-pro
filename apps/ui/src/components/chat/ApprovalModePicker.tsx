@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ShieldCheck, Zap } from "lucide-react";
+import { Lock, ShieldCheck, Zap } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { usePrefs, type ApprovalMode } from "@/lib/prefs";
 import { setApprovalMode } from "@/lib/auth/approval-mode";
@@ -9,16 +9,22 @@ import { Menu, MenuItem, MenuLabel } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<ApprovalMode, React.ReactNode> = {
-  ask: <ShieldCheck className="text-amber-500" />,
+  ask: <Lock className="text-amber-500" />,
+  ask_risky: <ShieldCheck className="text-emerald-500" />,
   always_allow: <Zap className="text-[var(--brand-viper)]" />,
 };
 
-/** Pill in composer: toggle between asking approval and always allowing tool executions. */
+/** Pill in composer: pick Strict, Standard or Full access. */
 export function ApprovalModePicker({ disabled }: { readonly disabled?: boolean }) {
   const { t } = useI18n();
   const { approvalMode } = usePrefs();
-  const modes: ApprovalMode[] = ["ask", "always_allow"];
+  const modes: ApprovalMode[] = ["ask", "ask_risky", "always_allow"];
   const isAlways = approvalMode === "always_allow";
+  const text: Record<ApprovalMode, readonly [string, string]> = {
+    ask: [t.approval.modeAsk, t.approval.modeAskDesc],
+    ask_risky: [t.approval.modeStandard, t.approval.modeStandardDesc],
+    always_allow: [t.approval.modeAlwaysAllow, t.approval.modeAlwaysAllowDesc],
+  };
 
   return (
     <Menu
@@ -29,8 +35,8 @@ export function ApprovalModePicker({ disabled }: { readonly disabled?: boolean }
           type="button"
           onClick={toggle}
           disabled={disabled}
-          aria-label={isAlways ? t.approval.modeAlwaysAllow : t.approval.modeAsk}
-          title={isAlways ? t.approval.modeAlwaysAllowDesc : t.approval.modeAskDesc}
+          aria-label={text[approvalMode][0]}
+          title={text[approvalMode][1]}
           {...aria}
           className={cn(
             "flex h-8 items-center gap-1.5 rounded-full px-2.5 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-75 [&_svg]:size-4",
@@ -39,7 +45,7 @@ export function ApprovalModePicker({ disabled }: { readonly disabled?: boolean }
               : "font-medium text-foreground/80 hover:text-foreground",
           )}
         >
-          <span>{isAlways ? t.approval.modeAlwaysAllow : t.approval.modeAsk}</span>
+          <span>{text[approvalMode][0]}</span>
         </button>
       )}
       className="w-72"
@@ -49,11 +55,11 @@ export function ApprovalModePicker({ disabled }: { readonly disabled?: boolean }
         <MenuItem
           key={mode}
           icon={ICONS[mode]}
-          description={mode === "always_allow" ? t.approval.modeAlwaysAllowDesc : t.approval.modeAskDesc}
+          description={text[mode][1]}
           checked={mode === approvalMode}
           onSelect={() => void setApprovalMode(mode)}
         >
-          {mode === "always_allow" ? t.approval.modeAlwaysAllow : t.approval.modeAsk}
+          {text[mode][0]}
         </MenuItem>
       ))}
     </Menu>

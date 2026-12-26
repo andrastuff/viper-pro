@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Clock, ShieldCheck, Zap } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
+import { usePrefs } from "@/lib/prefs";
 import { useI18n } from "@/lib/i18n";
 import { setApprovalMode } from "@/lib/auth/approval-mode";
 import { Button } from "@/components/ui/button";
@@ -63,20 +64,23 @@ function ApprovalActionButtons({
   readonly onAlwaysAllow: () => void;
 }) {
   const { t } = useI18n();
+  const standard = usePrefs().approvalMode === "ask_risky";
   return (
     <div className="mt-3 flex shrink-0 items-center justify-between gap-2 border-t border-border/40 pt-3">
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        disabled={submitting || expired}
-        onClick={onAlwaysAllow}
-        className="text-xs font-medium text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/10 hover:text-[var(--brand-viper)]"
-        title={t.approval.modeAlwaysAllowDesc}
-      >
-        <Zap className="mr-1.5 size-3.5" />
-        {t.approval.alwaysAllow}
-      </Button>
+      {standard ? <span /> : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={submitting || expired}
+          onClick={onAlwaysAllow}
+          className="text-xs font-medium text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/10 hover:text-[var(--brand-viper)]"
+          title={t.approval.modeAlwaysAllowDesc}
+        >
+          <Zap className="mr-1.5 size-3.5" />
+          {t.approval.alwaysAllow}
+        </Button>
+      )}
       <div className="flex items-center gap-2">
         <Button type="button" variant="outline" size="sm" disabled={submitting || expired} onClick={() => onDecide("reject")}>
           {t.approval.reject}

@@ -46,7 +46,8 @@ function runSlashAction(
   if (id === "send-agent") { onSendToAgent?.(); return; }
   if (id === "mode") { updatePrefs({ effort: NEXT_EFFORT[prefs.effort] }); return; }
   if (id === "allow") {
-    void setApprovalMode(prefs.approvalMode === "always_allow" ? "ask" : "always_allow");
+    const next = { ask: "ask_risky", ask_risky: "always_allow", always_allow: "ask" } as const;
+    void setApprovalMode(next[prefs.approvalMode]);
     return;
   }
   if (id === "delegation") {

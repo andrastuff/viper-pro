@@ -9,7 +9,7 @@ export type Theme = "system" | "light" | "dark";
 export type Locale = "id" | "en";
 export type Effort = "low" | "medium" | "high";
 export type DelegationMode = "auto" | "off";
-export type ApprovalMode = "ask" | "always_allow";
+export type ApprovalMode = "ask" | "ask_risky" | "always_allow";
 
 export interface Prefs {
   readonly theme: Theme;
@@ -61,6 +61,8 @@ function boolOr(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
+const parseMode = (value: unknown): ApprovalMode => value === "always_allow" || value === "ask_risky" ? value : "ask";
+
 function sanitize(value: Partial<Prefs>): Prefs {
   return {
     theme: value.theme === "light" || value.theme === "dark" ? value.theme : "system",
@@ -70,7 +72,7 @@ function sanitize(value: Partial<Prefs>): Prefs {
     delegation: value.delegation === "off" ? "off" : "auto",
     pinned: Array.isArray(value.pinned) ? value.pinned.filter((id): id is string => typeof id === "string").slice(0, 50) : [],
     autoContinue: autoContinueOf(value.autoContinue),
-    approvalMode: value.approvalMode === "always_allow" ? "always_allow" : "ask",
+    approvalMode: parseMode(value.approvalMode),
     compactShellOutput: boolOr(value.compactShellOutput, true),
     autoPitfallMemory: boolOr(value.autoPitfallMemory, true),
     dreamingEnabled: boolOr(value.dreamingEnabled, false),
@@ -79,6 +81,10 @@ function sanitize(value: Partial<Prefs>): Prefs {
 
 function autoContinueOf(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) ? Math.min(10, Math.max(0, value)) : AUTO_CONTINUE_DEFAULT;
+}
+
+export function currentApprovalMode(): ApprovalMode {
+  return read().approvalMode;
 }
 
 export function isAlwaysAllowEnabled(): boolean {

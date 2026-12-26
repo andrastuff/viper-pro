@@ -140,11 +140,11 @@ describe("Composer", () => {
     mount(driver, <Composer />);
 
     // Approval picker is accessible directly in Composer bar
-    fireEvent.click(screen.getByRole("button", { name: /^Tanya Izin/i }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /Selalu izinkan/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Ketat/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Akses Penuh/i }));
     expect(JSON.parse(localStorage.getItem("viper:prefs:v1")!).approvalMode).toBe("always_allow");
-    fireEvent.click(screen.getByRole("button", { name: /^Selalu izinkan/i }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /Tanya Izin/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Akses Penuh/i }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Ketat/i }));
     expect(JSON.parse(localStorage.getItem("viper:prefs:v1")!).approvalMode).toBe("ask");
 
     // Gear menu holds sub-agent delegation and agent team settings
@@ -164,7 +164,7 @@ describe("Composer", () => {
     fireEvent.change(box, { target: { value: "/allow" } });
     expect(await screen.findByRole("listbox", { name: "Daftar perintah slash" })).toBeTruthy();
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(JSON.parse(localStorage.getItem("viper:prefs:v1")!).approvalMode).toBe("always_allow");
+    expect(JSON.parse(localStorage.getItem("viper:prefs:v1")!).approvalMode).toBe("ask_risky");
 
     fireEvent.change(box, { target: { value: "/delegasi" } });
     fireEvent.keyDown(box, { key: "Enter" });

@@ -17,3 +17,10 @@ test("ask_risky accepts only the routine call; switching to always allow picks u
   await auto();
   assert.deepEqual(decided, ["safe", "safe2", "risky"]);
 });
+
+test("three modes: labels, commands and buttons", async () => {
+  const { modeButtons, modeLabel, MODE_COMMANDS } = await import("../src/channels/telegram/controls.ts");
+  assert.deepEqual(["ask", "ask_risky", "always_allow"].map(modeLabel), ["Ketat", "Standar", "Akses penuh"]);
+  assert.deepEqual(["/ketat", "/standar", "/penuh"].map(name => MODE_COMMANDS[name]), ["ask", "ask_risky", "always_allow"]);
+  assert.equal(modeButtons("ask_risky", true).length, 2);
+});

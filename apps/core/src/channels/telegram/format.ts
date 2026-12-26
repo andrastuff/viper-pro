@@ -52,7 +52,7 @@ export type AlwaysOffer = "account" | "group";
 export function approvalButtons(approvalId: string, offerAlways?: AlwaysOffer, group = 1): InlineButton[][] {
   const rows: InlineButton[][] = [[{ text: "✅ Setujui", callback_data: `ok:${approvalId}` }, { text: "❌ Tolak", callback_data: `no:${approvalId}` }]];
   if (group > 1) rows.push([{ text: `✅ Setujui semua (${group})`, callback_data: `al:${approvalId}` }]);
-  if (offerAlways) rows.push([{ text: offerAlways === "group" ? "Selalu izinkan di DM & Web (pemilik)" : "✅ Selalu izinkan (semua chat)",
+  if (offerAlways) rows.push([{ text: offerAlways === "group" ? "Akses penuh di DM & Web (pemilik)" : "⚡ Akses penuh (semua chat)",
     callback_data: `aa:${approvalId}` }]);
   return rows;
 }
@@ -69,8 +69,9 @@ export const BOT_COMMANDS: readonly BotCommand[] = [
   { command: "model", description: "Ganti model AI" },
   { command: "mode", description: "Pilih Cepat, Seimbang, atau Mendalam" },
   { command: "jadwal", description: "Lihat atau batalkan lanjutan terjadwal" },
-  { command: "izinkan", description: "Selalu izinkan tool tanpa bertanya" },
-  { command: "tanya", description: "Kembali minta izin sebelum tool" },
+  { command: "ketat", description: "Mode Ketat: tanya sebelum aksi" },
+  { command: "standar", description: "Mode Standar: tanya yang berisiko saja" },
+  { command: "penuh", description: "Akses penuh tanpa bertanya" },
   { command: "stop", description: "Hentikan pekerjaan dan jeda Viper" },
   { command: "resume", description: "Aktifkan Viper lagi" },
   { command: "id", description: "Tampilkan chat ID Anda" },
@@ -87,9 +88,9 @@ export const HELP = [
   "/model  ganti model AI (kunci API: .env atau tersimpan)",
   "/mode  pilih Cepat, Seimbang, atau Mendalam",
   "/jadwal  lihat atau batalkan lanjutan terjadwal",
-  "/izinkan  selalu izinkan tool tanpa bertanya (berlaku di Web, DM, dan grup)",
-  "/tanya  minta izin lagi sebelum menjalankan tool",
-  "/aman  tanya hanya untuk tindakan berbahaya",
+  "/ketat  tanya sebelum aksi",
+  "/standar  tanya hanya sebelum aksi berisiko",
+  "/penuh  akses penuh tanpa bertanya",
   "/id  tampilkan chat ID Anda",
 ].join("\n");
 
@@ -101,9 +102,9 @@ export const GROUP_HELP = [
   "/status  status grup ini",
   "/model  ganti model AI (pemilik)",
   "/mode  pilih mode berpikir (pemilik)",
-  "/izinkan  selalu izinkan tool tanpa bertanya (pemilik)",
-  "/tanya  minta izin lagi sebelum menjalankan tool (pemilik)",
-  "/aman  tanya hanya untuk tindakan berbahaya (pemilik)",
+  "/ketat  tanya sebelum aksi (pemilik)",
+  "/standar  tanya hanya sebelum aksi berisiko (pemilik)",
+  "/penuh  akses penuh tanpa bertanya (pemilik)",
   "/nonaktifkan  cabut Viper dari grup (pemilik)",
 ].join("\n");
 

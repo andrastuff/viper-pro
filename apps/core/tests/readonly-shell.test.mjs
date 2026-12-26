@@ -58,3 +58,32 @@ test("off switch, Docker-required operators and PowerShell keep approvals", () =
   assert.equal(autoApprovedReadOnlyShell({ requireDocker: false }, "os_shell_exec", args, {}, "win32"), false);
   assert.equal(autoApprovedReadOnlyShell({ requireDocker: false }, "sandbox_exec", args, {}, "linux"), false);
 });
+
+// Audit 2026-12-26: each of these ran without approval. The first group was proven to write or delete a file.
+test("spellings that slipped past a list of bad flags ask", () => {
+  for (const command of [
+    "sort --outpu=out in", "test -v 'a[$(touch x)]'", "[ -v 'a[$(touch x)]' ]", "printf -v 'a[$(touch x)]' y",
+    "printf '%n' 'a[$(touch x)]'", "printf '%-3ln' 'a[$(touch x)]'", "ls #'\ntouch x #'", "find f $'-delete'", "find f $\"-delete\"",
+    "find f {-delete,}", "find f ${x:=-delete}", "echo -delete; find f $_", "find f \"$_\"", "echo a | uniq - out", "uniq a*",
+    "echo a | sed -n -e 1p --expression='w out'", "echo a | sed -n -l 5 'w out'", "sed -n -ne 'w out' 1p", "tree -ao out .", "echo ${x@P}",
+    "date 010100002030", "date --se=2030-01-01", "date -u 010100002030", "date -d now 010100002030", "date -r -d 010100002030",
+    "ip link s dev eth0 down", "ip a a 10.0.0.9/24 dev eth0", "ip -batch f", "ip netns exec x sh", "ip",
+    "rg --hostname-bin=x --hyperlink-format=default a", "journalctl --cursor-file=x", "journalctl --vacuu-size=1M", "journalctl --rot",
+    "systemctl --type status stop nginx", "systemctl -p -n stop status", "systemctl -H host status", "systemctl -p status stop nginx",
+    "docker --context ps rm -f x", "docker -H tcp://h ps", "service ../../tmp/x status", "service .. status", "ss -D out", "lsof -D b/tmp/x",
+    "sed -n 1p --in-pl f", "apt-cache policy -o Dir::Cache::pkgcache=/tmp/x", "dpkg -l --root=/tmp/x", "file --comp -m x",
+    "sort *", "find *", "find . ''*", "sort -[o]x f", "echo $(id)", "echo \"$(id)\"", "echo $[1]", "echo \"$HOME\"", "/tmp/bin/cat f",
+  ]) ask(command);
+});
+
+test("stricter options keep everyday lookups approval-free", () => {
+  for (const command of [
+    "grep -n 'foo$' a.ts", "grep -n \"foo$\" a.ts | head -3", "grep -rn \"a\\|b\\.c\" src", "ls x; echo \"exit $?\"", "ls *", "grep -l x src/*.ts",
+    "find src -maxdepth 2 \\( -name '*.ts' -o -name *.js \\) -mmin -30 -printf '%p\\n'", "find / -xdev -perm -4000 -type f 2>/dev/null",
+    "sort -t: -k2,2nr f", "sort -t ',' -k 2 f", "sort -rn | uniq -c", "du -sh * | sort -rh", "date -u '+%F %T'", "date -d '1 day ago' +%s", "date",
+    "ip a", "ip -br addr show", "ip route get 1.1.1.1", "ss -tlnpH", "tree -L 2 -I node_modules", "sed -n -e 1p -e '5,$p' f",
+    "systemctl -p ActiveState show nginx", "systemctl show nginx -p ActiveState --value", "systemctl list-units --type=service --state=running --no-pager",
+    "systemctl --failed", "journalctl -u a.service -n 50 --since '-1 hour' --no-pager", "docker logs --since 10m x", "docker images -q",
+    "[ -f a ] && echo ada", "test 1 -eq 1", "printf '%s\\n' x", "lsof -nP -i :80", "rg -n --glob='*.ts' foo src", "dpkg -l nginx", "echo a#b '#c'",
+  ]) ok(command);
+});

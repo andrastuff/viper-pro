@@ -1,6 +1,6 @@
 import type { AuthStore } from "./store.js";
 
-/** `ask_risky`: routine calls are accepted automatically (runtime/routine-approval.ts), the rest still ask. */
+/** `ask_risky`: calls are accepted automatically unless recognised as risky (runtime/risky-approval.ts). */
 export type ApprovalMode = "ask" | "ask_risky" | "always_allow";
 export const APPROVAL_MODE_ROUTE = "/api/pro/account/approval-mode";
 

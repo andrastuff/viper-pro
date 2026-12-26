@@ -125,7 +125,7 @@ function consumeWord(state: ShellWords, command: string, offset: number) {
 }
 
 /** Splits commands at unquoted shell separators. A failed parse requires manual approval. */
-export function parseShell(command: string): ShellWord[][] | undefined {
+function parse(command: string): ShellWord[][] | undefined {
   const state: ShellWords = { segments: [], words: [], word: "", glob: false, leadingGlob: false, quoted: false, quote: undefined, inputTarget: false, badTarget: false };
   for (let offset = 0; offset < command.length;) {
     const consumed = consumeWord(state, command, offset);
@@ -138,7 +138,7 @@ export function parseShell(command: string): ShellWord[][] | undefined {
 
 export function isReadOnlyShellCommand(command: unknown, platform: NodeJS.Platform = process.platform): boolean {
   if (typeof command !== "string" || platform === "win32" || command.length > 2000) return false;
-  const segments = parseShell(command.trim());
+  const segments = parse(command.trim());
   return Boolean(segments?.length && segments.every(readOnlySegment));
 }
 

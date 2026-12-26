@@ -4,7 +4,7 @@ import { TelegramApiError, type TelegramCallback, type TelegramPort } from "./ap
 import { approvalButtons, approvalSummary, approvalText, parseCallback, type AlwaysOffer } from "./format.js";
 import type { ChatState } from "./state.js";
 import type { TelegramCardCleanup } from "./card-cleanup.js";
-import { routineApproval } from "../../runtime/routine-approval.js";
+import { riskyApproval } from "../../runtime/risky-approval.js";
 
 const CLOSED = "Persetujuan ini sudah tidak menunggu keputusan.";
 const TRY_AGAIN = "Keputusan belum bisa dikirim. Coba lagi.";
@@ -55,7 +55,7 @@ export class TelegramApprovals {
       const mode = await this.currentMode(signal);
       if (mode === "ask") return progressed;
       // Not marked as attempted: switching to "always allow" later must still pick this one up.
-      if (mode === "ask_risky" && !routineApproval(approval)) continue;
+      if (mode === "ask_risky" && riskyApproval(approval)) continue;
       attempted.add(key);
       const decided = await this.decide(approval, "accept", signal).catch(() => false);
       if (!decided) return progressed;
@@ -81,7 +81,7 @@ export class TelegramApprovals {
   }
 
   private async publishCard(chatId: number, chat: ChatState, id: string, approval: ApprovalView, group: number) {
-    const offer = this.alwaysOffer(chatId);
+    const offer = await this.alwaysOffer(chatId);
     const old = cardFor(chat, id);
     if (old?.revision === approval.revision && old.alwaysOffer === offer && (old.group ?? 1) === group) return;
     const text = approvalText(approval), buttons = approvalButtons(id, offer, group);
@@ -137,8 +137,8 @@ export class TelegramApprovals {
   }
 
   /** In a group only the owner may tap it (TelegramGroups.callbackRefusal). */
-  private alwaysOffer(chatId: number): AlwaysOffer | undefined {
-    if (!this.writeMode) return undefined;
+  private async alwaysOffer(chatId: number): Promise<AlwaysOffer | undefined> {
+    if (!this.writeMode || await this.readMode?.().catch(() => undefined) === "ask_risky") return undefined;
     return this.allowAuto(chatId) ? "account" : "group";
   }
 

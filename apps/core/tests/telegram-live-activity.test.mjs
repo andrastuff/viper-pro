@@ -94,7 +94,7 @@ test("status message shows the feed early and throttles edits", { timeout: 4000 
   };
   const chat = { activeRunId: RUN };
   const activity = new TelegramActivity(api, 1, chat, async () => undefined,
-    { statusDelayMs: 10_000, statusUpdateMs: 10_000, feedDelayMs: 20, feedEditMs: 60 });
+    { statusDelayMs: 10_000, statusUpdateMs: 10_000, feedDelayMs: 20, feedEditMs: 250 });
   activity.start();
   activity.observe(parseLiveEvent(started(1, "a", "os__os_grep"), RUN));
   await delay(50);
@@ -104,7 +104,7 @@ test("status message shows the feed early and throttles edits", { timeout: 4000 
   for (let index = 2; index < 12; index += 1) activity.observe(parseLiveEvent(started(index, `t${index}`, `tool${index}`), RUN));
   await delay(20);
   assert.equal(calls.length, 1, "edit waits for the throttle window");
-  await delay(80);
+  await delay(300);
   assert.equal(calls.length, 2, "a burst becomes one edit");
   assert.match(calls[1][1], /🔧 11 langkah/);
   await activity.stop("done");

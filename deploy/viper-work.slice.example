@@ -1,0 +1,25 @@
+# Optional (Linux with systemd): memory and CPU limits of their own for heavy commands, so that a build or a test run
+# cannot stall Viper itself. Without this Viper works as usual; commands then share the limits of the Viper service.
+#
+# Needs a Viper service that runs as root: another user may not start a systemd scope. In that case Viper logs
+# "viper_work_slice_unavailable" once and runs commands the usual way.
+#
+#   1. Copy this file to /etc/systemd/system/viper-work.slice and adjust the limits to the machine.
+#   2. Add to the [Service] section of the Viper unit:
+#        Environment=VIPER_WORK_SLICE=viper-work.slice
+#        ExecStopPost=-/usr/bin/systemctl stop viper-work.slice
+#      The second line ends running commands together with Viper.
+#   3. sudo systemctl daemon-reload && sudo systemctl restart viper-pro
+#   4. Check: ask Viper to run `cat /proc/self/cgroup`; the answer contains viper-work.slice.
+
+[Unit]
+Description=Viper heavy commands
+
+[Slice]
+MemoryHigh=1700M
+MemoryMax=2000M
+MemorySwapMax=400M
+# 100% is one CPU core.
+CPUQuota=120%
+CPUWeight=30
+TasksMax=1024

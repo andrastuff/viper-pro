@@ -138,6 +138,9 @@ Linux: see `deploy/viper-pro.service.example` (systemd). Control a running Viper
 ./viper stop        # stop background services
 ```
 
+On Linux with systemd, `deploy/viper-work.slice.example` gives heavy commands their own memory and CPU limits, so they
+cannot stall Viper. It is optional and needs a one-time setup.
+
 ## Troubleshooting
 
 | Problem | Fix |

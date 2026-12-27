@@ -17,6 +17,16 @@ const OPEN = "<viper_run_context>\nViper system instructions for this run (not a
 const CLOSE = "\n</viper_run_context>";
 const REUSED_TOPICS_NOTE = "[Konteks & topik run dari giliran sebelumnya di atas masih berlaku.]";
 const MAX_REMEMBERED = 5000;
+/** Prompts and updates kept across a restart: more than any visible history holds. */
+const MAX_SAVED = 600;
+
+type Entries = readonly (readonly [string, string])[];
+
+/** Valid [id, text] pairs of saved data; anything else is dropped. */
+export function textEntries(value: unknown): Entries {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is [string, string] => Array.isArray(item) && item.length === 2 && item.every(part => typeof part === "string"));
+}
 
 /** Compaction summaries and recall evidence are user-role but are not the run's prompt. */
 function isRunPrompt(message: Message): boolean {
@@ -29,11 +39,15 @@ export class RunContextMemory {
   private readonly updates = new Map<string, string>();
   /** Everything already given to the model for a prompt: its first context plus every delta sent since. */
   private readonly sent = new Map<string, string>();
+  private changes = 0;
+  /** Grows with every change, so an unchanged memory is not written again. */
+  get revision(): number { return this.changes; }
   get(messageId: string): string | undefined { return this.attached.get(messageId); }
   /** First text wins: a prompt keeps the context it was sent with, so the request prefix never changes afterwards. */
   remember(messageId: string, text: string): string {
     const existing = this.attached.get(messageId);
     if (existing !== undefined) return existing;
+    this.changes++;
     this.attached.set(messageId, text);
     while (this.attached.size > MAX_REMEMBERED) this.attached.delete(this.attached.keys().next().value as string);
     return text;
@@ -47,6 +61,7 @@ export class RunContextMemory {
     const initial = this.remember(messageId, text);
     const previous = this.latest.get(messageId) ?? initial;
     if (previous === text) return;
+    this.changes++;
     if (anchorId) {
       if (this.updates.has(anchorId)) return;
       const seen = this.sent.get(messageId) ?? previous;
@@ -64,6 +79,21 @@ export class RunContextMemory {
   private boundedSet(map: Map<string, string>, key: string, text: string): void {
     map.delete(key); map.set(key, text);
     while (map.size > MAX_REMEMBERED) map.delete(map.keys().next().value as string);
+  }
+  /** `latest` and `sent` fall back to the first context, so only prompts that got an update need them. */
+  snapshot() {
+    const attached = [...this.attached].slice(-MAX_SAVED);
+    const extra = (map: ReadonlyMap<string, string>) => attached.flatMap(([id, text]) => {
+      const value = map.get(id);
+      return value === undefined || value === text ? [] : [[id, value] as const];
+    });
+    return { attached, latest: extra(this.latest), sent: extra(this.sent), updates: [...this.updates].slice(-MAX_SAVED) };
+  }
+  restore(value: unknown): void {
+    const data = (value ?? {}) as Record<string, unknown>;
+    for (const name of ["attached", "latest", "sent", "updates"] as const) {
+      for (const [id, text] of textEntries(data[name])) if (!this[name].has(id)) this[name].set(id, text);
+    }
   }
   clear(): void { this.attached.clear(); this.latest.clear(); this.updates.clear(); this.sent.clear(); }
   get size(): number { return this.attached.size; }

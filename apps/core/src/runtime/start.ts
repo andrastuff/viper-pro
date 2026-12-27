@@ -65,6 +65,7 @@ import { createProDreaming, type PersonalDreamRunner } from "../dreaming/runtime
 import { dreamingEvolutionTriage } from "../evolution/dreaming-triage.js";
 import { modelManagerAuthorizer } from "../models/management-access.js";
 import { createShutdown } from "./shutdown.js";
+import { startPromptMemory, stopPromptMemory } from "./prompt-memory-file.js";
 
 interface RouteDeps {
   readonly app: Parameters<typeof registerArtifactRoute>[0];
@@ -231,11 +232,10 @@ async function startProLocked(config: AppConfig, dependencies: ProDependencies,
   const canManageModels = modelManagerAuthorizer(accounts, auth.verified, config.access.operators);
   let os: Awaited<ReturnType<typeof startOsMcpHttpServer>> | undefined;
   let host: Awaited<ReturnType<typeof startProEngineHost>> | undefined;
-  let channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"] | undefined;
-  let dreaming: ReturnType<typeof createProDreaming> | undefined;
+  let channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"] | undefined, dreaming: ReturnType<typeof createProDreaming> | undefined;
   const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor()), followups = new FollowupStore(pool, undefined, undefined, fileScheduleGate(config.workspaceRoot));
   const close = createShutdown(() => [
-    () => dreaming?.stop(), () => chatgpt.close(), () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => stopClaudeIntegration(), () => os?.close(), () => workspaces.close(),
+    () => dreaming?.stop(), () => chatgpt.close(), () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => stopPromptMemory(), () => stopClaudeIntegration(), () => os?.close(), () => workspaces.close(),
     () => closeSharedBrowserPool(), () => pool.end(), () => lock.release(),
   ]);
   try {
@@ -256,7 +256,7 @@ async function startProLocked(config: AppConfig, dependencies: ProDependencies,
       usageDb: { query: (sql, values) => pool.query(sql, values ? [...values] : undefined), ...(isSqlite(pool) ? { dialect: "sqlite" } : {}) }, followups, ...historyOption(config, pool) });
     await ensureOsMcpServer(pool, config.appId, os.url);
     await initClaudeIntegration(config.workspaceRoot);
-    await loadOptimizationSettings(accounts);
+    await loadOptimizationSettings(accounts); await startPromptMemory(config.workspaceRoot);
     const antigravity = createAntigravityService(pool, accounts, antigravitySecret(config));
     const modelManager = createRuntimeModelManager(pool, config, antigravity.gateway, chatgpt.gateway);
     dreaming = createProDreaming(pool, config.appId, accounts, workspaces, modelManager, userModelSelection(accounts, modelManager, antigravity, chatgpt), dependencies.dreamingRunner);

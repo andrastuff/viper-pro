@@ -1,5 +1,6 @@
 import type { Message } from "viper-engine";
 import { isCompactedToolText } from "./observation-dedupe.js";
+import { textEntries } from "./run-context-placement.js";
 
 /**
  * The engine's compaction keeps only a head excerpt plus "key facts" (status words, numbers of 3+ digits) and, under
@@ -84,22 +85,29 @@ function compactedText(message: Message): string | undefined {
 /**
  * The engine compacts BEFORE the projection hook runs, so the original is not in the request that compacts it. Every
  * tool output is sent whole at least once (the step right after it ran); its facts are remembered then, per message id.
- * Bounded LRU; after a core restart older ids are simply not annotated (same as before this feature).
+ * Bounded LRU; prompt-memory-file.ts keeps the newest entries across a core restart, so old messages stay identical.
  */
 const MAX_REMEMBERED = 5000;
 const remembered = new Map<string, string>();
+let revision = 0;
 
 export function rememberToolFacts(messages: readonly Message[]): void {
   for (const message of messages) {
     if (message.role !== "tool" || compactedText(message) !== undefined) continue;
     const id = String(message.id);
     if (remembered.has(id)) continue;
-    remembered.set(id, keyValueLines(message));
+    const facts = keyValueLines(message);
+    remembered.set(id, facts);
+    if (facts) revision++;
     if (remembered.size > MAX_REMEMBERED) remembered.delete(remembered.keys().next().value as string);
   }
 }
 
 export function rememberedFacts(): ReadonlyMap<string, string> { return remembered; }
+export function factsRevision(): number { return revision; }
+export function restoreFacts(value: unknown): void {
+  for (const [id, text] of textEntries(value).slice(-MAX_REMEMBERED)) if (!remembered.has(id)) remembered.set(id, text);
+}
 
 /** Appends the kept lines to compacted tool messages; `facts` maps message id to keyValueLines of the uncompacted output. */
 export function withCompactedFacts(messages: readonly Message[], facts: ReadonlyMap<string, string> = remembered): readonly Message[] {

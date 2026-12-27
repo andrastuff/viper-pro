@@ -3,8 +3,7 @@ import { define, location, digest } from "./definition.js";
 import { readFileChunk, writeFileAtomic, editFilePrecision } from "../filesystem.js";
 import { listDirectoryCompact, grepFilesCompact } from "../files/compact.js";
 import { codeOutline } from "../files/outline.js";
-import { navigateCode } from "../code/language-service.js";
-import { buildRepoMap } from "../code/repo-graph.js";
+import { buildRepoMap, navigateCode } from "../code/code-client.js";
 export const fileTools = [
   define("os_code_outline", "Inspect AST symbols/headings with line numbers and source hash via Tree-sitter & TypeScript (TS/JS, Python, Go, Rust, PHP, Java, C/C++, C#, Ruby, Kotlin, Swift, Dart, Markdown). Read exact lines before editing.",
     { path: location, query: z.string().max(128).optional(), limit: z.number().int().min(1).max(200).optional() }, true, codeOutline),

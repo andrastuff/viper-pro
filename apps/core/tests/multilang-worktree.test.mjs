@@ -43,7 +43,7 @@ test("Tree-sitter parses Python and Go AST outlines + multi-language Repo Graph 
     assert.ok(map.graph.edges.some(e => e.from === "app.py" && e.to === "pkg/helpers.py"));
     assert.equal(map.graph.nodes.find(n => n.id === "broken.py")?.status, "error");
 
-    await touchActiveCodeFile(workspace, path.join(pyProj, "app.py"), true);
+    await touchActiveCodeFile(workspace, path.join(pyProj, "app.py"));
     const active = await getActiveWorkspaceGraph(workspace);
     assert.equal(active.graph?.projectName, "py-svc");
   } finally {

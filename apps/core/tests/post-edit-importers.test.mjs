@@ -6,8 +6,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createOsMcpServerInstance } from "../src/server/os-mcp-server.ts";
-import { sharedTsPool } from "../src/tools/os/code/language-service.ts";
-import { beforeEdit } from "../src/tools/os/code/importer-diagnostics.ts";
+import { beforeEdit, codeWorkerPid, stopCodeWorker } from "../src/tools/os/code/code-client.ts";
 import { editFilePrecision } from "../src/tools/os/files/write.ts";
 import { PREVIOUS_FILE_SHA256 } from "../src/tools/os/files/edit-revision.ts";
 
@@ -50,7 +49,7 @@ test("MCP edits detect broken direct callers after a warm signature change", asy
   } finally {
     await client.close();
     await server.close();
-    sharedTsPool.clear();
+    stopCodeWorker();
     await fs.rm(root, { recursive: true, force: true });
   }
 });
@@ -62,8 +61,8 @@ test("cold and non-TypeScript files do not initialize a TypeScript service for i
     await fs.writeFile(path.join(root, "file.ts"), "export const n = 1;");
     assert.equal(await beforeEdit(root, path.join(root, "file.ts")), undefined);
     assert.equal(await beforeEdit(root, path.join(root, "notes.md")), undefined);
-    assert.equal(sharedTsPool.peekProject(root), undefined);
-  } finally { sharedTsPool.clear(); await fs.rm(root, { recursive: true, force: true }); }
+    assert.equal(codeWorkerPid(), undefined);
+  } finally { stopCodeWorker(); await fs.rm(root, { recursive: true, force: true }); }
 });
 
 test("operator diagnostics resolve projects outside the default workspace", async () => {
@@ -86,7 +85,7 @@ test("operator diagnostics resolve projects outside the default workspace", asyn
   } finally {
     await client.close();
     await server.close();
-    sharedTsPool.clear();
+    stopCodeWorker();
     await fs.rm(root, { recursive: true, force: true });
     await fs.rm(project, { recursive: true, force: true });
   }

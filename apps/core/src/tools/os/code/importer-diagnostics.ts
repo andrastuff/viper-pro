@@ -1,35 +1,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { createHash } from "node:crypto";
 import ts from "typescript";
-import { findProjectRoot, sharedTsPool, type ProjectServiceState } from "./language-service.js";
-import { normalizeOsPath } from "../paths.js";
-import { workspacePath } from "../workspace.js";
+import { canonical, CODE, digest, type EditSnapshot } from "./edit-snapshot.js";
+import { sharedTsPool, type ProjectServiceState } from "./language-service.js";
+import { findProjectRoot } from "./project-root.js";
 
-const CODE = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/i;
 const MAX_IMPORTERS = 20;
 const TIME_BUDGET_MS = 1500;
-const canonical = (file: string) => process.platform === "win32" ? path.resolve(file).toLowerCase() : path.resolve(file);
-const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 type Diagnostic = { file: string; line: number; code: string; message: string };
-export interface EditSnapshot { state: ProjectServiceState; file: string; declaration: string; beforeSha256: string }
-const editLocks = new Map<string, Promise<void>>();
-
-/** Keep a file's snapshot, write and diagnostics together for concurrent MCP edits. */
-export async function withEditSnapshot<T>(
-  name: string, args: Record<string, unknown>, root: string | undefined, unrestricted: boolean,
-  work: (snapshot?: EditSnapshot) => Promise<T>,
-): Promise<T> {
-  if (!root || (name !== "os_file_write" && name !== "os_file_edit") || typeof args.path !== "string" || !CODE.test(args.path)) return work();
-  const file = unrestricted ? normalizeOsPath(args.path, root) : await workspacePath(root, args.path);
-  const key = canonical(file), previous = editLocks.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const next = new Promise<void>(resolve => { release = resolve; });
-  editLocks.set(key, next);
-  await previous;
-  try { return await work(await beforeEdit(root, file, unrestricted).catch(() => undefined)); }
-  finally { release(); if (editLocks.get(key) === next) editLocks.delete(key); }
-}
 
 function declaration(state: ProjectServiceState, file: string): string | undefined {
   const output = state.service.getEmitOutput(file, true, true);
@@ -39,11 +17,6 @@ function declaration(state: ProjectServiceState, file: string): string | undefin
 function bounded<T>(state: ProjectServiceState, work: () => T): T {
   state.deadline.at = Date.now() + TIME_BUDGET_MS;
   try { return work(); } finally { delete state.deadline.at; }
-}
-
-export async function matchesRevision(file: string, expected: string): Promise<boolean> {
-  const current = await fs.readFile(file, "utf8").catch(() => undefined);
-  return current !== undefined && digest(current) === expected;
 }
 
 /** Read only an existing, already-warm project. */
@@ -58,7 +31,7 @@ export async function beforeEdit(workspaceRoot: string, file: string, unrestrict
   const old = await fs.readFile(file, "utf8").catch(() => undefined);
   if (old === undefined) return undefined;
   const emitted = bounded(state, () => state.service.getProgram()?.getSourceFile(file)?.text === old ? declaration(state, file) : undefined);
-  return emitted === undefined ? undefined : { state, file, declaration: emitted, beforeSha256: digest(old) };
+  return emitted === undefined ? undefined : { projectRoot, file, declaration: emitted, beforeSha256: digest(old) };
 }
 
 function importsFile(state: ProjectServiceState, source: ts.SourceFile, target: string): boolean {
@@ -92,7 +65,8 @@ function scanImporters(state: ProjectServiceState, file: string, started: number
 
 /** Stop between files at the time budget. TypeScript itself performs each diagnostic synchronously. */
 export async function afterEdit(snapshot: EditSnapshot, expectedSha256: string): Promise<readonly Diagnostic[]> {
-  const { state, file } = snapshot;
+  const { file } = snapshot, state = sharedTsPool.peekProject(snapshot.projectRoot);
+  if (!state) return [];
   const started = Date.now(), current = await fs.readFile(file, "utf8");
   if (digest(current) !== expectedSha256 || snapshot.beforeSha256 === expectedSha256) return [];
   const diagnostics = bounded(state, () => {

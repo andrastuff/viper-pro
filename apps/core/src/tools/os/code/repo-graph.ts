@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import ts from "typescript";
 import { normalizeOsPath } from "../paths.js";
-import { sharedDirtyTracker } from "../dirty-files.js";
-import { findProjectRoot, sharedTsPool, type ProjectServiceState } from "./language-service.js";
+import { sharedTsPool, type ProjectServiceState } from "./language-service.js";
+import { findProjectRoot } from "./project-root.js";
 import { collectMultiLangGraph } from "./repo-graph-multilang.js";
 import { enrichVisibleSemanticDiags } from "./graph-diagnostics.js";
 
@@ -44,6 +44,8 @@ export interface RepoMapOptions {
   readonly focusFiles?: readonly string[] | undefined;
   readonly maxNodes?: number | undefined;
   readonly boundaryRoot?: string | undefined;
+  /** Edited files not checked yet, relative to the project root. */
+  readonly dirty?: readonly string[] | undefined;
 }
 
 const MAX_MAP_NODES = 32;
@@ -263,7 +265,7 @@ export async function buildRepoMap(options: RepoMapOptions = {}) {
   const state = await sharedTsPool.getProject(projectRoot);
   sharedTsPool.syncDiskChanges(state);
   const snapshot = await buildGraphSnapshot(state);
-  const dirtySet = new Set(sharedDirtyTracker.listDirty(projectRoot));
+  const dirtySet = new Set(options.dirty);
   const focusSet = await resolveFocusFiles(projectRoot, start, options.focusFiles);
   const neighborSet = collectNeighborIds(snapshot.allEdges, focusSet);
   const terms = (options.query ?? "").toLowerCase().split(/[^a-z0-9_]+/).filter(Boolean);

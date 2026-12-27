@@ -8,7 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createOsMcpServerInstance } from "../src/server/os-mcp-server.ts";
 import { DirtyFileTracker, sharedDirtyTracker } from "../src/tools/os/dirty-files.ts";
-import { sharedTsPool } from "../src/tools/os/code/language-service.ts";
+import { stopCodeWorker } from "../src/tools/os/code/code-client.ts";
 import { CHECK_COVERAGE, beforeTypecheck, checkedTypecheckFiles, finishVerification, snapshotVerification } from "../src/tools/os/revision-verification.ts";
 
 async function write(file, text) {
@@ -52,7 +52,7 @@ test("revision verification handles extended tsconfig, excluded files, narrow te
     assert.deepEqual(sharedDirtyTracker.listDirty(root).sort(), ["pkgA/excluded.ts", "pkgB/other.ts"]);
   } finally {
     sharedDirtyTracker.clearDirty(root);
-    sharedTsPool.clear();
+    stopCodeWorker();
     await client.close();
     await server.close();
     await fs.rm(root, { recursive: true, force: true });

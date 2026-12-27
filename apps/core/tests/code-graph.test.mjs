@@ -5,7 +5,8 @@ import path from "node:path";
 import os from "node:os";
 import Fastify from "fastify";
 import { parseId, scopeFromAuthenticatedIdentity } from "viper-engine";
-import { findProjectRoot, navigateCode, sharedTsPool } from "../src/tools/os/code/language-service.js";
+import { navigateCode, sharedTsPool } from "../src/tools/os/code/language-service.js";
+import { findProjectRoot } from "../src/tools/os/code/project-root.js";
 import { buildRepoMap } from "../src/tools/os/code/repo-graph.js";
 import { getActiveWorkspaceGraph, invalidateWorkspaceGraph, peekActiveRepoMapSummary, touchActiveCodeFile } from "../src/tools/os/code/memory-graph-store.js";
 import { checkEditedFileDiagnostics } from "../src/tools/os/code/post-edit-check.js";
@@ -87,7 +88,7 @@ test("memory-graph-store and /api/pro/code-graph stay idle until a code file is 
     }));
     await fs.writeFile(path.join(workspace, "app", "src", "index.ts"), "export const hello = 'world';\n");
 
-    await touchActiveCodeFile(workspace, path.join(workspace, "app", "src", "index.ts"), true);
+    await touchActiveCodeFile(workspace, path.join(workspace, "app", "src", "index.ts"));
 
     const app = Fastify();
     const actor = scopeFromAuthenticatedIdentity({ appId: parseId("app", "viper-pro"), actorId: parseId("actor", "owner") });

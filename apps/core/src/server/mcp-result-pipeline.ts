@@ -1,7 +1,8 @@
 import { boundMcpResult, resolveMcpResultLimit } from "./mcp-output.js";
 import { compactProjectChecks, isDiagnosticFindingOnly, isPytestSkippedOnly, PYTEST_SKIPPED_NOTE } from "../tools/os/check-outcome.js";
 import { checkEditedFileDiagnostics } from "../tools/os/code/post-edit-check.js";
-import { afterEdit, matchesRevision, type EditSnapshot } from "../tools/os/code/importer-diagnostics.js";
+import { afterEdit } from "../tools/os/code/code-client.js";
+import { matchesRevision, type EditSnapshot } from "../tools/os/code/edit-snapshot.js";
 import { leanFileResult } from "../tools/os/files/lean-result.js";
 import { PREVIOUS_FILE_SHA256 } from "../tools/os/files/edit-revision.js";
 import { invalidateWorkspaceGraph, touchActiveCodeFile } from "../tools/os/code/memory-graph-store.js";
@@ -91,6 +92,6 @@ export async function syncCodeGraphAfterTool(toolName: string, args: Record<stri
   }
   const failed = typeof executed === "object" && executed !== null && hasToolFailure(executed as Record<string, unknown>);
   const mutated = (toolName === "os_file_write" || toolName === "os_file_edit") && !failed;
-  await touchActiveCodeFile(workspaceRoot, args.path, false, toolName === "os_repo_map").catch(() => undefined);
+  await touchActiveCodeFile(workspaceRoot, args.path, toolName === "os_repo_map").catch(() => undefined);
   return attachPostEditDiagnostics(workspaceRoot, args.path, executed, mutated, unrestricted, snapshot);
 }

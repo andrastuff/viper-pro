@@ -1,6 +1,7 @@
 import path from "node:path";
-import { findProjectRoot, sharedTsPool } from "./language-service.js";
-import { buildRepoMap, type CodeGraph } from "./repo-graph.js";
+import { buildRepoMap } from "./code-client.js";
+import { findProjectRoot } from "./project-root.js";
+import type { CodeGraph } from "./repo-graph.js";
 import { isSupportedCodeFile } from "./tree-sitter.js";
 
 const MAX_RECENT_TOUCHED = 12;
@@ -23,23 +24,20 @@ function nextTouchedList(prev: WorkspaceMemoryEntry | undefined, projectRoot: st
   return isCodeFile ? [rel, ...prevFiles.filter(f => f !== rel)].slice(0, MAX_RECENT_TOUCHED) : prevFiles;
 }
 
-function resolveAbsTarget(workspaceRoot: string, filePath: string, invalidate: boolean): string {
-  const abs = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(workspaceRoot, filePath);
-  if (invalidate) sharedTsPool.invalidateFile(abs);
-  return abs;
+function resolveAbsTarget(workspaceRoot: string, filePath: string): string {
+  return path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(workspaceRoot, filePath);
 }
 
 /** Records that an active code file (or mapped project directory) was touched without eager full-repo indexing. */
 export async function touchActiveCodeFile(
   workspaceRoot: string | undefined,
   filePath: string,
-  mutated = false,
   allowDir = false,
 ): Promise<void> {
   if (!workspaceRoot) return;
   const isCodeFile = isSupportedCodeFile(filePath);
   if (!isCodeFile && !allowDir) return;
-  const abs = resolveAbsTarget(workspaceRoot, filePath, mutated && isCodeFile);
+  const abs = resolveAbsTarget(workspaceRoot, filePath);
   const projectRoot = await findProjectRoot(abs, workspaceRoot);
   if (!isCodeFile && normRoot(projectRoot) === normRoot(workspaceRoot)) return;
   const key = normRoot(workspaceRoot);

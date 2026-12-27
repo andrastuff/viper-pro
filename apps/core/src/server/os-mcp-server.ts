@@ -16,7 +16,7 @@ import { OS_REGISTRY, dispatchOsTool } from "../tools/os/index.js";
 import { startHeartbeat } from "./tool-heartbeat.js";
 import { sharedDirtyTracker } from "../tools/os/dirty-files.js";
 import { finishVerification, snapshotVerification } from "../tools/os/revision-verification.js";
-import { withEditSnapshot } from "../tools/os/code/importer-diagnostics.js";
+import { withEditSnapshot } from "../tools/os/code/edit-snapshot.js";
 import { compactShellEnvelope } from "./shell-envelope.js";
 import { withImage, withClaims, formatted, syncCodeGraphAfterTool } from "./mcp-result-pipeline.js";
 import { recoveryEvidenceOf, recoveryEvidenceOfError, withRecoveryEvidence, type RecoveryEvidence } from "../tools/os/recovery-evidence.js";

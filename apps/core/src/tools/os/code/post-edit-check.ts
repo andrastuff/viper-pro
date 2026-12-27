@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { findProjectRoot, navigateCode, sharedTsPool } from "./language-service.js";
+import { diagnoseEdited } from "./code-client.js";
+import { findProjectRoot } from "./project-root.js";
 import { parseTreeSitterFile, supportsTreeSitter } from "./tree-sitter.js";
 
 const TS_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/i;
@@ -30,9 +31,7 @@ export async function checkEditedFileDiagnostics(
   const projectRoot = await findProjectRoot(abs, boundaryRoot);
   if (supportsTreeSitter(filePath)) return checkTreeSitterSyntax(abs, projectRoot);
   if (!TS_EXT.test(filePath) || !fs.existsSync(path.join(projectRoot, "tsconfig.json"))) return undefined;
-  sharedTsPool.invalidateFile(abs);
-  const res = await navigateCode({ path: abs, mode: "diagnostics", boundaryRoot, syncChanges });
-  const diags = "diagnostics" in res && Array.isArray(res.diagnostics) ? res.diagnostics : [];
+  const diags = await diagnoseEdited(abs, boundaryRoot, syncChanges) ?? [];
   if (diags.length === 0) return undefined;
   return diags.slice(0, MAX_POST_EDIT_DIAGS).map(d => ({
     file: d.file, line: d.line, code: d.code, message: d.message.slice(0, 180),

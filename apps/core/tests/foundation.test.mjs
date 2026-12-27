@@ -17,10 +17,11 @@ test('Pro injects current engine settings with bounded per-mode wall time and me
   const configured = createProEngineAdapters({ config,osMcpUrl:'http://127.0.0.1:1/mcp',osMcpToken:'a'.repeat(64) });
   assert.equal(configured.userMemory,true); assert.equal(configured.approvalTtlMs,300000);
   assert.equal(configured.maxHistoryUserTurns, 25, 'the configured history limit reaches the Engine worker');
-  const goesOn = (command, ref = osTool('os_shell_exec').definition.ref) => configured.continueAfterUnknown(ref, { command });
+  const ownShell = { name: 'os_shell_exec', serverId: 'server-os', connectionId: osConnectionId(osScope) };
+  const goesOn = (command, ref = ownShell) => configured.continueAfterUnknown(ref, { command });
   assert.equal(goesOn('npx tsc --noEmit; npm run -s lint | tail -5'), true, 'a cut-off ordinary command does not end the run');
   for (const command of ['rm -rf /tmp/x', 'git push origin main', 'systemctl restart nginx']) assert.equal(goesOn(command), false, command);
-  assert.equal(goesOn('ls', { ...osTool('os_shell_exec').definition.ref, serverId: 'server-hub', connectionId: 'hub-x-0' }), false, 'external tools stop');
+  assert.equal(goesOn('ls', { ...ownShell, serverId: 'server-hub', connectionId: 'hub-x-0' }), false, 'external tools stop');
   for (const autonomyLevel of ['conservative','balanced','aggressive']) {
     const adapter=createProEngineAdapters({config:{...config,autonomyLevel},osMcpUrl:'http://127.0.0.1:1/mcp',osMcpToken:'a'.repeat(64)});
     assert.equal(adapter.policy.decide(osTool('os_shell_exec')), 'requires_approval');

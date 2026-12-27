@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { shellEnvironment } from "./shell-environment.js";
 import { stopOwnedChild } from "./process-tree.js";
+import { inWorkSlice } from "./work-slice.js";
 import type { ShellExecOptions, ShellExecResult } from "./types.js";
 
 // eslint-disable-next-line no-control-regex
@@ -95,7 +96,8 @@ export function spawnShell(executable: string, args: readonly string[], command:
   const started = Date.now(); const limit = options.maxBufferBytes ?? 16384;
   const stdout = capture(limit); const stderr = capture(limit);
   return new Promise(resolve => {
-    const child = spawn(executable, [...args], { cwd: options.cwd, env: shellEnvironment(options.env),
+    const run = inWorkSlice(executable, args);
+    const child = spawn(run.binary, run.args, { cwd: options.cwd, env: shellEnvironment(options.env),
       windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
     let finished = false; let timedOut = false; let cancelled = false; let stoppingStarted = false;
     let grace: ReturnType<typeof setTimeout> | undefined; let stopping = Promise.resolve();

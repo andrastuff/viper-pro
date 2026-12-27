@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { stopOwnedChild } from "../tools/os/process-tree.js";
 import { shellEnvironment } from "../tools/os/shell-environment.js";
+import { inWorkSlice } from "../tools/os/work-slice.js";
 import { PythonRuntime } from "./runtime.js";
 import type { ProcessCommand } from "./types.js";
 import { KERNEL_SOURCE } from "./kernel-source.js";
@@ -18,7 +19,8 @@ export class KernelProcess {
     const working = await this.runtime.paths.runtimePath(await this.runtime.paths.taskDirectory(project));
     this.command = await this.runtime.command(python, ["-I", "-X", "utf8", "-u", "-c", KERNEL_SOURCE, this.marker, root, working, String(config.maxOutputBytes), String(config.memoryMb)]);
     const ready = this.response();
-    this.child = spawn(this.command.binary, [...this.command.args], { cwd: this.runtime.paths.workspace, windowsHide: true,
+    const run = inWorkSlice(this.command.binary, this.command.args);
+    this.child = spawn(run.binary, run.args, { cwd: this.runtime.paths.workspace, windowsHide: true,
       detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"], env: shellEnvironment({ PYTHONNOUSERSITE: "1", PYTHONDONTWRITEBYTECODE: "1",
         OMP_NUM_THREADS: "1", OPENBLAS_NUM_THREADS: "1", MKL_NUM_THREADS: "1", NUMEXPR_NUM_THREADS: "1", MPLCONFIGDIR: root + "/.viper/cache/matplotlib",
         VIPER_PRO_WORKSPACE_ROOT: root, VIPER_PROJECT_ROOT: working }) });

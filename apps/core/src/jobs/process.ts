@@ -4,6 +4,7 @@ import { finished } from "node:stream/promises";
 import path from "node:path";
 import { stopOwnedChild } from "../tools/os/process-tree.js";
 import { shellEnvironment } from "../tools/os/shell-environment.js";
+import { inWorkSlice } from "../tools/os/work-slice.js";
 import { JOB_LOG_CAP_BYTES } from "../config/limits.js";
 import type { JobMeta, JobSpec } from "./types.js";
 import { waitFor } from "./readouts.js";
@@ -17,7 +18,8 @@ export class RunningJob {
     this.cleanup = spec.cleanup;
     this.streams = ["stdout", "stderr"].map(name => createWriteStream(path.join(directory, name + ".log"), { mode: 0o600, flags: "wx" }));
     this.done = new Promise(resolve => { this.resolve = resolve; });
-    this.child = spawn(spec.binary, [...spec.args], { cwd, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], env: shellEnvironment({ ...spec.env, VIPER_JOB_ID: meta.id }) });
+    const run = inWorkSlice(spec.binary, spec.args);
+    this.child = spawn(run.binary, run.args, { cwd, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], env: shellEnvironment({ ...spec.env, VIPER_JOB_ID: meta.id }) });
     meta.pid = this.child.pid;
     this.capture(this.streams[0]!, "stdoutBytes", this.child.stdout); this.capture(this.streams[1]!, "stderrBytes", this.child.stderr);
     this.timer = setTimeout(() => { this.timedOut = true; void this.stop().catch(() => undefined); }, meta.timeoutMs);

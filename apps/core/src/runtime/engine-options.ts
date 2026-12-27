@@ -1,6 +1,6 @@
 import { subAgentEngineOptions } from "../agents/run-model.js";
 import { configureSelfCheck } from "./self-check/gate.js";
-import type { EngineHttpOptions, ViperEngineOptions, TrustedScope, RunCheckpoint } from "viper-engine";
+import type { ApprovalView, EngineHttpOptions, ViperEngineOptions, TrustedScope, RunCheckpoint } from "viper-engine";
 import { parseId, parseMessage } from "viper-engine";
 import type { AppConfig } from "../config/env.js";
 import { osConnectionId } from "./connection-scope.js";
@@ -10,6 +10,7 @@ import { promptMessagesV2 } from "./instructions-v2.js";
 import { followParentByEnv, subAgentsEnabled } from "../agents/run-model.js";
 import { autoApprovedCheck, decideProTool, requestsRendering } from "./tool-policy.js";
 import { autoApprovedReadOnlyShell } from "./readonly-shell.js";
+import { riskyApproval } from "./risky-approval.js";
 import type { McpHub } from "../integrations/mcp/hub.js";
 import { MEMORY_READ_TOOLS } from "../memory/schema.js";
 import { LEARNING_READ_TOOLS } from "../learning/mcp.js";
@@ -83,6 +84,8 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
     contextForModel: ({ provider, model }) => ({ ...resolveModelContextBudget(provider ?? "", model),
       ...(config.conversationHistory ? { inheritedHistoryTokens: 20_000 } : {}) }),
     inheritContext: reuseWarmContext,
+    // Cut off mid-call: deletes, sends, deploys and external tools still stop the run; ordinary commands go on.
+    continueAfterUnknown: (tool, args) => !riskyApproval({ arguments: args, proposal: { tool } } as unknown as ApprovalView),
     onEvent: event => {
       if (event.type === "model_call_started" && event.contextCheckpoint?.report.toolRecall) {
         const { report } = event.contextCheckpoint;

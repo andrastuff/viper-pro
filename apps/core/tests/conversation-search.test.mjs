@@ -115,7 +115,7 @@ test("real MCP: the active chat can recall evidence only with its owner's scoped
   const { alice, bob } = await seed(f);
   const calls = [{ id: "call-9", name: "os_file_read", arguments: { path: "report.txt" } }];
   await f.message(alice, "c-now", "r-now", 2, "assistant", "[]", T0 + 9001e3, JSON.stringify(calls));
-  await f.message(alice, "c-now", "r-now", 3, "tool", text("A".repeat(2014) + "TAIL"), T0 + 9002e3);
+  await f.message(alice, "c-now", "r-now", 3, "tool", text("A".repeat(8014) + "TAIL"), T0 + 9002e3);
   const history = new ConversationHistoryReader(f.db);
   const host = await startOsMcpHttpServer(0, "127.0.0.1", { history });
   const clients = [];
@@ -143,7 +143,7 @@ test("real MCP: the active chat can recall evidence only with its owner's scoped
     assert.match(plain.toolResults ?? "", /includeToolIndex: true.*messageId/, "a page that hides tool results must say how to reach them");
     const first = (await read(a, { messageId })).structuredContent.data;
     const second = (await read(a, { messageId, offset: first.nextOffset })).structuredContent.data;
-    assert.equal(first.text + second.text, "A".repeat(2014) + "TAIL");
+    assert.equal(first.text + second.text, "A".repeat(8014) + "TAIL");
     assert.equal(second.nextOffset, null);
     const assistant = (await read(a, { messageId: "msg-8" })).structuredContent.data;
     assert.deepEqual(JSON.parse(assistant.text).toolCalls, calls);

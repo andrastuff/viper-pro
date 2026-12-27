@@ -2,7 +2,9 @@ import { redactSecrets as redactRegisteredSecrets } from "../browser/secrets/red
 import { defuseMarkers } from "../runtime/trusted-markers.js";
 import { redactSecrets } from "./text.js";
 
-const PAGE_CHARS = 2000;
+/** 2,000 took ten calls for an 18 KB result. PAGE_BYTES keeps a page under the 12,288-byte tool display limit after JSON escaping. */
+export const PAGE_CHARS = 8000;
+const PAGE_BYTES = 10_000;
 const SENSITIVE_KEY = /(?:api[_-]?key|password|passwd|pwd|secret|credential|private[_-]?key|token|authorization|cookie)/i;
 
 export const sanitizeArchiveText = (text: string) => defuseMarkers(redactSecrets(redactRegisteredSecrets(text)));
@@ -56,10 +58,13 @@ export function archivedMessage(content: unknown, offset: number, toolCalls?: un
     ? [parts, renderArchiveJson({ toolCalls: calls })].filter(Boolean).join("\n")
     : parts;
   const end = offset + PAGE_CHARS;
-  let page = "", index = 0;
+  let page = "", index = 0, bytes = 0;
   for (const point of text) {
-    if (index === end) return { text: page, nextOffset: end };
-    if (index >= offset) page += point;
+    if (index >= offset) {
+      bytes += Buffer.byteLength(JSON.stringify(point)) - 2;
+      if (index === end || bytes > PAGE_BYTES) return { text: page, nextOffset: index };
+      page += point;
+    }
     index++;
   }
   return { text: page, nextOffset: null };

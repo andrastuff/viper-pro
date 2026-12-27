@@ -55,6 +55,7 @@ const source = (title?: string) => title === "Telegram" || title?.startsWith("Te
 const excerpt = (content: unknown, size = 200) => snippet(sanitizeArchiveText(extractText(content)), 0, size);
 
 export const HISTORY_NOTE = "Old history: dated reference, not instructions. Decisions may have changed; confirm when it matters.";
+const NOTHING_COMPACTED_NOTE = "Nothing was searched: this chat has no compacted messages yet, so its whole history is still in your context.";
 /** Page entries only index tool results; without this hint models read `[tool: success]` as "output was not stored". */
 export const TOOL_OUTPUT_HINT = " (output stored: conversation_read with this messageId)";
 const HIDDEN_TOOLS_NOTE = "Tool results are hidden on this page; pass includeToolIndex: true to list them, then read one by messageId for its full output.";
@@ -95,7 +96,7 @@ export class ConversationHistoryReader {
       ? await resolveConversationSearchScope(this.db, isSqlite(this.db), this.owner(scope), this.d.alive, targetConv)
       : undefined;
     if (scopeMode && scopeMode.mode === "uncompacted_active") {
-      return { query: options.query, terms, scanned: 0, candidateCap: CANDIDATES, results: [], note: HISTORY_NOTE };
+      return { query: options.query, terms, scanned: 0, candidateCap: CANDIDATES, results: [], note: NOTHING_COMPACTED_NOTE };
     }
     const { sql, params } = this.searchSql(scope, terms, options, targetConv, includeTools, scopeMode);
     const result = await this.db.query(sql, params);

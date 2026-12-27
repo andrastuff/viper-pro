@@ -183,7 +183,7 @@ async function runPhase2RecallSuite(backend) {
     ],
     atMs: T0 + 400,
   });
-  const paddedPrefix = "H".repeat(1985);
+  const paddedPrefix = "H".repeat(7985);
   await seed.message(alice, {
     id: "m-5", convId: "c-active", runId: "r-active", position: 5, role: "tool",
     toolCallId: "tc-hop17", outcome: "success",
@@ -288,7 +288,7 @@ async function runPhase2RecallSuite(backend) {
   assert.equal(secretOracle2.scanned, 0, "a raw-only registered secret match must not show in the scanned count");
 
   const page1 = await readerAfterRestart.recall(alice, "c-active", "m-5", 0);
-  assert.ok(page1.nextOffset !== null, "m-5 spans more than one 2000-char page");
+  assert.ok(page1.nextOffset !== null, "m-5 spans more than one 8000-char page");
   const page2 = await readerAfterRestart.recall(alice, "c-active", "m-5", page1.nextOffset);
   const combined = page1.text + page2.text;
   assert.doesNotMatch(combined, /BOUNDARYSECRET|should-be-redacted-by-key/);

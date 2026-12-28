@@ -14,6 +14,7 @@ import { estimateRatio, sharedEventLoopMeter, sharedProjectionTimer, sharedSyncS
 import { projectTelegramOrigin } from "../channels/telegram/origin.js";
 import { slimAnthropicMcpTools } from "./anthropic-tool-schema.js";
 import { historySummaryProjectionEnabled, projectHistorySummary } from "./history-summary.js";
+import type { ContextNotes } from "./context-notes.js";
 import { compactedFactsEnabled, rememberToolFacts, withCompactedFacts } from "./compacted-facts.js";
 
 type Gateway = EngineModel["gateway"];
@@ -67,6 +68,8 @@ export interface SmartGatewayHooks {
   /** No longer injected into the prompt: a list that changes between steps breaks prompt caching (file tools report dirtyFilesRemaining themselves). */
   readonly listDirtyFiles?: () => readonly string[];
   readonly onPitfallRecovered?: (scope: TrustedScope, pitfall: RecoveredPitfall) => Promise<void> | void;
+  /** Model-written notes next to the engine's history summary; absent = code-only summary. */
+  readonly notes?: ContextNotes;
 }
 
 /**
@@ -99,7 +102,7 @@ interface SmartState { readonly stable: readonly Message[]; readonly analysis: C
 const pendingAnalysis = new Map<string, SmartState>();
 const MAX_PENDING = 256;
 
-function smartPipeline(request: ModelRequest, input: readonly Message[]) {
+function smartPipeline(request: ModelRequest, input: readonly Message[], notes?: ContextNotes) {
   // The engine compacts before this hook: remember facts of whole tool outputs, re-attach them to compacted ones.
   const facts = compactedFactsEnabled();
   if (facts) rememberToolFacts(input);
@@ -109,15 +112,16 @@ function smartPipeline(request: ModelRequest, input: readonly Message[]) {
     console.log(JSON.stringify({ event: "viper_compacted_facts", runId: request.runId, modelCallId: request.modelCallId, kept }));
   }
   const stable = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), messages) : messages;
-  const smart = applySmartContext(historySummaryProjectionEnabled() ? projectHistorySummary(stable) : stable);
+  const summarized = historySummaryProjectionEnabled() ? projectHistorySummary(stable) : stable;
+  const smart = applySmartContext(notes ? notes.apply(request, summarized) : summarized);
   const placed = placeContext(defuseToolOutput(smart.messages));
   const projected = canonicalMessages(withRecallHint(request, addDynamicToolGuidance(projectTelegramOrigin(placed.messages), placed.memory)));
   return { projected, stable, analysis: smart.analysis };
 }
 
-function projectObservations(messages: readonly Message[], request: ModelRequest): readonly Message[] {
+function projectObservations(messages: readonly Message[], request: ModelRequest, notes?: ContextNotes): readonly Message[] {
   const key = String(request.modelCallId);
-  const { projected, stable, analysis } = sharedProjectionTimer.time(key, () => smartPipeline(request, messages));
+  const { projected, stable, analysis } = sharedProjectionTimer.time(key, () => smartPipeline(request, messages, notes));
   pendingAnalysis.delete(key);
   pendingAnalysis.set(key, { stable, analysis });
   while (pendingAnalysis.size > MAX_PENDING) pendingAnalysis.delete(pendingAnalysis.keys().next().value as string);
@@ -154,13 +158,13 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
 
   const gateway: Gateway = {
     get capabilities() { return inner.capabilities; },
-    projectObservations,
+    projectObservations: (messages, request) => projectObservations(messages, request, hooks.notes),
     generate: (request: ModelRequest, options?: ModelCallOptions) => {
       const key = String(request.modelCallId);
       const stashed = pendingAnalysis.get(key);
       pendingAnalysis.delete(key);
       // Engine paths arrive already projected (stash hit); a direct call without projection falls back to the pipeline.
-      const fallback = stashed === undefined ? smartPipeline(request, request.messages) : undefined;
+      const fallback = stashed === undefined ? smartPipeline(request, request.messages, hooks.notes) : undefined;
       const projected = fallback === undefined ? request : { ...request, messages: fallback.projected };
       const stable = stashed?.stable ?? fallback!.stable;
       // Every provider gets the slim schemas: the draft-07 `$schema` URL and long descriptions are paid on each call.
@@ -181,6 +185,7 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
           }
         }
         sharedSyncSections.measure("selfCheckAfter", () => selfCheck.afterCall(request, result, callContext));
+        if (result.ok) void hooks.notes?.refresh(outbound, binding.provider, inner); // background: the run never waits for it
         return result;
       });
     },

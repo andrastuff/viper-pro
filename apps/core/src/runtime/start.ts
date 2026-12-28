@@ -58,6 +58,7 @@ import { registerChatGptRoutes } from "../models/chatgpt/routes.js";
 import { buildProactiveContext, recordRecoveredPitfall } from "./proactive-context.js";
 import { cachedBehaviorReport } from "../learning/behavior-source.js";
 import { wrapSmartModel, type SmartGatewayHooks } from "./smart-gateway.js";
+import { contextNotesHook, withNoteEffort } from "./context-notes.js";
 import { readLedger } from "../learning/ledger.js";
 import { ProjectMemoryStore } from "../memory/store.js";
 import { createProDreaming, type PersonalDreamRunner } from "../dreaming/runtime.js";
@@ -171,15 +172,14 @@ function resolveSmartModels(
   procedures?: ProcedureBank,
 ) {
   const smart = createProactiveHelpers(workspaces, pool, config.userMemory, procedures);
-  const models = wrapProModels(resolveProModels(dependencies, modelManager, config.model, pool), {
-    onPitfallRecovered: smart.onPitfallRecovered,
-  });
+  const models = wrapProModels(resolveProModels(dependencies, modelManager, config.model, pool),
+    { onPitfallRecovered: smart.onPitfallRecovered, ...contextNotesHook(pool) });
   return { models, getProactiveContext: smart.getProactiveContext };
 }
 
 function resolveProModels(dependencies: ProDependencies, modelManager: DynamicModelManager, configModel: AppConfig["model"], pool: Parameters<typeof runEffortFromDatabase>[0]) {
   return dependencies.createModel
-    ? { model: dependencies.createModel(configModel, { now: () => Date.now() }, runEffortFromDatabase(pool)) }
+    ? { model: dependencies.createModel(configModel, { now: () => Date.now() }, withNoteEffort(runEffortFromDatabase(pool))) }
     : { model: modelManager.getBinding(), resolveRunModel: modelManager.resolveRunModel.bind(modelManager) };
 }
 
@@ -296,5 +296,5 @@ function antigravitySecret(config: AppConfig) { return process.env.VIPER_SECRET_
 function createRuntimeModelManager(pool: Awaited<ReturnType<typeof openProDatabase>>, config: AppConfig,
   antigravity: ConstructorParameters<typeof DynamicModelManager>[2], chatgpt: ConstructorParameters<typeof DynamicModelManager>[3]) {
   const toolSearch = anthropicToolSearch(pool, antigravitySecret(config));
-  return new DynamicModelManager({ now: Date.now }, runEffortFromDatabase(pool), antigravity, chatgpt, toolSearch);
+  return new DynamicModelManager({ now: Date.now }, withNoteEffort(runEffortFromDatabase(pool)), antigravity, chatgpt, toolSearch);
 }

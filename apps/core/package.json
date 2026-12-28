@@ -24,19 +24,19 @@
     "account": "node --env-file-if-exists=../../.env --import tsx scripts/account.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@mozilla/readability": "^0.6.0",
-    "ajv": "8.18.0",
+    "ajv": "8.20.0",
     "eventsource-parser": "3.1.1",
-    "jose": "6.2.18",
+    "jose": "6.3.1",
     "jsdom": "^29.1.1",
     "pg": "8.23.1",
-    "playwright-core": "^1.65.1",
+    "playwright-core": "^1.66.1",
     "tree-sitter-wasms": "^0.1.13",
     "turndown": "^7.2.5",
     "typescript": "5.9.3",
     "viper-engine": "file:vendor/viper-engine-0.1.0-da66d728f3d574c1.tgz",
-    "web-tree-sitter": "^0.20.8",
+    "web-tree-sitter": "^0.27.3",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },
@@ -45,6 +45,6 @@
     "@types/node": "^22.13.9",
     "@types/pg": "^8.23.1",
     "@types/turndown": "^5.0.6",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   }
 }

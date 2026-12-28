@@ -1,5 +1,5 @@
 import { fileScheduleGate } from "../followups/schedule-gate.js";
-import { assertSchemaReady, createEngineLearning, createEngineRecall, runEffortFromDatabase } from "viper-engine";
+import { assertSchemaReady, createEngineLearning, createEngineRecall, runEffortFromDatabase, type TrustedScope } from "viper-engine";
 import { ProcedureBank } from "../procedures/bank.js";
 import { ProcedureEvidenceReader } from "../procedures/evidence.js";
 import { ConversationHistoryReader } from "../conversations/reader.js";
@@ -43,7 +43,6 @@ import { telegramLiveStatus } from "./telegram-status.js";
 import { claudeAuthSource, initClaudeIntegration, stopClaudeIntegration } from "../integrations/claude/routes.js";
 import { userModelSelection } from "../models/user-selection.js";
 import { registerTelegramRunDiscovery } from "../channels/telegram/run-discovery.js";
-import type { TrustedScope } from "viper-engine";
 import { upgradeSchema } from "./schema-upgrade.js";
 import { loadMcpHub } from "../integrations/mcp/config.js";
 import { McpHub } from "../integrations/mcp/hub.js"; import type { McpOAuth } from "../integrations/mcp/oauth.js";
@@ -66,6 +65,7 @@ import { dreamingEvolutionTriage } from "../evolution/dreaming-triage.js";
 import { modelManagerAuthorizer } from "../models/management-access.js";
 import { createShutdown } from "./shutdown.js";
 import { startPromptMemory, stopPromptMemory } from "./prompt-memory-file.js";
+import { startTelemetry } from "../telemetry/exporter.js";
 
 interface RouteDeps {
   readonly app: Parameters<typeof registerArtifactRoute>[0];
@@ -232,10 +232,10 @@ async function startProLocked(config: AppConfig, dependencies: ProDependencies,
   const canManageModels = modelManagerAuthorizer(accounts, auth.verified, config.access.operators);
   let os: Awaited<ReturnType<typeof startOsMcpHttpServer>> | undefined;
   let host: Awaited<ReturnType<typeof startProEngineHost>> | undefined;
-  let channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"] | undefined, dreaming: ReturnType<typeof createProDreaming> | undefined;
+  let channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"] | undefined, dreaming: ReturnType<typeof createProDreaming> | undefined, telemetry: ReturnType<typeof startTelemetry>;
   const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor()), followups = new FollowupStore(pool, undefined, undefined, fileScheduleGate(config.workspaceRoot));
   const close = createShutdown(() => [
-    () => dreaming?.stop(), () => chatgpt.close(), () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => stopPromptMemory(), () => stopClaudeIntegration(), () => os?.close(), () => workspaces.close(),
+    () => telemetry?.stop(), () => dreaming?.stop(), () => chatgpt.close(), () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => stopPromptMemory(), () => stopClaudeIntegration(), () => os?.close(), () => workspaces.close(),
     () => closeSharedBrowserPool(), () => pool.end(), () => lock.release(),
   ]);
   try {
@@ -278,7 +278,7 @@ async function startProLocked(config: AppConfig, dependencies: ProDependencies,
         activeModel: () => { const c = modelManager.getCatalog().current; return { provider: c.provider, model: c.model }; }, hub,
         getTelegramStatus: scope => telegramLiveStatus(accounts, accountRuntime.telegram, scope), getProactiveContext }), ...models } });
     channels = accountRuntime.telegram;
-    startBackground(followups, dreaming, accounts, accountRuntime);
+    startBackground(followups, dreaming, accounts, accountRuntime); telemetry = startTelemetry(pool, process.env);
     void lock.lost.then(() => { process.exitCode = 1; return close(); }).catch(() => undefined);
     return { address: host.address, done: host.done, close };
   } catch (error) { await close().catch(() => undefined); throw error; }

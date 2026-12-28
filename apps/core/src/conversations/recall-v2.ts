@@ -153,36 +153,7 @@ function parseCheckpointRecord(rawState: unknown): {
   return { firstId: state.historyWindowFirst, covered, intraTurnIds: parseIntraTurnIds(cp) };
 }
 
-function historyBubbleLimit(env: Readonly<Record<string, string | undefined>> = process.env): number {
-  const parsed = Number.parseInt(env.VIPER_MAX_CHAT_BUBBLES || env.VIPER_MAX_HISTORY_MESSAGES || "0", 10);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
-}
-
-async function resolveBubbleWindowStart(
-  db: ProQuery,
-  owner: readonly string[],
-  conversationId: string,
-  runId: string,
-): Promise<number> {
-  const limit = historyBubbleLimit();
-  if (limit <= 0) return 1;
-  const res = await db.query(
-    `SELECT position FROM viper_engine.messages
-     WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND conversation_id = $4
-       AND role = 'user' AND position <= coalesce(
-         (SELECT min(position) FROM viper_engine.messages
-          WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND conversation_id = $4 AND run_id = $5),
-         (SELECT max(position) FROM viper_engine.messages
-          WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND conversation_id = $4),
-         0
-       )
-     ORDER BY position DESC LIMIT 1 OFFSET $6`,
-    [...owner, conversationId, runId, limit - 1],
-  );
-  const row = res.rows[0] as Record<string, unknown> | undefined;
-  return row ? Math.max(1, Number(row.position || 1)) : 1;
-}
-
+/** Same rule as the engine's checkpoint reader: a run saved without a recorded window keeps all history. */
 async function resolveWindowStart(
   db: ProQuery,
   owner: readonly string[],
@@ -190,8 +161,6 @@ async function resolveWindowStart(
   runId: string,
   firstId: unknown,
 ): Promise<number> {
-  if (firstId === null) return 1;
-  if (firstId === undefined) return resolveBubbleWindowStart(db, owner, conversationId, runId);
   if (typeof firstId !== "string" || !firstId) return 1;
   const res = await db.query(
     `SELECT position FROM viper_engine.messages

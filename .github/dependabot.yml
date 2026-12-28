@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: [/apps/core, /apps/ui]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Vendored from the engine repository with npm run pack:engine.
+      - dependency-name: viper-engine
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

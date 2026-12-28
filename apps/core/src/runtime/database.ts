@@ -20,7 +20,7 @@ export async function openProDatabase(settings: ProDatabaseConfig): Promise<ProP
   const pro = path.join(directory, "pro.db");
   await assertDatabasePair(engine, pro);
   await Promise.all([ensureLocalFile(engine), ensureLocalFile(pro)]);
-  return openSqliteDatabase({ engine, pro });
+  return openSqliteDatabase({ engine, pro }, process.env);
 }
 
 export async function lockProDatabase(settings: ProDatabaseConfig, appId: string, waitMs: number) {

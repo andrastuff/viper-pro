@@ -349,7 +349,7 @@ async function runPhase2RecallSuite(backend) {
   const oaiRead = await readerAfterRestart.read(alice, { conversationId: "c-subagents", fromPosition: 2, maxMessages: 2, includeToolIndex: true });
   assert.match(oaiRead.messages[0]?.text ?? "", /os_grep path=src\/app\.ts pattern=omega/);
 
-  // (b) undefined historyWindowFirst honors VIPER_MAX_CHAT_BUBBLES cutoff across prior runs cleanly on both dialects
+  // (b) without a recorded historyWindowFirst the run keeps all history; a recorded one is the cutoff (both dialects)
   await seed.conversation(alice, "c-bubbles", "Bubble Limit", T0 + 2000);
   await seed.run(alice, "r-b1", "c-bubbles", "completed", T0 + 2000);
   await seed.message(alice, { id: "mb-1", convId: "c-bubbles", runId: "r-b1", position: 1, role: "user", content: textBlocks("BUBBLE_CANARY di turn 1 lama"), atMs: T0 + 2010 });
@@ -357,19 +357,16 @@ async function runPhase2RecallSuite(backend) {
   await seed.message(alice, { id: "mb-2", convId: "c-bubbles", runId: "r-b2", position: 2, role: "user", content: textBlocks("BUBBLE_CANARY di turn 2 aktif"), atMs: T0 + 2020 });
   await seed.run(alice, "r-bubbles", "c-bubbles", "running", T0 + 2025);
   await seed.message(alice, { id: "mb-3", convId: "c-bubbles", runId: "r-bubbles", position: 3, role: "user", content: textBlocks("BUBBLE_CANARY di turn 3 aktif"), atMs: T0 + 2030 });
-  await seed.checkpoint(alice, "r-bubbles", 1, {
+  const bubbleState = {
     version: 1,
     contextCheckpoint: { version: 2, conversationId: "c-bubbles", runId: "r-bubbles", preserveFromMessageId: "mb-3", coveredMessages: 0 },
-  });
-  const savedBubbles = process.env.VIPER_MAX_CHAT_BUBBLES;
-  process.env.VIPER_MAX_CHAT_BUBBLES = "2";
-  try {
-    const bubbleHits = await readerAfterRestart.search(alice, { conversationId: "c-bubbles", query: "BUBBLE_CANARY" });
-    assert.deepEqual(bubbleHits.results.map(r => r.messageId), ["mb-1"]);
-  } finally {
-    if (savedBubbles === undefined) delete process.env.VIPER_MAX_CHAT_BUBBLES;
-    else process.env.VIPER_MAX_CHAT_BUBBLES = savedBubbles;
-  }
+  };
+  const bubbleHits = async () => (await readerAfterRestart.search(alice, { conversationId: "c-bubbles", query: "BUBBLE_CANARY" }))
+    .results.map(r => r.messageId);
+  await seed.checkpoint(alice, "r-bubbles", 1, bubbleState);
+  assert.deepEqual(await bubbleHits(), [], "no recorded window: every message is still in context");
+  await seed.checkpoint(alice, "r-bubbles", 2, { ...bubbleState, historyWindowFirst: "mb-2" });
+  assert.deepEqual(await bubbleHits(), ["mb-1"], "only messages before the recorded window are recalled");
 }
 
 test("Phase 2 Recall & Security Gate (2.1, 2.3, 2.5) on SQLite including restart, cross-page redaction, and marker defusal", async () => {

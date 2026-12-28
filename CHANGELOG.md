@@ -3,6 +3,21 @@
 Seluruh perubahan penting pada **Viper Pro** didokumentasikan di berkas ini.
 Penomoran versi mengikuti [Semantic Versioning](https://semver.org/) dimulai dari rilis stabil `1.0.0`.
 
+## [Unreleased]
+
+### Added
+
+- Viper dapat mengirim jejak run, panggilan model, dan panggilan tool ke kolektor OpenTelemetry (OTLP/HTTP). Fitur ini mati sampai endpoint diisi; lihat `.env.example`.
+- CI memeriksa kerentanan dependensi, dan Dependabot mengusulkan pembaruan setiap minggu.
+
+### Changed
+
+- Adaptor database Engine tidak lagi membaca environment sendiri. Core meneruskan batas riwayat dan pengaturan SQLite secara eksplisit.
+
+### Fixed
+
+- Dependensi dengan kerentanan yang sudah diketahui diperbarui di Engine, Core, dan UI.
+
 ## [1.0.1] - 2026-12-04 (Stable)
 
 ### Added

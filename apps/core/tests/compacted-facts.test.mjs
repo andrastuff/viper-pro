@@ -46,3 +46,17 @@ test("bounded: at most 8 lines", () => {
   const many = { ...original, content: [{ type: "text", text: Array.from({ length: 50 }, (_, i) => `k${i}: v${i}`).join("\n") }] };
   assert.equal(keyValueLines(many).split(" | ").length, 8);
 });
+
+test("scan counts blank lines and trailing newlines across blocks, including CRLF", () => {
+  const content = [
+    { type: "text", text: "noise\r\n".repeat(3997) },
+    { type: "text", text: "3999| value: 84\r\n4000| next: a\r\n4001| hidden: b" },
+  ];
+  assert.equal(keyValueLines({ ...original, content }), "value: 84 | next: a");
+});
+
+test("length limit applies after trimming and stripping line numbers, even without a final newline", () => {
+  const limit = "k: " + "x".repeat(117);
+  const text = `1| ${limit}y\r\n2| ${limit}  \r\n3| last: yes`;
+  assert.equal(keyValueLines({ ...original, content: [{ type: "text", text }] }), `${limit} | last: yes`);
+});

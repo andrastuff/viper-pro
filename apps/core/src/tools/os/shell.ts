@@ -62,6 +62,8 @@ export async function executeShell(command: string, options: ShellExecOptions = 
  *  - a non-zero native exit code;
  *  - an uncaught terminating error.
  * Native stderr text (warnings, progress) is passed through to stderr and is not a failure by itself.
+ * Select-Object defaults to -Wait: otherwise `node x | Select-Object -First 40` kills node once it has 40 lines and a
+ * correct result exits -1 (2026-12-30: 26 of 27 such exits in the history). Cost: an endless stream runs until timeout.
  */
 export function powerShellScript(command: string) {
   return `$ProgressPreference = 'SilentlyContinue'
@@ -69,6 +71,7 @@ export function powerShellScript(command: string) {
 [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [Console]::OutputEncoding
 $global:LASTEXITCODE = $null
+$PSDefaultParameterValues['Select-Object:Wait'] = $true
 $viperErrors = 0
 . {
 ${command}

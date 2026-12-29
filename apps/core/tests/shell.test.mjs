@@ -44,6 +44,27 @@ test('PowerShell exit code reflects the whole command, not only the last stateme
  }
 });
 
+test('Select-Object -First keeps the exit code of the native program it cuts short', { skip: process.platform !== 'win32' && 'PowerShell only' }, async () => {
+ // Still running when the third line arrives: without -Wait PowerShell 5.1 kills it and reports -1 (4294967295).
+ const program = exit => `node -e "for(let i=1;i<=50;i++)console.log('n'+i); setTimeout(()=>process.exit(${exit}),700)"`;
+ const cases = [
+  [`${program(0)} | Select-Object -First 3`, 0, 'n1,n2,n3'],
+  [`${program(7)} | Select-Object -First 3`, 7, 'n1,n2,n3'],
+  [`${program(0)} 2>&1 | select -First 3`, 0, 'n1,n2,n3'],
+  // The default must not break the other parameter sets of Select-Object.
+  ['1..5 | Select-Object -SkipLast 3', 0, '1,2'],
+  ['1..5 | Select-Object -Index 1,3', 0, '2,4'],
+  ['1..5 | Select-Object -Last 2', 0, '4,5'],
+  ['1,1,2 | Select-Object -Unique', 0, '1,2'],
+  ["[pscustomobject]@{a='x'} | Select-Object -ExpandProperty a", 0, 'x'],
+ ];
+ for (const [command, exit, out] of cases) {
+  const result = await executeShell(command, { timeoutMs: 30000 });
+  assert.equal(result.exitCode, exit, `${command}\n${result.stderr}`);
+  assert.equal(result.stdout.trim().split(/\r?\n/).join(','), out, command);
+ }
+});
+
 test('shell-runner keeps head+tail on truncation and strips ANSI/progress overwrites', async () => {
  const script = 'process.stdout.write("HEAD_START\\n" + "x".repeat(4000) + "\\nTAIL_ERROR_FOUND\\n")';
  const capped = await executeProgram(process.execPath, ['-e', script], { maxBufferBytes: 512 });

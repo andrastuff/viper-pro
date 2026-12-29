@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectRecoveredPitfalls, detectThrashing } from "../src/runtime/thrashing-guard.ts";
+import { collectRecoveredPitfalls, detectThrashing, thrashingTimeline } from "../src/runtime/thrashing-guard.ts";
 import { clearVerified, isVerificationCommand } from "../src/runtime/supersede.ts";
 
 function step(index, name, args, logicalOk, text = "") {
@@ -13,6 +13,27 @@ function step(index, name, args, logicalOk, text = "") {
     logicalOk,
   };
 }
+
+test("timeline preserves every prefix alert and expires the oldest call after ten steps", () => {
+  const steps = Array.from({ length: 12 }, (_, i) => step(i, "read", { path: String(i) }, true));
+  steps[0] = step(0, "os__read", { path: "p", start: 1 }, true);
+  steps[3] = step(3, "read", { start: 1, path: "p" }, true);
+  steps[9] = step(9, "read", { path: "p", start: 1 }, true);
+  const alerts = thrashingTimeline(steps);
+  assert.deepEqual(alerts, steps.map((_, i) => detectThrashing(steps.slice(0, i + 1))));
+  assert.match(alerts[9], /3x/);
+  assert.equal(alerts[10], undefined);
+  steps[3].call.arguments.path = "other";
+  assert.equal(thrashingTimeline(steps)[9], undefined);
+});
+
+test("timeline ignores compacted arguments and preserves repeated failure priority", () => {
+  const steps = Array.from({ length: 3 }, (_, i) => step(i, "read", { _compacted: true }, true));
+  steps.push(step(3, "read", { path: "a" }, false), step(4, "read", { path: "a" }, false));
+  const alerts = thrashingTimeline(steps);
+  assert.deepEqual(alerts.slice(0, 4), Array(4).fill(undefined));
+  assert.match(alerts[4], /2x failed/);
+});
 
 test("detectThrashing alerts on 3 consecutive shell failures even with different args and errors", () => {
   const steps = [

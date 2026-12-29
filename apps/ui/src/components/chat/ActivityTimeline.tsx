@@ -30,7 +30,7 @@ function usePinActivityBottom(
     if (!live || !el) return;
     let raf = 0;
     const pin = () => {
-      if (!pinnedRef.current) return;
+      if (!pinnedRef.current || el.querySelector('[aria-expanded="true"]')) return;
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
         if (pinnedRef.current) el.scrollTop = el.scrollHeight;
@@ -52,7 +52,7 @@ function usePinActivityBottom(
 
   React.useEffect(() => {
     const el = listRef.current;
-    if (live && el && pinnedRef.current) {
+    if (live && el && pinnedRef.current && !el.querySelector('[aria-expanded="true"]')) {
       el.scrollTop = el.scrollHeight;
     }
   }, [live, listRef, trigger]);
@@ -83,11 +83,12 @@ function TimelineList({ listRef, live, compact, entries, tools, now, statuses, m
     <ol
       ref={listRef}
       className={cn(
-        "relative space-y-1.5 border-t border-border px-3 py-2.5",
-        live && (compact ? "max-h-56" : "max-h-72") + " overflow-y-auto overscroll-contain",
+        "relative space-y-1 overflow-y-auto border-t border-border/75 px-3 py-2 [overflow-wrap:anywhere]",
+        "[&>li:not(:last-child)]:before:absolute [&>li]:before:top-3 [&>li]:before:left-[8.5px] [&>li]:before:h-[calc(100%+4px)] [&>li]:before:w-px [&>li]:before:bg-border",
+        live ? (compact ? "max-h-[7.5rem]" : "max-h-[9.25rem]") : "max-h-[min(42dvh,22rem)]",
+        "has-[button[aria-expanded=true]]:max-h-[min(52dvh,26rem)]",
       )}
     >
-      <span aria-hidden className="absolute bottom-4 left-[20px] top-4 w-px bg-border" />
       {entries.map((entry) => renderEntry(entry, tools, now, statuses))}
       {live ? <LiveStatus message={message} /> : null}
     </ol>
@@ -114,11 +115,12 @@ export function ActivityTimeline({ message, compact = false }: { readonly messag
     return () => window.removeEventListener("viper:open-timeline", handler);
   }, [message.id]);
 
-  usePinActivityBottom(listRef, live, parts.entries.length, message);
-  if (parts.empty) return null;
   const expanded = parts.expandable && (open ?? live);
+  usePinActivityBottom(listRef, live && expanded, parts.entries.length, message);
+  if (parts.empty) return null;
   return (
-    <section className={cn("overflow-hidden rounded-xl border border-border bg-card text-muted-foreground shadow-xs", compact ? "text-xs" : "text-[13px]")}>
+    <section className={cn("min-w-0 rounded-xl text-muted-foreground",
+      expanded ? "overflow-hidden border border-border bg-card" : "max-w-full", compact ? "text-xs" : "text-[13px]")}>
       <Header message={message} visibleTools={parts.visibleTools} live={live} now={now} subAgentCount={parts.subAgents.count} expandable={parts.expandable} expanded={expanded} onToggle={() => setOpen(!expanded)} />
       {expanded ? <TimelineList listRef={listRef} live={live} compact={compact} entries={parts.visibleEntries} tools={parts.tools} now={now} statuses={parts.subAgents.statuses} message={message} /> : null}
     </section>
@@ -136,11 +138,11 @@ function Note({ text }: { readonly text: string }) {
 
 type ActivityLabels = ReturnType<typeof useI18n>["t"]["activity"];
 
-function activityLabel(live: boolean, paused: boolean, elapsed: string | null, count: number, labels: ActivityLabels): string {
+function activityLabel(live: boolean, paused: boolean, elapsed: string | null, labels: ActivityLabels): string {
   if (live) return elapsed ? labels.workingFor(elapsed) : labels.working;
   if (paused) return elapsed ? labels.pausedAfter(elapsed) : labels.paused;
   if (elapsed) return labels.doneIn(elapsed);
-  return count > 0 ? labels.tools(count) : labels.done;
+  return labels.done;
 }
 
 function headerText(message: ChatMessage, visibleTools: readonly ToolActivity[], live: boolean, now: number, labels: ActivityLabels, subAgentCount: number, planLabel?: string | null) {
@@ -148,27 +150,61 @@ function headerText(message: ChatMessage, visibleTools: readonly ToolActivity[],
   const elapsed = activity ? formatDuration((activity.endedAt ?? now) - activity.startedAt) : null;
   const count = visibleTools.length;
   const paused = !live && isLimitNotice(message.text);
-  const label = activityLabel(live, paused, elapsed, count, labels);
+  const label = activityLabel(live, paused, elapsed, labels);
   const steps = planLabel ?? (activity && activity.steps > 0 ? labels.steps(activity.steps) : null);
   const tools = count > 0 ? labels.tools(count) : null;
   const meta = [steps, tools, subAgentCount > 0 ? labels.subAgents(subAgentCount) : null].filter((part): part is string => part !== null && part !== label);
   return { label, meta, paused };
 }
 
+function useWaitingLabel(messageId: string, labels: ActivityLabels) {
+  const { state } = useChat();
+  if (state.status !== "waiting_for_approval" && state.status !== "waiting_for_input") return null;
+  if (state.messages.findLast(m => m.role === "assistant")?.id !== messageId) return null;
+  return state.status === "waiting_for_approval" ? labels.waitingApproval : labels.waitingInput;
+}
+
+function ActivityCounts({ meta, failed, unknown }: {
+  readonly meta: readonly string[]; readonly failed: number; readonly unknown: number;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      {meta.length > 0 && <span className="text-muted-foreground before:mr-2 before:content-['·']">{meta.join(" · ")}</span>}
+      {failed > 0 && <span className="font-medium text-destructive">{failed} {t.activity.failed}</span>}
+      {unknown > 0 && <span className="text-amber-700 dark:text-amber-300">{unknown} {t.activity.unknown}</span>}
+    </>
+  );
+}
+
+function headerSummary(message: ChatMessage, paused: boolean, problems: number, ended: string, label: string) {
+  if (message.budgetClosing && !isLive(message)) return ended;
+  if (isLive(message) || paused || !problems) return label;
+  const activity = message.activity;
+  return activity?.endedAt ? `${ended} · ${formatDuration(activity.endedAt - activity.startedAt)}` : ended;
+}
+
 function HeaderContent({ message, live, label, meta, paused, expandable, expanded, runEndedLabel }: {
   readonly message: ChatMessage; readonly live: boolean; readonly label: string; readonly meta: readonly string[];
   readonly paused: boolean; readonly expandable: boolean; readonly expanded: boolean; readonly runEndedLabel: string;
 }) {
-  const budgetClosed = !live && Boolean(message.budgetClosing);
+  const { t } = useI18n();
+  const waiting = useWaitingLabel(message.id, t.activity);
+  const closed = !live && Boolean(message.budgetClosing);
+  const failed = message.tools.filter(tool => tool.status === "failed" && !isDeferredTool(tool)).length;
+  const unknown = message.tools.filter(tool => tool.status === "unknown").length;
+  const summary = headerSummary(message, paused, failed + unknown, runEndedLabel, label);
   return (
     <>
-      {budgetClosed ? <CircleMinus className="size-4 shrink-0 text-muted-foreground" />
-        : <HeaderIcon live={live} paused={paused} failed={message.tools.some((tool) => tool.status === "failed" && !isDeferredTool(tool))} />}
-      <span role={live ? "status" : undefined} className="truncate font-medium tabular-nums text-foreground">
-        {budgetClosed ? runEndedLabel : label}
+      <HeaderIcon live={live} paused={paused} failed={failed > 0} unknown={unknown > 0} waiting={Boolean(waiting)} closed={closed} />
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-5 tabular-nums">
+        <span role={live ? "status" : undefined} aria-live={waiting ? "polite" : "off"}
+          className={cn("text-[13px] font-medium", waiting ? "text-amber-700 dark:text-amber-300" : "text-foreground/90")}>
+          {waiting ?? summary}
+        </span>
+        <ActivityCounts meta={meta} failed={failed} unknown={unknown} />
       </span>
-      {meta.length > 0 ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{meta.join(" · ")}</span> : null}
-      {expandable ? <ChevronDown className={cn("ml-auto size-4 shrink-0 transition-transform", expanded && "rotate-180")} /> : null}
+      {expandable && <ChevronDown className={cn("size-3.5 shrink-0 transition-transform", expanded && "rotate-180")} />}
     </>
   );
 }
@@ -178,23 +214,31 @@ function Header({ message, visibleTools, live, now, subAgentCount, expandable, e
   readonly subAgentCount: number; readonly expandable: boolean; readonly expanded: boolean; readonly onToggle: () => void;
 }) {
   const { t } = useI18n();
+  const descriptionId = React.useId();
   const plan = extractPlan(message.tools);
   const planLabel = plan && plan.totalSteps > 0 ? t.plan.stepProgress(plan.currentStep, plan.totalSteps) : null;
   const { label, meta, paused } = headerText(message, visibleTools, live, now, t.activity, subAgentCount, planLabel);
   const body = <HeaderContent message={message} live={live} label={label} meta={meta} paused={paused} expandable={expandable} expanded={expanded} runEndedLabel={t.activity.runEnded} />;
   if (!expandable) return <div className="flex w-full items-center gap-2.5 px-3 py-2">{body}</div>;
   return (
-    <button type="button" onClick={onToggle} aria-expanded={expanded} aria-label={t.activity.toggle}
-      className="flex w-full items-center gap-2.5 px-3 py-2 text-left outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-      {body}
+    <button type="button" onClick={onToggle} aria-expanded={expanded} aria-label={t.activity.toggle} aria-describedby={descriptionId}
+      className={cn("flex max-w-full items-center gap-2 rounded-lg text-left outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        expanded ? "w-full px-3 py-2" : "-ml-1.5 px-1.5 py-1.5")}>
+      <span id={descriptionId} className="contents">{body}</span>
     </button>
   );
 }
 
-function HeaderIcon({ live, failed, paused }: { readonly live: boolean; readonly failed: boolean; readonly paused: boolean }) {
-  if (live) return <Loader2 className="size-4 shrink-0 animate-spin text-[var(--brand-viper)]" />;
+function HeaderIcon({ live, failed, paused, unknown, waiting, closed }: {
+  readonly live: boolean; readonly failed: boolean; readonly paused: boolean;
+  readonly unknown: boolean; readonly waiting: boolean; readonly closed: boolean;
+}) {
+  if (waiting) return <Hourglass className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />;
+  if (closed) return <CircleMinus className="size-4 shrink-0" />;
+  if (live) return <Loader2 className="size-4 shrink-0 motion-safe:animate-spin text-[var(--brand-viper)]" />;
   if (paused) return <PauseCircle className="size-4 shrink-0 text-muted-foreground" />;
   if (failed) return <CircleAlert className="size-4 shrink-0 text-destructive" />;
+  if (unknown) return <CircleAlert className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />;
   return <CircleCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />;
 }
 
@@ -214,13 +258,10 @@ function livePhaseText({ tools, activity }: ChatMessage, labels: ActivityLabels)
   return labels.thinking;
 }
 
-/** Bottom of the rail while working: waiting for the user, or thinking when no tool runs and no text streams. */
+/** The header carries requests for input, even when the list is collapsed. */
 function LiveStatus({ message }: { readonly message: ChatMessage }) {
-  const { state } = useChat();
   const { t } = useI18n();
-  const latest = state.messages.findLast((m) => m.role === "assistant")?.id === message.id;
-  if (latest && state.status === "waiting_for_approval") return <WaitingLine text={t.activity.waitingApproval} />;
-  if (latest && state.status === "waiting_for_input") return <WaitingLine text={t.activity.waitingInput} />;
+  if (useWaitingLabel(message.id, t.activity)) return null;
   if (message.tools.some((tool) => tool.status === "running")) return null;
   if (message.text !== "" && !message.activity?.thinking) return null;
   const phase = livePhaseText(message, t.activity);
@@ -229,15 +270,6 @@ function LiveStatus({ message }: { readonly message: ChatMessage }) {
     <li className="relative pl-7">
       <StepNode tone="live" pulse><span className="size-1.5 rounded-full bg-current" /></StepNode>
       <span aria-live="polite" className="viper-shimmer py-0.5 font-medium text-foreground/90">{phase}</span>
-    </li>
-  );
-}
-
-function WaitingLine({ text }: { readonly text: string }) {
-  return (
-    <li className="relative pl-7">
-      <StepNode tone="muted"><Hourglass className="size-2.5 text-amber-600 dark:text-amber-400" strokeWidth={2.5} /></StepNode>
-      <span className="inline-block py-0.5 font-medium text-amber-700 dark:text-amber-400">{text}</span>
     </li>
   );
 }

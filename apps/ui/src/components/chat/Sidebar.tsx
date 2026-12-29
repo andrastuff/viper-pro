@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Blocks, ChevronRight, PanelLeftClose, SquarePen } from "lucide-react";
+import { Blocks, ChevronRight, PanelLeftClose, Plus } from "lucide-react";
 import { PluginsButton } from "@/components/plugins/PluginsButton";
 import { useI18n } from "@/lib/i18n";
 import { ViperIcon } from "@/components/ui/viper-icon";
@@ -27,23 +27,19 @@ function SidebarMenu({ newChatLabel, skillsLabel, onNewChat, onOpenSkills }: {
   readonly onOpenSkills?: () => void;
 }) {
   return (
-    <div className="px-2.5 pt-0.5 space-y-2">
+    <div className="space-y-3 px-3 pt-1">
       <button type="button" onClick={onNewChat}
-        className="group flex w-full items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/90 px-2.5 py-2 text-[13px] font-medium text-foreground shadow-2xs outline-none transition-all hover:border-amber-500/35 hover:bg-accent/70 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring">
-        <span className="flex min-w-0 items-center gap-2.5">
-          <span aria-hidden className="flex size-6.5 shrink-0 items-center justify-center rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 ring-1 ring-amber-500/20 transition-transform group-hover:scale-105">
-            <SquarePen className="size-3.5" />
-          </span>
-          <span className="truncate">{newChatLabel}</span>
-        </span>
+        className="flex h-10 w-full items-center gap-2.5 rounded-xl bg-primary px-3.5 text-sm font-medium text-primary-foreground shadow-sm outline-none transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+        <Plus aria-hidden className="size-[18px]" />
+        {newChatLabel}
       </button>
       <div className="flex flex-col gap-0.5">
         {onOpenSkills ? (
           <button type="button" onClick={onOpenSkills}
-            className="group flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-[13px] font-medium text-foreground/85 outline-none transition-all hover:bg-accent/80 hover:text-foreground active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring">
+            className="group flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-medium text-foreground/85 outline-none transition-all hover:bg-accent/80 hover:text-foreground active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring">
             <span className="flex min-w-0 items-center gap-2.5">
-              <span aria-hidden className="flex size-6.5 shrink-0 items-center justify-center rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 ring-1 ring-amber-500/20 transition-transform group-hover:scale-105">
-                <Blocks className="size-3.5" />
+              <span aria-hidden className="text-muted-foreground group-hover:text-brand-viper">
+                <Blocks className="size-[18px]" />
               </span>
               <span className="truncate">{skillsLabel}</span>
             </span>
@@ -66,18 +62,17 @@ export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings, on
       <aside
         aria-label={t.history.title}
         className={cn(
-          "z-40 flex h-dvh w-[268px] shrink-0 flex-col border-r border-border/70 bg-muted/30 dark:bg-muted/15 backdrop-blur-xs",
-          "fixed inset-y-0 left-0 bg-background md:static md:bg-muted/30",
+          "fixed inset-y-0 left-0 z-40 h-dvh w-[272px] max-w-[89vw] shrink-0 flex-col border-r border-border bg-[var(--sidebar)] md:static",
           open ? "flex" : "hidden",
         )}
       >
-        <div className="flex h-14 items-center justify-between px-3">
+        <div className="flex h-16 shrink-0 items-center justify-between px-4">
           <div className="flex items-center gap-2.5 px-1">
-            <span aria-hidden className="flex size-7 items-center justify-center">
-              <ViperIcon size={26} />
+            <span aria-hidden className="flex size-8 items-center justify-center">
+              <ViperIcon size={32} />
             </span>
             <div className="flex flex-col">
-              <span className="text-[14px] font-bold tracking-tight text-foreground leading-none">
+              <span className="text-[17px] font-semibold tracking-tight text-foreground leading-none">
                 {isProEdition() ? "Viper Pro" : "Ask Viper"}
               </span>
             </div>
@@ -85,11 +80,11 @@ export function Sidebar({ open, onClose, onNewChat, onSelect, onOpenSettings, on
           <IconButton label={t.nav.toggleSidebar} onClick={onClose}><PanelLeftClose /></IconButton>
         </div>
         <SidebarMenu newChatLabel={t.nav.newChat} skillsLabel={t.nav.skills ?? "Skills"} onNewChat={onNewChat} onOpenSkills={onOpenSkills} />
-        <div className="my-2 border-t border-border/50 mx-3" />
+        <div className="mx-5 my-4 border-t border-border" />
         <div className="min-h-0 flex-1 flex flex-col px-2 pb-2">
           <HistoryList onSelect={onSelect} onActiveDeleted={onNewChat} enabled={open} />
         </div>
-        <div className="border-t border-border/70 p-2">
+        <div className="border-t border-border p-3">
           <ProfileMenu onOpenSettings={onOpenSettings} onOpenAbout={onOpenAbout} />
         </div>
       </aside>

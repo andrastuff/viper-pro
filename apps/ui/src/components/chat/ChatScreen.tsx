@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Suspense, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { History, Layers, PanelLeftOpen, SquarePen, X } from "lucide-react";
+import { History, SquarePen, X } from "lucide-react";
 import { ChatProvider, useChat } from "@/lib/chat/use-chat"; import { BUSY_STATUSES } from "@/lib/chat/types";
 import { I18nProvider, useI18n } from "@/lib/i18n"; import { useSendOptions } from "@/lib/chat/use-send-options";
 import { requestClose } from "@/lib/embed/bridge"; import { ViperIcon } from "@/components/ui/viper-icon"; import { cn } from "@/lib/utils";
@@ -12,7 +12,7 @@ import { Composer, fillComposer } from "./Composer"; import { HistoryList } from
 import { OPEN_SETTINGS_EVENT, openLinkedSettings, openSettingsTab, type SettingsTab } from "@/lib/settings/navigation";
 import { RiskAcknowledgementGate } from "./RiskAcknowledgement"; import { IconButton, Sidebar } from "./Sidebar";
 import { Thread } from "./Thread"; import { ArtifactPanel } from "./ArtifactPanel"; import { SkillsDialog } from "./SkillsDialog";
-import { SystemStatusDialog } from "./SystemStatusDialog"; import { AboutDialog } from "./AboutDialog"; import { TokenUsageMenu } from "./TokenUsageMenu";
+import { SystemStatusDialog } from "./SystemStatusDialog"; import { AboutDialog } from "./AboutDialog"; import { WorkspaceHeader } from "./WorkspaceHeader";
 import { PageFileDropOverlay } from "./PageFileDropOverlay"; import { EmptyHero } from "./EmptyHero";
 import { useApprovalModeSaveError, useApprovalModeSync } from "@/lib/auth/approval-mode";
 
@@ -51,8 +51,8 @@ function Dock({ compact }: { readonly compact: boolean }) {
   const failed = useApprovalModeSaveError();
   const { locale } = useI18n();
   return (
-    <div className={cn("mx-auto flex w-full shrink-0 flex-col gap-2 bg-background", compact
-      ? "px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "max-w-3xl px-4 pb-4")}>
+    <div className={cn("mx-auto flex w-full shrink-0 flex-col gap-2", compact
+      ? "px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "max-w-[50rem] px-4 pb-[max(1rem,env(safe-area-inset-bottom))]")}>
       <ChatErrorBanner />
       {failed ? <p role="alert" className="text-sm text-destructive">{locale === "id"
         ? "Pengaturan persetujuan gagal disimpan. Pilih ulang untuk menyinkronkan Telegram."
@@ -160,29 +160,8 @@ function usePageSlashEvents(
   }, [setSkillsOpen, setStatusOpen]);
 }
 
-function PageHeader({ sidebarOpen, onOpenSidebar, onNewChat, artifactsOpen, hasCodeGraph, onToggleArtifacts, t }: {
-  readonly sidebarOpen: boolean; readonly onOpenSidebar: () => void; readonly onNewChat: () => void;
-  readonly artifactsOpen: boolean; readonly hasCodeGraph: boolean; readonly onToggleArtifacts: () => void; readonly t: ReturnType<typeof useI18n>["t"];
-}) {
-  return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-1 px-2">
-      <div className="flex items-center gap-1">
-        {!sidebarOpen ? (<><IconButton label={t.nav.toggleSidebar} onClick={onOpenSidebar}><PanelLeftOpen /></IconButton><IconButton label={t.nav.newChat} onClick={onNewChat}><SquarePen /></IconButton></>) : null}
-      </div>
-      <div className="flex items-center gap-1.5">
-        <TokenUsageMenu />
-        <div className="relative">
-          <IconButton label={t.artifacts.toggle} onClick={onToggleArtifacts} className={artifactsOpen ? "bg-accent text-foreground" : undefined}><Layers /></IconButton>
-          {hasCodeGraph && !artifactsOpen ? <span aria-hidden title="Code Graph aktif tersedia" className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full bg-[var(--brand-viper)] ring-2 ring-background" /> : null}
-        </div>
-      </div>
-    </header>
-  );
-}
-
 function PageLayout() {
   const { state, driver } = useChat();
-  const { t } = useI18n();
   const router = useRouter();
   const onSuggestion = useSuggestion();
   const desktop = React.useSyncExternalStore(subscribeDesktop, isDesktop, () => true);
@@ -214,8 +193,8 @@ function PageLayout() {
         onOpenAbout={() => { setAboutOpen(true); if (isMobile()) setSidebarOpen(false); }}
         onOpenSkills={() => { setSkillsOpen(true); if (isMobile()) setSidebarOpen(false); }} />
       <main className="flex min-w-0 flex-1 flex-col">
-        <PageHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={newChat}
-          artifactsOpen={artifactsOpen} hasCodeGraph={hasCodeGraph} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)} t={t} />
+        <WorkspaceHeader sidebarOpen={sidebarOpen} onOpenSidebar={() => setSidebarOpen(true)} onNewChat={newChat}
+          artifactsOpen={artifactsOpen} hasCodeGraph={hasCodeGraph} onToggleArtifacts={() => setArtifactsOpen(!artifactsOpen)} />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <div className="flex flex-1 flex-col min-w-0">
             {state.messages.length === 0 ? (

@@ -55,18 +55,18 @@ export function ToolStep({ tool, now, agentStatuses }: {
   }, [tool.id]);
 
   return (
-    <li id={`tool-step-${tool.id}`} className="relative pl-7">
+    <li id={`tool-step-${tool.id}`} className="@container/tool relative min-w-0 pl-7">
       <StepNode tone={toneOf(tool, deferred)} pulse={tool.status === "running"}>
         {React.createElement(toolIcon(tool.name), { className: "size-2.5", strokeWidth: 2 })}
       </StepNode>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={id} aria-label={t.activity.details(tool.title)}
-        className="group/step flex w-full min-w-0 items-center gap-2 rounded-md py-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <span className={cn("shrink-0 font-medium", tool.status === "failed" && !deferred ? "text-destructive" : "text-foreground/90")}>{tool.title}</span>
-        {hint ? <code className="min-w-0 truncate rounded bg-muted px-1.5 py-px font-mono text-[11.5px] text-muted-foreground">{hint}</code> : null}
+        className="group/step flex min-h-6 w-full min-w-0 items-center gap-1.5 rounded-md py-0.5 text-left outline-none transition-colors hover:bg-muted/75 focus-visible:ring-2 focus-visible:ring-ring">
+        <span title={tool.title} className={cn("min-w-0 max-w-[65%] truncate font-medium", tool.status === "failed" && !deferred ? "text-destructive" : "text-foreground/90")}>{tool.title}</span>
+        {hint ? <code title={hint} className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-muted-foreground">{hint}</code> : null}
         <StatusText tool={tool} deferred={deferred} />
         <span className="ml-auto flex shrink-0 items-center gap-1 pl-2 text-xs tabular-nums text-muted-foreground">
           {duration}
-          <ChevronRight className={cn("size-3.5 opacity-0 transition group-hover/step:opacity-100 group-focus-visible/step:opacity-100", open && "rotate-90 opacity-100")} />
+          <ChevronRight className={cn("size-3.5 opacity-60 transition group-hover/step:opacity-100 group-focus-visible/step:opacity-100", open && "rotate-90 opacity-100")} />
         </span>
       </button>
       {open ? <ToolDetails id={id} tool={tool} agentStatuses={agentStatuses} /> : null}
@@ -88,12 +88,12 @@ function toneOf(tool: ToolActivity, deferred: boolean): "live" | "failed" | "don
 }
 
 function StatusText({ tool, deferred }: { readonly tool: ToolActivity; readonly deferred: boolean }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (tool.status === "running") {
     return (
       <span className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--brand-viper)]/10 px-1.5 py-0.5 text-[11px] font-medium text-[var(--brand-viper)]">
-        <Loader2 className="size-2.5 animate-spin" />
-        <span>Menjalankan…</span>
+        <Loader2 className="size-2.5 motion-safe:animate-spin" />
+        <span className="sr-only @xs/tool:not-sr-only">{locale === "id" ? "Berjalan" : "Running"}</span>
       </span>
     );
   }

@@ -31,7 +31,7 @@ export const id: Dictionary = {
       { title: "Jadwal shift minggu ini", prompt: "Tampilkan jadwal shift minggu ini." },
       { title: "Cari profil karyawan", prompt: "Tampilkan profil karyawan bernama " },
     ],
-    proSubtitle: "Asisten agen AI profesional untuk otomatisasi, coding, analisis data, dan riset web.",
+    proSubtitle: "Mulai dengan tugas, pertanyaan, atau file yang ingin Anda bahas.",
     proSuggestions: [
       { title: "Cek kesehatan sistem", prompt: "Periksa penggunaan CPU, RAM, disk, dan proses aktif di sistem ini lalu jelaskan kondisinya." },
       { title: "Audit folder proyek", prompt: "Petakan struktur folder proyek dan identifikasi file yang tidak terpakai atau perlu dirapikan." },

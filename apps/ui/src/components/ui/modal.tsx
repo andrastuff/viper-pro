@@ -32,9 +32,10 @@ export function Modal({ open, onClose, title, description, children, footer, cla
   const mounted = React.useSyncExternalStore(emptySubscribe, () => true, () => false);
   const panelRef = React.useRef<HTMLDivElement>(null);
   const titleId = React.useId();
+  const dismiss = React.useEffectEvent(onClose);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open || !mounted) return;
     const opener = document.activeElement as HTMLElement | null;
     const id = Symbol("dialog");
     stack.push(id);
@@ -43,24 +44,25 @@ export function Modal({ open, onClose, title, description, children, footer, cla
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        onClose();
+        dismiss();
       }
       if (event.key === "Tab") trapFocus(event, panelRef.current);
     };
     window.addEventListener("keydown", onKey, true);
-    panelRef.current?.querySelector<HTMLElement>("[data-autofocus], button, [href], input, select")?.focus();
+    const panel = panelRef.current;
+    if (panel) (panel.querySelector<HTMLElement>("[data-autofocus]") ?? focusableItems(panel)[0])?.focus();
     return () => {
       window.removeEventListener("keydown", onKey, true);
       stack.splice(stack.indexOf(id), 1);
       opener?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open, mounted]);
 
   if (!open || !mounted) return null;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 animate-in fade-in-0 duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-2 sm:p-4 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150"
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
       <div
@@ -95,9 +97,16 @@ function isTopDialog(panel: HTMLElement | null, id: symbol): boolean {
   return stack.at(-1) === id;
 }
 
+function focusableItems(panel: HTMLElement) {
+  const selector = "button, [href], input, select, textarea, [tabindex]";
+  return Array.from(panel.querySelectorAll<HTMLElement>(selector)).filter(item =>
+    item.tabIndex >= 0 && !item.matches(":disabled") && !item.closest("[hidden], [inert]") &&
+    (!panel.getClientRects().length || item.getClientRects().length > 0));
+}
+
 function trapFocus(event: KeyboardEvent, panel: HTMLElement | null): void {
   if (!panel) return;
-  const items = [...panel.querySelectorAll<HTMLElement>("button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")];
+  const items = focusableItems(panel);
   if (items.length === 0) return;
   const first = items[0]!; const last = items.at(-1)!;
   if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }

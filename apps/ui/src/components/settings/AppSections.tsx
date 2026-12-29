@@ -19,7 +19,7 @@ import { RunTokenBudgetSetting } from "./RunTokenBudgetSetting";
 
 function Row({ label, info, children, description }: { readonly label: string; readonly info?: React.ReactNode; readonly children: React.ReactNode; readonly description?: string }) {
   return (
-    <div className="flex flex-col gap-2 border-b border-border/60 py-3.5 first:pt-0 last:border-b-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2 border-b border-border/60 py-3.5 first:pt-0 last:border-b-0 last:pb-0 @xl/settings:flex-row @xl/settings:items-center @xl/settings:justify-between @xl/settings:gap-5">
       <div className="min-w-0">
         <div className="flex items-center gap-1.5 text-sm font-medium">
           <span>{label}</span>
@@ -27,7 +27,7 @@ function Row({ label, info, children, description }: { readonly label: string; r
         </div>
         {description ? <p className="mt-0.5 text-sm text-muted-foreground">{description}</p> : null}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className="min-w-0 max-w-full @xl/settings:shrink-0">{children}</div>
     </div>
   );
 }
@@ -39,7 +39,7 @@ function Segmented<T extends string>({ value, options, onChange, label }: {
   readonly label: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-xl border border-border bg-muted/40 p-1">
+    <div role="radiogroup" aria-label={label} className="inline-flex w-full max-w-full flex-wrap gap-0.5 rounded-xl bg-muted p-1 @lg/settings:w-auto">
       {options.map((option) => (
         <button
           key={option.value}
@@ -48,8 +48,8 @@ function Segmented<T extends string>({ value, options, onChange, label }: {
           aria-checked={value === option.value}
           onClick={() => onChange(option.value)}
           className={cn(
-            "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-            value === option.value ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            "flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-lg px-1.5 py-1 text-[13px] @sm/settings:flex-auto @sm/settings:px-3 [&_svg]:hidden @sm/settings:[&_svg]:block outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+            value === option.value ? "bg-card font-semibold text-brand-viper shadow-sm" : "text-muted-foreground hover:text-foreground",
           )}
         >
           {option.icon}
@@ -74,12 +74,12 @@ function ToggleSwitch({ checked, onChange, label }: {
       onClick={() => onChange(!checked)}
       className={cn(
         "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        checked ? "bg-[var(--brand-viper)]" : "bg-muted-foreground/30",
+        checked ? "bg-primary" : "bg-muted-foreground/30",
       )}
     >
       <span
         className={cn(
-          "pointer-events-none block size-5 rounded-full bg-background shadow-sm transition-transform",
+          "pointer-events-none block size-5 rounded-full bg-white shadow-sm motion-safe:transition-transform",
           checked ? "translate-x-5" : "translate-x-0.5",
         )}
       />
@@ -96,10 +96,10 @@ function SectionGroup({ title, info, children }: { readonly title: string; reado
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-1.5 px-1">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
+        <h3 className="text-[13px] font-semibold text-foreground">{title}</h3>
         {info}
       </div>
-      <div className="rounded-xl border border-border/60 bg-muted/15 px-4 py-3">{children}</div>
+      <div className="rounded-xl border border-border bg-card px-2.5 py-3 @md/settings:px-4">{children}</div>
     </div>
   );
 }

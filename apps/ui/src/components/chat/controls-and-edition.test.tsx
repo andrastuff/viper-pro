@@ -155,6 +155,16 @@ describe("UX-07 Controls and Navigation Polish", () => {
 });
 
 describe("UX-08 Viper Pro Identity", () => {
+  it.each([false, true])("renders assistant text without a brand avatar (compact=%s)", compact => {
+    const message: ChatMessage = {
+      id: "reply", role: "assistant", text: "Hasil pemeriksaan", tools: [], streaming: false, createdAt: 1,
+    };
+    const { container } = mountWithDriver(new MockDriver(), <MessageItem message={message} compact={compact} />);
+    expect(screen.getByText(message.text)).toBeTruthy();
+    expect(container.querySelector('svg[viewBox="0 0 100 100"]')).toBeNull();
+    expect(container.querySelector("button")).toBeTruthy();
+  });
+
   it("defaults to host edition when env is unset", () => {
     expect(isProEdition()).toBe(false);
   });

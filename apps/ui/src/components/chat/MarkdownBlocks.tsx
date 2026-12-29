@@ -15,6 +15,7 @@ import {
   Terminal,
   XCircle,
 } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ChartCard } from "@/components/charts/ChartCard";
 import { parseChart, record } from "@/lib/charts/parse";
@@ -103,6 +104,7 @@ function highlightCode(code: string, lang: string): React.ReactNode[] {
 
 export function CodeBlock({ code, language }: { readonly code: string; readonly language: string }) {
   const [copied, setCopied] = React.useState(false);
+  const { t, locale } = useI18n();
   const label = language || "text";
   const isShell = /^(bash|sh|zsh|powershell|ps1|cmd|shell)$/i.test(label);
 
@@ -115,23 +117,23 @@ export function CodeBlock({ code, language }: { readonly code: string; readonly 
   };
 
   return (
-    <div className="my-2.5 overflow-hidden rounded-xl border border-border bg-muted/40 shadow-xs">
-      <div className="flex items-center justify-between border-b border-border/80 bg-muted/60 px-3 py-1.5 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5 font-mono font-medium uppercase tracking-wider text-foreground/75">
+    <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-muted/50">
+      <div className="flex items-center justify-between gap-2 border-b border-border/75 bg-muted px-3 py-1 text-xs text-muted-foreground">
+        <span className="inline-flex min-w-0 items-center gap-1.5 truncate font-mono font-medium text-foreground/80">
           {isShell ? <Terminal className="size-3.5 text-[var(--brand-viper)]" /> : <FileCode2 className="size-3.5 text-[var(--brand-viper)]" />}
-          {label}
+          <span className="truncate">{label}</span>
         </span>
         <button
           type="button"
           onClick={() => void handleCopy()}
-          aria-label={copied ? "Tersalin" : "Salin kode"}
-          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition hover:bg-background/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={copied ? t.message.copied : (locale === "id" ? "Salin kode" : "Copy code")}
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground transition hover:bg-background/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           {copied ? <Check className="size-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="size-3" />}
-          <span>{copied ? "Tersalin" : "Salin"}</span>
+          <span>{copied ? t.message.copied : t.message.copy}</span>
         </button>
       </div>
-      <pre className="max-w-full overflow-x-auto p-3 font-mono text-[13px] leading-relaxed">
+      <pre tabIndex={0} className="max-w-full overflow-x-auto px-3.5 py-3 font-mono text-[13px] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
         <code className="block w-full">{highlightCode(code, language)}</code>
       </pre>
     </div>
@@ -170,14 +172,14 @@ export function InlineCodePill({ text }: { readonly text: string }) {
   }
   if (FILE_PATH_RE.test(text)) {
     return (
-      <code className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-muted/80 px-1.5 py-0.5 font-mono text-[0.84em] text-foreground">
+      <code className="inline-flex max-w-full items-center gap-1 rounded-md bg-muted px-1.5 align-middle font-mono text-[0.86em] leading-6 text-foreground [overflow-wrap:anywhere]">
         <FileCode2 className="size-3 shrink-0 text-[var(--brand-viper)]" aria-hidden="true" />
         {text}
       </code>
     );
   }
   return (
-    <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.85em] border border-border/60">
+    <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.86em]">
       {text}
     </code>
   );

@@ -64,14 +64,14 @@ export function AttachmentPreview({ attachment, onRemove }: { readonly attachmen
 
   return (
     <>
-      <div className="flex max-w-[220px] items-center gap-2 rounded-xl border border-border/80 bg-muted/60 p-1.5 pr-2">
+      <div className="flex min-w-0 max-w-[min(100%,240px)] items-center gap-2 rounded-xl border border-border/80 bg-muted/45 p-1.5">
         <AttachmentThumbnail attachment={attachment} onOpen={canLightbox ? () => setLightboxOpen(true) : undefined} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-medium text-foreground" title={attachment.name}>{attachment.name}</p>
           <p className="text-[11px] text-muted-foreground">{formatAttachmentSize(attachment.size)}</p>
         </div>
         <button type="button" onClick={onRemove} aria-label={`Hapus lampiran ${attachment.name}`} title="Hapus lampiran"
-          className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
           <X className="size-3.5" />
         </button>
       </div>
@@ -93,7 +93,7 @@ export function AttachmentPreviewList({ attachments, onRemove }: {
 }) {
   if (attachments.length === 0) return null;
   return (
-    <div className="mb-2 flex flex-wrap gap-2">
+    <div className="mb-2 flex max-h-[min(22dvh,9rem)] flex-wrap gap-2 overflow-y-auto p-0.5">
       {attachments.map((attachment) => (
         <AttachmentPreview key={attachment.id} attachment={attachment} onRemove={() => onRemove(attachment.id)} />
       ))}

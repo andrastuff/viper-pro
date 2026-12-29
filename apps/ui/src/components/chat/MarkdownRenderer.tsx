@@ -9,7 +9,7 @@ interface MarkdownRendererProps {
 
 export function MarkdownRenderer({ content }: MarkdownRendererProps) {
   const blocks = React.useMemo(() => parseBlocks(content), [content]);
-  return <div className="space-y-3 break-words">{blocks}</div>; // size/leading inherit from the message
+  return <div className="min-w-0 space-y-2.5 [overflow-wrap:anywhere]">{blocks}</div>; // size/leading inherit from the message
 }
 
 type Parsed = { readonly node: React.ReactNode; readonly nextIndex: number };
@@ -54,12 +54,12 @@ function parseBlock(lines: string[], i: number): Parsed {
 
 function parseHeading(line: string, index: number): React.ReactNode {
   if (line.startsWith("### ")) {
-    return <h3 key={`h3-${index}`} className="pt-1 font-semibold text-foreground">{renderInline(line.slice(4))}</h3>;
+    return <h3 key={`h3-${index}`} className="pt-1 text-[1.04em] leading-snug font-semibold tracking-tight text-foreground first:pt-0">{renderInline(line.slice(4))}</h3>;
   }
   if (line.startsWith("## ")) {
-    return <h2 key={`h2-${index}`} className="pt-2 text-[1.05em] font-semibold text-foreground">{renderInline(line.slice(3))}</h2>;
+    return <h2 key={`h2-${index}`} className="pt-2 text-[1.18em] leading-snug font-semibold tracking-tight text-foreground first:pt-0">{renderInline(line.slice(3))}</h2>;
   }
-  return <h1 key={`h1-${index}`} className="pt-2 text-[1.15em] font-semibold text-foreground">{renderInline(line.slice(2))}</h1>;
+  return <h1 key={`h1-${index}`} className="pt-2 text-[1.32em] leading-tight font-semibold tracking-tight text-foreground first:pt-0">{renderInline(line.slice(2))}</h1>;
 }
 
 function parseCodeBlock(lines: string[], start: number): { node: React.ReactNode; nextIndex: number } {
@@ -154,15 +154,16 @@ function parseTable(lines: string[], start: number): { node: React.ReactNode; ne
     end++;
   }
   const header = tableLines[0] ? splitTableRow(tableLines[0]) : [];
+  const align = splitTableRow(tableLines[1] ?? "").map(tableAlignment);
   const bodyRows = tableLines.slice(2).map(splitTableRow);
 
   const node = (
-    <div key={`table-${start}`} className="max-w-full overflow-x-auto rounded-lg border border-border">
-      <table className="w-full min-w-full border-collapse text-left text-sm">
-        <thead className="bg-muted/70 font-semibold border-b border-border/80 text-foreground">
+    <div key={`table-${start}`} tabIndex={0} className="@container/table max-w-full overflow-x-auto rounded-xl border border-border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <table className="w-full border-collapse text-left text-[13px] leading-5 tabular-nums @xs/table:text-sm">
+        <thead className="border-b border-border bg-muted/75 text-[13px] text-foreground">
           <tr>
             {header.map((col, idx) => (
-              <th key={idx} className="p-2 sm:p-2.5 border-r border-border/60 last:border-r-0 whitespace-nowrap">
+              <th key={idx} scope="col" className={`px-2 py-2 font-semibold whitespace-nowrap @xs/table:px-3 ${align[idx] ?? ""}`}>
                 {renderInline(col)}
               </th>
             ))}
@@ -172,7 +173,7 @@ function parseTable(lines: string[], start: number): { node: React.ReactNode; ne
           {bodyRows.map((row, rIdx) => (
             <tr key={rIdx} className="hover:bg-muted/30 transition-colors">
               {row.map((cell, cIdx) => (
-                <td key={cIdx} className="p-2 sm:p-2.5 border-r border-border/60 last:border-r-0">
+                <td key={cIdx} className={`px-2 py-2 align-top @xs/table:px-3 [overflow-wrap:break-word] ${align[cIdx] ?? ""}`}>
                   {renderInline(cell)}
                 </td>
               ))}
@@ -183,6 +184,11 @@ function parseTable(lines: string[], start: number): { node: React.ReactNode; ne
     </div>
   );
   return { node, nextIndex: end };
+}
+
+function tableAlignment(separator: string) {
+  if (separator.startsWith(":") && separator.endsWith(":")) return "text-center";
+  return separator.endsWith(":") ? "text-right" : "text-left";
 }
 
 function splitTableRow(row: string): string[] {
@@ -216,7 +222,7 @@ function parseOrderedList(lines: string[], start: number): { node: React.ReactNo
   }
   const first = Number(/^(\d+)\./.exec((lines[start] ?? "").trim())?.[1] ?? 1);
   const node = (
-    <ol key={`ol-${start}`} start={first} className="list-decimal space-y-2 pl-5">
+    <ol key={`ol-${start}`} start={first} className="list-decimal space-y-1 pl-5 marker:font-medium marker:text-muted-foreground">
       {items.map((item, idx) => <li key={idx} className="pl-1">{renderInline(item)}</li>)}
     </ol>
   );
@@ -231,7 +237,7 @@ function parseUnorderedList(lines: string[], start: number): { node: React.React
     end++;
   }
   const node = (
-    <ul key={`ul-${start}`} className="list-disc space-y-1 pl-5">
+    <ul key={`ul-${start}`} className="list-disc space-y-1 pl-5 marker:text-muted-foreground">
       {items.map((item, idx) => (
         <li key={idx} className="pl-1">{renderInline(item)}</li>
       ))}
@@ -261,7 +267,7 @@ function renderLink(label: string, href: string, key: number): React.ReactNode {
   if (!isTrustedLink(href)) return <span key={key}>{label} ({href})</span>;
   return (
     <a key={key} href={href} target="_blank" rel="noopener noreferrer"
-      className="text-primary underline underline-offset-2 hover:opacity-80 font-medium break-words">
+      className="font-medium text-brand-viper underline underline-offset-2 hover:opacity-80 [overflow-wrap:anywhere]">
       {label}
     </a>
   );

@@ -35,6 +35,7 @@ export function SettingsDialog({ open, onClose, initialTab, agentId }: {
 }) {
   const { t } = useI18n();
   const standalone = standaloneAuth();
+  const panelId = React.useId();
   const groups = useNavGroups(standalone);
   const [tab, setTab] = React.useState<Tab>(initialTab ?? groups[0]!.items[0]!.id);
   const [account, setAccount, reload] = useAccount(open && standalone);
@@ -42,27 +43,27 @@ export function SettingsDialog({ open, onClose, initialTab, agentId }: {
   const current = group?.items.find((item) => item.id === tab);
   return (
     <Modal open={open} onClose={onClose} title={t.account.title} closeLabel={t.nav.close} bare
-      className="h-[min(780px,calc(100dvh-2rem))] max-w-5xl gap-0 overflow-hidden p-0 sm:flex-row">
-      <aside className="flex shrink-0 flex-col gap-4 border-b border-border/70 bg-muted/40 p-3 sm:w-64 sm:border-b-0 sm:border-r sm:p-4">
+      className="h-[min(780px,calc(100dvh-2rem))] max-w-5xl gap-0 overflow-hidden rounded-[20px] p-0 md:flex-row">
+      <aside className="flex min-w-0 shrink-0 flex-col gap-2 border-b border-border bg-[var(--sidebar)] p-3 md:w-56 md:gap-4 md:border-r md:border-b-0 lg:w-60 lg:p-4">
         <div className="flex items-center gap-2.5 px-1">
           <span className="flex size-8 items-center justify-center">
             <ViperIcon size={30} />
           </span>
           <span className="text-base font-semibold tracking-tight">{t.account.title}</span>
-          <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label={t.nav.close} className="ml-auto size-8 text-muted-foreground sm:hidden"><X /></Button>
+          <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label={t.nav.close} className="ml-auto size-8 text-muted-foreground md:hidden"><X /></Button>
         </div>
         {account.kind === "ready" ? <AccountCard view={account.view} /> : null}
-        <SettingsNav groups={groups} tab={tab} onSelect={setTab} />
+        <SettingsNav panelId={panelId} groups={groups} tab={tab} onSelect={setTab} />
       </aside>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="hidden h-14 shrink-0 items-center justify-between border-b border-border/70 px-6 sm:flex">
+        <div className="hidden h-14 shrink-0 items-center justify-between border-b border-border/70 px-6 md:flex">
           <div className="flex items-center gap-1.5 text-sm">
             {group?.label ? <><span className="text-muted-foreground">{group.label}</span><ChevronRight className="size-3.5 text-muted-foreground/60" /></> : null}
             <span className="font-medium">{current?.label}</span>
           </div>
           <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label={t.nav.close} className="size-8 text-muted-foreground"><X /></Button>
         </div>
-        <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto bg-gradient-to-b from-background to-muted/20 p-4 sm:p-6">
+        <div key={tab} role="tabpanel" id={panelId} aria-labelledby={`${panelId}-${tab}`} className="min-h-0 flex-1 overflow-y-auto bg-background p-2 sm:p-4 lg:p-6">
           <div className="mx-auto max-w-2xl">
             <Panel tab={tab} account={account} setAccount={setAccount} reload={reload} agentId={agentId} />
           </div>
@@ -108,16 +109,45 @@ function useAccount(enabled: boolean): [AccountLoad, (view: AccountView) => void
   return [load, (view) => setLoad({ kind: "ready", view }), () => setVersion((value) => value + 1)];
 }
 
-function SettingsNav({ groups, tab, onSelect }: { readonly groups: readonly NavGroup[]; readonly tab: Tab; readonly onSelect: (tab: Tab) => void }) {
+function navigateTabs(event: React.KeyboardEvent<HTMLElement>) {
+  const directions: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+  const keys = ["Home", "End"];
+  if (!directions[event.key] && !keys.includes(event.key)) return;
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const index = tabs.findIndex(button => button === event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
+    : (index + directions[event.key]! + tabs.length) % tabs.length;
+  tabs[next]?.focus();
+  tabs[next]?.click();
+}
+
+function SettingsNav({ panelId, groups, tab, onSelect }: {
+  readonly panelId: string; readonly groups: readonly NavGroup[]; readonly tab: Tab; readonly onSelect: (tab: Tab) => void;
+}) {
+  const navRef = React.useRef<HTMLElement>(null);
+  React.useLayoutEffect(() => {
+    const selected = navRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    selected?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [tab]);
+  React.useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const sync = () => nav.setAttribute("aria-orientation", getComputedStyle(nav).flexDirection === "column" ? "vertical" : "horizontal");
+    sync();
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, []);
   return (
-    <nav role="tablist" aria-orientation="vertical" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-col sm:gap-5 sm:overflow-y-auto sm:px-0 sm:pb-0">
+    <nav ref={navRef} role="tablist" onKeyDown={navigateTabs} className="-mx-1 flex min-h-0 gap-1 overflow-x-auto p-1 md:flex-col md:gap-4 md:overflow-y-auto">
       {groups.map((group) => (
-        <div key={group.label ?? "app"} className="flex gap-1 sm:flex-col sm:gap-0.5">
-          {group.label ? <div className="hidden px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/70 sm:block">{group.label}</div> : null}
+        <div key={group.label ?? "app"} className="flex shrink-0 gap-1 md:flex-col md:gap-0.5">
+          {group.label ? <div className="hidden px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground md:block">{group.label}</div> : null}
           {group.items.map((item) => (
-            <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => onSelect(item.id)}
+            <button key={item.id} id={`${panelId}-${item.id}`} type="button" role="tab" aria-controls={panelId} tabIndex={tab === item.id ? 0 : -1} aria-selected={tab === item.id} onClick={() => onSelect(item.id)}
               className={cn("flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4",
-                tab === item.id ? "bg-background font-medium text-foreground shadow-sm ring-1 ring-border/70 [&_svg]:text-[var(--brand-viper)]" : "text-muted-foreground hover:bg-background/60 hover:text-foreground")}>
+                tab === item.id ? "bg-brand-viper/10 font-semibold text-brand-viper" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
               {item.icon}{item.label}
             </button>
           ))}
@@ -129,8 +159,8 @@ function SettingsNav({ groups, tab, onSelect }: { readonly groups: readonly NavG
 
 function AccountCard({ view }: { readonly view: AccountView }) {
   return (
-    <div className="hidden items-center gap-3 rounded-xl border border-border/70 bg-background/70 p-3 shadow-sm sm:flex">
-      <Avatar name={view.account.displayName} className="size-10 text-sm" />
+    <div className="hidden min-w-0 items-center gap-2.5 border-b border-border px-1 pb-4 md:flex">
+      <Avatar name={view.account.displayName} className="size-8 shrink-0 text-xs" />
       <div className="min-w-0">
         <div className="truncate text-sm font-semibold">{view.account.displayName}</div>
         <div className="truncate text-xs text-muted-foreground">{view.account.email}</div>

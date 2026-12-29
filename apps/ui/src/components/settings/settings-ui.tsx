@@ -18,22 +18,22 @@ export function SettingsCard({ id, icon, title, info, description, children, foo
   readonly tone?: "default" | "warning";
 }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-24 overflow-visible rounded-2xl border border-border/80 bg-card shadow-sm shadow-black/[0.03] dark:border-border/60">
-      <div className="flex items-start gap-3.5 px-5 pt-5 sm:px-6 sm:pt-6">
+    <section id={id} aria-labelledby={`${id}-title`} className="@container/settings min-w-0 scroll-mt-24 rounded-2xl border border-border bg-card">
+      <div className="flex items-start gap-3 px-3 pt-4 @md/settings:px-6 @md/settings:pt-6">
         <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl ring-1 [&_svg]:size-[18px]",
           tone === "warning" ? "bg-amber-500/10 text-amber-600 ring-amber-500/20 dark:text-amber-400" : "bg-[var(--brand-viper)]/10 text-[var(--brand-viper)] ring-[var(--brand-viper)]/20")}>
           {icon}
         </span>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <h2 id={`${id}-title`} className="text-[15px] font-semibold leading-6 tracking-tight">{title}</h2>
+            <h2 id={`${id}-title`} className="text-base font-semibold leading-6 tracking-tight">{title}</h2>
             {info}
           </div>
           {description ? <p className="mt-0.5 text-sm leading-5 text-muted-foreground">{description}</p> : null}
         </div>
       </div>
-      <div className="px-5 py-5 sm:px-6">{children}</div>
-      {footer ? <div className="flex flex-wrap items-center justify-end gap-3 rounded-b-2xl border-t border-border/70 bg-muted/30 px-5 py-3 sm:px-6">{footer}</div> : null}
+      <div className="px-3 py-4 @md/settings:px-6 @md/settings:py-5">{children}</div>
+      {footer ? <div className="flex flex-wrap items-center justify-end gap-3 rounded-b-2xl border-t border-border/70 bg-muted/30 px-3 py-3 @md/settings:px-6">{footer}</div> : null}
     </section>
   );
 }

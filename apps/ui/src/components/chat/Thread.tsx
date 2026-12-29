@@ -29,7 +29,7 @@ export function Thread({ compact = false, onSuggestion }: { readonly compact?: b
   return (
     <div className="relative flex flex-1 min-h-0 overflow-hidden">
       <div ref={scrollRef} onScroll={onScroll} className="thread-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className={cn("mx-auto flex w-full flex-col", compact ? "gap-5 px-3 py-4 pb-10" : "max-w-3xl gap-7 px-4 py-8 pb-12")}>
+        <div className={cn("mx-auto flex w-full flex-col", compact ? "gap-3 px-3 pt-3 pb-6" : "max-w-3xl gap-4 px-4 pt-4 pb-7 sm:gap-5 sm:pt-5")}>
           {state.messages.length === 0 && !hasMore ? (
             <EmptyState compact={compact} onSuggestion={onSuggestion} />
           ) : (
@@ -45,7 +45,7 @@ export function Thread({ compact = false, onSuggestion }: { readonly compact?: b
               {visibleMessages.map((message) => (
                 <MessageItem key={message.id} message={message} compact={compact} />
               ))}
-              <ScheduledFollowups compact={compact} />
+              <ScheduledFollowups />
             </>
           )}
         </div>

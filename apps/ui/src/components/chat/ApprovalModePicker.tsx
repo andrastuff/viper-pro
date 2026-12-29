@@ -9,8 +9,8 @@ import { Menu, MenuItem, MenuLabel } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<ApprovalMode, React.ReactNode> = {
-  ask: <Lock className="text-amber-500" />,
-  ask_risky: <ShieldCheck className="text-emerald-500" />,
+  ask: <Lock className="text-amber-700 dark:text-amber-400" />,
+  ask_risky: <ShieldCheck className="text-emerald-700 dark:text-emerald-400" />,
   always_allow: <Zap className="text-[var(--brand-viper)]" />,
 };
 
@@ -39,13 +39,13 @@ export function ApprovalModePicker({ disabled }: { readonly disabled?: boolean }
           title={text[approvalMode][1]}
           {...aria}
           className={cn(
-            "flex h-8 items-center gap-1.5 rounded-full px-2.5 text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-75 [&_svg]:size-4",
+            "flex h-8 items-center gap-1.5 rounded-[10px] px-2 text-[13px] whitespace-nowrap outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-75 [&_svg]:size-4",
             isAlways
               ? "bg-[var(--brand-viper)]/10 font-medium text-[var(--brand-viper)] hover:bg-[var(--brand-viper)]/15"
               : "font-medium text-foreground/80 hover:text-foreground",
           )}
         >
-          <span>{text[approvalMode][0]}</span>
+          {ICONS[approvalMode]}<span className={cn(!isAlways && "hidden @lg/toolbar:inline")}>{text[approvalMode][0]}</span>
         </button>
       )}
       className="w-72"

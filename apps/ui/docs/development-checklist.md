@@ -9,6 +9,9 @@ Pemilik adalah usulan; ganti kolom "Pemilik" saat mengklaim task (tulis juga kla
 
 | Status | ID | Task | Pemilik (usulan) | Bergantung pada |
 | --- | --- | --- | --- | --- |
+| [x] | UX-AGENT-READABILITY | Progres agen, jawaban Markdown, kontrol chat dan pengaturan responsif | Codex | UX-VIPER-MARK |
+| [x] | UX-VIPER-MARK | Logo Viper satu warna, ikon aplikasi dan balasan asisten tanpa avatar | Codex | UX-WORKSPACE |
+| [x] | UX-WORKSPACE | Tata visual chat, navigasi, beranda dan tema responsif | Codex | — |
 | [ ] | UX-CHAT-HISTORY | Riwayat terbaru dengan pagination dan bukti pemeriksaan proyek | Codex | U2-01 |
 | [ ] | UX-PLUGIN-MODAL | Redesign modal plugin dan kartu responsif | Codex | — |
 | [ ] | UX-TOKEN-USAGE | Penggunaan token kueri sesuai akun di header chat | Codex | — |

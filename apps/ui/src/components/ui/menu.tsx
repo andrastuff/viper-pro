@@ -3,6 +3,46 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
+// Keep dropdowns inside the scrollable chat pane, including when artifacts are open.
+function panelBounds(anchor: HTMLElement) {
+  for (let parent = anchor.parentElement; parent; parent = parent.parentElement) {
+    if (getComputedStyle(parent).overflowY !== "visible") return parent.getBoundingClientRect();
+  }
+  return new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+}
+
+function fitPanel(anchor: HTMLElement, panel: HTMLElement, side: "top" | "bottom") {
+  const bounds = panelBounds(anchor);
+  const rect = anchor.getBoundingClientRect();
+  const above = rect.top - bounds.top - 16;
+  const below = bounds.bottom - rect.bottom - 16;
+  const top = side === "top" ? above >= Math.min(280, below) : below < Math.min(280, above);
+  const width = bounds.width - 20;
+  const style = panel.style;
+  style.maxWidth = `${width}px`;
+  style.minWidth = width < 192 ? "0" : "";
+  style.maxHeight = `min(24rem, ${top ? above : below}px)`;
+  style.overflowY = "auto";
+  style.top = top ? "auto" : "100%";
+  style.bottom = top ? "100%" : "auto";
+  style.marginBlock = "6px";
+  const left = rect.left + panel.offsetLeft;
+  const shift = Math.max(bounds.left + 10 - left, Math.min(0, bounds.right - 10 - left - panel.offsetWidth));
+  style.translate = `${shift}px 0`;
+}
+
+export function usePanelFit(wrapper: React.RefObject<HTMLElement | null>, open: boolean, side: "top" | "bottom") {
+  React.useLayoutEffect(() => {
+    const anchor = wrapper.current;
+    const panel = anchor?.querySelector<HTMLElement>(":scope > [data-menu-panel]");
+    if (!open || !anchor || !panel) return;
+    const update = () => fitPanel(anchor, panel, side);
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [wrapper, open, side]);
+}
+
 /**
  * Small accessible dropdown: one trigger, a popover list of items (role=menu). Closes on outside click,
  * Escape (focus returns to the trigger) and item choice; Arrow keys move between items. Positioned
@@ -33,6 +73,7 @@ export function Menu({ trigger, children, side = "bottom", align = "start", clas
   const wrapperRef = React.useRef<HTMLDivElement>(null);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const listRef = React.useRef<HTMLDivElement>(null);
+  usePanelFit(wrapperRef, open, side);
   const close = React.useCallback(() => setOpen(false), []);
 
   React.useEffect(() => {
@@ -69,6 +110,7 @@ export function Menu({ trigger, children, side = "bottom", align = "start", clas
         <MenuContext.Provider value={{ close }}>
           <div
             ref={listRef}
+            data-menu-panel
             role="menu"
             className={cn(
               "absolute z-50 min-w-48 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg",

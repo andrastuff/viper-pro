@@ -41,6 +41,49 @@ beforeEach(() => { localStorage.clear(); sessionStorage.clear(); updatePrefs({ t
 afterEach(cleanup);
 
 describe("ActivityTimeline", () => {
+  it.each([
+    ["waiting_for_approval", "Menunggu persetujuan Anda"],
+    ["waiting_for_input", "Menunggu jawaban Anda"],
+  ] as const)("keeps %s visible even with the timeline collapsed", (status, label) => {
+    const driver = new FakeDriver();
+    driver.setState({ status, messages: [working] });
+    mount(driver, <ActivityTimeline message={working} />);
+    const toggle = screen.getByRole("button", { name: "Tampilkan atau sembunyikan proses" });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("status").textContent).toBe(label);
+    act(() => driver.setState({ status: "running" }));
+    expect(screen.queryByText(label)).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("preserves all 50 details as a live run settles and can be reopened", () => {
+    const tools = Array.from({ length: 50 }, (_, index) => ({
+      id: String(index), name: "os_file_read", title: "Read " + index, status: "succeeded" as const,
+    }));
+    const message: ChatMessage = { id: "many", role: "assistant", text: "", tools, streaming: true, createdAt: 0 };
+    const driver = new FakeDriver();
+    const { rerender } = mount(driver, <ActivityTimeline message={message} />);
+    expect(screen.getAllByRole("button", { name: /^Detail Read / })).toHaveLength(50);
+    rerender(<ChatProvider driver={driver}><ActivityTimeline message={{ ...message, streaming: false }} /></ChatProvider>);
+    expect(screen.queryByRole("list")).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Tampilkan atau sembunyikan proses" });
+    expect(toggle.textContent).toContain("50 tool");
+    fireEvent.click(toggle);
+    expect(screen.getAllByRole("button", { name: /^Detail Read / })).toHaveLength(50);
+    fireEvent.click(screen.getByRole("button", { name: "Detail Read 49" }));
+    expect(screen.getByText("Belum ada hasil.")).toBeTruthy();
+  });
+
+  it("distinguishes failed tools and unknown outcomes in the closed summary", () => {
+    const message: ChatMessage = { id: "mixed", role: "assistant", text: "Ringkasan", streaming: false, createdAt: 0,
+      tools: [{ id: "1", name: "os_file_read", title: "Read", status: "failed" },
+        { id: "2", name: "os_file_edit", title: "Edit", status: "unknown" }] };
+    mount(new FakeDriver(), <ActivityTimeline message={message} />);
+    expect(screen.getByText("1 gagal")).toBeTruthy();
+    expect(screen.getByText("1 hasil tidak pasti")).toBeTruthy();
+  });
+
   it("shows the run clock and the steps top to bottom while working; a tool row opens its arguments and result", () => {
     mount(new FakeDriver(), <ActivityTimeline message={working} />);
     expect(screen.getByRole("status").textContent).toMatch(/^Bekerja · 1m 0[4-6]s$/);

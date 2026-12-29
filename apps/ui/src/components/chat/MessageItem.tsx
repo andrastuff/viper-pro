@@ -7,7 +7,6 @@ import { splitHandoffMessage } from "@/lib/chat/context-handoff";
 import { extractUserAttachments } from "@/lib/chat/attachment-display";
 import { UserAttachmentList } from "./UserAttachmentView";
 import { SendToAgentDialog } from "./SendToAgentDialog";
-import { ViperIcon } from "@/components/ui/viper-icon";
 import { useChat } from "@/lib/chat/use-chat"; import { shownAsCard } from "@/lib/chat/ask-request";
 import { standaloneAuth } from "@/lib/auth/session";
 import { useSendOptions } from "@/lib/chat/use-send-options";
@@ -41,7 +40,7 @@ function isAutoContinueTrigger(message: ChatMessage, messages: readonly ChatMess
 export function MessageItem({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
   const { state } = useChat();
   if (isAutoContinueTrigger(message, state.messages)) return null;
-  if (message.role === "user" && parseScheduledPrompt(message.text)) return <ScheduledPromptCard message={message} compact={compact} />;
+  if (message.role === "user" && parseScheduledPrompt(message.text)) return <ScheduledPromptCard message={message} />;
   if (message.role === "user") return <UserMessage message={message} />;
   const renderAnswer = (answer: ChatMessage) => <AssistantMessage message={answer} compact={compact} />;
   return isLive(message) || message.budgetClosing ? renderAnswer(message) : <AssistantContextNotice message={message} renderAnswer={renderAnswer} />;
@@ -89,7 +88,7 @@ function UserMessage({ message }: { readonly message: ChatMessage }) {
       <UserAttachmentList items={mediaItems} />
       {handoff ? <UserHandoffBadge summary={handoff} /> : null}
       {cleanText ? (
-        <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-muted px-4 py-2.5 text-[15px] leading-6 text-foreground">
+        <div className="max-w-[85%] whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[20px] rounded-br-md bg-brand-viper/[0.09] px-4 py-3 text-[15px] leading-6 text-foreground">
           {cleanText}
         </div>
       ) : null}
@@ -103,14 +102,14 @@ function MessageContent({ message, compact, isLimit }: { readonly message: ChatM
   if (isLimit) return <QuotaLimitAlert message={message} compact={compact} />;
   if (!message.text || shownAsCard(state, message.id)) return null; // the choice card below shows this question
   return (
-    <div className={cn("break-words text-foreground", compact ? "text-sm leading-6" : "text-[15px] leading-7")}>
+    <div className={cn("[overflow-wrap:anywhere] text-foreground", compact ? "text-sm leading-6" : "text-[15px] leading-[1.7]")}>
       {message.budgetClosing && <p className="mb-2 text-xs font-medium text-muted-foreground">
         {message.budgetClosing === "step_limit"
           ? (locale === "en" ? "Partial result · Step limit" : "Hasil sementara · Batas langkah")
           : (locale === "en" ? "Partial result · Token budget" : "Hasil sementara · Anggaran token")}
       </p>}
       <MarkdownRenderer content={message.text} />
-      {message.streaming ? <span aria-hidden className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-foreground/60" /> : null}
+      {message.streaming ? <span aria-hidden className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 motion-safe:animate-pulse rounded-sm bg-foreground/60" /> : null}
     </div>
   );
 }
@@ -144,24 +143,19 @@ function MessageActions({ message, isLimit, compact }: { readonly message: ChatM
 function AssistantMessage({ message, compact }: { readonly message: ChatMessage; readonly compact: boolean }) {
   const isLimit = !message.budgetClosing && isLimitNotice(message.text);
   return (
-    <div className="group flex gap-3">
-      <span aria-hidden className={cn("mt-0.5 flex shrink-0 items-center justify-center", compact ? "size-7" : "size-8")}>
-        <ViperIcon size={compact ? 26 : 30} />
-      </span>
-      <div className="min-w-0 flex-1 space-y-2">
-        <PlanChecklist message={message} />
-        <ActivityTimeline message={message} compact={compact} />
-        <SubAgentTimeline message={message} compact={compact} />
-        <MemorySuggestions message={message} />
-        <BrowserHandoverSection message={message} />
-        <SubAgentApprovals message={message} />
-        <BrowserScreenshotsSection message={message} />
-        <MessageCharts message={message} />
-        <MessageContent message={message} compact={compact} isLimit={isLimit} />
-        <FileChangesSummary message={message} />
-        <DownloadsSummary message={message} />
-        <MessageActions message={message} isLimit={isLimit} compact={compact} />
-      </div>
+    <div className="group min-w-0 space-y-1.5">
+      <PlanChecklist message={message} />
+      <ActivityTimeline message={message} compact={compact} />
+      <SubAgentTimeline message={message} compact={compact} />
+      <MemorySuggestions message={message} />
+      <BrowserHandoverSection message={message} />
+      <SubAgentApprovals message={message} />
+      <BrowserScreenshotsSection message={message} />
+      <MessageCharts message={message} />
+      <MessageContent message={message} compact={compact} isLimit={isLimit} />
+      <FileChangesSummary message={message} />
+      <DownloadsSummary message={message} />
+      <MessageActions message={message} isLimit={isLimit} compact={compact} />
     </div>
   );
 }

@@ -1,12 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Check, Clock, Cpu, Loader2, Sparkles, Zap, AlertCircle, Trash2 } from "lucide-react";
+import { ChevronDown, Check, Clock, Cpu, Loader2, Sparkles, Zap, AlertCircle, Trash2 } from "lucide-react";
 import { useModelConfig } from "@/lib/chat/use-model-config";
 import type { ModelInfo, ProviderInfo } from "@/lib/viper/types";
+import { usePanelFit } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
 import { formatResetIndicator } from "./rate-limit-format";
-
 function ProviderIcon({ provider }: { readonly provider: string }) {
   if (provider === "gemini") return <Zap className="size-3.5 text-amber-500 fill-amber-500/20" />;
   if (provider === "anthropic") return <Sparkles className="size-3.5 text-[var(--brand-viper)] fill-[var(--brand-viper)]/20" />;
@@ -23,7 +23,6 @@ function useOutsideClick(ref: React.RefObject<HTMLDivElement | null>, open: bool
     return () => document.removeEventListener("mousedown", onOutside);
   }, [open, onClose, ref]);
 }
-
 function useLiveNow(active: boolean) {
   const [nowMs, setNowMs] = React.useState(0);
   React.useEffect(() => {
@@ -57,11 +56,11 @@ function PickerTrigger({ disabled, loading, open, onToggle, name, provider, rese
   readonly name: string; readonly provider: string; readonly reset: ReturnType<typeof formatResetIndicator>;
 }) {
   const limited = reset?.tone === "limit";
-  return <button type="button" disabled={disabled} onClick={onToggle} aria-expanded={open} aria-haspopup="true" aria-busy={loading}
-    className={cn("flex h-8 items-center gap-1.5 rounded-full border border-border/80 bg-background/80 px-2.5 text-xs font-medium text-foreground transition outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-75",
+  return <button type="button" disabled={disabled} onClick={onToggle} aria-expanded={open} aria-haspopup="true" aria-busy={loading} aria-label={name} title={`${provider} · ${name}${reset ? ` (${reset.title})` : ""}`}
+    className={cn("flex h-8 items-center gap-1 rounded-[10px] border border-border bg-muted/50 px-2 text-xs font-medium text-foreground transition outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-75",
       limited && "border-amber-500/60 bg-amber-500/5", open && "border-ring ring-1 ring-ring")}>
-    {loading ? <Loader2 aria-hidden className="size-3 shrink-0 animate-spin text-muted-foreground" /> : null}
-    <span className="max-w-[140px] truncate" title={`${provider} · ${name}${reset ? ` (${reset.title})` : ""}`}>{name}</span>
+    {loading ? <Loader2 aria-hidden className="size-3 shrink-0 motion-safe:animate-spin text-muted-foreground" /> : <Cpu aria-hidden className="size-4 @[214px]/controls:hidden" />}
+    <span className="hidden max-w-[clamp(2.25rem,100cqw-156px,148px)] truncate @[214px]/controls:block @xs/controls:max-w-[clamp(6rem,100cqw-190px,148px)]">{name}</span><ChevronDown aria-hidden className="hidden size-3.5 text-muted-foreground @xs/controls:block" />
   </button>;
 }
 
@@ -99,12 +98,13 @@ export function ModelPicker({ disabled }: { readonly disabled?: boolean }) {
   const [open, setOpen] = React.useState(false);
   const { saving, choose, removeCustom } = usePickerActions(selectModel, setOpen);
   const containerRef = React.useRef<HTMLDivElement>(null);
+  usePanelFit(containerRef, open, "top");
   useOutsideClick(containerRef, open, () => setOpen(false));
-
   const { nowMs, refreshNow, reset, name, providerName } = useSelectedModel(catalog, Boolean(loading), open);
 
   return (
-    <div ref={containerRef} className="relative inline-block text-left">
+    <div ref={containerRef} className="relative inline-block text-left"
+      onKeyDown={e => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); e.currentTarget.querySelector("button")?.focus(); } }}>
       <PickerTrigger disabled={Boolean(disabled || saving)} loading={Boolean(loading)} open={open} name={name} provider={providerName} reset={reset}
         onToggle={() => { if (!open) { refreshNow(); window.dispatchEvent(new Event("viper:model-changed")); } setOpen(!open); }} />
 
@@ -142,7 +142,7 @@ function DropdownPanel({
 }) {
   const activeProviders = catalog.providers.filter((provider) => provider.enabled); // hanya provider aktif
   return (
-    <div className="absolute bottom-full left-0 mb-2 w-80 max-h-96 overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-2xl backdrop-blur-xl z-50">
+    <div data-menu-panel className="absolute bottom-full left-0 mb-2 w-80 max-w-[calc(100vw-2rem)] max-h-96 overflow-y-auto rounded-2xl border border-border bg-popover p-2 shadow-lg z-50">
       <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
         <h3 className="text-xs font-semibold text-foreground">Model & Provider</h3>
         {loading ? <span className="flex items-center gap-1 text-[11px] text-muted-foreground"><Loader2 className="size-3 animate-spin" />Memuat…</span> : null}

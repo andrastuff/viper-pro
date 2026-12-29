@@ -2,39 +2,9 @@
 
 import * as React from "react";
 import { AlertCircle, Eye, EyeOff } from "lucide-react";
-import { ViperIcon } from "@/components/ui/viper-icon";
+import { ViperWave } from "@/components/ui/ViperWave";
 import { ViperLogo } from "@/components/ui/viper-logo";
 import { cn } from "@/lib/utils";
-
-function AuthBackground() {
-  return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-      {/* Soft radial ambient glow */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 size-[36rem] rounded-full bg-[var(--brand-viper)]/[0.07] blur-[130px] dark:bg-[var(--brand-viper)]/[0.12]" />
-
-      {/* Subtle modern diagonal grid pattern */}
-      <svg
-        className="absolute inset-0 size-full stroke-foreground/[0.035] [mask-image:radial-gradient(ellipse_at_center,white_20%,transparent_75%)] dark:stroke-white/[0.045]"
-        width="100%"
-        height="100%"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <defs>
-          <pattern
-            id="auth-diagonal-grid"
-            width="28"
-            height="28"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            <path d="M 0,0 L 28,0 M 0,0 L 0,28" fill="none" strokeWidth="1" />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="url(#auth-diagonal-grid)" />
-      </svg>
-    </div>
-  );
-}
 
 /** Centered card with modern subtle ambient styling used by /setup and /login. */
 export function AuthShell({
@@ -49,37 +19,23 @@ export function AuthShell({
   readonly logoHref?: string;
 }) {
   return (
-    <main className="relative flex min-h-dvh flex-col justify-between items-center bg-gradient-to-b from-background via-background to-muted/20 px-4 py-6 text-foreground selection:bg-[var(--brand-viper)]/20 selection:text-[var(--brand-viper)]">
-      <AuthBackground />
-
-      {/* Top bar spanning width, placing logo at top-left */}
+    <main className="flex min-h-dvh flex-col items-center gap-6 bg-linear-to-b from-muted to-background px-4 py-6 text-foreground">
       <header className="relative z-10 flex w-full max-w-6xl items-center justify-between px-2 sm:px-6">
         <ViperLogo href={logoHref} size="md" />
       </header>
 
-      {/* Main card */}
-      <div className="relative z-10 my-auto w-full max-w-md rounded-2xl border border-border/80 bg-card/90 p-6 shadow-xl shadow-black/5 backdrop-blur-md transition-all sm:p-8 dark:border-border/60 dark:bg-card/85 dark:shadow-2xl dark:shadow-black/50">
-        <div className="mb-6 flex items-center gap-3.5">
-          <div className="flex size-10 shrink-0 items-center justify-center">
-            <ViperIcon size={40} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-bold tracking-tight text-foreground leading-snug">
-              {title}
-            </h1>
-            {subtitle ? (
-              <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">
-                {subtitle}
-              </p>
-            ) : null}
-          </div>
+      <div className="my-auto w-full max-w-md rounded-3xl border border-border bg-card px-5 pt-4 pb-7 shadow-[var(--elevation)] sm:px-9 sm:pt-6 sm:pb-9">
+        <div className="mb-7 text-center">
+          <ViperWave />
+          <h1 className="mt-3 text-2xl font-semibold tracking-tight text-balance">{title}</h1>
+          {subtitle ? <p className="mt-1.5 text-sm text-balance text-muted-foreground">{subtitle}</p> : null}
         </div>
         {children}
       </div>
 
       {/* Footer micro-details */}
       <footer className="relative z-10 w-full max-w-6xl px-2 sm:px-6 pb-2 text-center">
-        <p className="text-[11px] text-muted-foreground/75">
+        <p className="text-xs text-muted-foreground">
           Viper Pro · Autonomous Engineering Platform
         </p>
       </footer>
@@ -95,7 +51,7 @@ interface FieldProps extends React.InputHTMLAttributes<HTMLInputElement> {
 }
 
 const inputClass = cn(
-  "h-11 w-full rounded-xl border border-input/80 bg-background/60 px-3.5 text-sm outline-none transition-all shadow-2xs",
+  "h-11 w-full rounded-xl border border-input/80 bg-background/60 px-3.5 text-base sm:text-sm outline-none transition-colors shadow-2xs",
   "placeholder:text-muted-foreground/60 hover:border-input hover:bg-background/90 focus:border-[var(--brand-viper)] focus:bg-background focus:ring-4 focus:ring-[var(--brand-viper)]/15 disabled:opacity-60"
 );
 
@@ -106,7 +62,7 @@ export function Field({ label, hint, id, className, reveal, type, ...input }: Fi
   const [visible, setVisible] = React.useState(false);
   return (
     <div className="space-y-1.5">
-      <label htmlFor={fieldId} className="block text-xs font-medium tracking-wide text-foreground/80">
+      <label htmlFor={fieldId} className="block text-[13px] font-medium text-foreground">
         {label}
       </label>
       <div className="relative">

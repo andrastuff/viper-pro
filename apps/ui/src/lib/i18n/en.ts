@@ -31,7 +31,7 @@ export const en: Dictionary = {
       { title: "This week's shifts", prompt: "Show this week's shift schedule." },
       { title: "Find an employee", prompt: "Show the profile of the employee named " },
     ],
-    proSubtitle: "Professional agentic assistant for local system tasks, code, data analysis, and web research.",
+    proSubtitle: "Start with a task, a question, or a file you want to explore.",
     proSuggestions: [
       { title: "Check system health", prompt: "Inspect CPU, RAM, disk usage, and active processes on this system and explain its condition." },
       { title: "Audit project folder", prompt: "Map the project directory structure and identify unused or problematic files." },

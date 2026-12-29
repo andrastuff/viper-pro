@@ -4,33 +4,13 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Code2, Cpu, ShieldCheck, Terminal } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { ViperWave } from "@/components/ui/ViperWave";
 import { ViperLogo } from "@/components/ui/viper-logo";
 import { loginUrl, readBrowserToken, standaloneAuth } from "@/lib/auth/session";
 import { cn } from "@/lib/utils";
 
 const noSubscription = () => () => undefined;
 const useSignedIn = () => React.useSyncExternalStore(noSubscription, () => readBrowserToken() !== null, () => false);
-
-function LandingBackground() {
-  return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-      <div className="absolute top-16 left-1/2 -translate-x-1/2 size-[38rem] rounded-full bg-[var(--brand-viper)]/[0.07] blur-[140px] dark:bg-[var(--brand-viper)]/[0.12]" />
-      <svg
-        className="absolute inset-0 size-full stroke-foreground/[0.035] [mask-image:radial-gradient(ellipse_at_center,white_20%,transparent_75%)] dark:stroke-white/[0.045]"
-        width="100%"
-        height="100%"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <defs>
-          <pattern id="landing-grid" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <path d="M 0,0 L 28,0 M 0,0 L 0,28" fill="none" strokeWidth="1" />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="url(#landing-grid)" />
-      </svg>
-    </div>
-  );
-}
 
 function Header() {
   const signedIn = useSignedIn();
@@ -39,9 +19,9 @@ function Header() {
 
   return (
     <header className="sticky top-0 z-20 border-b border-border/60 bg-background/80 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
         <div className="flex items-center gap-3">
-          <ViperLogo href="/" size="md" badge="AGENT" />
+          <ViperLogo href="/" size="md" />
         </div>
         <div className="flex items-center gap-2">
           {signedIn ? (
@@ -66,23 +46,23 @@ function Header() {
 
 function Hero() {
   return (
-    <section className="relative pt-16 pb-10 text-center sm:pt-24 sm:pb-14">
-      <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-card/60 px-3.5 py-1 text-xs font-medium text-muted-foreground shadow-xs backdrop-blur-sm">
-        <Terminal className="size-3.5 text-[var(--brand-viper)]" />
-        <span>Platform Agen Otonom Self-Hosted</span>
-      </div>
-      <h1 className="mx-auto mt-6 max-w-3xl text-3xl font-bold tracking-tight text-foreground sm:text-5xl sm:leading-[1.15]">
-        Agen AI Otonom untuk Workspace Anda
+    <section className="relative pt-8 pb-9 text-center sm:pt-12 sm:pb-12">
+      <ViperWave />
+      <p className="mt-3 text-xs font-medium tracking-wide text-muted-foreground sm:text-sm">
+        Platform Agen Otonom Self-Hosted
+      </p>
+      <h1 className="mx-auto mt-3 max-w-3xl text-[32px] leading-[1.1] font-bold tracking-[-0.045em] text-balance sm:text-[54px]">
+        Agen AI Otonom <span className="block text-brand-viper">untuk Workspace Anda</span>
       </h1>
-      <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-        Jalankan agen cerdas mandiri langsung di mesin Anda. Dilengkapi eksekusi tools OS native, orkestrasi multi-model cerdas, sandbox Python terisolasi, dan kontrol persetujuan penuh.
+      <p className="mx-auto mt-5 max-w-xl text-[15px] leading-relaxed text-balance text-muted-foreground sm:text-lg">
+        Jalankan perintah, periksa kode, dan olah data di mesin Anda. Pilih model AI dan atur tindakan yang perlu persetujuan Anda.
       </p>
       <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
         <Link href="/chat" className={cn(buttonVariants({ size: "lg" }), "gap-2 shadow-sm")}>
           Mulai Workspace <ArrowRight className="size-4" />
         </Link>
         <Link href="/setup" className={cn(buttonVariants({ variant: "outline", size: "lg" }), "border-border/80")}>
-          Konfigurasi Setup
+          Konfigurasi
         </Link>
       </div>
     </section>
@@ -91,21 +71,21 @@ function Hero() {
 
 function TerminalShowcase() {
   return (
-    <div className="mx-auto max-w-3xl overflow-hidden rounded-xl border border-border/80 bg-zinc-950 font-mono text-xs text-zinc-300 shadow-xl shadow-black/10 dark:border-zinc-800">
-      <div className="flex h-9 items-center justify-between border-b border-zinc-800/80 bg-zinc-900/60 px-3.5">
+    <div className="mx-auto max-w-3xl overflow-hidden rounded-2xl border border-slate-700 bg-[#111b30] font-mono text-xs text-slate-200 shadow-[0_18px_45px_-18px_#213d7570] ring-6 ring-brand-viper/5 sm:text-[13px]">
+      <div className="flex h-11 items-center justify-between border-b border-white/10 bg-white/5 px-4">
         <div className="flex items-center gap-1.5">
           <div className="size-2.5 rounded-full bg-rose-500/80" />
           <div className="size-2.5 rounded-full bg-amber-500/80" />
           <div className="size-2.5 rounded-full bg-emerald-500/80" />
-          <span className="ml-2 text-[11px] text-zinc-400">viper-pro · local-runner</span>
+          <span className="ml-2 text-[11px] text-slate-300">viper-pro · local-runner</span>
         </div>
-        <span className="text-[10px] text-zinc-400 font-sans">127.0.0.1:4400</span>
+        <span className="hidden font-sans text-xs text-slate-300 sm:inline">127.0.0.1:4400</span>
       </div>
-      <div className="space-y-2 p-4 leading-relaxed">
-        <div className="text-zinc-400">
-          <span className="text-[var(--brand-viper)] font-semibold">$</span> viper run &quot;Analisis struktur workspace dan siapkan optimasi&quot;
+      <div className="space-y-2 p-4 leading-relaxed [overflow-wrap:anywhere] sm:p-6">
+        <div className="text-slate-300">
+          <span className="text-blue-300 font-semibold">$</span> viper run &quot;Analisis struktur workspace dan siapkan optimasi&quot;
         </div>
-        <div className="text-zinc-400">› Model: Autonomous Agent · Mode: Seimbang</div>
+        <div className="text-slate-300">› Model: Autonomous Agent · Mode: Seimbang</div>
         <div className="text-zinc-300">
           › [Tool] <span className="text-sky-400 font-semibold">os.list_processes</span>(sort=&quot;cpu&quot;, limit=3)
         </div>
@@ -118,7 +98,7 @@ function TerminalShowcase() {
         <div className="flex items-center gap-1 text-emerald-400">
           <Check className="size-3.5" /> Persetujuan diterima · 11 file dibersihkan (38 MB dibebaskan)
         </div>
-        <div className="border-t border-zinc-800/80 pt-2 text-zinc-400">
+        <div className="border-t border-white/10 pt-2 text-slate-300">
           ✓ Tugas selesai dalam 4 langkah · Laporan siap di workspace
         </div>
       </div>
@@ -130,37 +110,34 @@ const CAPABILITIES = [
   {
     icon: Terminal,
     title: "Native OS & Diagnostics",
-    body: "Eksekusi perintah terminal, inspeksi proses sistem CPU/RAM, dan manipulasi filesystem native di Windows, Linux, dan macOS.",
+    body: "Jalankan perintah terminal, pantau CPU dan RAM, serta kelola file di Windows, Linux, dan macOS.",
   },
   {
     icon: Cpu,
     title: "Multi-Model Intelligence",
-    body: "Dukungan multi-model fleksibel. Alihkan penalaran dan kapabilitas model secara terarah sesuai kompleksitas dan kecepatan tugas.",
+    body: "Pilih model yang sesuai untuk jawaban singkat atau analisis yang lebih mendalam.",
   },
   {
     icon: ShieldCheck,
     title: "Human-in-the-Loop Safety",
-    body: "Mode aman bawaan. Setiap aksi penting yang memodifikasi file berharga atau mengeksekusi perintah kritis selalu meminta persetujuan eksplisit.",
+    body: "Tentukan kapan Viper perlu meminta izin sebelum mengubah file atau menjalankan perintah.",
   },
   {
     icon: Code2,
     title: "Python Sandbox & Data",
-    body: "Lingkungan eksekusi terisolasi untuk visualisasi grafik, perhitungan analitik, pengolahan dataset lokal, dan integrasi protokol MCP.",
+    body: "Olah data lokal dan buat grafik dengan Python di lingkungan terisolasi.",
   },
 ] as const;
 
 function Capabilities() {
   return (
-    <section aria-labelledby="capabilities-heading" className="border-t border-border/60 py-16">
+    <section aria-labelledby="capabilities-heading" className="mx-auto max-w-3xl py-16">
       <h2 id="capabilities-heading" className="text-xl font-bold tracking-tight text-foreground">
-        Fitur & Arsitektur Utama
+        Fitur utama
       </h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Dirancang untuk developer, teknisi, dan workflow lokal yang membutuhkan kontrol otonom penuh.
-      </p>
       <div className="mt-8 grid gap-4 sm:grid-cols-2">
         {CAPABILITIES.map(({ icon: Icon, title, body }) => (
-          <div key={title} className="rounded-xl border border-border/70 bg-card/60 p-5 shadow-2xs backdrop-blur-xs transition-colors hover:border-border hover:bg-card/80">
+          <div key={title} className="rounded-2xl border border-border bg-card p-5 shadow-2xs">
             <div className="flex size-9 items-center justify-center rounded-lg bg-[var(--brand-viper)]/10 text-[var(--brand-viper)]">
               <Icon className="size-4" />
             </div>
@@ -211,7 +188,6 @@ function Footer() {
 export function Landing() {
   return (
     <div className="relative flex min-h-dvh flex-col bg-background text-foreground">
-      <LandingBackground />
       <Header />
       <main className="relative z-10 mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6">
         <Hero />

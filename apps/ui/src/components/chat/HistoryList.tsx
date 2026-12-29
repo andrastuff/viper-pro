@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
+import { MessageSquare, MoreHorizontal, Pencil, Pin, PinOff, Search, Trash2 } from "lucide-react";
 import { useChat } from "@/lib/chat/use-chat";
 import { useI18n } from "@/lib/i18n";
 import { togglePinned, usePrefs } from "@/lib/prefs";
@@ -44,15 +44,15 @@ export function HistoryList({ onSelect, onActiveDeleted, enabled = true }: Histo
   const labels = { waiting: t.history.waiting, pinned: t.history.pinned, today: t.history.today, week: t.history.week, older: t.history.older };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="px-1 pb-2 shrink-0">
+      <div className="px-1 pb-5 shrink-0">
         <SearchBox value={query} onChange={setQuery} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-        <nav aria-label={t.history.title} className="flex flex-col gap-3.5">
+        <nav aria-label={t.history.title} className="flex flex-col gap-5">
           {shown.length === 0 ? <p className="px-3 text-xs text-muted-foreground">{t.history.noResults}</p> : null}
           {groupConversations(shown, pinned).map((group) => (
             <section key={group.key} aria-label={labels[group.key]}>
-              <h3 className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground/75 uppercase">{labels[group.key]}</h3>
+              <h3 className="px-3 pb-1.5 text-xs font-medium tracking-wide text-muted-foreground">{labels[group.key]}</h3>
               <ul className="flex flex-col gap-0.5">
                 {group.items.map((item) => (
                   <HistoryRow key={item.id} item={item} active={item.id === state.conversationId} pinned={pinned.includes(item.id)}
@@ -128,8 +128,9 @@ function SearchBox({ value, onChange }: { readonly value: string; readonly onCha
         data-lpignore="true"
         data-form-type="other"
         onKeyDown={(event) => { if (event.key === "Escape" && value !== "") { event.preventDefault(); event.stopPropagation(); onChange(""); } }}
-        className="h-8 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+        className="h-9 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
       />
+      {!value && <kbd aria-hidden className="hidden rounded-md border border-border px-1.5 py-0.5 font-sans text-[10px] font-medium text-muted-foreground md:block">Ctrl K</kbd>}
     </form>
   );
 }
@@ -155,10 +156,11 @@ function HistoryRow({ item, active, pinned, onSelect, onDelete, onRename }: {
   }
   return (
     <li className={cn("group relative flex items-center rounded-xl transition-colors",
-      active ? "bg-accent/90 text-accent-foreground font-medium shadow-2xs before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-1 before:rounded-full before:bg-[var(--brand-viper)]" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground")}>
+      active ? "bg-brand-viper/10 font-medium text-brand-viper" : "text-foreground/80 hover:bg-accent hover:text-foreground")}>
       <button type="button" onClick={onSelect} aria-current={active ? "page" : undefined}
-        className={cn("min-w-0 flex-1 overflow-hidden rounded-xl py-1.5 pr-2 text-left text-[13.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? "pl-4" : "pl-3")}>
-        <span className={cn("flex items-center gap-1.5 whitespace-nowrap", active ? FADE_ACTIVE : FADE_IDLE)}>
+        className={cn("min-w-0 flex-1 overflow-hidden rounded-xl py-2 pr-2 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring pl-3")}>
+        <span className={cn("flex items-center gap-2.5 whitespace-nowrap", active ? FADE_ACTIVE : FADE_IDLE)}>
+          <MessageSquare aria-hidden className={cn("size-3.5 shrink-0", !active && "text-muted-foreground")} />
           {item.waiting ? <span role="img" aria-label={t.history.waiting} title={t.history.waiting}
             className="size-1.5 shrink-0 rounded-full bg-[var(--brand-viper)]" /> : null}
           <span className="min-w-0 overflow-hidden">{item.title}</span>

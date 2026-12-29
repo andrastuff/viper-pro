@@ -117,11 +117,11 @@ function ComposerPillBar({ disabled, queueOnly, canSend, compact, onAttach, onSe
 }) {
   const showMulti = isMultiModelEnabled();
   return (
-    <div className="mt-1.5 flex items-center justify-between gap-2">
-      <div className="flex flex-wrap items-center gap-1.5">
+    <div className={cn("@container/toolbar flex items-center justify-between gap-1", compact ? "mt-1.5" : "mt-2.5")}>
+      <div className="@container/controls flex min-w-0 flex-1 flex-wrap items-center gap-0.5 @sm/toolbar:gap-1 @lg/toolbar:gap-1.5">
         <button type="button" disabled={disabled} onClick={onAttach}
           aria-label="Lampirkan file" title="Lampirkan gambar, video, atau dokumen apa saja"
-          className="flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
+          className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-muted text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
           <Paperclip className="size-4" />
         </button>
         {showMulti ? <ModelPicker disabled={disabled} /> : null}
@@ -196,7 +196,7 @@ export function Composer({ compact = false }: { readonly compact?: boolean }) {
         </form>
       </div>
       {agentDraft !== null && <SendToAgentDialog open onClose={() => setAgentDraft(null)} initialPrompt={agentDraft} />}
-      <p className={cn("mt-1.5 text-center text-xs text-muted-foreground", compact && "sr-only")}>{t.composer.disclaimer}</p>
+      <p className={cn("mt-2 text-center text-xs text-muted-foreground", compact && "sr-only")}>{t.composer.disclaimer}</p>
     </div>
   );
 }
@@ -211,14 +211,14 @@ function composerStatus(state: ReturnType<typeof useChat>["state"]) {
 function formClass(dragging: boolean, busy: boolean, compact: boolean) {
   const borderClass = dragging
     ? "border-dashed border-[var(--brand-viper)] bg-[var(--brand-viper)]/5"
-    : busy ? "border-[var(--brand-viper)]/35" : "border-border";
-  return cn("flex w-full flex-col rounded-3xl border bg-background shadow-sm transition-colors focus-within:border-ring/60",
-    borderClass, compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3");
+    : busy ? "border-[var(--brand-viper)]/35" : "border-input";
+  return cn("flex w-full flex-col rounded-[22px] border bg-card shadow-(--elevation) transition focus-within:border-brand-viper/65 focus-within:ring-3 focus-within:ring-brand-viper/10",
+    borderClass, compact ? "px-2.5 pb-2 pt-2.5" : "px-3 pb-2.5 pt-3 sm:px-3.5 sm:pb-3 sm:pt-3.5");
 }
 
 function textareaClass(compact: boolean) {
   return cn("w-full resize-none bg-transparent px-1.5 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60",
-    compact ? "text-sm leading-6" : "text-[15px] leading-6");
+    compact ? "text-sm leading-6" : "min-h-8 text-base leading-6");
 }
 
 function placeholderFor(answering: boolean, busy: boolean, queueOnly: boolean, labels: ReturnType<typeof useI18n>["t"]["composer"]): string {
@@ -231,19 +231,19 @@ function placeholderFor(answering: boolean, busy: boolean, queueOnly: boolean, l
 function SendOrStop({ canSend, queueOnly }: { readonly canSend: boolean; readonly queueOnly: boolean }) {
   const { state, driver } = useChat();
   const { t } = useI18n();
-  const round = "flex size-9 shrink-0 items-center justify-center rounded-full outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring";
+  const round = "flex size-9 shrink-0 items-center justify-center rounded-xl outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring";
   const working = state.status === "running" || state.status === "queued" || state.status === "waiting_for_approval";
   const sendLabel = working ? (queueOnly ? t.composer.queueSend : t.composer.steerSend) : t.composer.send;
   const send = (
     <button type="submit" disabled={!canSend} aria-label={sendLabel} title={sendLabel}
-      className={cn(round, working ? "bg-muted text-foreground" : "bg-primary text-primary-foreground", "disabled:bg-muted disabled:text-muted-foreground disabled:opacity-60")}>
+      className={cn(round, working ? "bg-muted text-foreground" : "bg-primary text-primary-foreground", "disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground")}>
       <ArrowUp aria-hidden strokeWidth={2.5} className="size-5" />
     </button>
   );
   if (!working) return send;
   const stopping = Boolean(state.stopping);
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex shrink-0 items-center gap-1.5">
       {canSend ? send : null}
       <button type="button" disabled={stopping} onClick={() => void driver.stop()} aria-label={t.composer.stop} title={t.composer.stop}
         className={cn(round, "bg-primary text-primary-foreground disabled:opacity-60")}>

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { modelCatalog } from "./model-catalog-fixture";
 
 async function fixture(page: Page) {
   let note = { schemaVersion: 1, noteId: "memory-1", revision: 1, status: "active", trust: "user_asserted",
@@ -24,6 +25,7 @@ async function fixture(page: Page) {
   return writes;
 }
 function runResponse(path: string, method: string) {
+  if (path.endsWith('/models')) return { json: modelCatalog };
   if (path.endsWith('/events')) return { contentType: 'text/event-stream', body: suggestionStream() };
   if (path.endsWith('/runs')) return { status: 202, json: { runId: 'r', conversationId: 'c', status: 'queued', revision: 1 } };
   if (method === 'POST' && path.endsWith('/conversations')) return { status: 201, json: { schemaVersion: 1, conversationId: 'c', revision: 1, messages: [] } };
@@ -34,11 +36,14 @@ test("memory: settings correction/deletion work on desktop and narrow screens wi
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   const writes = await fixture(page);
   await page.goto("/chat");
+  // The server HTML shows the sidebar open; narrow screens close it on hydration. The name arrives only after that.
+  await expect(page.getByRole("heading", { name: /Ardi/ })).toBeVisible();
   const sidebar = page.getByRole("button", { name: "Buka atau tutup sidebar" });
   if (!(await page.getByRole("button", { name: "Menu akun" }).isVisible())) await sidebar.first().click();
   await page.getByRole("button", { name: "Menu akun" }).click();
   await page.getByRole("menuitem", { name: "Pengaturan" }).click();
-  await page.getByRole("tab", { name: "Memori" }).click();
+  await page.getByRole("tab", { name: "Memori", exact: true }).click();
+  await page.getByRole("tab", { name: "Memori Pribadi" }).click();
   await expect(page.getByText("Saya suka laporan singkat", { exact: true })).toBeVisible();
   expect(writes).toHaveLength(0);
   await page.getByRole("button", { name: "Ubah", exact: true }).click();
@@ -71,6 +76,8 @@ test('memory: live native proposal waits for approval and sends no automatic wri
   const writes = await fixture(page); await page.goto('/chat');
   await page.getByRole('textbox', { name: 'Tanya Viper' }).fill('Saya suka jawaban singkat');
   await page.getByRole('button', { name: 'Kirim', exact: true }).click();
+  // The card moves from the live view to the finished answer when the run completes; use it only after that.
+  await expect(page.getByText(/^Selesai dalam/)).toBeVisible();
   const card = page.getByRole('region', { name: 'Simpan sebagai preferensi?' });
   await expect(card).toBeVisible(); expect(writes).toHaveLength(0);
   await card.screenshot({ path: info.outputPath('memory-suggestion.png') });

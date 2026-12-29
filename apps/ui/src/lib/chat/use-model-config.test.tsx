@@ -43,6 +43,17 @@ describe("useModelConfig shared store", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the default catalog and reports an error when the server answers without current or providers", async () => {
+    localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => Response.json({ schemaVersion: 1, items: [], hasMore: false })));
+    function ErrorProbe() {
+      const { catalog, error } = useModelConfig();
+      return <div data-testid="bad">{`${catalog.providers.length}:${error ?? ""}`}</div>;
+    }
+    render(<ErrorProbe />);
+    await waitFor(() => expect(screen.getByTestId("bad").textContent).toBe("0:Katalog model dari server tidak lengkap"));
+  });
+
   it("hydrates the last selected model immediately from localStorage on reload before fetch completes", async () => {
     localStorage.clear();
     const fetchFirst = vi.fn<typeof fetch>(async () => Response.json({

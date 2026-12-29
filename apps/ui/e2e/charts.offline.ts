@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { modelCatalog } from './model-catalog-fixture';
 const output = JSON.parse(fs.readFileSync(path.resolve('e2e/chart-fixture.json'), 'utf8'));
 const fixtureUrl = `http://localhost:${process.env.E2E_OFFLINE_PORT ?? '3399'}`;
 const title = output.charts[0].title as string;
@@ -22,6 +23,7 @@ for (const embed of [false, true]) test(`Python charts: ${embed ? 'embed' : 'ful
   await page.route('**/api/me', route => route.fulfill({ json: { name: 'Ardi' } }));
   await page.route('**/viper-api/**', route => {
     const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/models')) return route.fulfill({ json: modelCatalog });
     if (url.pathname.endsWith('/events')) return route.fulfill({ contentType: 'text/event-stream', body: stream() });
     if (url.pathname.endsWith('/runs')) return route.fulfill({ status: 202, json: { runId: 'r', conversationId: 'c', status: 'queued', revision: 1 } });
     if (route.request().method() === 'POST' && url.pathname.endsWith('/conversations')) return route.fulfill({ status: 201, json: { schemaVersion: 1, conversationId: 'c', revision: 1, messages: [] } });
@@ -36,6 +38,8 @@ for (const embed of [false, true]) test(`Python charts: ${embed ? 'embed' : 'ful
   const view = embed ? page.frameLocator('#viper-panel iframe') : page;
   await view.getByRole('textbox', { name: 'Tanya Viper' }).fill('Buat grafik dari data fixture');
   await view.getByRole('button', { name: 'Kirim', exact: true }).click();
+  // The card moves from the live view to the finished answer when the run completes; use it only after that.
+  await expect(view.getByText(/^Selesai dalam/)).toBeVisible();
   const chart = view.getByRole('region', { name: title });
   await expect(chart.getByRole('img', { name: title })).toBeVisible();
   await chart.screenshot({ path: info.outputPath(embed ? 'chart-embed.png' : 'chart-full.png') });

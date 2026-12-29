@@ -104,10 +104,16 @@ function emitModelChanged(detail: ModelCatalogResponse["current"]) {
   }
 }
 
+/** An incomplete catalog (older core, proxy page) must become an error message: every chat page reads `providers` while rendering. */
+async function fetchCatalog(): Promise<ModelCatalogResponse> {
+  const data = await getClient().getModels() as Partial<ModelCatalogResponse> | null;
+  if (!data?.current || !Array.isArray(data.providers)) throw new Error("Katalog model dari server tidak lengkap");
+  return data as ModelCatalogResponse;
+}
+
 export function refreshModelCatalog(): Promise<void> {
   if (inFlight) return inFlight;
-  inFlight = getClient()
-    .getModels()
+  inFlight = fetchCatalog()
     .then((data) => {
       loaded = true;
       setSnapshot({ catalog: data, error: null, loading: false });
@@ -169,7 +175,7 @@ async function selectModelAction(payload: SetModelRequest) {
     const client = getClient();
     const res = await client.setModel(payload);
     if (res.ok) {
-      const fresh = await client.getModels().catch(() => null);
+      const fresh = await fetchCatalog().catch(() => null);
       if (fresh) {
         loaded = true;
         setSnapshot({ catalog: fresh, loading: false });

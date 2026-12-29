@@ -41,11 +41,13 @@ function messageTexts(message: Message): string[] {
 
 /** The kept line for one raw output line, or undefined when it is noise, a duplicate or too long. */
 function factLine(raw: string, facts: readonly string[]): string | undefined {
+  if (!raw.includes(":")) return undefined;
   const line = raw.replace(LINE_NUMBER, "").trim();
+  if (line.length > MAX_LINE) return undefined;
   const match = KEY_VALUE.exec(line);
   if (!match) return undefined;
   if (SKIP_KEYS.has(match[1]!.toLowerCase())) return undefined;
-  if (line.length > MAX_LINE || facts.includes(line)) return undefined;
+  if (facts.includes(line)) return undefined;
   return line;
 }
 
@@ -53,8 +55,13 @@ interface FactBudget { chars: number; scanned: number; readonly facts: string[] 
 
 function collectFacts(texts: readonly string[], budget: FactBudget): void {
   outer: for (const text of texts) {
-    for (const raw of text.split(/\r?\n/)) {
+    // Stop slicing once the budget is full. factLine trims CR on Windows.
+    for (let start = 0; start <= text.length;) {
       if (++budget.scanned > MAX_SCAN_LINES || budget.facts.length >= MAX_FACTS) break outer;
+      const newline = text.indexOf("\n", start);
+      const end = newline < 0 ? text.length : newline;
+      const raw = text.slice(start, end);
+      start = end + 1;
       const line = factLine(raw, budget.facts);
       if (line === undefined) continue;
       if (budget.chars + line.length > MAX_CHARS) break outer;

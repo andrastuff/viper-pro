@@ -67,7 +67,7 @@ export class PrefixProbe {
   private readonly runs = new Map<string, RunState>();
 
   /** `stableToolCount` is `request.stableToolCount`: undefined means tool discovery did not run for this call. */
-  observe(runId: string, modelCallId: string, messages: readonly ProbeMessage[], tools: unknown, stableToolCount?: number): void {
+  observe(runId: string, modelCallId: string, messages: readonly ProbeMessage[], tools: unknown, stableToolCount?: number): ReadonlyMap<object, number> {
     const serialized = messages.map(message => JSON.stringify(message));
     const hashes = serialized.map(digest);
     const ids = messages.map(message => String(message.id));
@@ -86,6 +86,8 @@ export class PrefixProbe {
     this.runs.delete(runId); // re-insert: Map order = recency
     this.runs.set(runId, state);
     while (this.runs.size > MAX_RUNS) this.runs.delete(this.runs.keys().next().value as string);
+    // Only share lengths with diagnostics for this call. Never retain message objects in the run snapshot.
+    return new Map(messages.map((message, index) => [message, sizes[index]!]));
   }
 
   forRun(runId: string): readonly PrefixChange[] { return this.runs.get(runId)?.changes ?? []; }

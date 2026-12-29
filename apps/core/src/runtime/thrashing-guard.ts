@@ -37,13 +37,24 @@ function errorSignature(text: string): string {
   return text.replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
-function detectRepeatedCall(recent: readonly ToolStepRecord[]): string | undefined {
+const WINDOW = 10;
+type CallKeys = Map<ToolStepRecord, string>;
+
+function callKey(step: ToolStepRecord, name: string, keys?: CallKeys): string {
+  const cached = keys?.get(step);
+  if (cached !== undefined) return cached;
+  const key = `${name}:${stableArgs(step.call.arguments as Record<string, unknown>)}`;
+  keys?.set(step, key);
+  return key;
+}
+
+function detectRepeatedCall(recent: readonly ToolStepRecord[], keys?: CallKeys): string | undefined {
   const counts = new Map<string, { count: number; failures: number; name: string }>();
   for (const step of recent) {
     // Compacted arguments lost the command, so different calls would look identical.
     if (step.call.arguments._compacted === true) continue;
     const name = baseToolName(step.call.name);
-    const key = `${name}:${stableArgs(step.call.arguments as Record<string, unknown>)}`;
+    const key = callKey(step, name, keys);
     const entry = counts.get(key) ?? { count: 0, failures: 0, name };
     entry.count += 1;
     if (!step.logicalOk) entry.failures += 1;
@@ -94,11 +105,23 @@ function detectShellFailureStreak(recent: readonly ToolStepRecord[]): string | u
   return undefined;
 }
 
+function recentAlert(recent: readonly ToolStepRecord[], keys?: CallKeys): string | undefined {
+  if (recent.length < 2) return undefined;
+  return detectRepeatedCall(recent, keys) ?? detectEditThrashing(recent) ?? detectConsecutiveErrors(recent) ?? detectShellFailureStreak(recent);
+}
+
 /** Detects doom-loops and repeated tool/edit failures in recent run steps. */
 export function detectThrashing(steps: readonly ToolStepRecord[]): string | undefined {
-  const recent = steps.slice(-10);
-  if (recent.length < 2) return undefined;
-  return detectRepeatedCall(recent) ?? detectEditThrashing(recent) ?? detectConsecutiveErrors(recent) ?? detectShellFailureStreak(recent);
+  return recentAlert(steps.slice(-WINDOW));
+}
+
+/** Reuse serialized arguments only within overlapping windows of this history. */
+export function thrashingTimeline(steps: readonly ToolStepRecord[]): (string | undefined)[] {
+  const keys: CallKeys = new Map();
+  return steps.map((_, index) => {
+    if (index >= WINDOW) keys.delete(steps[index - WINDOW]!);
+    return recentAlert(steps.slice(Math.max(0, index + 1 - WINDOW), index + 1), keys);
+  });
 }
 
 /** Collects direct tool failures that recovered without intervening code edits (avoiding TDD false positives). */

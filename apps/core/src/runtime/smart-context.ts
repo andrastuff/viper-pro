@@ -2,6 +2,7 @@ import type { AssistantMessage, Message, ToolCall, ToolResultMessage } from "vip
 import {
   collectRecoveredPitfalls,
   detectThrashing,
+  thrashingTimeline,
   normalizedPath,
   type RecoveredPitfall,
   type ToolStepRecord,
@@ -71,11 +72,12 @@ function pairToolSteps(messages: readonly Message[]): ToolStepRecord[] {
 export function analyzeMessageHistory(messages: readonly Message[]): ContextAnalysis {
   const steps = pairToolSteps(messages);
   const { superseded, dirtyFiles } = findSupersededReadsAndDirty(steps);
+  const thrashingAlert = detectThrashing(steps);
   return {
     steps,
     supersededByMsgIndex: superseded,
     dirtyFiles,
-    ...(detectThrashing(steps) ? { thrashingAlert: detectThrashing(steps) } : {}),
+    ...(thrashingAlert ? { thrashingAlert } : {}),
     recoveredPitfalls: collectRecoveredPitfalls(steps),
   };
 }
@@ -103,6 +105,7 @@ function formatDirtySummary(dirty: readonly string[]): string {
 function steeringNotes(steps: readonly ToolStepRecord[]): Map<number, string> {
   const timeline = dirtyTimeline(steps);
   const rereads = readLoopNotes(steps);
+  const alerts = thrashingTimeline(steps);
   const notes = new Map<number, string>();
   let hadDirty = false;
   let lastAlert: string | undefined;
@@ -123,7 +126,7 @@ function steeringNotes(steps: readonly ToolStepRecord[]): Map<number, string> {
       stepsSinceDirty = 0;
     }
     hadDirty = dirty.length > 0;
-    const alert = detectThrashing(steps.slice(Math.max(0, index - 9), index + 1));
+    const alert = alerts[index];
     if (alert && alert !== lastAlert) parts.push(`[THRASHING GUARD] ${alert}`);
     lastAlert = alert;
     const reread = rereads.get(index);

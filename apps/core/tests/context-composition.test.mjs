@@ -1,6 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CompositionTracker } from "../src/runtime/context-composition.ts";
+import { CompositionTracker, contextComposition, compactionShape } from "../src/runtime/context-composition.ts";
+import { PrefixProbe } from "../src/runtime/prefix-probe.ts";
+
+test("prefix lengths preserve media exclusions, raw tool sizes and counts for mixed messages", () => {
+  const messages = [
+    { id: "u", role: "user", content: [{ type: "text", text: "🌱" }] },
+    { id: "m", role: "tool", content: [{ type: "audio", data: "long".repeat(500) }, { type: "image", data: "secret" }] },
+    { id: "t", role: "tool", outcome: "success", content: [{ type: "json", data: { text: 'a"b\n😀' } }] },
+    { id: "e", role: "tool", content: [] },
+    { id: "c", role: "tool", content: [{ type: "text", text: "[Tool output compacted (3200 bytes omitted)]" }] },
+  ];
+  const probe = new PrefixProbe();
+  const lengths = probe.observe("run", "call", messages, []);
+  const request = { messages, tools: [], scope: {}, runId: "run" };
+  assert.equal(lengths.get(messages[2]), JSON.stringify(messages[2]).length);
+  assert.deepEqual(contextComposition(request, lengths), contextComposition(request));
+  assert.deepEqual(compactionShape(request, lengths), compactionShape(request));
+  assert.deepEqual(new CompositionTracker().record(request, "p", 1, lengths), new CompositionTracker().record(request, "p", 1));
+  const replaced = { ...request, messages: [{ ...messages[2], content: [] }] };
+  assert.deepEqual(compactionShape(replaced, lengths), compactionShape(replaced));
+  assert.deepEqual(contextComposition(replaced, lengths), contextComposition(replaced));
+});
 
 test("composition separates media, summarizes timing across scoped runs, and never logs content", () => {
   const tracker = new CompositionTracker();

@@ -3,6 +3,7 @@ import type { EngineModel } from "viper-engine";
 type Request = Parameters<EngineModel["gateway"]["generate"]>[0];
 type Category = "system" | "tools" | "summary" | "history" | "toolOutput" | "media";
 type Sizes = Record<Category, number>;
+type MessageLengths = ReadonlyMap<object, number>;
 interface Previous { runId: string; at: number }
 
 function assumedCacheTtl(provider: string | undefined): number | null {
@@ -16,11 +17,16 @@ function summaryBoundary(request: Request) {
 }
 
 /** Approximate text size only. Media is counted separately because encoded bytes are not provider tokens. */
-export function contextComposition(request: Request): Sizes {
+export function contextComposition(request: Request, lengths?: MessageLengths): Sizes {
   const sizes: Sizes = { system: 0, tools: JSON.stringify(request.tools).length, summary: 0, history: 0, toolOutput: 0, media: 0 };
   for (const message of request.messages) {
     const category: Category = message.role === "system" ? "system" : message.role === "tool" ? "toolOutput"
       : String(message.id).startsWith("context-") ? "summary" : "history";
+    const length = lengths?.get(message);
+    if (length !== undefined && !message.content.some(block => block.type === "image" || block.type === "audio")) {
+      sizes[category] += length;
+      continue;
+    }
     const content = message.content.map(block => {
       if (block.type !== "image" && block.type !== "audio") return block;
       sizes.media++;
@@ -35,7 +41,7 @@ const TOOL_COMPACTED = /^\[Tool output compacted \(\d+ bytes omitted\)\]/;
 const ASSISTANT_COMPACTED = "[Assistant text compacted]";
 
 /** Counts only (no content): shows whether earlier compaction survived from one call to the next. */
-export function compactionShape(request: Request) {
+export function compactionShape(request: Request, lengths?: MessageLengths) {
   let toolMessages = 0, compactedTools = 0, compactedAssistants = 0, uncompactedToolBytes = 0;
   const largest: number[] = [];
   for (const message of request.messages) {
@@ -43,7 +49,10 @@ export function compactionShape(request: Request) {
     if (message.role === "tool") {
       toolMessages++;
       if (texts.some(text => TOOL_COMPACTED.test(text))) { compactedTools++; continue; }
-      const bytes = JSON.stringify(message.content).length;
+      // Subtract the envelope, adding back the two characters occupied by [].
+      const length = lengths?.get(message);
+      const bytes = length === undefined ? JSON.stringify(message.content).length
+        : length - JSON.stringify({ ...message, content: [] }).length + 2;
       uncompactedToolBytes += bytes;
       largest.push(bytes);
     } else if (message.role === "assistant" && texts.includes(ASSISTANT_COMPACTED)) compactedAssistants++;
@@ -60,20 +69,20 @@ export class CompositionTracker {
     return JSON.stringify([scope.actorId, scope.appId, scope.tenantId ?? "", conversationId, provider, model]);
   }
 
-  record(request: Request, provider: string | undefined, now = Date.now()) {
+  record(request: Request, provider: string | undefined, now = Date.now(), lengths?: MessageLengths) {
     const key = this.key(request.scope, request.conversationId, provider, request.model);
     const previous = this.previous.get(key);
     const boundary = summaryBoundary(request);
     this.previous.delete(key);
     this.previous.set(key, { runId: String(request.runId), at: now });
     if (this.previous.size > 500) this.previous.delete(this.previous.keys().next().value!);
-    const composition = contextComposition(request);
+    const composition = contextComposition(request, lengths);
     const { media, ...characters } = composition;
     const estimatedTokens = Object.fromEntries(Object.entries(characters).map(([category, size]) => [category, Math.ceil(size / 4)]));
     const ttl = assumedCacheTtl(provider);
     return { event: "viper_context_composition", runId: request.runId, modelCallId: request.modelCallId,
       provider, model: request.model, estimatedTokens, mediaBlocks: media, approximation: "characters/4",
-      boundaryMessageId: boundary ?? null, shape: compactionShape(request),
+      boundaryMessageId: boundary ?? null, shape: compactionShape(request, lengths),
       previousCallAgeMs: previous ? Math.max(0, now - previous.at) : null,
       newRun: previous ? previous.runId !== String(request.runId) : null,
       assumedTtlMs: ttl, gapExceedsTtl: previous && ttl ? now - previous.at > ttl : null };

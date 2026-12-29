@@ -42,6 +42,18 @@ test('resolveArtifact: only allowed files inside output/', async () => {
   }
 });
 
+test('resolveArtifact: a workspace reached through a link works, a link inside output/ does not', async () => {
+  const root = await workspace(), type = process.platform === 'win32' ? 'junction' : 'dir';
+  const linked = `${root}-link`;
+  await fs.symlink(root, linked, type);
+  assert.equal((await resolveArtifact(linked, 'output/docs/memo.pdf')).name, 'memo.pdf');
+  await fs.symlink(path.join(root, 'output', 'docs'), path.join(root, 'output', 'alias'), type);
+  await assert.rejects(() => resolveArtifact(linked, 'output/alias/memo.pdf'), /Linked artifact paths/);
+  const outside = await workspace();
+  await fs.symlink(path.join(outside, 'output'), path.join(root, 'output', 'away'), type);
+  await assert.rejects(() => resolveArtifact(linked, 'output/away/docs/memo.pdf'));
+});
+
 test('publish + attachDownloads add downloadUrl and keep failures visible', async () => {
   const root = await workspace();
   const signer = artifactSigner(secret);

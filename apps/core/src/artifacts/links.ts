@@ -75,7 +75,9 @@ function validateCanonicalPath(expected: string, canonical: string, output: stri
 }
 
 /** Only regular files under <workspace>/output with an allowed extension; symlinks/junctions that leave the folder are rejected. */
-export async function resolveArtifact(root: string, candidate: string): Promise<ArtifactFile> {
+export async function resolveArtifact(workspaceRoot: string, candidate: string): Promise<ArtifactFile> {
+  // The workspace itself may sit behind a link (macOS /var, Windows short names); only links inside it are rejected.
+  const root = await fs.realpath(workspaceRoot);
   const relPath = path.posix.normalize(candidate.replaceAll("\\", "/")).replace(/^\.\//, "");
   try { validateArtifactRelPath(candidate, relPath); }
   catch (error) {

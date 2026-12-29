@@ -154,6 +154,8 @@ jobs:
       - run: npm ci
       - name: UI checks
         shell: bash
+        env:
+          NEXT_PUBLIC_EMBED_ALLOWED_ORIGINS: http://localhost:3003
         run: |
           set -o pipefail
           npm run check 2>&1 | tee "$RUNNER_TEMP/ui-check.log"

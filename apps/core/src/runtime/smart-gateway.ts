@@ -50,6 +50,13 @@ function buildRecallGuidance(request: ModelRequest, readerName: string): string 
   return `Fetch old evidence with ${readerName} using conversationId=${conversation} and messageId (or includeToolIndex for argument locators). If an ID is no longer in context, find it with ${searcher.name} on conversationId=${conversation} (add includeTools: true for compacted tool results).`;
 }
 
+/**
+ * Shown next to a history summary, to DeepSeek only: it carried out requests that an earlier decision in the summarized part
+ * had ruled out. 80 unseen questions from 8 chats (2026-12-29): violations 25.8% -> 15.8%; requests that should simply be done
+ * stayed at 185 -> 184 of 200. The same text in the static core prompt did not help, and other models were not measured.
+ */
+export const EARLIER_DECISIONS_RULE = "Before changing something, check whether this conversation already decided, rejected, measured or blocked it; when older messages are summarized, search the archive for the topic first. If the request conflicts with that, do not start: say in the first sentence what was decided and why, then give the option you recommend and ask. If the user already knows it and still wants it, do it.";
+
 function withRecallHint(request: ModelRequest, messages: ModelRequest["messages"]): ModelRequest["messages"] {
   const reader = request.tools.find(tool => tool.name === "os__conversation_read" || tool.name === "conversation_read");
   if (!reader) return messages;
@@ -57,7 +64,8 @@ function withRecallHint(request: ModelRequest, messages: ModelRequest["messages"
   const firstCompacted = messages.findIndex(compactedOutput);
   const index = summary >= 0 ? summary : firstCompacted;
   if (index < 0) return messages;
-  const general = buildRecallGuidance(request, reader.name);
+  const recall = buildRecallGuidance(request, reader.name);
+  const general = summary >= 0 && /^deepseek-/i.test(request.model) ? `${recall} ${EARLIER_DECISIONS_RULE}` : recall;
   return messages.map((message, i) => {
     const reference = compactedOutput(message) && !hasEmbeddedMessageId(message) ? `Archive messageId=${message.id}.` : "";
     const text = i === index ? [reference, general].filter(Boolean).join(" ") : reference;

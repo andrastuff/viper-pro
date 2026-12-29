@@ -9,6 +9,7 @@ import { defuseToolOutput } from "./trusted-markers.js";
 import { contextCalibration } from "../models/context-calibration.js";
 import { isCompactedToolText } from "./observation-dedupe.js";
 import { canonicalMessages } from "./canonical-messages.js";
+import { calculationContext } from "./calculation-context.js";
 import { sharedCompositionTracker } from "./context-composition.js";
 import { estimateRatio, sharedEventLoopMeter, sharedProjectionTimer, sharedSyncSections } from "./context-telemetry.js";
 import { projectTelegramOrigin } from "../channels/telegram/origin.js";
@@ -110,7 +111,7 @@ function smartPipeline(request: ModelRequest, input: readonly Message[]) {
   }
   const stable = compactionStabilizerEnabled() ? sharedCompactionStabilizer.apply(String(request.conversationId), messages) : messages;
   const smart = applySmartContext(historySummaryProjectionEnabled() ? projectHistorySummary(stable) : stable);
-  const placed = placeContext(defuseToolOutput(smart.messages));
+  const placed = placeContext(calculationContext(request.model, defuseToolOutput(smart.messages)));
   const projected = canonicalMessages(withRecallHint(request, addDynamicToolGuidance(projectTelegramOrigin(placed.messages), placed.memory)));
   return { projected, stable, analysis: smart.analysis };
 }

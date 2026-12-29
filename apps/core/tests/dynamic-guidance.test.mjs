@@ -14,6 +14,16 @@ const text = item => JSON.stringify(item.content);
 const artifacts = (downloads, errors = []) => ({ kind: 'viper_artifacts_v1', downloads, errors });
 const sys = (id, content) => ({ id, role: 'system', content: [{ type: 'text', text: content }] });
 
+test('multi-file reads retain the OS summary before each JSON payload', () => {
+  // DeepSeek Flash made more arithmetic errors when the result label was removed.
+  const calls = ['a', 'b', 'c'].map(id => call(id, 'os__os_file_read').toolCalls[0]);
+  const results = ['debit: 172', 'debit: 300', 'credit: 28'].map((content, i) => ({
+    ...result(calls[i].id), content: [{ type: 'text', text: 'OS result attached.' }, { type: 'json', data: { content } }],
+  }));
+  const out = addDynamicToolGuidance([user('u'), { ...call('group', 'os__os_file_read'), toolCalls: calls }, ...results]);
+  for (const [i, item] of results.entries()) assert.deepEqual(out[i + 2].content.slice(0, 2), item.content);
+});
+
 test('newly used tools activate guidance during a run, without rewriting earlier calls', () => {
   const initial = [user('u1')];
   const first = addDynamicToolGuidance(initial);

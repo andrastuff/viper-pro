@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, ok, run, step } from "./launch.mjs";
+import { CORE_INPUTS, coreInputsHash, hashSource, recordedInputs } from "../../apps/core/scripts/build-inputs.mjs";
 
 export const UI_DIR = path.join(ROOT, "apps", "ui");
 export const CORE_DIR = path.join(ROOT, "apps", "core");
@@ -28,7 +29,7 @@ export function uiServer(stamp = readStamp()) {
  */
 const BAKED = /^(VIPER_HOST_URL|VIPER_PRO_PORT|STANDALONE_AUTH|LAUNCHPAD_URL|LAUNCHPAD_ACCOUNT_TYPE|NEXT_PUBLIC_\w+)$/;
 const SOURCES = [
-  ["apps/core", ["src", "package.json", "package-lock.json", "tsconfig.json", "tsconfig.build.json", "scripts/build.mjs", "vendor/engine.json"]],
+  ["apps/core", CORE_INPUTS],
   ["apps/ui", ["src", "loader", "public", "package.json", "package-lock.json", "next.config.ts", "tsconfig.json", "postcss.config.mjs"]],
 ];
 /** Written by the build itself (build:embed bundles loader/ into it): counting it would make every build stale. */
@@ -48,26 +49,13 @@ function newest(target) {
   return latest;
 }
 
-function hashSource(hash, root, relative) {
-  const target = path.join(root, relative);
-  if (GENERATED.has(target) || ["node_modules", ".next", "dist"].includes(path.basename(target))) return;
-  if (!fs.existsSync(target)) { hash.update(JSON.stringify([relative, null])); return; }
-  if (fs.statSync(target).isDirectory()) {
-    for (const entry of fs.readdirSync(target).sort()) hashSource(hash, root, path.join(relative, entry));
-    return;
-  }
-  hash.update(JSON.stringify([relative, createHash("sha256").update(fs.readFileSync(target)).digest("hex")]));
-}
-
 /** What the current build has to match: Core inputs, UI change times and baked environment values. */
 export function buildFingerprint(env) {
   const sources = Object.fromEntries(SOURCES.map(([app, entries]) => [app, Math.max(...entries.map((entry) => newest(path.join(ROOT, app, entry))))]));
   const baked = Object.fromEntries(Object.entries(env).filter(([key]) => BAKED.test(key)).sort(([a], [b]) => a.localeCompare(b)));
-  const core = createHash("sha256");
-  for (const entry of SOURCES[0][1]) hashSource(core, CORE_DIR, entry);
   const ui = createHash("sha256");
-  for (const entry of SOURCES[1][1]) hashSource(ui, UI_DIR, entry);
-  return { sources, core: core.digest("hex"), ui: ui.digest("hex"), env: createHash("sha256").update(JSON.stringify(baked)).digest("hex").slice(0, 16) };
+  for (const entry of SOURCES[1][1]) hashSource(ui, UI_DIR, entry, GENERATED);
+  return { sources, core: coreInputsHash(CORE_DIR), ui: ui.digest("hex"), env: createHash("sha256").update(JSON.stringify(baked)).digest("hex").slice(0, 16) };
 }
 
 const APP_DIR = { core: "apps/core", ui: "apps/ui" };
@@ -77,12 +65,14 @@ const ALL_APPS = ["core", "ui"];
 export function staleApps(env, apps = ALL_APPS, stamp = readStamp()) {
   const now = buildFingerprint(env);
   const stale = {};
+  // What dist/ says about itself wins over the stamp of this machine: dist/ may have been built in another checkout.
+  const recorded = recordedInputs(path.dirname(CORE_MAIN));
   for (const app of apps) {
     const reasons = [];
     const built = app === "core" ? fs.existsSync(CORE_MAIN) : Boolean(uiServer(stamp) && fs.existsSync(uiServer(stamp)));
     if (!built) reasons.push(`${app} is not built`);
-    else if (!stamp?.sources) reasons.push("no build record");
-    else if (app === "core" && now.core !== stamp.core) reasons.push("Core build inputs changed since the last build");
+    else if (!stamp?.sources && !(app === "core" && recorded)) reasons.push("no build record");
+    else if (app === "core" && now.core !== (recorded ?? stamp.core)) reasons.push("Core build inputs changed since the last build");
     else if (app === "ui" && now.ui !== stamp.ui) reasons.push("UI build inputs changed since the last build");
     // Only the UI bakes .env values in (rewrite target, NEXT_PUBLIC_*); core reads its settings at start.
     else if (app === "ui" && now.env !== stamp.env) reasons.push("build-time settings in .env changed (core address, auth mode or NEXT_PUBLIC_*)");
@@ -160,6 +150,14 @@ export function productionCommand(app, env) {
   const args = process.platform === "win32" ? [server] : [path.join(ROOT, "scripts", "lib", "ui-production.mjs"), server];
   return { cmd: process.execPath, args, cwd: path.dirname(server),
     env: { ...values, PORT: env.VIPER_UI_PORT?.trim() || "3100", HOSTNAME: env.VIPER_UI_HOST?.trim() || "127.0.0.1" } };
+}
+
+/** Why a needed Core rebuild cannot work here (a server installed without compiler packages); undefined when nothing is in the way. */
+export function buildBlocker(env, apps = ALL_APPS) {
+  if (!apps.includes("core") || fs.existsSync(path.join(CORE_DIR, "node_modules", "@types", "node"))) return undefined;
+  const reasons = staleApps(env, ["core"]).core;
+  return reasons && `Core needs a rebuild (${reasons.join("; ")}), but the compiler packages are not installed here. `
+    + "Build in a checkout of the same commit with `npm ci && npm run build` and put its dist/ in apps/core, or use update.sh.";
 }
 
 /** Builds `apps` (default both) only when needed; returns whether it built. */

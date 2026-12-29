@@ -54,7 +54,7 @@ jobs:
       - name: Core checks
         run: npm run check
       - name: Launcher tests
-        run: node --test scripts/service.test.mjs
+        run: node --test scripts/service.test.mjs scripts/build-record.test.mjs
         working-directory: .
       - name: SQLite setup and repeat migration
         env:

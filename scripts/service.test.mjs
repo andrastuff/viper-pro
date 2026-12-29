@@ -63,7 +63,8 @@ test("first-run production and development share the setup redirect", async () =
 test("UI fingerprint detects deleted and backdated files without tracking generated embed output", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "viper-build-test-"));
   try {
-    for (const dir of ["scripts/lib", "apps/ui/src", "apps/ui/public/embed", ".viper/releases/ui-1"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
+    for (const dir of ["scripts/lib", "apps/ui/src", "apps/ui/public/embed", "apps/core/scripts", ".viper/releases/ui-1"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
+    fs.copyFileSync(path.join(repoRoot, "apps/core/scripts/build-inputs.mjs"), path.join(root, "apps/core/scripts/build-inputs.mjs"));
     for (const file of ["launch.mjs", "production.mjs"]) fs.copyFileSync(path.join(repoRoot, "scripts/lib", file), path.join(root, "scripts/lib", file));
     const ui = path.join(root, "apps/ui/src"), one = path.join(ui, "one.ts"), two = path.join(ui, "two.ts");
     fs.writeFileSync(one, "one"); fs.writeFileSync(two, "two");

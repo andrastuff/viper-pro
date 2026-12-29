@@ -13,7 +13,7 @@ import { ROOT, paint, readEnv } from "./lib/launch.mjs";
 import { mergeServiceEnv } from "./lib/service-env.mjs";
 import { databaseDriver, migrateDatabase, requireDatabaseDriver } from "./lib/database-config.mjs";
 import { WINDOWS, alive, commandLine, inContainer, listeners, sleep, stopTree, unixParentPid } from "./lib/service-process.mjs";
-import { PRODUCTION_PROCESS, ensureBuild, productionCommand } from "./lib/production.mjs";
+import { PRODUCTION_PROCESS, buildBlocker, ensureBuild, productionCommand } from "./lib/production.mjs";
 import { verifiedListener } from "./lib/process-match.mjs";
 import { devCommand } from "./lib/dev-command.mjs";
 import { requestRestart, runningSupervisor } from "./lib/supervisor-control.mjs";
@@ -294,6 +294,9 @@ function systemdTargets() {
 }
 
 function scheduleSystemd(units) {
+  // Checked before anything is scheduled: the worker's rebuild would fail out of sight, after "scheduled" was reported.
+  const blocker = buildBlocker(env, apps);
+  if (blocker) throw new Error(`restart not scheduled: ${blocker}`);
   const pairs = units.map(({ app, unit }) => `${app}=${unit}`);
   if (dryRun) {
     for (const { app, unit, pid } of units) log(`[dry-run] would restart ${app} via systemd unit ${unit} (pid ${pid})`);

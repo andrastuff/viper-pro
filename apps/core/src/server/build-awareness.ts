@@ -1,10 +1,11 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /**
  * Is the code that is running the code that is in src? Catches two failure modes seen in practice:
- *  - stale: src changed after dist was built (a restart is needed to activate it);
+ *  - stale: dist was not built from this src (a rebuild + restart is needed to activate it). Decided by content when dist
+ *    carries its build record; file times only for older builds, because copying src to a server makes it look newer;
  *  - orphan: dist contains compiled modules with no source file, i.e. it was built from a tree that no longer exists
  *    (2026-11-24: a dist/memory/store.js without workspace scoping ran while src held a different implementation).
  * Read-only, bounded, best effort; never throws.
@@ -35,6 +36,17 @@ function buildWarnings(orphansCount: number, stale: boolean, running: string): s
   return warnings;
 }
 
+/** Whether dist was built from the present inputs; undefined when dist has no record or the build scripts are absent. */
+async function builtFromCurrentInputs(coreDir: string, dist: string): Promise<boolean | undefined> {
+  try {
+    const inputs = await import(pathToFileURL(path.join(coreDir, "scripts", "build-inputs.mjs")).href) as {
+      coreInputsHash(coreDir: string): string; recordedInputs(dist: string): string | undefined;
+    };
+    const recorded = inputs.recordedInputs(dist);
+    return recorded === undefined ? undefined : recorded === inputs.coreInputsHash(coreDir);
+  } catch { return undefined; }
+}
+
 export async function buildAwareness(coreDir = CORE_DIR, entry = process.argv[1] ?? "") {
   try {
     const src = path.join(coreDir, "src"), dist = path.join(coreDir, "dist");
@@ -45,7 +57,8 @@ export async function buildAwareness(coreDir = CORE_DIR, entry = process.argv[1]
     const sourceNames = new Set([...sources.keys()].map(file => relative(src, file, ".ts")));
     const orphans = [...compiled.keys()].map(file => relative(dist, file, ".js")).filter(name => !sourceNames.has(name)).sort();
     const builtAt = Math.min(...compiled.values()), newestSource = Math.max(0, ...sources.values());
-    const stale = newestSource > Math.max(...compiled.values());
+    const current = await builtFromCurrentInputs(coreDir, dist);
+    const stale = current === undefined ? newestSource > Math.max(...compiled.values()) : !current;
     const warnings = buildWarnings(orphans.length, stale, running);
     return { running, builtAt: new Date(builtAt).toISOString(), newestSource: new Date(newestSource).toISOString(), stale,
       orphanModules: orphans.slice(0, 20), ...(warnings.length ? { warnings } : {}) };

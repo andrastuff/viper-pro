@@ -78,11 +78,11 @@ function timingFields(request: ModelRequest) {
     syncMs: sharedSyncSections.drain() ?? null, eventLoop: sharedEventLoopMeter.snapshot() ?? null };
 }
 
-function logComposition(request: ModelRequest, provider: string | undefined) {
+function logComposition(request: ModelRequest, provider: string | undefined, lengths?: ReadonlyMap<object, number>) {
   try {
     const prefix = sharedPrefixProbe.forRun(String(request.runId)).at(-1);
     const current = prefix?.modelCallId === String(request.modelCallId) ? prefix : undefined;
-    const record = sharedSyncSections.measure("composition", () => sharedCompositionTracker.record(request, provider));
+    const record = sharedSyncSections.measure("composition", () => sharedCompositionTracker.record(request, provider, Date.now(), lengths));
     const prefixChange = current?.change ?? null;
     console.log(JSON.stringify({ ...record, prefixChange, toolsChanged: current?.toolsChanged ?? null, ...timingFields(request) }));
     return { gapExceedsTtl: record.gapExceedsTtl, prefixChange };
@@ -124,8 +124,8 @@ function projectObservations(messages: readonly Message[], request: ModelRequest
   return projected;
 }
 
-function observePrefix(request: ModelRequest, messages: readonly Message[]): void {
-  try { sharedSyncSections.measure("prefixProbe", () => sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools, request.stableToolCount)); } catch { /* diagnostics must never break a model call */ }
+function observePrefix(request: ModelRequest, messages: readonly Message[]) {
+  try { return sharedSyncSections.measure("prefixProbe", () => sharedPrefixProbe.observe(String(request.runId), String(request.modelCallId), messages, request.tools, request.stableToolCount)); } catch { return undefined; }
 }
 
 function notifyRecoveries(hooks: SmartGatewayHooks, request: ModelRequest, recovered: readonly RecoveredPitfall[], seen: Set<string>): void {
@@ -168,9 +168,9 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       const analysis = stashed?.analysis ?? fallback!.analysis;
       const selfCheck = sharedSelfCheck();
       sharedSyncSections.measure("selfCheckBefore", () => selfCheck.beforeCall(request, stable, analysis.steps));
-      observePrefix(outbound, outbound.messages);
+      const lengths = observePrefix(outbound, outbound.messages);
       notifyRecoveries(hooks, request, analysis.recoveredPitfalls, seenRecoveries);
-      const callContext = logComposition(outbound, binding.provider);
+      const callContext = logComposition(outbound, binding.provider, lengths);
       return inner.generate(outbound, options).then(result => {
         if (binding.provider && result.usage.source === "provider") {
           const estimated = sharedSyncSections.measure("estimate", () => contextCalibration.observeRequest(binding.provider!, outbound, result.usage.inputTokens));

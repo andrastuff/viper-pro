@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { NotAGitRepositoryError } from "./tool-error.js";
+import { PREVIOUS_FILE_SHA256 } from "./files/edit-revision.js";
+import { FileConflictError, NotAGitRepositoryError } from "./tool-error.js";
 
 /**
  * Evidence for the engine's run status, sent as private `_meta` (never shown to the model).
@@ -8,6 +9,7 @@ import { NotAGitRepositoryError } from "./tool-error.js";
  *  - checks: IDs of the verifications whose verdict this call reports. The engine clears a failed one only when the same
  *    ID passes later, so an ID is given only when the exit status is the verdict: one plain test/build/lint command.
  *    `check | tail` counts only when it ran with pipefail (see PIPEFAIL). Any other pipe, `;`, `||` or `&` can hide a failure (`npm test | tail` exits 0), so those get no ID.
+ *    A file write refused with a conflict is such a check too: "this file gets changed" (see fileChange).
  */
 export const RECOVERY_META_KEY = "viper/recovery";
 export const NOT_EXECUTED = Symbol("viper.shell.notExecuted");
@@ -62,11 +64,31 @@ function projectCheckEvidence(result: Record<string, unknown>): RecoveryEvidence
   return ids.length ? { checks: ids } : undefined;
 }
 
+/**
+ * A conflict writes nothing, but the edit was still wanted. notExecuted would let any later success (a grep) clear it, so
+ * the refusal and a later change of the same file share an ID instead (2026-12-30: a redone edit still ended partial).
+ * The ID names the file, not the edit: after two refused edits of one file, one successful change clears both.
+ */
+function fileChange(file: string): RecoveryEvidence {
+  return { checks: [checkId(process.platform === "win32" ? file.toLowerCase() : file, "file-change")] };
+}
+
+function fileWriteEvidence(result: Record<string, unknown>): RecoveryEvidence | undefined {
+  if (typeof result.path !== "string" || typeof result.sha256 !== "string") return undefined;
+  return (result as Record<symbol, unknown>)[PREVIOUS_FILE_SHA256] === result.sha256 ? undefined : fileChange(result.path);
+}
+
+/** Tools whose result alone holds the evidence. */
+const RESULT_EVIDENCE: ReadonlyMap<string, (result: Record<string, unknown>) => RecoveryEvidence | undefined> = new Map([
+  ["os_project_check", projectCheckEvidence], ["os_file_edit", fileWriteEvidence], ["os_file_write", fileWriteEvidence],
+]);
+
 export function recoveryEvidenceOf(toolName: string, raw: unknown, args: Record<string, unknown>, workspaceRoot = process.cwd()): RecoveryEvidence | undefined {
   if (raw === null || typeof raw !== "object") return undefined;
   if ((raw as Record<symbol, unknown>)[NOT_EXECUTED] === true) return { notExecuted: true };
   const result = raw as Record<string, unknown>;
-  if (toolName === "os_project_check") return projectCheckEvidence(result);
+  const ofResult = RESULT_EVIDENCE.get(toolName);
+  if (ofResult) return ofResult(result);
   if (toolName !== "os_shell_exec" || typeof args.command !== "string") return undefined;
   return shellEvidence(args.command, path.resolve(workspaceRoot, typeof args.cwd === "string" ? args.cwd : "."), result);
 }
@@ -88,6 +110,7 @@ export function pythonScriptEvidence(workspaceRoot: string, args: { readonly pro
 const REPOSITORY_PROBES: ReadonlySet<string> = new Set(["os_git_status", "os_git_diff", "os_git_checkpoint"]);
 
 export function recoveryEvidenceOfError(toolName: string, error: unknown): RecoveryEvidence | undefined {
+  if (error instanceof FileConflictError) return fileChange(error.file);
   return error instanceof NotAGitRepositoryError && REPOSITORY_PROBES.has(toolName) ? { notExecuted: true } : undefined;
 }
 

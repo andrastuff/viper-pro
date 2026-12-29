@@ -20,6 +20,11 @@ export class NotAGitRepositoryError extends DetailedToolError {
   constructor() { super("Invalid git workspace", "cwd is not inside a git repository; run `git init` first."); }
 }
 
+/** Raised before a write to `file` starts: its revision or the edit target no longer matches, so nothing was written. */
+export class FileConflictError extends DetailedToolError {
+  constructor(readonly file: string, message: string, detail: string) { super(message, detail); }
+}
+
 const SYSTEM_CODES = new Set(["ENOENT", "ENOTDIR", "EISDIR", "EACCES", "EPERM", "EBUSY", "EEXIST", "ENOTEMPTY", "ELOOP", "EMFILE", "ENAMETOOLONG"]);
 
 /**

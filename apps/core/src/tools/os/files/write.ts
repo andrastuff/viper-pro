@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { normalizeOsPath } from "../paths.js";
 import type { FileWriteOptions, FileEditOptions } from "../types.js";
 import { boundedRead } from "./read.js";
-import { DetailedToolError } from "../tool-error.js";
+import { DetailedToolError, FileConflictError } from "../tool-error.js";
 import { editHints } from "./edit-hints.js";
 import { assertValidSyntaxBeforeWrite } from "./syntax-check.js";
 import { PREVIOUS_FILE_SHA256 } from "./edit-revision.js";
@@ -22,14 +22,14 @@ async function source(file: string) {
   try { const data = await boundedRead(file); if (data.partial) throw new Error("File too large for safe editing"); return data.bytes; }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
 }
-function expected(bytes: Buffer | undefined, digest?: string) {
+function expected(file: string, bytes: Buffer | undefined, digest?: string) {
   if (digest === undefined) return;
   const actual = bytes === undefined ? undefined : createHash("sha256").update(bytes).digest("hex");
   if (!/^[0-9a-f]{64}$/.test(digest) || actual === undefined || actual !== digest) {
     const detail = actual
       ? `expectedSha256=${digest.slice(0, 12)}... does not match currentSha256=${actual}. Read the changed lines before retrying.`
       : "File does not exist yet; omit expectedSha256 to create a new file.";
-    throw new DetailedToolError("File changed; read again before writing", detail);
+    throw new FileConflictError(file, "File changed; read again before writing", detail);
   }
 }
 async function commit(file: string, content: string, overwrite: boolean) {
@@ -47,7 +47,7 @@ export async function writeFileAtomic(options: FileWriteOptions) {
   const file = normalizeOsPath(options.path);
   if (typeof options.content !== "string" || Buffer.byteLength(options.content) > 262144) throw new Error("File write exceeds limit");
   return locked(file, async () => {
-    const old = await source(file); expected(old, options.expectedSha256);
+    const old = await source(file); expected(file, old, options.expectedSha256);
     if (old !== undefined && !options.overwrite) {
       throw new DetailedToolError("File already exists; overwrite requires explicit permission", "Pass overwrite: true to replace the existing file, or use os_file_edit for targeted changes.");
     }
@@ -109,10 +109,10 @@ function snippets(text: string, spans: readonly Span[]) {
 export async function editFilePrecision(options: FileEditOptions) {
   const file = normalizeOsPath(options.path); const mode = editMode(options);
   return locked(file, async () => {
-    const old = await source(file); if (!old) throw new Error("File not found"); expected(old, options.expectedSha256);
+    const old = await source(file); if (!old) throw new Error("File not found"); expected(file, old, options.expectedSha256);
     if (!isUtf8(old) || old.includes(0)) throw new Error("Safe text editing requires a UTF-8 text file");
     const raw = old.toString("utf8"); let text = lf(raw); let spans: Span[] = []; let count = 0;
-    ({ text, spans, count } = applyMode(text, mode));
+    ({ text, spans, count } = applyMode(file, text, mode));
     const updated = raw.includes("\r\n") ? text.replace(/\n/g, "\r\n") : text; const unchanged = updated === raw;
     if (Buffer.byteLength(updated) > 2097152) throw new Error("Edited file exceeds the safe editing size limit");
     if (!unchanged) {
@@ -128,8 +128,8 @@ export async function editFilePrecision(options: FileEditOptions) {
 }
 
 type EditMode = ReturnType<typeof editMode>;
-function applyMode(text: string, mode: EditMode) {
-  return mode.kind === "lines" ? applyLines(text, mode) : applyOperations(text, mode.ops);
+function applyMode(file: string, text: string, mode: EditMode) {
+  return mode.kind === "lines" ? applyLines(text, mode) : applyOperations(file, text, mode.ops);
 }
 function validRange(start: number, end: number, length: number) {
   return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 1 && start <= length + 1 && end >= start - 1 && end <= length;
@@ -146,14 +146,14 @@ function applyLines(text: string, mode: Extract<EditMode, { kind: "lines" }>) {
 
   return {text,spans,count};
 }
-function applyOperations(text: string, ops: readonly import("../types.js").FileEditOperation[]) {
+function applyOperations(file: string, text: string, ops: readonly import("../types.js").FileEditOperation[]) {
   let spans: Span[] = []; let count = 0;
 
       for (const [index, op] of ops.entries()) {
         const target = lf(op.target), replacement = lf(op.replacement);
         if (!target) throw new DetailedToolError("Invalid edit parameters", `Edit ${index + 1}: target must not be empty.`);
         const hits = occurrences(text, target);
-        if (hits.length !== 1 && !(hits.length > 1 && op.replaceAll)) throw new DetailedToolError("Edit requires a unique matching target",
+        if (hits.length !== 1 && !(hits.length > 1 && op.replaceAll)) throw new FileConflictError(file, "Edit requires a unique matching target",
           `Edit ${index + 1} of ${ops.length}: target matched ${hits.length} time(s)` + (hits.length ? "; add surrounding context or set replaceAll." : "; read the current lines and copy the exact text.")
           + " No changes were written (batch is atomic)." + hintForFailure(hits, index, text, target));
         const step = splice(text, target, replacement, op.replaceAll ? hits : hits.slice(0, 1));

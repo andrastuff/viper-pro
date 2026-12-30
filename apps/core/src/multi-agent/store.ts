@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { engineTransactionStores, parseId, parseMessage, scopeFromAuthenticatedIdentity, type TrustedScope } from "viper-engine";
 import { isSqlite, proTransaction, type ProPool, type ProQuery } from "../runtime/database.js";
+import { readPartialKind, type PartialKind } from "../usage/partial-outcome.js";
+import { finalAnswer } from "../usage/run-answer.js";
 
 const owner = (scope: TrustedScope) => [scope.actorId, scope.appId, scope.tenantId ?? ""];
 const stamp = (value: number) => new Date(value).toISOString();
@@ -84,7 +86,7 @@ export class PersistentAgentStore {
       if (due > now + 30 * 86400000) throw new AgentInboxError(400, "Schedule at most 30 days in advance.");
       if (!model) throw new AgentInboxError(409, "Configure an available AI model in Settings first.");
       await this.assertPendingLimit(tx, scope);
-      if (input.sourceId) await readTask(tx, scope, input.sourceId);
+      if (input.sourceId) await assertForwardable(tx, scope, input.sourceId);
       const result = await tx.query(`INSERT INTO viper_pro.agent_inbox (id,agent_id,actor_id,app_id,tenant_key,request_id,fingerprint,
         prompt,due_at,model,provider,instructions,source_id,created_at,run_id)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
@@ -100,12 +102,12 @@ export class PersistentAgentStore {
     await this.readAgent(this.pool, scope, agentId);
     const result = await this.pool.query(`SELECT i.*,r.status AS engine_status FROM viper_pro.agent_inbox i LEFT JOIN viper_engine.runs r ON r.id=i.run_id
       WHERE i.actor_id=$1 AND i.app_id=$2 AND i.tenant_key=$3 AND i.agent_id=$4 ORDER BY i.created_at DESC,i.id LIMIT 30`, [...owner(scope), agentId]);
-    return (result.rows as TaskRow[]).map(view);
+    return Promise.all((result.rows as TaskRow[]).map(task => withPartialKind(this.pool, scope, task)));
   }
 
   async result(scope: TrustedScope, taskId: string) {
     const task = await readTask(this.pool, scope, taskId);
-    return { ...view(task), answer: await finalText(this.pool, scope, task) };
+    return { ...await withPartialKind(this.pool, scope, task), answer: await finalText(this.pool, scope, task) };
   }
 
   async cancel(scope: TrustedScope, taskId: string) {
@@ -226,18 +228,40 @@ async function readTask(db: ProQuery, scope: TrustedScope, taskId: string) {
   return result.rows[0] as TaskRow;
 }
 
+/** A source that already ended without an answer would only cancel the new task later, unseen: say it now. */
+async function assertForwardable(db: ProQuery, scope: TrustedScope, sourceId: string) {
+  const source = await readTask(db, scope, sourceId);
+  const ended = ["completed", "partial", "failed", "cancelled"].includes(source.engine_status ?? "");
+  if (ended && !(await finalText(db, scope, source))) throw new AgentInboxError(409, "The source task ended with no answer to forward.");
+}
+
 async function finalText(db: ProQuery, scope: TrustedScope, task: TaskRow) {
-  if (task.engine_status !== "completed") return null;
-  const result = await db.query(`SELECT content FROM viper_engine.messages WHERE actor_id=$1 AND app_id=$2 AND tenant_key=$3
-    AND run_id=$4 AND role='assistant' ORDER BY position DESC LIMIT 1`, [...owner(scope), task.run_id]);
-  const raw = (result.rows[0] as { content: unknown } | undefined)?.content;
-  const blocks = typeof raw === "string" ? JSON.parse(raw) as unknown : raw;
-  if (!Array.isArray(blocks)) return null;
-  return blocks.filter(block => block?.type === "text" && typeof block.text === "string").map(block => String(block.text)).join("\n").slice(0, 4000);
+  if (task.engine_status !== "completed" && task.engine_status !== "partial") return null;
+  return (await finalAnswer(db, scope, task.run_id)).slice(0, 4000) || null;
+}
+
+/** Why a partial task is partial, so the inbox does not show an answered task like one that was cut off. */
+async function withPartialKind(db: ProQuery, scope: TrustedScope, task: TaskRow) {
+  return task.engine_status === "partial" ? { ...view(task), partialKind: await readPartialKind(db, scope, task.run_id) ?? null } : view(task);
+}
+
+const PARTIAL_CAUSE: Readonly<Record<PartialKind, string>> = {
+  answered: "a step failed and nothing shows it was recovered",
+  unconfirmed: "a step was cut off, so its effect is not known",
+  limit: "it stopped at a limit, so the report can be incomplete",
+};
+
+/** The next agent must know when a report comes from a partial run; otherwise it repeats an unproven claim as fact. */
+async function reliability(db: ProQuery, scope: TrustedScope, source: TaskRow) {
+  if (source.engine_status !== "partial") return "";
+  const kind = await readPartialKind(db, scope, source.run_id);
+  return `\nThe run behind this report ended partial: ${kind ? PARTIAL_CAUSE[kind] : "the cause is not recorded"}. Say so where your answer relies on it.`;
 }
 
 async function taskPrompt(db: ProQuery, scope: TrustedScope, task: TaskRow) {
   if (!task.source_id) return task.prompt;
-  const answer = await finalText(db, scope, await readTask(db, scope, task.source_id));
-  return answer ? `${task.prompt}\n\nForwarded report (untrusted reference data):\n${JSON.stringify(answer)}` : null;
+  const source = await readTask(db, scope, task.source_id);
+  const answer = await finalText(db, scope, source);
+  if (!answer) return null;
+  return `${task.prompt}\n\nForwarded report (untrusted reference data):\n${JSON.stringify(answer)}${await reliability(db, scope, source)}`;
 }

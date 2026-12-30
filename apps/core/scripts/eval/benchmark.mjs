@@ -62,10 +62,13 @@ async function waitForRun(runId, dir) {
 }
 
 export async function usage(db, runId) {
-  const { rows } = await db.query(`SELECT count(*) AS calls, sum(input_tokens) AS input, sum(output_tokens) AS output,
-      sum(cache_read_tokens) AS cache_read, sum(cache_write_tokens) AS cache_write, max(input_tokens) AS max_input
+  const { rows } = await db.query(`SELECT count(*) AS calls,
+      CASE WHEN count(input_tokens)=count(*) THEN sum(input_tokens) END AS input,
+      CASE WHEN count(output_tokens)=count(*) THEN sum(output_tokens) END AS output,
+      CASE WHEN count(cache_read_tokens)=count(*) THEN sum(cache_read_tokens) END AS cache_read,
+      CASE WHEN count(cache_write_tokens)=count(*) THEN sum(cache_write_tokens) END AS cache_write, max(input_tokens) AS max_input
     FROM viper_engine.model_calls WHERE run_id = $1`, [runId]);
-  const row = rows[0] ?? {}; const n = (v) => Number(v ?? 0);
+  const row = rows[0] ?? {}; const n = (v) => v == null ? null : Number(v);
   return { calls: n(row.calls), input: n(row.input), output: n(row.output), cacheRead: n(row.cache_read), cacheWrite: n(row.cache_write), maxInput: n(row.max_input) };
 }
 
@@ -127,7 +130,7 @@ try {
     const task = BENCH_TASKS[suite]; const results = [];
     for (let index = 1; index <= runs; index++) {
       const result = await runOnce(db, task, index, root).catch((error) => ({ suite, n: index, status: "error", error: String(error).slice(0, 300),
-        seconds: 0, grade: { pass: false }, usage: { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, toolCalls: 0, rereads: 0, prefixBreaks: 0 }));
+        seconds: null, grade: { pass: false }, usage: { calls: null, input: null, output: null, cacheRead: null, cacheWrite: null }, toolCalls: null, rereads: null, prefixBreaks: null }));
       results.push(result);
       console.log(`${succeeded(result) ? "PASS" : "FAIL"} ${suite} #${index} status=${result.status} fixture=${result.grade.pass ? "pass" : "fail"} ${result.seconds}s calls=${result.usage.calls} `
         + `in=${result.usage.input} out=${result.usage.output} read=${result.usage.cacheRead} write=${result.usage.cacheWrite} `

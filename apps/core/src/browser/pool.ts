@@ -8,6 +8,8 @@ import { DetailedToolError } from "../tools/os/tool-error.js";
 
 const DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
+// Playwright allows 30s for a graceful exit before forcing termination. Allow the exit event to follow.
+const PROCESS_CLOSE_TIMEOUT_MS = 35_000;
 
 /**
  * A raw Playwright launch error is a wall of browser logs that classifies as the generic EXECUTION_FAILED, so the model
@@ -197,7 +199,7 @@ export class BrowserPool {
     if (this.browser) {
       const b = this.browser;
       this.browser = null;
-      await confirmClose(b.close(), 25000, "Browser process");
+      await confirmClose(b.close(), PROCESS_CLOSE_TIMEOUT_MS, "Browser process");
     }
     for (const release of this.releases.values()) release(); this.releases.clear(); this.contexts.clear();
   }

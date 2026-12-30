@@ -39,7 +39,7 @@ export function summarize(results) {
     cacheWrite: metric((r) => r.usage.cacheWrite), toolCalls: metric((r) => r.toolCalls), rereads: metric((r) => r.rereads),
     sameRevisionRereads: metric((r) => r.sameRevisionRereads),
     prefixBreaks: metric((r) => r.prefixBreaks),
-    inputPerSuccess: passed && measured.length === results.length
+    inputPerSuccess: passed && measured.length === results.length && measured.every(r => Number.isFinite(r.usage.input))
       ? Math.round(measured.reduce((sum, result) => sum + result.usage.input, 0) / passed) : null,
   };
 }

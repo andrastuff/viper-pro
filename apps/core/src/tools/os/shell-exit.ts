@@ -103,7 +103,8 @@ function decidingProgram(command: string): string | undefined {
 
 /** set -e / -o errexit / pipefail, a shell started with -e, or an early leave: an earlier silent failure can be the exit 1. */
 function statusReadable(command: string): boolean {
-  return !/\b(?:set\s+-[a-z]*e|errexit|pipefail)\b|\b(?:ba|da|z|k)?sh\s+-[a-z]*e/.test(command) && !LEAVES_EARLY.test(command);
+  const plain = command.replace(/^\s*#.*$/gm, "");
+  return !/\b(?:set\s+(?:-[A-Za-z]*e|-o\s+errexit)|errexit|pipefail)\b|\b(?:ba|da|z|k)?sh\s+-[A-Za-z]*e/.test(plain) && !LEAVES_EARLY.test(plain);
 }
 
 /** True when `command` ended with exit 1 from a predicate program and nothing else can explain the status. */
@@ -113,13 +114,31 @@ export function isPredicateExit(command: string, result: Record<string, unknown>
   return program !== undefined && PREDICATES.has(program);
 }
 
-// Two narrow cases that are also safe under PowerShell, where the last native program sets the status (2026-12-30).
+// Narrow cases that are also safe under PowerShell, where the last native program sets the status (2026-12-30 / VP-00.3 B1).
 const GIT_VALUE = "(?:\"[^\"]*\"|'[^']*'|[^\\s\"'<>&-][^\\s\"'<>&]*)";
 /** Reading one key only: a second value would be a write, a redirect could hide the error text. */
 const GIT_CONFIG_READ = new RegExp(`^\\s*git(?:\\s+-C\\s+${GIT_VALUE})?\\s+config(?:\\s+--(?:global|local|system|worktree|show-origin|show-scope|get|get-all|get-regexp))*\\s+${GIT_VALUE}\\s*$`);
 const SSH_COMMAND = /^\s*ssh\s[^"']*?\s(["'])((?:(?!\1)[\s\S])*)\1(?:\s+2>&1)?\s*$/;
-/** `@'script'@ | ssh host 'bash -s'`, directly or through one variable. */
-const SSH_SCRIPT = /^\s*(?:\$(\w+)\s*=\s*)?@'\r?\n([\s\S]*?)\r?\n'@\s*(?:\$(\w+)\s*)?\|\s*ssh\s[^;|\r\n]*?\s(?:"[^"\r\n]*bash -s"|'[^'\r\n]*bash -s'|bash -s)(?:\s+2>&1)?\s*$/;
+const SSH_BASH_TAIL = String.raw`\s*\|\s*ssh\s+[^;|&\r\n]*?\s+(?:"(?:tr\s+-d\s+'\\r'\s*\|\s*)?bash\s+-s"|'(?:tr\s+-d\s+"\\r"\s*\|\s*)?bash\s+-s'|bash\s+-s)(?:[ \t]+2>&1)?\s*$`;
+const SSH_HERE_SCRIPT = new RegExp(String.raw`^\s*(?:\$(\w+)[ \t]*=[ \t]*)?@'\r?\n([\s\S]*?)\r?\n'@(?:(?:[ \t]*;[ \t]*|\r?\n)[ \t]*\$(\w+))?` + SSH_BASH_TAIL);
+const SSH_SINGLE_SCRIPT = new RegExp(String.raw`^\s*(?:\$(\w+)[ \t]*=[ \t]*'((?:[^']|'')*)'[ \t]*(?:;|\r?\n)[ \t]*\$(\w+)|'((?:[^']|'')*)')` + SSH_BASH_TAIL);
+const COMPOUND_KEYWORDS = new Set(["if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "select"]);
+const SHELL_DIAGNOSTIC = /(?:^|\n)\s*(?:(?:ba|da|z|k)?sh:\s|ssh:\s|syntax error\b|unexpected (?:EOF|token)\b)/i;
+const ECHO_LITERAL = /^\s*echo\s+(?:"([^"`$\\]+)"|'([^']+)')\s*$/;
+const PRINTED_ZERO = /(?:^|\n)(?:\S*:)?0\s*$/;
+
+/** Extracts the bash body when the entire PowerShell command pipes one literal script into `ssh ... bash -s`. */
+function literalSshScript(command: string): string | undefined {
+  const here = SSH_HERE_SCRIPT.exec(command);
+  if (here) {
+    const [, assigned, body = "", used] = here;
+    return assigned === used && !/(?:^|\r?\n)'@(?:\r?\n|$)/.test(body) ? body : undefined;
+  }
+  const single = SSH_SINGLE_SCRIPT.exec(command);
+  if (!single) return undefined;
+  const [, assigned, assignedBody, used, inlineBody] = single;
+  return assigned === used ? (assignedBody ?? inlineBody ?? "").replace(/''/g, "'") : undefined;
+}
 
 /** The segmenter knows no comments, so `npm test # ; grep -c x` must not be read as ending in grep. */
 function hasTrailingComment(command: string): boolean {
@@ -140,13 +159,111 @@ function isGrepCount(segment: string | undefined): boolean {
   return /\s(?:-[A-Za-z]*c[A-Za-z]*|--count)(?=\s|$)/.test(segment);
 }
 
-/** The command ends in `grep -c`: run here, as the ssh command, or as the last line of a script piped to ssh. */
-function endsInGrepCount(command: string): boolean {
-  const script = SSH_SCRIPT.exec(command);
-  if (script) {
-    const [, assigned, body = "", used] = script;
-    return assigned === used && !body.includes("\n'@") && isGrepCount(decidingSegment(body));
+function echoMarker(segmentText: string): string | undefined {
+  const match = ECHO_LITERAL.exec(segmentText);
+  const text = match?.[1] ?? match?.[2];
+  return text !== undefined && text.trim() !== "" ? text : undefined;
+}
+
+function isQuietLs(segmentText: string): boolean {
+  if (programOf(segmentText) !== "ls" || !/(?:^|\s)2>\s*\/dev\/null(?:\s|$)/.test(segmentText)) return false;
+  return !/[<>]/.test(segmentText.replace(/(?:^|\s)2>\s*\/dev\/null(?=\s|$)/g, " "));
+}
+
+function cleanScriptResult(result: Record<string, unknown>, code: number): string | undefined {
+  if (result.exitCode !== code || result.timedOut === true || result.cancelled === true || result.truncated === true) return undefined;
+  if (typeof result.stderr === "string" && result.stderr.trim() !== "") return undefined;
+  return typeof result.stdout === "string" && !SHELL_DIAGNOSTIC.test(result.stdout) ? result.stdout : undefined;
+}
+
+function scriptNoSetEOrTrap(body: string): boolean {
+  const plain = body.replace(/^\s*#.*$/gm, "");
+  return !/\b(?:set\s+(?:-[A-Za-z]*e|-o\s+errexit)|errexit|pipefail|trap)\b|\b(?:ba|da|z|k)?sh\s+-[A-Za-z]*e/.test(plain);
+}
+
+function stripTrailingEmpty(raw: readonly Segment[]): readonly Segment[] {
+  const tail = raw.at(-1);
+  return tail?.text.trim() === "" && tail.separator === "" ? raw.slice(0, -1) : raw;
+}
+
+function validLineSegments(raw: readonly Segment[] | undefined): readonly Segment[] | undefined {
+  if (!raw) return undefined;
+  const trimmed = stripTrailingEmpty(raw);
+  if (trimmed.length < 2 || trimmed.some(seg => seg.text.trim() === "")) return undefined;
+  return CONTINUES.has(trimmed.at(-1)!.separator) ? undefined : trimmed;
+}
+
+function lastScriptLineSegments(body: string): readonly Segment[] | undefined {
+  const lines = body.split(/\r?\n/).filter(line => line.trim() !== "" && !/^\s*#/.test(line));
+  const lastLine = lines.at(-1), prevLine = lines.at(-2);
+  if (!lastLine || hasTrailingComment(lastLine)) return undefined;
+  if (prevLine !== undefined && /(?:\\|&&|\|\||\|)\s*$/.test(prevLine)) return undefined;
+  return validLineSegments(topLevelSegments(lastLine));
+}
+
+function canCarryMarker(segments: readonly Segment[], index: number): boolean {
+  return segments[index]!.separator === ";" && (index === 0 || segments[index - 1]!.separator !== "|");
+}
+
+function lastMarkerIndex(segments: readonly Segment[]): { index: number; marker: string } | undefined {
+  let found: { index: number; marker: string } | undefined;
+  for (let i = 0; i < segments.length - 1; i++) {
+    if (!canCarryMarker(segments, i)) continue;
+    const marker = echoMarker(segments[i]!.text);
+    if (marker !== undefined) found = { index: i, marker };
   }
+  return found;
+}
+
+function safeAfterMarker(segments: readonly Segment[], afterIndex: number): boolean {
+  for (let i = afterIndex; i < segments.length; i++) {
+    const text = segments[i]!.text;
+    if (LEAVES_EARLY.test(text) || COMPOUND_KEYWORDS.has(programOf(text) ?? "")) return false;
+  }
+  return true;
+}
+
+function outputAfterMarker(stdout: string, marker: string): string | undefined {
+  const lines = stdout.replace(/\r\n/g, "\n").split("\n");
+  const pos = lines.lastIndexOf(marker);
+  return pos < 0 ? undefined : lines.slice(pos + 1).join("\n");
+}
+
+function sshTailVerdict(code: number, segments: readonly Segment[], markerIndex: number, tailOut: string): string | undefined {
+  const last = segments.at(-1)!;
+  if (code === 2) return segments.at(-2)!.separator === ";" && isQuietLs(last.text) ? SSH_LS_MISSING_NOTE : undefined;
+  return lastDecides(segments.slice(markerIndex + 1)) && isGrepCount(last.text) && PRINTED_ZERO.test(tailOut) ? GREP_ZERO_NOTE : undefined;
+}
+
+function markedLineAndOutput(body: string, stdout: string) {
+  const segments = lastScriptLineSegments(body);
+  const hit = segments ? lastMarkerIndex(segments) : undefined;
+  if (!segments || !hit || !safeAfterMarker(segments, hit.index + 1)) return undefined;
+  const tailOut = outputAfterMarker(stdout, hit.marker);
+  return tailOut === undefined ? undefined : { segments, markerIndex: hit.index, tailOut };
+}
+
+function sshMarkedTailNote(command: string, result: Record<string, unknown>): string | undefined {
+  const code = result.exitCode === 1 || result.exitCode === 2 ? result.exitCode : 0;
+  const stdout = code ? cleanScriptResult(result, code) : undefined;
+  const body = stdout === undefined ? undefined : literalSshScript(command);
+  if (body === undefined || !scriptNoSetEOrTrap(body)) return undefined;
+  const marked = markedLineAndOutput(body, stdout!);
+  return marked ? sshTailVerdict(code, marked.segments, marked.markerIndex, marked.tailOut) : undefined;
+}
+
+function simpleSshGrepZero(body: string, stdout: string): boolean {
+  const lines = body.split(/\r?\n/).filter(line => line.trim() !== "" && !/^\s*#/.test(line));
+  if (lines.at(-1)?.includes(";") || !isGrepCount(decidingSegment(body))) return false;
+  const markers = lines.slice(0, -1).map(echoMarker).filter((m): m is string => m !== undefined);
+  const outLines = stdout.replace(/\r\n/g, "\n").split("\n");
+  return markers.every(m => outLines.includes(m));
+}
+
+/** The command ends in `grep -c` locally, as a single ssh command, or as a simple multi-line ssh script without `;` on the last line. */
+function endsInGrepCount(command: string, stdout: string): boolean {
+  const body = literalSshScript(command);
+  if (body !== undefined) return simpleSshGrepZero(body, stdout);
   const segment = decidingSegment(command);
   const remote = segment === undefined ? null : SSH_COMMAND.exec(segment);
   return isGrepCount(remote ? decidingSegment(remote[2]!) : segment);
@@ -154,21 +271,25 @@ function endsInGrepCount(command: string): boolean {
 
 /** Under PowerShell a backslash is literal, but the segmenter would read `\;` as an escaped separator. */
 function misreadsBackslash(command: string, platform: NodeJS.Platform): boolean {
-  return platform === "win32" && !SSH_SCRIPT.test(command) && /\\[;|&"'\r\n#]/.test(command);
+  return platform === "win32" && literalSshScript(command) === undefined && /\\[;|&"'\r\n#]/.test(command);
 }
 
-/** The note for an exit 1 that is a normal answer, or undefined when it stays a failure. */
-export function benignExitNote(command: string, result: Record<string, unknown>, platform: NodeJS.Platform = process.platform): string | undefined {
-  if (isPredicateExit(command, result, platform)) return PREDICATE_EXIT_NOTE;
+function localExitOneNote(command: string, result: Record<string, unknown>, platform: NodeJS.Platform): string | undefined {
   if (!quietExitOne(result) || misreadsBackslash(command, platform)) return undefined;
-  // The printed 0 is the evidence: a failing grep prints a message or exits 2.
-  const printedZero = typeof result.stdout === "string" && /(?:^|\n)(?:\S*:)?0\s*$/.test(result.stdout);
-  if (printedZero && endsInGrepCount(command)) return GREP_ZERO_NOTE;
+  const stdout = typeof result.stdout === "string" ? result.stdout : "";
+  if (PRINTED_ZERO.test(stdout) && endsInGrepCount(command, stdout)) return GREP_ZERO_NOTE;
   const segment = decidingSegment(command);
   return segment !== undefined && GIT_CONFIG_READ.test(segment) ? GIT_CONFIG_UNSET_NOTE : undefined;
 }
 
+/** The note for an exit 1 (or exit 2 of a marked trailing `ls ... 2>/dev/null` over ssh) that is a normal answer. */
+export function benignExitNote(command: string, result: Record<string, unknown>, platform: NodeJS.Platform = process.platform): string | undefined {
+  if (isPredicateExit(command, result, platform)) return PREDICATE_EXIT_NOTE;
+  return sshMarkedTailNote(command, result) ?? localExitOneNote(command, result, platform);
+}
+
 export const GREP_ZERO_NOTE = "grep -c counted 0 matches and exits 1 for that; it is a normal result, not a failure.";
 export const GIT_CONFIG_UNSET_NOTE = "git config exits 1 when the key is not set; it is a normal result, not a failure.";
+export const SSH_LS_MISSING_NOTE = "ls exited 2 because the checked path does not exist; at the marked end of an ssh inspection script it is a normal result, not a failure.";
 
 export const PREDICATE_EXIT_NOTE = "Exit 1 from grep/diff/test means no match, files differ or condition false; it is a normal result, not a failure.";

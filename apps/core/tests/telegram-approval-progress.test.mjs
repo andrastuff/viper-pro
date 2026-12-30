@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -401,6 +402,20 @@ async function fixtureSession(config) {
 
 function fakeBot(realFetch) {
   const queue = [], calls = [];
+  const events = new EventEmitter();
+  // One budget for the complete exchange, with 10s left for teardown. A slow first
+  // model/tool turn can use spare time from the later approvals on a busy runner.
+  const deadline = AbortSignal.timeout(50_000);
+  async function waitFor(stage, ready) {
+    while (!ready()) {
+      try { await once(events, "delivery", { signal: deadline }); }
+      catch (error) {
+        if (!deadline.aborted) throw error;
+        const recent = calls.filter(c => c.method !== "getUpdates").slice(-5).map(c => c.method);
+        assert.fail(`Timed out waiting for ${stage}. Recent Telegram methods: ${recent.join(", ")}`);
+      }
+    }
+  }
   let messageId = 0;
   const fetcher = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input);
@@ -418,13 +433,14 @@ function fakeBot(realFetch) {
       await delay(20, undefined, { signal: init.signal });
       return Response.json({ ok: true, result: queue.splice(0) });
     }
+    events.emit("delivery");
     if (method === "sendMessage" || method === "sendDocument") {
       call.messageId = ++messageId;
       return Response.json({ ok: true, result: { message_id: messageId } });
     }
     return Response.json({ ok: true, result: true });
   };
-  return { fetcher, queue, calls };
+  return { fetcher, queue, calls, waitFor };
 }
 
 async function examplePort() {
@@ -500,12 +516,13 @@ test("paired bot shares browser approvals, answers Engine Ask, delivers the fina
     };
     await request("PUT", TELEGRAM_BASE, { botToken: "123456:" + "a".repeat(30), allowedUsers: [chat] });
     bot.queue.push(update("/start"));
-    await until(() => bot.calls.some(call => call.method === "sendMessage" && /Terhubung/.test(call.body.text)));
+    await bot.waitFor("pairing", () => bot.calls.some(call => call.method === "sendMessage" && /Terhubung/.test(call.body.text)));
     await request("PUT", modePath, { mode: "always_allow" });
     bot.queue.push(update("Buat laporan otomatis", 2));
     const documents = () => bot.calls.filter(call => call.method === "sendDocument");
     const cards = () => bot.calls.filter(call => call.body.reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data?.startsWith("ok:"));
-    await until(() => documents().length === 1, 12_000);
+    await bot.waitFor("automatic report", () => documents().length > 0);
+    assert.equal(documents().length, 1);
     assert.ok(bot.calls.some(call => call.method === "sendChatAction"));
     assert.equal(cards().length, 0);
     const final = bot.calls.findIndex(call => call.method === "sendMessage" && call.body.text === "Laporan fixture selesai.");
@@ -516,30 +533,32 @@ test("paired bot shares browser approvals, answers Engine Ask, delivers the fina
     assert.equal(documents()[0].body.content, report);
     await request("PUT", modePath, { mode: "ask" });
     bot.queue.push(update("Buat laporan dengan izin", 3));
-    await until(() => cards().length > 0, 12_000);
+    await bot.waitFor("write approval", () => cards().length > 0);
     const card = cards()[0];
     const data = card.body.reply_markup.inline_keyboard[0][0].callback_data;
     bot.queue.push(callback(card.messageId, data.slice(3)));
-    await until(() => cards().length === 2, 12_000);
+    await bot.waitFor("publish approval", () => cards().length >= 2);
+    assert.equal(cards().length, 2);
     const publish = cards()[1];
     const always = publish.body.reply_markup.inline_keyboard.flat().find(button => button.callback_data.startsWith("aa:"));
     assert.ok(always);
     const changeMode = callback(publish.messageId).callback_query;
     bot.queue.push({ update_id: 11, callback_query: { ...changeMode, data: always.callback_data } });
-    await until(() => documents().length === 2, 12_000);
+    await bot.waitFor("approved report", () => documents().length >= 2);
+    assert.equal(documents().length, 2);
     assert.equal(cards().length, 2);
     assert.ok(bot.calls.some(call => call.method === "answerCallbackQuery" && /Disetujui/.test(call.body.text)));
     assert.equal((await request("GET", modePath)).mode, "always_allow");
     bot.queue.push(update("Tanya format", 12));
     const askCard = () => bot.calls.find(call => call.method === "sendMessage"
       && call.body.reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data?.startsWith("ask:"));
-    await until(() => askCard(), 12_000);
+    await bot.waitFor("format question", askCard);
     const ask = askCard();
     const button = ask.body.reply_markup.inline_keyboard[0][0];
     assert.equal(button.text, "CSV");
     const query = callback(ask.messageId).callback_query;
     bot.queue.push({ update_id: 13, callback_query: { ...query, data: button.callback_data } });
-    await until(() => bot.calls.some(call => call.method === "sendMessage" && call.body.text === "Format dipilih: csv"), 12_000);
+    await bot.waitFor("format confirmation", () => bot.calls.some(call => call.method === "sendMessage" && call.body.text === "Format dipilih: csv"));
   } finally {
     await host?.close();
     globalThis.fetch = realFetch;

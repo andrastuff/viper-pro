@@ -1,9 +1,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import ts from "typescript";
 import { projectCheck, type CheckKind, type Diagnostic, type ProjectCheckOptions } from "./project-check.js";
 
 const CODE_EXT = /\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/i;
 const TEST_FILE = /\.(?:test|spec)\.(?:[cm]?[tj]sx?)$/i;
+const TEST_BATCH = 12;
+const ORIGINAL_WINDOW = 120;
+const SCAN_BUDGET_MS = 150;
 const PY_EXT = /\.py$/i;
 const PY_TEST_FILE = /^(?:test_.*|.*_test)\.py$/i;
 const PY_SKIP_DIRS = new Set(["node_modules", ".git", ".venv", "__pycache__", ".viper", ".pytest-agent-tmp", ".pytest_cache"]);
@@ -40,7 +44,6 @@ async function collectTestCandidates(pkgRoot: string): Promise<string[]> {
       if (!entry.isFile() || !TEST_FILE.test(entry.name)) continue;
       const parent = "parentPath" in entry ? String(entry.parentPath) : dir;
       candidates.push(path.relative(pkgRoot, path.join(parent, entry.name)).replace(/\\/g, "/"));
-      if (candidates.length >= 120) return candidates;
     }
   }
   return candidates;
@@ -52,20 +55,50 @@ function stemPattern(stem: string): RegExp {
   return new RegExp(`(?:^|[/_.'"\\\\-])${escapeReg(stem)}(?:[._'"/\\\\-]|$)`, "i");
 }
 
+// Bound reads even for generated fixtures. An unreadable test can still match by name.
+async function testPrefix(file: string): Promise<string> {
+  const handle = await fs.open(file, "r");
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.allocUnsafe(64 * 1024));
+    return buffer.toString("utf8", 0, bytesRead);
+  } finally { await handle.close(); }
+}
+
+// Compare paths without resolving modules on disk: an importer of a deleted file still matters.
+function importsDirty(file: string, text: string, modules: ReadonlySet<string>): boolean {
+  return ts.preProcessFile(text, true, true).importedFiles.some(({ fileName }) => {
+    if (!fileName.startsWith(".")) return false;
+    const target = canonicalPath(path.resolve(path.dirname(file), fileName));
+    return modules.has(target.replace(CODE_EXT, "")) ||
+      (!CODE_EXT.test(target) && modules.has(path.join(target, "index")));
+  });
+}
+
 async function matchRelatedTests(pkgRoot: string, dirty: readonly string[]): Promise<string[]> {
-  const stems = [...new Set(dirty.filter(f => CODE_EXT.test(f)).map(f => path.basename(f, path.extname(f)).replace(/\.test$/, "")))]
-    .filter(stem => stem.length >= 3 && stem !== "index");
-  if (!stems.length) return [];
-  const patterns = stems.map(stemPattern);
+  const files = new Set(dirty.filter(f => CODE_EXT.test(f)).map(canonicalPath));
+  if (!files.size) return [];
+  const modules = new Set([...files].map(file => file.replace(CODE_EXT, "")));
+  const stems = [...new Set([...modules].map(file => path.basename(file).replace(/\.test$/, "")))];
+  const patterns = stems.filter(stem => stem.length >= 3 && stem !== "index").map(stemPattern);
+  // Short names and directory imports need parsing even when the old text heuristic misses.
+  const scanAll = patterns.length !== stems.length;
+  const deadline = performance.now() + SCAN_BUDGET_MS;
   const candidates = await collectTestCandidates(pkgRoot);
-  const matched: string[] = [];
-  for (const rel of candidates) {
-    if (patterns.some(re => re.test(rel))) { matched.push(rel); continue; }
-    const content = await fs.readFile(path.join(pkgRoot, rel), "utf8").catch(() => "");
-    if (patterns.some(re => re.test(content))) matched.push(rel);
-    if (matched.length >= 6) break;
+  const edited = candidates.filter(rel => files.has(canonicalPath(path.join(pkgRoot, rel))));
+  const direct: string[] = [], fallback: string[] = [];
+  // Keep the original 120-candidate window even on a slow disk. Rank in directory order, never I/O order.
+  for (let i = 0; i < candidates.length && edited.length + direct.length < 6; i += TEST_BATCH) {
+    if (i >= ORIGINAL_WINDOW && performance.now() >= deadline) break;
+    const batch = candidates.slice(i, i + TEST_BATCH).filter(rel => !edited.includes(rel));
+    const texts = await Promise.all(batch.map(rel => testPrefix(path.join(pkgRoot, rel)).catch(() => "")));
+    batch.forEach((rel, j) => {
+      const text = texts[j]!;
+      const matched = patterns.some(re => re.test(text));
+      if ((matched || scanAll) && importsDirty(path.join(pkgRoot, rel), text, modules)) direct.push(rel);
+      else if (matched || patterns.some(re => re.test(rel))) fallback.push(rel);
+    });
   }
-  return matched.slice(0, 6);
+  return [...edited, ...direct, ...fallback].slice(0, 6);
 }
 
 async function resolvePackageCwd(cwd: string, dirtyFiles: readonly string[]): Promise<string> {
@@ -106,11 +139,12 @@ async function matchRelatedPythonTests(root: string, dirty: readonly string[]): 
  * Infers the nearest tsconfig package root (or Python pytest target) and related unit tests for modified dirty files.
  */
 export async function resolveTargetedChecks(cwd: string, dirtyFiles: readonly string[]): Promise<TargetedPlan> {
-  const pkgRoot = await resolvePackageCwd(cwd, dirtyFiles);
+  const paths = dirtyFiles.map(file => path.resolve(cwd, file.replace(/\\/g, "/")));
+  const pkgRoot = await resolvePackageCwd(cwd, paths);
   if (!await exists(path.join(pkgRoot, "tsconfig.json")) && dirtyFiles.some(f => PY_EXT.test(f))) {
     return { cwd, dirtyFiles, checks: ["pytest"], tests: await matchRelatedPythonTests(cwd, dirtyFiles) };
   }
-  const tests = await matchRelatedTests(pkgRoot, dirtyFiles);
+  const tests = await matchRelatedTests(pkgRoot, paths);
   const hasVitest = await exists(path.join(pkgRoot, "node_modules/vitest/vitest.mjs"));
   const checks: CheckKind[] = ["typecheck"];
   if (tests.length > 0) checks.push(hasVitest ? "vitest" : "test");

@@ -167,6 +167,7 @@ def main():
     reply = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)
     request = receive(sys.stdin.buffer)
+    OUT.mkdir(exist_ok=True)
     code, timed_out, log = limited([sys.executable, "main.py"], request["seconds"]) if request["run"] else (0, False, "")
     files, skipped = outputs()
     problems = formula_problems(files) if request["run"] else []

@@ -3,6 +3,7 @@ import type { ApprovalMode } from "../../auth/approval-mode.js";
 import type { TelegramDocument, TelegramPort } from "./api.js";
 import type { StateStore } from "./state.js";
 import type { ActivityOptions } from "./activity.js";
+import type { AttachmentTarget } from "./inbound-media.js";
 import type { FollowOptions } from "./runs.js";
 import type { LiveTextChunk } from "./core-client.js";
 import type { LiveRunEvent } from "./live-events.js";
@@ -19,7 +20,7 @@ export type TelegramEngineClient = Pick<EngineClientPort, "createConversation" |
   discoverRun?(conversationId: string, after: number | undefined, signal: AbortSignal): Promise<DiscoveredRun | null>;
 };
 
-export interface GatewayDeps {
+export interface GatewayDeps extends AttachmentTarget {
   readonly api: TelegramPort;
   readonly client: TelegramEngineClient;
   readonly store: StateStore;
@@ -36,8 +37,6 @@ export interface GatewayDeps {
   readonly readApprovalMode?: (signal?: AbortSignal) => Promise<ApprovalMode>;
   readonly writeApprovalMode?: (mode: ApprovalMode) => Promise<void>;
   readonly webUrl?: string;
-  /** Absolute folder (workspace input/) where photos and documents sent by the user are saved. Without it, attachments are refused. */
-  readonly inboundDir?: string;
   readonly activity?: ActivityOptions;
   readonly follow?: FollowOptions;
   readonly log?: (event: Record<string, unknown>) => void;

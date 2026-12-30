@@ -10,13 +10,19 @@ export interface StudioInput {
   readonly files: readonly { readonly name: string; readonly content: string }[];
   readonly edits: readonly { readonly file: string; readonly find: string; readonly replace: string }[];
   readonly data: readonly { readonly name: string; readonly sql: string }[];
+  /** Names of received files; the code finds them in in/. */
+  readonly attachments: readonly string[];
   readonly look?: StudioLook | undefined;
   readonly deliver: readonly string[];
 }
+export interface StudioSources { query(sql: string, limits: QueryLimits): Promise<QueryResult>; attachment(name: string): Promise<Buffer> }
+/** Text from line `offset`, or `pages` as an image. */
+export interface AttachmentView { readonly offset: number; readonly sheet?: string | undefined; readonly pages?: readonly number[] | undefined }
 export interface StudioResult { readonly reply?: StudioReply; readonly outputs: string[]; readonly datasets: { name: string; rows: number; truncated: boolean; hiddenColumns: string[] }[]; readonly delivered: string[] }
-type Query = (sql: string, limits: QueryLimits) => Promise<QueryResult>;
+type Query = StudioSources["query"];
 
-const STUDIO_DIR = "studio", MAIN = "main.py", KEEP_PROJECTS = 8;
+const STUDIO_DIR = "studio", MAIN = "main.py", KEEP_PROJECTS = 8, ATTACHED = "attachments.json", MAX_ATTACHED = 5;
+const READER = new URL("../../sandbox/studio/attachment.py", import.meta.url), READ_SECONDS = 90, READ_MS = 200_000;
 /** The engine gives up on a tool call after 300 s, so waiting, queries, code and previews share one shorter deadline. */
 const DEADLINE_MS = 270_000, WAIT_MS = 60_000, CODE_SECONDS = 120, PREVIEW_MS = 85_000;
 const DATA_LIMITS = { rows: 50_000, bytes: 20 * 1024 * 1024, timeoutMs: 60_000 }, MAX_DATA_BYTES = 40 * 1024 * 1024;
@@ -60,25 +66,39 @@ export class StudioQueue {
 export class Studio {
   constructor(private readonly runner: StudioRunner, private readonly queue = new StudioQueue()) {}
 
-  design(workspaceRoot: string, input: StudioInput, query: Query, signal?: AbortSignal): Promise<StudioResult> {
+  design(workspaceRoot: string, input: StudioInput, sources: StudioSources, signal?: AbortSignal): Promise<StudioResult> {
     const deadline = Date.now() + DEADLINE_MS;
-    return this.queue.run(() => this.work(workspaceRoot, input, query, deadline, signal));
+    return this.queue.run(() => this.work(workspaceRoot, input, sources, deadline, signal));
   }
 
-  private async work(workspaceRoot: string, input: StudioInput, query: Query, deadline: number, signal?: AbortSignal): Promise<StudioResult> {
+  /** Opens one received file. Parsers for untrusted formats run in the container only. */
+  read(name: string, content: Buffer, view: AttachmentView, signal?: AbortSignal): Promise<StudioReply> {
+    const type = extension(name), image = /^(png|jpg|webp)$/.test(type);
+    if (view.pages && !image && !/^(pdf|xlsx|docx|pptx)$/.test(type)) throw problem(`A ${type} file has no pages to show; read its text instead.`);
+    return this.queue.run(async () => {
+      // The preview code detects image types by content, so webp may travel under a png name.
+      const file = `view.${image ? "png" : type}`;
+      if (image || view.pages) return this.runner({ files: [{ name: `out/${file}`, content }], run: false, seconds: 1, look: { file, pages: image ? [1] : view.pages } }, READ_MS, signal);
+      const options = Buffer.from(JSON.stringify({ name, offset: view.offset, sheet: view.sheet ?? null }));
+      return this.runner({ files: [{ name: MAIN, content: await fs.readFile(READER) }, { name: "options.json", content: options }, { name: `in/${name}`, content }], run: true, seconds: READ_SECONDS }, READ_MS, signal);
+    });
+  }
+
+  private async work(workspaceRoot: string, input: StudioInput, sources: StudioSources, deadline: number, signal?: AbortSignal): Promise<StudioResult> {
     const folder = path.join(workspaceRoot, STUDIO_DIR, input.project), change = changes(input);
     for (const part of ["src", "data", "out"]) await fs.mkdir(path.join(folder, part), { recursive: true });
     await saveSources(folder, input);
-    const datasets = await saveData(folder, input.data, query, deadline);
-    const reply = change || input.look ? await this.container(folder, input, change, deadline, signal) : undefined;
+    const attached = await attachments(folder, input.attachments, sources);
+    const datasets = await saveData(folder, input.data, (sql, limits) => sources.query(sql, limits), deadline);
+    const reply = change || input.look ? await this.container(folder, input, change ? attached : [], change, deadline, signal) : undefined;
     if (change) await replaceOutputs(folder, reply!);
     await prune(path.join(workspaceRoot, STUDIO_DIR), input.project);
     const delivered = succeeded(reply) ? await deliver(folder, workspaceRoot, input.deliver) : [];
     return { ...(reply ? { reply } : {}), datasets, outputs: await fs.readdir(path.join(folder, "out")), delivered };
   }
 
-  private async container(folder: string, input: StudioInput, change: boolean, deadline: number, signal?: AbortSignal) {
-    const files = [...await contents(folder, "src", ""), ...await contents(folder, "data", "data/"), ...change ? [] : await contents(folder, "out", "out/")];
+  private async container(folder: string, input: StudioInput, attached: readonly StudioFile[], change: boolean, deadline: number, signal?: AbortSignal) {
+    const files = [...attached, ...await contents(folder, "src", ""), ...await contents(folder, "data", "data/"), ...change ? [] : await contents(folder, "out", "out/")];
     if (change && !files.some(file => file.name === MAIN)) throw problem(`The project has no ${MAIN}. Send it in files; it must write the report to out/.`);
     if (input.look && !change && !files.some(file => file.name === `out/${input.look!.file}`)) throw problem(`No output named ${input.look.file}.`);
     const seconds = Math.min(CODE_SECONDS, Math.floor((deadline - Date.now() - PREVIEW_MS) / 1000));
@@ -88,7 +108,7 @@ export class Studio {
 }
 
 function changes(input: StudioInput): boolean {
-  const change = input.files.length + input.edits.length + input.data.length > 0;
+  const change = input.files.length + input.edits.length + input.data.length + input.attachments.length > 0;
   if (!change && !input.look && !input.deliver.length) throw problem("Nothing to do: send files, edits or data to run the design, look to view it, or deliver to attach files.");
   return change;
 }
@@ -107,6 +127,16 @@ async function saveSources(folder: string, { files, edits }: StudioInput) {
     changed.set(file, text.replace(find, () => replace));
   }
   for (const [name, content] of changed) await fs.writeFile(path.join(folder, "src", name), content);
+}
+
+/** A project remembers only the names: the files stay in the inbox and expire there. Code that needs an expired one fails with its name. */
+async function attachments(folder: string, names: readonly string[], sources: StudioSources): Promise<StudioFile[]> {
+  const file = path.join(folder, ATTACHED), load = async (name: string) => ({ name: `in/${name}`, content: await sources.attachment(name) });
+  const known = JSON.parse(await fs.readFile(file, "utf8").catch(() => "[]")) as string[];
+  const added = await Promise.all(names.map(load)), kept = known.filter(name => !names.includes(name)).slice(0, Math.max(0, MAX_ATTACHED - names.length));
+  if (names.length) await fs.writeFile(file, JSON.stringify([...names, ...kept]));
+  const older = await Promise.all(kept.map(name => load(name).catch(() => undefined)));
+  return [...added, ...older.filter(item => item !== undefined)];
 }
 
 async function saveData(folder: string, data: StudioInput["data"], query: Query, deadline: number) {

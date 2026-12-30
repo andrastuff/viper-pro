@@ -12,6 +12,7 @@ import { parseAutoContinue } from "../continue.js";
 import { registerTelegramTools } from "./mcp.js";
 import { createTelegramClient } from "./core-client.js";
 import { telegramWebUrl } from "./controls.js";
+import type { AnalystInboxes } from "../../analyst/inbox.js";
 import { isAnalystActor } from "../../analyst/profile.js";
 
 export { registerTelegramTools } from "./mcp.js";
@@ -28,6 +29,8 @@ export function createTelegramChannel(options: {
   readonly env?: NodeJS.ProcessEnv; readonly channelsEnabled?: () => boolean;
   /** Absolute workspace input/ folder for photos and documents received from Telegram. */
   readonly inboundDir?: string;
+  /** Separate folders for files that members send to analyst bots. */
+  readonly analystInboxes?: AnalystInboxes;
 }) {
   const env = options.env ?? process.env;
   const webUrl = telegramWebUrl(env);
@@ -39,7 +42,11 @@ export function createTelegramChannel(options: {
     readApprovalMode: async accountId => (await accountApprovalMode(options.store, accountId)).mode,
     writeApprovalMode: (accountId, mode) => options.store.saveSetting(approvalModeKey(accountId), mode),
     maxAutoContinue: parseAutoContinue(env.VIPER_TELEGRAM_AUTO_CONTINUE),
-    isAnalyst: async accountId => isAnalystActor((await options.store.byId(accountId))?.actorId),
+    analyst: async accountId => {
+      const actorId = (await options.store.byId(accountId))?.actorId;
+      if (!actorId || !isAnalystActor(actorId)) return undefined;
+      return options.analystInboxes ? { inbox: options.analystInboxes.of(actorId) } : {};
+    },
     ...(webUrl ? { webUrl } : {}),
     ...(options.inboundDir ? { inboundDir: options.inboundDir } : {}),
   });

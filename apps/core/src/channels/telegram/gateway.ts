@@ -108,7 +108,7 @@ export class TelegramGateway {
     if (this.lifetime.signal.aborted) return;
     if (update.callback_query) return this.onCallback(update.callback_query);
     const msg = update.message;
-    if (!msg || !(textOf(msg) || hasAttachment(msg))) return;
+    if (!msg || !(textOf(msg) || hasAttachment(msg, this.deps))) return;
     return isGroupType(msg.chat.type) ? this.groups.message(msg, update.update_id) : this.onMessage(msg, update.update_id);
   }
 
@@ -125,7 +125,7 @@ export class TelegramGateway {
     void this.syncCommands();
   }
   private withAttachment(msg: NonNullable<TelegramUpdate["message"]>, text: string) {
-    return promptWithAttachment(this.deps.api, this.deps.inboundDir, msg, text, this.inputSignal(), report => this.say(msg.chat.id, report));
+    return promptWithAttachment(this.deps.api, this.deps, msg, text, this.inputSignal(), report => this.say(msg.chat.id, report));
   }
   private senderAllowed(chatId: number, fromId?: number) {
     return !this.isUserForbidden(fromId) && (fromId === undefined || fromId === chatId);

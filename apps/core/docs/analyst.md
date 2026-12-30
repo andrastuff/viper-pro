@@ -11,6 +11,7 @@ One core process serves both the owner's bot and the analyst bot.
 | `analyst_query` | one read-only statement, with a row, size and time limit |
 | `analyst_report` | builds an Excel or PDF file |
 | `analyst_design` | runs report code (Python, HTML, CSS, JavaScript) in a container and returns PDF, Excel, PowerPoint, Word or image files |
+| `analyst_attachment` | opens a photo, PDF, Excel, CSV, Word, PowerPoint or text file that a user sent, up to 20 MB |
 | `analyst_email` | sends text and reports it built itself, to any address |
 
 The lock is enforced twice: the MCP server registers only these tools for the account, and the engine policy rejects every
@@ -31,6 +32,9 @@ servers are not available. The account has its own workspace folder and its own 
   each run. Core runs the SQL and copies the rows in; it checks the names, types and active content of the files that come back.
   The container shares the host kernel, so keep the kernel and Docker patched. One design runs at a time; code that hangs can
   keep the others waiting for up to 270 seconds.
+- **Received files are untrusted.** Core compares only the first bytes and refuses macros; every parser runs in the container above.
+  Files are kept in `.viper/analyst-inbox/<account>` under a random name, apart from the owner's `input/` folder, for 7 days and up
+  to 500 MB per account. What the bot reads from a file reaches the model provider.
 - Core itself may still run as root. Reports are then built by the unprivileged user `VIPER_ANALYST_REPORT_USER`; when that
   user does not exist, reports are refused rather than built as root.
 
@@ -45,8 +49,8 @@ servers are not available. The account has its own workspace folder and its own 
 
 2. On Linux, when core runs as root: `useradd --system --shell /usr/sbin/nologin viper-report`.
 3. Set `VIPER_ANALYST_DB_*` in the root `.env` (see `.env.example`). An incomplete configuration disables queries only.
-4. For `analyst_design`, build the sandbox image on the server and set `VIPER_ANALYST_STUDIO_IMAGE=viper-studio:1`. Without it the
-   tool reports that the sandbox is missing. Rebuild it now and then for security updates:
+4. For `analyst_design` and `analyst_attachment`, build the sandbox image on the server and set `VIPER_ANALYST_STUDIO_IMAGE=viper-studio:1`. Without it both
+   tools report that the sandbox is missing. Rebuild it now and then for security updates:
 
    ```sh
    docker build --pull -t viper-studio:1 apps/core/sandbox/studio

@@ -2,6 +2,7 @@ import path from "node:path";
 import type { AuthStore } from "../auth/store.js";
 import type { EmailStore } from "../channels/email/store.js";
 import { AnalystDatabase, analystDatabaseConfig } from "./database.js";
+import type { AnalystInboxes } from "./inbox.js";
 import { reportConfig } from "./report.js";
 import type { AnalystServices } from "./server.js";
 import { Studio } from "./studio.js";
@@ -11,15 +12,17 @@ interface AnalystDeps {
   readonly skillsDir: string;
   readonly accounts: Pick<AuthStore, "byActor" | "owner">;
   readonly emails: Pick<EmailStore, "readSaved" | "send">;
+  readonly inboxes?: AnalystInboxes;
   readonly env?: NodeJS.ProcessEnv;
 }
 
 /** Everything an analyst tool may use. Database and mail credentials stay in here; the model never receives them. */
-export function analystServices({ skillsDir, accounts, emails, env = process.env }: AnalystDeps): AnalystServices {
+export function analystServices({ skillsDir, accounts, emails, inboxes, env = process.env }: AnalystDeps): AnalystServices {
   const runner = studioRunner(env);
   return {
     database: openDatabase(env),
     studio: runner && new Studio(runner),
+    inboxes,
     report: reportConfig(path.join(skillsDir, "office-docs"), env),
     sendEmail: async (scope, message) => {
       const account = await accounts.byActor(scope.actorId);

@@ -7,7 +7,7 @@ import { studioArguments, studioRunner, decodeReply, encodeRequest } from "../sr
 import { checkedOutput, Studio, StudioQueue } from "../src/analyst/studio.ts";
 
 const PDF = Buffer.from("%PDF-1.7 fixture"), XLSX = Buffer.concat([Buffer.from("504b0304", "hex"), Buffer.from("xl/workbook.xml")]);
-const input = extra => ({ project: "gaji", files: [], edits: [], data: [], deliver: [], ...extra });
+const input = extra => ({ project: "gaji", files: [], edits: [], data: [], attachments: [], deliver: [], ...extra });
 const main = content => [{ name: "main.py", content }];
 const reply = extra => ({ exitCode: 0, timedOut: false, log: "", problems: [], skipped: [], shown: [], files: [{ name: "gaji.pdf", content: PDF }], preview: Buffer.alloc(0), ...extra });
 const rows = { columns: ["nama"], rows: [["Ani"]], truncated: false, hiddenColumns: ["pin"] };
@@ -18,7 +18,7 @@ async function studio(t, answer = () => reply()) {
   t.after(() => rm(root, { recursive: true, force: true }));
   const service = new Studio(async request => { requests.push(request); return answer(request); });
   const query = async (sql, limits) => { queries.push({ sql, limits }); return rows; };
-  return { root, requests, queries, run: extra => service.design(root, input(extra), query) };
+  return { root, requests, queries, run: extra => service.design(root, input(extra), { query, attachment: async name => { throw new Error(`no ${name}`); } }) };
 }
 
 test("the container gets no network, mount, capability, host variable or root user", () => {

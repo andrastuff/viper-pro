@@ -9,6 +9,7 @@ import { LoginLimiter } from "./rate-limit.js";
 import { registerAuthRoutes } from "./routes.js";
 import { SetupCodes } from "./setup-code.js";
 import type { AuthStore } from "./store.js";
+import { AnalystInboxes } from "../analyst/inbox.js";
 import { analystServices } from "../analyst/services.js";
 import { createEmailChannel } from "../channels/email/index.js";
 import { createElevenLabsChannel } from "../channels/elevenlabs/index.js";
@@ -29,16 +30,18 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   if (!(await accounts.owner())) await setupCode();
   const limiter = new LoginLimiter();
   const codeRequired = config.database.driver === "sqlite" || setupExposed(config);
+  const inboxes = new AnalystInboxes(path.join(config.workspaceRoot, ".viper", "analyst-inbox"));
+  inboxes.startSweeping();
   // PLAN-CHANNELS: per-user Telegram bots talk to this core over loopback HTTP with each account's own API token.
   const telegram = createTelegramChannel({ store: accounts, box, coreUrl: `http://127.0.0.1:${config.listen.port}`,
-    inboundDir: path.join(config.workspaceRoot, "input") });
+    inboundDir: path.join(config.workspaceRoot, "input"), analystInboxes: inboxes });
   const email = createEmailChannel({ store: accounts, box });
   const elevenlabs = createElevenLabsChannel({ store: accounts, box });
   const google = new GoogleCredentials(accounts, box);
   const mcpOAuth = new McpOAuth(accounts, box);
   return {
     telegram, email, elevenlabs, google, mcpOAuth,
-    analyst: analystServices({ skillsDir: config.skillsDir, accounts, emails: email.emails }),
+    analyst: analystServices({ skillsDir: config.skillsDir, accounts, emails: email.emails, inboxes }),
     register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured" | "refreshCatalog" | "rebindCurrent">,
       onGoogleChanged: (actorId?: string) => Promise<unknown>,
       oauth?: Pick<import("./http.js").AuthRouteDeps, "antigravity" | "chatgpt">) {

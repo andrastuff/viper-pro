@@ -40,10 +40,10 @@ async function workspacePool(t, home) {
   return { pool, close: async () => { await pool.close(); await db.end(); } };
 }
 
-async function host(t, { studio, ...options } = {}) {
+async function host(t, { studio, inboxes, ...options } = {}) {
   const home = await mkdtemp(path.join(await artifacts(), "analyst-tools-")), { pool: workspaces, close } = await workspacePool(t, home);
   const { workspaceRoot: root } = await workspaces.resolve(analyst), mails = [], log = [], queries = [];
-  const services = { studio, report: reportConfig("skills/office-docs", {}), audit: entry => log.push(entry),
+  const services = { studio, inboxes, report: reportConfig("skills/office-docs", {}), audit: entry => log.push(entry),
     sendEmail: async (scope, message) => { if (message.to.startsWith("bad")) throw new Error("refused"); mails.push({ actorId: scope.actorId, ...message }); },
     database: { schema: async () => ({ columns: ["table"], rows: [["employees"]] }),
       query: async (sql, limits) => { queries.push({ sql, limits }); return { columns: ["name", "salary"], rows: [["Ani", 5000000]], truncated: false, hiddenColumns: [] }; } } };
@@ -59,7 +59,7 @@ async function host(t, { studio, ...options } = {}) {
 }
 const failed = async promise => { try { return (await promise).isError === true; } catch { return true; } };
 
-test("over real MCP an analyst account sees and can call only its own five tools", async t => {
+test("over real MCP an analyst account sees and can call only its own six tools", async t => {
   const f = await host(t), client = await f.connect(analyst);
   assert.notEqual(path.resolve(f.root), path.resolve(f.home), "the analyst never works in the owner's workspace");
   assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), [...ANALYST_TOOLS].sort());
@@ -90,6 +90,19 @@ test("a design run shows the model a preview and attaches only delivered files",
   assert.ok(!JSON.stringify(f.log).includes("rahasia"), "code is not logged");
   const bare = await (await host(t)).connect(analyst);
   assert.ok(await failed(bare.callTool({ name: "analyst_design", arguments: { project: "gaji", deliver: ["gaji.pdf"] } })), "without a sandbox nothing runs elsewhere");
+});
+
+test("an attachment is read from the caller's own inbox and shown as text or image", async t => {
+  const preview = Buffer.from("ffd8ffe0", "hex"), run = { exitCode: 0, timedOut: false, log: "", shown: [], preview: Buffer.alloc(0) }, asked = [];
+  const results = [{ ...run, log: "Sheets: Juli" }, { ...run, shown: [{ file: "view.png", pages: 1, shown: [1] }], preview }, { ...run, exitCode: 1, log: "ValueError: locked" }, { ...run, shown: [{ file: "view.pdf", error: "broken" }] }];
+  const inboxes = { of: actorId => ({ read: async name => { asked.push([actorId, name]); return Buffer.from("isi"); } }) };
+  const f = await host(t, { inboxes, studio: { read: async () => results.shift() } }), client = await f.connect(analyst);
+  const open = () => client.callTool({ name: "analyst_attachment", arguments: { name: "lampiran-1.xlsx" } });
+  assert.equal((await open()).structuredContent.text, "Sheets: Juli");
+  assert.deepEqual((await open()).content[1], { type: "image", mimeType: "image/jpeg", data: preview.toString("base64") });
+  for (const reason of [/locked/, /broken/]) { const answer = await open(); assert.equal(answer.isError, true); assert.match(JSON.stringify(answer), reason); }
+  assert.deepEqual(asked[0], [analyst.actorId, "lampiran-1.xlsx"]);
+  assert.ok(!JSON.stringify(f.log).includes("Sheets"), "file content is not logged");
 });
 
 test("other accounts keep their tools and never get the analyst ones; missing analyst services fail closed", async t => {

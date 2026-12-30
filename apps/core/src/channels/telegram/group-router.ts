@@ -9,7 +9,7 @@ import { hasAttachment } from "./inbound-media.js";
 
 /** What the router needs from the gateway; keeps group rules separate from DM handling. */
 export interface GroupHost {
-  readonly deps: Pick<GatewayDeps, "allowedChats" | "allowedUsers" | "openGroups" | "groupIdleMs" | "now" | "api">;
+  readonly deps: Pick<GatewayDeps, "allowedChats" | "allowedUsers" | "openGroups" | "groupIdleMs" | "now" | "api" | "inbox" | "inboundDir">;
   state(): GatewayState;
   chat(chatId: number): ChatState;
   persist(): Promise<unknown>;
@@ -122,7 +122,7 @@ export class TelegramGroups {
     if (!direct && (to.toSomeoneElse || !groupOpen(chat, now))) return;
     if (host.paused()) return direct ? host.say(chatId, "⏸ Viper sedang dijeda. Pemilik bisa mengaktifkan lagi dengan /resume.") : undefined;
     touchGroup(chat, now, this.idleMs);
-    if (!to.text && !to.quoted && !hasAttachment(msg)) { await host.persist(); return host.say(chatId, "Saya di sini. Tulis pertanyaan atau tugasnya."); }
+    if (!to.text && !to.quoted && !hasAttachment(msg, host.deps)) { await host.persist(); return host.say(chatId, "Saya di sini. Tulis pertanyaan atau tugasnya."); }
     return this.forward(msg, to, updateId);
   }
 

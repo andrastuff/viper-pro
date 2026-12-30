@@ -5,6 +5,7 @@ import { ADOPT_POLL_MS } from "./adopt.js";
 import { TelegramGateway, type TelegramEngineClient } from "./gateway.js";
 import type { FollowOptions } from "./runs.js";
 import type { ApprovalMode } from "../../auth/approval-mode.js";
+import type { AttachmentTarget } from "./inbound-media.js";
 
 export type BotState = "running" | "stopped" | "token_revoked" | "conflict" | "error";
 export interface BotStatus { readonly state: BotState; readonly lastError: string | null; readonly lastActivityAt: string | null }
@@ -19,8 +20,8 @@ export interface SupervisorDeps {
   readonly writeApprovalMode?: (accountId: string, mode: ApprovalMode) => Promise<void>;
   readonly webUrl?: string;
   readonly inboundDir?: string;
-  /** Analyst accounts answer every member of an activated group and never store files that members send. */
-  readonly isAnalyst?: (accountId: string) => Promise<boolean>;
+  /** Analyst accounts answer every member of an activated group and keep received files in their own inbox; undefined for others. */
+  readonly analyst?: (accountId: string) => Promise<Pick<AttachmentTarget, "inbox"> | undefined>;
   readonly follow?: FollowOptions;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly pollTimeoutSec?: number;
@@ -80,8 +81,9 @@ export class BotSupervisor {
     this.runners.set(accountId, runner);
   }
 
-  private async audience(accountId: string): Promise<{ openGroups?: true; inboundDir?: string }> {
-    if (await this.deps.isAnalyst?.(accountId)) return { openGroups: true };
+  private async audience(accountId: string): Promise<{ openGroups?: true } & AttachmentTarget> {
+    const analyst = await this.deps.analyst?.(accountId);
+    if (analyst) return { openGroups: true, ...analyst };
     return this.deps.inboundDir ? { inboundDir: this.deps.inboundDir } : {};
   }
 

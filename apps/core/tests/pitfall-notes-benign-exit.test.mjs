@@ -70,3 +70,47 @@ test('formatted(): the two normal cases are successes with a note', async () => 
   assert.equal(ok.isError, false);
   assert.match(ok.structuredContent.note, /not a failure/);
 });
+
+test('VP-00.3 B1: normal answers at the end of a literal ssh bash -s script (13 controls: 2 pass, 11 fail)', async () => {
+  const sshLs = "$s = @'\necho \"== klien\"; ss -tnH | wc -l\necho \"== sesi\"; who; ls -ld /home/apps 2>/dev/null\n'@\n"
+    + "$s | ssh -o BatchMode=yes -o ConnectTimeout=15 core \"tr -d '\\r' | bash -s\" 2>&1";
+  const sshGrep = "'for c in a b; do echo \"== $c\"; docker exec $c sh -c \"echo (ok)\"; done; "
+    + "echo \"== error ppob\"; docker logs --since 5m app 2>&1 | grep -ciE \"error|denied\"' "
+    + "| ssh -o BatchMode=yes root@10.0.0.1 \"tr -d '\\r' | bash -s\" 2>&1";
+
+  // 1-2: Two accepted controls (ls ... 2>/dev/null exit 2, and ... | grep -c exit 1 with 0, marker printed on same line).
+  assert.ok(benignExitNote(sshLs, r('== klien\n0\n== sesi\nroot pts/0\n', { exitCode: 2 }), 'win32'));
+  assert.ok(benignExitNote(sshGrep, r('== a\nok\n== b\nok\n== error ppob\n0\n', { exitCode: 1 }), 'win32'));
+  const formattedLs = await formatted('os_shell_exec', r('== klien\n0\n== sesi\n', { exitCode: 2 }), undefined, { command: sshLs });
+  assert.equal(formattedLs.isError, false);
+  assert.match(formattedLs.structuredContent.note, /not a failure/);
+
+  // 3-13: Eleven controls that must remain failures.
+  // (3) galat sintaks (both malformed bash on the line and bash syntax error text merged via 2>&1)
+  failure("@'\necho \"== sesi\"; ;; ls -ld /home/apps 2>/dev/null\n'@ | ssh core 'bash -s' 2>&1", '== sesi\n', { exitCode: 2 });
+  failure(sshLs, '== sesi\nbash: line 3: syntax error near unexpected token `;\'\n', { exitCode: 2 });
+  // (4) set -e (or pipefail / trap)
+  failure("@'\nset -e\necho \"== sesi\"; who; ls -ld /home/apps 2>/dev/null\n'@ | ssh core 'bash -s' 2>&1", '== sesi\n', { exitCode: 2 });
+  failure("@'\nset -o pipefail\necho \"== err\"; docker logs app | grep -c err\n'@ | ssh core 'bash -s' 2>&1", '== err\n0\n', { exitCode: 1 });
+  // (5) penanda tidak tercetak
+  failure(sshLs, '== klien\n0\n', { exitCode: 2 });
+  failure("@'\necho \"== err\"; docker logs app 2>&1 | grep -c err\n'@ | ssh core 'bash -s' 2>&1", '0\n', { exitCode: 1 });
+  // (6) ls tanpa pembungkam 2>/dev/null
+  failure("@'\necho \"== sesi\"; ls -ld /home/apps\n'@ | ssh core 'bash -s' 2>&1", '== sesi\n', { exitCode: 2 });
+  // (7) perintah lain di akhir
+  failure("@'\necho \"== sesi\"; ls -ld /home/apps 2>/dev/null; docker inspect missing 2>/dev/null\n'@ | ssh core 'bash -s' 2>&1", '== sesi\n', { exitCode: 2 });
+  // (8) && sebelum ls
+  failure("@'\necho \"== sesi\"; cd /tmp && ls -ld /home/apps 2>/dev/null\n'@ | ssh core 'bash -s' 2>&1", '== sesi\n', { exitCode: 2 });
+  // (9) waktu habis
+  failure(sshLs, '== klien\n0\n== sesi\n', { exitCode: 2, timedOut: true });
+  // (10) ssh putus
+  failure(sshLs, '== klien\n0\n== sesi\n', { exitCode: 255 });
+  failure(sshLs, '== klien\n0\n== sesi\nssh: connect to host core port 22: Connection reset\n', { exitCode: 2 });
+  // (11) hitungan bukan nol
+  failure(sshGrep, '== a\n== b\n== error ppob\n4\n', { exitCode: 1 });
+  // (12) perintah PowerShell sesudah ssh
+  failure(`${sshLs}; npm test`, '== klien\n0\n== sesi\n', { exitCode: 2 });
+  // (13) exit setelah penanda
+  failure("@'\necho \"== sesi\"; exit 2; ls -ld /home/apps 2>/dev/null\n'@ | ssh core 'bash -s' 2>&1", '== sesi\n', { exitCode: 2 });
+  failure("@'\necho \"== sesi\"; ls -ld /home/apps 2>/dev/null; exit 2\n'@ | ssh core 'bash -s' 2>&1", '== sesi\n', { exitCode: 2 });
+});

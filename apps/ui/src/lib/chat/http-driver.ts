@@ -23,7 +23,6 @@ import {
   BUSY_STATUSES, EMPTY_CHAT, type ApprovalDecision, type AttachmentImagePayload, type ChatDriver,
   type ChatError, type ChatState, type ConversationSummary, type RunStatus, type SendOptions,
 } from "./types";
-export type { HttpDriverOptions } from "./http-driver-options";
 /** ChatDriver over HTTP/SSE: durable replay, live deltas, client tools, queued approvals, steering and a message queue. */
 export class HttpChatDriver extends AssistantStream implements ChatDriver {
   private run: WatchedRun | null = null;
@@ -154,6 +153,7 @@ export class HttpChatDriver extends AssistantStream implements ChatDriver {
   async renameConversation(id: string, title: string): Promise<void> { const error = await this.history.rename(id, title); if (error) this.set({ error }); }
   limitDiagnostics = (messageId: string) => loadLimitDiagnostics(this.api, this.getState().conversationId, messageId);
   conversationTokenUsage = (conversationId: string) => loadConversationTokenUsage(this.api, conversationId);
+  partialAnswers = async (conversationId: string) => (await this.api.partialAnswers(conversationId)).answers;
   runDiagnosis = (runId: string, signal?: AbortSignal) => this.api.runDiagnosis(runId, signal);
   async deleteConversation(conversationId: string): Promise<void> {
     const error = await this.history.delete(conversationId); if (error) return this.set({ error });

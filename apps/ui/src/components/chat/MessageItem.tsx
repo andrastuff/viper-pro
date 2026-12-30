@@ -2,7 +2,8 @@
 import { SubAgentApprovals } from "./SubAgentApprovals";
 import { AssistantMessageMeta, UserMessageShell } from "./branching";
 import * as React from "react";
-import { Bot, Check, ChevronDown, ChevronUp, Copy, GitFork, Play } from "lucide-react";
+import { Bot, Check, ChevronDown, ChevronUp, Copy, GitFork, Play, TriangleAlert } from "lucide-react";
+import { partialLabel, type PartialKind } from "@/lib/chat/partial-label";
 import { splitHandoffMessage } from "@/lib/chat/context-handoff";
 import { extractUserAttachments } from "@/lib/chat/attachment-display";
 import { UserAttachmentList } from "./UserAttachmentView";
@@ -37,12 +38,12 @@ function isAutoContinueTrigger(message: ChatMessage, messages: readonly ChatMess
   return prev?.role === "assistant" && isLimitNotice(prev.text);
 }
 
-export function MessageItem({ message, compact = false }: { readonly message: ChatMessage; readonly compact?: boolean }) {
+export function MessageItem({ message, compact = false, partial }: { readonly message: ChatMessage; readonly compact?: boolean; readonly partial?: PartialKind | undefined }) {
   const { state } = useChat();
   if (isAutoContinueTrigger(message, state.messages)) return null;
   if (message.role === "user" && parseScheduledPrompt(message.text)) return <ScheduledPromptCard message={message} />;
   if (message.role === "user") return <UserMessage message={message} />;
-  const renderAnswer = (answer: ChatMessage) => <AssistantMessage message={answer} compact={compact} />;
+  const renderAnswer = (answer: ChatMessage) => <AssistantMessage message={answer} compact={compact} partial={partial} />;
   return isLive(message) || message.budgetClosing ? renderAnswer(message) : <AssistantContextNotice message={message} renderAnswer={renderAnswer} />;
 }
 function UserHandoffBadge({ summary }: { readonly summary: string }) {
@@ -114,7 +115,17 @@ function MessageContent({ message, compact, isLimit }: { readonly message: ChatM
   );
 }
 
-function MessageActions({ message, isLimit, compact }: { readonly message: ChatMessage; readonly isLimit: boolean; readonly compact: boolean }) {
+/** The answer stands, but its run did not end cleanly. Budget-closing answers already say so above their text. */
+function PartialSign({ kind }: { readonly kind: PartialKind }) {
+  const { locale } = useI18n();
+  return (
+    <span className="ml-1 inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+      <TriangleAlert aria-hidden className="size-3.5 shrink-0" />{partialLabel(kind, locale)}
+    </span>
+  );
+}
+
+function MessageActions({ message, isLimit, compact, partial }: { readonly message: ChatMessage; readonly isLimit: boolean; readonly compact: boolean; readonly partial: PartialKind | undefined }) {
   const { t } = useI18n();
   const [sendDialogOpen, setSendDialogOpen] = React.useState(false);
   if (isLimit) return null;
@@ -122,7 +133,7 @@ function MessageActions({ message, isLimit, compact }: { readonly message: ChatM
     <>
       {message.budgetClosing ? null : <ContinueChip message={message} compact={compact} />}
       {!message.streaming && message.text ? (
-        <div className="-ml-1.5 flex items-center gap-0.5">
+        <div className="-ml-1.5 flex flex-wrap items-center gap-0.5">
           <CopyButton text={message.text} label={t.message.copy} copiedLabel={t.message.copied} />
           {standaloneAuth() && !compact && <button
             type="button"
@@ -133,6 +144,7 @@ function MessageActions({ message, isLimit, compact }: { readonly message: ChatM
           >
             <Bot className="size-4" />
           </button>}<AssistantMessageMeta message={message} />
+          {partial && !message.budgetClosing && <PartialSign kind={partial} />}
           {sendDialogOpen && <SendToAgentDialog open onClose={() => setSendDialogOpen(false)} initialPrompt={message.text} />}
         </div>
       ) : null}
@@ -140,7 +152,7 @@ function MessageActions({ message, isLimit, compact }: { readonly message: ChatM
   );
 }
 
-function AssistantMessage({ message, compact }: { readonly message: ChatMessage; readonly compact: boolean }) {
+function AssistantMessage({ message, compact, partial }: { readonly message: ChatMessage; readonly compact: boolean; readonly partial: PartialKind | undefined }) {
   const isLimit = !message.budgetClosing && isLimitNotice(message.text);
   return (
     <div className="group min-w-0 space-y-1.5">
@@ -155,7 +167,7 @@ function AssistantMessage({ message, compact }: { readonly message: ChatMessage;
       <MessageContent message={message} compact={compact} isLimit={isLimit} />
       <FileChangesSummary message={message} />
       <DownloadsSummary message={message} />
-      <MessageActions message={message} isLimit={isLimit} compact={compact} />
+      <MessageActions message={message} isLimit={isLimit} compact={compact} partial={partial} />
     </div>
   );
 }

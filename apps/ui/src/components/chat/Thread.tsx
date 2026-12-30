@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { MessageItem } from "./MessageItem";
 import { ScheduledFollowups } from "./ScheduledFollowups";
 import { BranchBanner } from "./branching";
+import { usePartialAnswers } from "./use-partial-answers";
 import { useThreadPagination } from "./use-thread-pagination";
 
 /**
@@ -19,6 +20,7 @@ import { useThreadPagination } from "./use-thread-pagination";
 export function Thread({ compact = false, onSuggestion }: { readonly compact?: boolean; readonly onSuggestion: (prompt: string) => void }) {
   const { state, driver } = useChat();
   const { t } = useI18n();
+  const partials = usePartialAnswers();
   const fetchOlder = React.useCallback((beforeApply: () => void) =>
     driver.loadOlderMessages?.(beforeApply) ?? Promise.resolve(false), [driver]);
   const { scrollRef, visibleMessages, hasMore, remaining, total, pageSize, loadPrevious, olderState, onScroll, isPinned, scrollToBottom } =
@@ -43,7 +45,7 @@ export function Thread({ compact = false, onSuggestion }: { readonly compact?: b
               ) : null}
               <BranchBanner hidden={hasMore} />
               {visibleMessages.map((message) => (
-                <MessageItem key={message.id} message={message} compact={compact} />
+                <MessageItem key={message.id} message={message} compact={compact} partial={partials.get(message.answerId ?? "")} />
               ))}
               <ScheduledFollowups />
             </>

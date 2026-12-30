@@ -1,5 +1,6 @@
 import type { ConversationTokenUsage } from "@/lib/chat/conversation-usage";
 import type { LimitDiagnostics } from "@/lib/chat/limit-diagnostics";
+import type { PartialAnswer } from "@/lib/chat/partial-label";
 import type { RunDiagnosis } from "@/lib/chat/run-diagnosis";
 import type { ConversationPage, ConversationSnapshot, ScheduledFollowup } from "./types";
 
@@ -49,6 +50,8 @@ export function conversationOps(request: Requester) {
       `/api/pro/conversations/${encodeURIComponent(conversationId)}/limit-diagnostics/${encodeURIComponent(messageId)}`),
     conversationTokenUsage: (conversationId: string) => request<ConversationTokenUsage>("GET",
       `/api/pro/conversations/${encodeURIComponent(conversationId)}/token-usage`),
+    partialAnswers: (conversationId: string) => request<{ answers: readonly PartialAnswer[] }>("GET",
+      `/api/pro/conversations/${encodeURIComponent(conversationId)}/partial-answers`),
     runDiagnosis: (runId: string, signal?: AbortSignal) => request<RunDiagnosis>("GET",
       `/api/pro/runs/${encodeURIComponent(runId)}/diagnosis`, undefined, undefined, signal),
   };

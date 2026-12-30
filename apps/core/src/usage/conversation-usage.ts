@@ -4,6 +4,7 @@ import { z } from "zod";
 import { bearer, fail } from "../auth/http.js";
 import { isSqlite, type ProQuery } from "../runtime/database.js";
 import { registerLimitDiagnostics } from "./limit-diagnostics.js";
+import { registerPartialAnswers } from "./partial-answers.js";
 import { registerRunDiagnosis } from "./run-diagnosis.js";
 
 const params = z.object({ conversationId: z.string().min(1).max(256) });
@@ -144,6 +145,7 @@ async function queryConversationUsage(db: ProQuery, scope: TrustedScope, convers
 export function registerUsageRoutes(app: FastifyInstance, db: ProQuery, authenticate: EngineHttpOptions["authenticate"]) {
   registerLimitDiagnostics(app, db, authenticate);
   registerRunDiagnosis(app, db, authenticate);
+  registerPartialAnswers(app, db, authenticate);
   app.get("/api/pro/conversations/:conversationId/token-usage", async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const token = bearer(request);

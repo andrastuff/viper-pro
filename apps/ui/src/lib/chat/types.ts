@@ -87,6 +87,8 @@ export interface ChatMessage {
   /** Ordered steps (assistant only). Absent = show `tools` in order (mock/older data). */
   readonly timeline?: readonly TimelineEntry[];
   readonly activity?: RunActivity;
+  /** Stored ID of the last answer text in this bubble; `id` can be a live or an earlier merged message. */
+  readonly answerId?: string;
   /** Real engine notice ID when the displayed bubble merges several messages. */
   readonly limitMessageId?: string;
   readonly budgetClosing?: true | "step_limit";
@@ -208,6 +210,8 @@ export interface ChatDriver {
   limitDiagnostics?(messageId: string): Promise<import("./limit-diagnostics").LimitDiagnostics | null>;
   /** Fetches measured token usage on demand for the selected conversation. */
   conversationTokenUsage?(conversationId: string): Promise<import("./conversation-usage").ConversationTokenUsage | null>;
+  /** Answers of a conversation that came from a partial run (Pro host). */
+  partialAnswers?(conversationId: string): Promise<readonly import("./partial-label").PartialAnswer[]>;
   runDiagnosis?(runId: string, signal?: AbortSignal): Promise<import("./run-diagnosis").RunDiagnosis>;
 }
 

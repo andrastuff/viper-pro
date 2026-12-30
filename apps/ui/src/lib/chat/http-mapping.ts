@@ -100,14 +100,15 @@ export function textOf(content: readonly ContentBlock[]): string {
   return content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n").trim();
 }
 
-export function assistantReplyFlags(message: PublicMessage, text: string): Partial<Pick<ChatMessage, "budgetClosing" | "limitMessageId">> {
+export function assistantReplyFlags(message: PublicMessage, text: string): Partial<Pick<ChatMessage, "answerId" | "budgetClosing" | "limitMessageId">> {
+  const answerId = message.id;
   for (const block of message.content) {
     if (block.type !== "json") continue;
     const notice = (block.data as { readonly viperRunNotice?: unknown } | null)?.viperRunNotice;
-    if (notice === "step_limit") return { budgetClosing: "step_limit" };
-    if (notice === "token_budget_closing") return { budgetClosing: true };
+    if (notice === "step_limit") return { answerId, budgetClosing: "step_limit" };
+    if (notice === "token_budget_closing") return { answerId, budgetClosing: true };
   }
-  return isLimitNotice(text) ? { limitMessageId: message.id } : {};
+  return isLimitNotice(text) ? { answerId, limitMessageId: message.id } : { answerId };
 }
 
 const TOOL_STATUS: Readonly<Record<"success" | "error" | "unknown", ToolStatus>> = { success: "succeeded", error: "failed", unknown: "unknown" };

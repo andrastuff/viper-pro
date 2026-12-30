@@ -57,7 +57,7 @@ describe("HttpChatDriver", () => {
     const state = await settle(driver, s => s.status === "partial");
     const live = state.messages.at(-1)!;
     expect(live.id).not.toBe(notice.id);
-    expect(live.limitMessageId).toBe(notice.id);
+    expect([live.answerId, live.limitMessageId]).toEqual([notice.id, notice.id]);
     await driver.limitDiagnostics(live.limitMessageId!);
     expect(limitDiagnostics).toHaveBeenLastCalledWith("c1", notice.id);
     fake.raw.conversation.mockResolvedValueOnce({ conversationId: "c1", revision: 1, updatedAt: 1,
@@ -65,7 +65,7 @@ describe("HttpChatDriver", () => {
     await driver.open("c1");
     const historical = driver.getState().messages.at(-1)!;
     expect(historical.id).not.toBe(notice.id);
-    expect(historical.limitMessageId).toBe(notice.id);
+    expect([historical.answerId, historical.limitMessageId]).toEqual([notice.id, notice.id]);
   });
 
   it("retains the provider error when reconnecting to a finished run", async () => {

@@ -43,12 +43,12 @@ export function unitEnvironmentFiles(unit) {
  * Runs `node scripts/service.mjs __systemd <target>` as a transient unit after `delay` seconds. It lives outside the
  * app's cgroup, so stopping the app cannot kill it (an ordinary child of core would die with `systemctl restart`).
  */
-export function scheduleSystemdWorker(root, target, delay, units, execPath = process.execPath) {
+export function scheduleSystemdWorker(root, target, delay, units, waitIdle = 0, execPath = process.execPath) {
   const name = `viper-restart-${Date.now()}`;
   const env = [...new Set(units.flatMap(unitEnvironmentFiles))].map(file => `--property=EnvironmentFile=-${file}`);
   run("systemd-run", [`--unit=${name}`, `--on-active=${Math.max(1, delay)}s`, "--collect", `--working-directory=${root}`,
     `--setenv=PATH=${path.dirname(execPath)}:/usr/local/bin:/usr/bin:/bin`, ...env,
-    execPath, path.join(root, "scripts", "service.mjs"), "__systemd", target, "--units", units.join(",")]);
+    execPath, path.join(root, "scripts", "service.mjs"), "__systemd", target, "--units", units.join(","), "--wait-idle", String(waitIdle)]);
   return name;
 }
 

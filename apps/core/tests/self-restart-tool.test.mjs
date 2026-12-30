@@ -46,7 +46,7 @@ test("self_restart uses the installation and queues a requested follow-up after 
     ["service", "service", "followup"],
   );
   assert.deepEqual(calls[0].args, ["restart", "all", "--dry-run"]);
-  assert.deepEqual(calls[1].args, ["restart", "all", "--delay", "10"]);
+  assert.deepEqual(calls[1].args, ["restart", "all", "--delay", "10", "--wait-idle", "600"]);
   assert.ok(Date.parse(calls[2].input.at) >= Date.now() + 10_000);
   assert.equal(calls[2].input.prompt, DEFAULT_SELF_RESTART_PROMPT);
 });
@@ -124,8 +124,44 @@ test("self_restart inputSchema documents constraints and defaults on all fields"
   const entry = tools instanceof Map ? tools.get("self_restart") : tools?.self_restart;
   assert.ok(entry?.inputSchema, "inputSchema should be registered");
   const shape = entry.inputSchema.shape;
-  for (const key of ["target", "autoFollowup", "followupPrompt", "delaySeconds", "dryRun"]) {
+  for (const key of ["target", "autoFollowup", "followupPrompt", "delaySeconds", "dryRun", "whenBusy"]) {
     assert.ok(shape[key]?.description, `${key} should have a description`);
   }
   assert.match(shape.delaySeconds.description, /5\.\.60|>= 5/);
+});
+
+async function restartWith(args, activeRuns, meta = {}) {
+  const server = new McpServer({ name: "test", version: "1.0.0" }), calls = [], asked = [];
+  registerSelfRestartTool(server, {
+    activeRuns: async runId => { asked.push(runId); if (activeRuns instanceof Error) throw activeRuns; return activeRuns; },
+    runService: async (_root, serviceArgs) => { calls.push(serviceArgs); return { exitCode: 0, stdout: "", stderr: "" }; },
+  });
+  const result = await getHandler(server)({ target: "core", autoFollowup: false, delaySeconds: 10, dryRun: false, whenBusy: "wait", ...args }, { _meta: meta });
+  return { result, restart: calls.find(call => !call.includes("--dry-run")), asked, text: result.content[0].text };
+}
+
+test("a restart waits for other active runs by default and says so", async () => {
+  const { result, restart, asked, text } = await restartWith({}, 2, { "viper/runId": "run-me" });
+  assert.deepEqual(asked, ["run-me"], "the calling run is not counted as other work");
+  assert.deepEqual(restart.slice(-2), ["--wait-idle", "600"]);
+  assert.equal(result.structuredContent.activeRuns, 2);
+  assert.match(text, /2 other active run/);
+  assert.match(text, /skipped/);
+});
+
+test("only an explicit interrupt stops active runs, and a UI restart never waits for them", async () => {
+  const interrupt = await restartWith({ whenBusy: "interrupt" }, 1);
+  assert.ok(!interrupt.restart.includes("--wait-idle"));
+  assert.match(interrupt.text, /will be interrupted/);
+  const ui = await restartWith({ target: "ui" }, 1);
+  assert.ok(!ui.restart.includes("--wait-idle"));
+  assert.deepEqual(ui.asked, []);
+});
+
+test("an unreadable run list does not block the request: the worker checks again before it stops core", async () => {
+  const { result, restart } = await restartWith({}, new Error("database is locked"));
+  assert.equal(result.structuredContent.ok, true);
+  assert.equal(result.structuredContent.activeRuns, undefined);
+  assert.ok(restart.includes("--wait-idle"));
+  assert.equal((await restartWith({ dryRun: true }, 3)).result.structuredContent.activeRuns, 3);
 });

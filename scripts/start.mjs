@@ -10,7 +10,8 @@ import path from "node:path";
 import readline from "node:readline";
 import { LaunchError, ROOT, WINDOWS, ok, openBrowser, paint, readEnv, run, setupDone, step, waitFor, warn } from "./lib/launch.mjs";
 import { ensureBuild, productionCommand } from "./lib/production.mjs";
-import { registerSupervisor, runningSupervisor, takeRestartRequest } from "./lib/supervisor-control.mjs";
+import { covers, pendingRestartTarget, registerSupervisor, runningSupervisor, takeRestartRequest } from "./lib/supervisor-control.mjs";
+import { countActiveRuns, waitUntilIdle } from "./lib/active-runs.mjs";
 import { prepareLaunch, startPage } from "./lib/first-start.mjs";
 
 const LOGS = path.join(ROOT, ".viper", "logs");
@@ -19,7 +20,8 @@ const CRASH_WINDOW_MS = 5 * 60_000;
 const TINTS = { core: paint.cyan, ui: paint.magenta };
 const args = process.argv.slice(2);
 let stopping = false;
-let restarting = false;
+let restarting = false;           // crash restarts are held back: the restart in flight launches the app itself
+let handlingRequest = false;      // one `viper restart` at a time, including its wait for active runs
 const supervised = new Map();     // app -> { child, crashes: number[], expected: boolean }
 const pending = new Set();        // apps with a relaunch in flight, so two timers cannot start two copies
 
@@ -119,7 +121,8 @@ async function stopApp(app) {
  * and the UI second, each waited for. An app that was stopped for the restart is always started again: before, a
  * failing migration (or a slow health check) left that app down for good, because nothing else was going to start it.
  */
-async function restart({ target, delaySeconds }) {
+async function restart({ target, delaySeconds, waitIdleSeconds }) {
+  handlingRequest = true;
   restarting = true;
   const apps = target === "all" ? ["core", "ui"] : [target];
   const stopped = [];
@@ -128,6 +131,7 @@ async function restart({ target, delaySeconds }) {
     console.log(paint.yellow(`\nrestart requested (${target}); starting in ${delaySeconds}s`));
     await sleep(delaySeconds * 1000);
     await ensureBuild(env(), { apps }); // only what restarts
+    if (apps.includes("core") && waitIdleSeconds > 0 && !(await clearToStop(target, waitIdleSeconds))) return;
     for (const app of apps) {
       // Recorded before stopping: stopApp() marks the app expected and can throw when the process will not die.
       // Pushed afterwards, such an app was neither restarted here nor recovered below, and stayed down for good.
@@ -143,11 +147,22 @@ async function restart({ target, delaySeconds }) {
     console.error(paint.red(`restart failed: ${error.message}; see .viper/logs`));
   } finally {
     restarting = false;
+    handlingRequest = false;
     // Migrations fail on a real problem (database down, newer schema): say so once and try again in the background,
     // where the crash protection (MAX_CRASHES) takes over instead of a silently dead app.
     const why = failure ? `after a failed restart: ${failure.message}` : "it did not come back";
     for (const app of stopped) await recover(app, why);
   }
+}
+
+/** Waits for active runs. Nothing is stopped yet, so an app that crashes meanwhile is restarted as usual. */
+async function clearToStop(target, limitSeconds) {
+  restarting = false;
+  const outcome = await waitUntilIdle({ limitSeconds, count: () => countActiveRuns(env()), log: (line) => console.log(paint.yellow(line)),
+    superseded: () => stopping || covers(pendingRestartTarget(), target) });
+  restarting = true;
+  if (outcome !== "idle") warn(`restart (${target}) skipped: ${outcome === "busy" ? `runs still active after ${limitSeconds}s` : "a newer restart took over"}; nothing was stopped`);
+  return outcome === "idle";
 }
 
 /**
@@ -186,7 +201,7 @@ async function recover(app, why) {
 
 function watchRestartRequests() {
   setInterval(() => {
-    if (stopping || restarting) return;
+    if (stopping || handlingRequest) return;
     const request = takeRestartRequest();
     if (request) void restart(request);
   }, 1000).unref();

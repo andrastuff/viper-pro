@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
 import { startPage } from "./lib/first-start.mjs";
 import { ENV_FILE_KEYS, mergeServiceEnv } from "./lib/service-env.mjs";
+import { countActiveRuns, waitUntilIdle } from "./lib/active-runs.mjs";
 
 test("a restart re-reads .env: values core inherited from an earlier .env no longer shadow edits, operator overrides still win", () => {
   // First start: nothing inherited, everything comes from the file and is remembered.
@@ -229,4 +230,57 @@ test("setEnvLine updates existing keys or appends missing ones", async () => {
 
   const appended = setEnvLine(updated, "VIPER_MODEL_EFFORT", "high");
   assert.match(appended, /VIPER_MODEL_EFFORT=high/);
+});
+
+// 2026-12-30: a restart scheduled at 01:11:22 stopped core at 01:12:10 and cut a run that had started at 01:11:27.
+const idleWait = (counts, extra = {}) => {
+  let clock = 0;
+  const logs = [];
+  const count = async () => { const next = counts.length > 1 ? counts.shift() : counts[0]; if (next instanceof Error) throw next; return next; };
+  const sleep = async (ms) => { clock += ms; };
+  return { logs, elapsed: () => clock, run: () => waitUntilIdle({ count, limitSeconds: 60, sleep, now: () => clock, log: (line) => logs.push(line), ...extra }) };
+};
+
+test("a restart waits until no run is active, then goes ahead", async () => {
+  const wait = idleWait([2, 1, 1, 0]);
+  assert.equal(await wait.run(), "idle");
+  assert.ok(wait.elapsed() > 0);
+  assert.equal(wait.logs.length, 2, "one line per change, not per poll");
+  const free = idleWait([0]);
+  assert.equal(await free.run(), "idle");
+  assert.equal(free.elapsed(), 0, "an idle Viper restarts at once");
+});
+
+test("a restart gives up when runs stay active or cannot be read, and yields to a newer restart", async () => {
+  const busy = idleWait([1]);
+  assert.equal(await busy.run(), "busy");
+  assert.equal(busy.elapsed(), 60_000);
+  const broken = idleWait([new Error("database is locked")]);
+  assert.equal(await broken.run(), "busy", "an unreadable database is not proof that nothing runs");
+  assert.match(broken.logs.join("\n"), /database is locked/);
+  assert.equal(await idleWait([new Error("busy once"), 0]).run(), "idle");
+  assert.equal(await idleWait([1], { superseded: () => true }).run(), "superseded");
+});
+
+test("active runs are the running ones whose worker is still alive", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "viper-active-"));
+  try {
+    const { DatabaseSync } = await import("node:sqlite");
+    fs.mkdirSync(path.join(root, "db"));
+    const db = new DatabaseSync(path.join(root, "db", "engine.db"));
+    db.exec("CREATE TABLE runs (id TEXT, app_id TEXT, status TEXT, lease_expires_at_ms INTEGER)");
+    const add = db.prepare("INSERT INTO runs VALUES (?, ?, ?, ?)");
+    const later = Date.now() + 30_000;
+    add.run("a", "viper-pro", "running", later);
+    add.run("crashed", "viper-pro", "running", Date.now() - 1000);
+    add.run("approval", "viper-pro", "waiting_for_approval", null);
+    add.run("done", "viper-pro", "completed", null);
+    add.run("other-app", "other", "running", later);
+    const env = { VIPER_DB_DRIVER: "sqlite", VIPER_DB_DIR: path.join(root, "db") };
+    assert.equal(await countActiveRuns(env), 1);
+    db.exec("UPDATE runs SET status = 'completed' WHERE id = 'a'");
+    assert.equal(await countActiveRuns(env), 0);
+    db.close();
+    await assert.rejects(countActiveRuns({ ...env, VIPER_DB_DIR: path.join(root, "missing") }));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

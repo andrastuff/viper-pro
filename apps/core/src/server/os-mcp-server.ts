@@ -43,6 +43,7 @@ import { registerClaimTools } from "../coordination/mcp.js";
 import { registerUsageTool } from "../usage/mcp.js";
 import { registerFollowupTools } from "../followups/mcp.js";
 import { registerSelfRestartTool } from "./self-restart-tool.js";
+import { activeRunCounter } from "./active-runs.js";
 import type { FollowupStore } from "../followups/store.js";
 import { publishArtifact, type ArtifactSigner } from "../artifacts/links.js";
 import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.js";
@@ -108,7 +109,7 @@ function registerExtensions(server: McpServer, options: OsSuiteOptions) {
   registerCoreExtensions(server, options, publish);
   registerWorkspaceExtensions(server, options);
   const workspace = options.workspaceContext;
-  if (workspace?.operator === true) registerSelfRestartTool(server, { followups: options.followups, scope: workspace.scope });
+  if (workspace?.operator === true) registerSelfRestartTool(server, { followups: options.followups, scope: workspace.scope, activeRuns: activeRunCounter(options.usageDb) });
 }
 function registerCoreExtensions(server: McpServer, options: OsSuiteOptions, publish: ArtifactPublisher | undefined) {
   if (publish) registerArtifactTools(server, publish);

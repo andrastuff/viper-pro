@@ -4,9 +4,11 @@
 //   stop              stop core/UI (only processes verified to be Viper: launcher state or matching command line)
 //   restart           safe for Viper itself to call: a detached worker outside Viper's process tree waits
 //                     --delay seconds (default 10, so the agent can finish its reply), stops, starts, waits for health
+//   --wait-idle <s>   restart: before stopping core, wait up to <s> seconds for active runs; still busy = nothing is stopped
 //   --dry-run         show what would be stopped/started, change nothing
 // In a container the host cannot be managed from inside; see containerRestart() for what happens there.
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, paint, readEnv } from "./lib/launch.mjs";
@@ -16,7 +18,8 @@ import { WINDOWS, alive, commandLine, inContainer, listeners, sleep, stopTree, u
 import { PRODUCTION_PROCESS, buildBlocker, ensureBuild, productionCommand } from "./lib/production.mjs";
 import { verifiedListener } from "./lib/process-match.mjs";
 import { devCommand } from "./lib/dev-command.mjs";
-import { requestRestart, runningSupervisor } from "./lib/supervisor-control.mjs";
+import { countActiveRuns, waitUntilIdle } from "./lib/active-runs.mjs";
+import { covers, requestRestart, runningSupervisor } from "./lib/supervisor-control.mjs";
 import { listModelsCli, setModelCli, showModelStatus } from "./lib/model-cli.mjs";
 import { restartUnit, scheduleSystemdWorker, viperUnit } from "./lib/systemd-unit.mjs";
 
@@ -41,6 +44,10 @@ const dryRun = args.includes("--dry-run");
 const delayOption = option("--delay");
 const delay = delayOption === undefined ? 10 : Number(delayOption);
 const delayValid = Number.isFinite(delay) && delay >= 0 && delay <= 3600;
+// Default 0: `viper restart` in a terminal acts at once, also when core hangs. Viper's own self_restart passes a limit.
+const waitIdleOption = option("--wait-idle");
+const waitIdle = waitIdleOption === undefined ? 0 : Number(waitIdleOption);
+const waitIdleValid = Number.isFinite(waitIdle) && waitIdle >= 0 && waitIdle <= 3600;
 const apps = target === "all" ? ["core", "ui"] : [target];
 
 /**
@@ -231,7 +238,7 @@ async function start(production = env.VIPER_MODE === "production", { allowSuperv
 function scheduleRestart() {
   const supervisor = runningSupervisor();
   if (supervisor) {
-    if (!dryRun) requestRestart(target, delay);
+    if (!dryRun) requestRestart(target, delay, waitIdle);
     log(`${dryRun ? "[dry-run] would ask" : "asked"} the ${supervisor.mode} supervisor (pid ${supervisor.pid}) to restart ${target} (${requester()})`);
     console.log(JSON.stringify({ scheduled: !dryRun, via: "supervisor", target, delaySeconds: delay, log: ".viper/logs/core.log",
       note: "The supervisor restarts Viper Pro in the background; this session's connection drops and the conversation can be continued once it is back." }));
@@ -241,12 +248,12 @@ function scheduleRestart() {
   if (units) return scheduleSystemd(units);
   if (dryRun) return worker();
   // Marker only for a real restart: it tells scripts/dev.mjs that the coming exit is intended, not a crash.
-  fs.mkdirSync(STATE_DIR, { recursive: true });
-  fs.writeFileSync(RESTART_MARKER, JSON.stringify({ at: new Date().toISOString(), target }));
+  const id = randomUUID();
+  markRestart(id);
   fs.mkdirSync(LOGS, { recursive: true });
   const out = fs.openSync(path.join(LOGS, "service.log"), "a");
   log(`restart ${target} scheduled in ${delay}s (${requester()})`);
-  const child = spawn(process.execPath, [path.join(ROOT, "scripts", "service.mjs"), "__worker", target, "--delay", String(delay)],
+  const child = spawn(process.execPath, [path.join(ROOT, "scripts", "service.mjs"), "__worker", target, "--delay", String(delay), "--wait-idle", String(waitIdle), "--id", id],
     // stdout ignored: the worker writes service.log through log(); piping it there too doubled every line.
     { cwd: ROOT, detached: true, windowsHide: true, stdio: ["ignore", "ignore", out] });
   child.unref();
@@ -254,16 +261,38 @@ function scheduleRestart() {
     note: "Viper restarts in the background; this session's connection drops and the conversation can be continued once it is back (about 30-90 s)." }));
 }
 
+const restartMarker = () => { try { return JSON.parse(fs.readFileSync(RESTART_MARKER, "utf8")); } catch { return null; } };
+function markRestart(id) {
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  fs.writeFileSync(RESTART_MARKER, JSON.stringify({ at: new Date().toISOString(), target, id }));
+}
+
+/** True when core may be stopped now; otherwise the restart is over and nothing was stopped. */
+async function clearToStop(superseded) {
+  if (dryRun || waitIdle === 0 || !apps.includes("core")) return true;
+  const outcome = await waitUntilIdle({ limitSeconds: waitIdle, count: () => countActiveRuns(env), log, superseded });
+  if (outcome === "idle") return true;
+  log(`restart ${target}: skipped (${outcome === "busy" ? `runs still active after ${waitIdle}s` : "a newer restart took over"}); nothing was stopped`);
+  return false;
+}
+
 async function worker() {
+  const id = option("--id");
+  const newer = () => { const marker = restartMarker(); return Boolean(marker?.id) && marker.id !== id && covers(marker.target, target); };
   if (!dryRun) await sleep(Math.max(0, delay) * 1000);
   log(`restart ${target}: begin`);
   try {
-    const plan = stopPlan();
+    let plan = stopPlan();
     // Keep the mode that is running: a production install must not come back as dev servers (or the reverse).
     const production = env.VIPER_MODE === "production" || plan.some(({ items }) => items.some((item) => item.production));
     log(`mode: ${production ? "production" : "development"}`);
     // Production: rebuild first, while the old version still serves, so code changes take effect with a short gap.
     if (production && !dryRun) await ensureBuild(env, { apps });
+    if (!(await clearToStop(newer))) return;
+    if (!dryRun && waitIdle > 0) {
+      plan = stopPlan(); // the wait can be long: processes may have changed
+      markRestart(id); // dev.mjs trusts the marker for two minutes only
+    }
     const before = Object.fromEntries(plan.map(({ app }) => [app, listeners(APPS[app].port)]));
     await stop(plan);
     // Nothing else brings Viper back once the plan has run: a start that fails (migration, spawn, health) is retried
@@ -275,7 +304,7 @@ async function worker() {
     log(`restart ${target}: failed (${error.message}); run "viper status" to check the services.`);
     throw error;
   } finally {
-    if (!dryRun) fs.rmSync(RESTART_MARKER, { force: true }); // a failed restart must not hide a later real crash
+    if (!dryRun && restartMarker()?.id === id) fs.rmSync(RESTART_MARKER, { force: true }); // a failed restart must not hide a later real crash
   }
 }
 
@@ -303,7 +332,7 @@ function scheduleSystemd(units) {
     console.log(JSON.stringify({ scheduled: false, via: "systemd", target, units: pairs, delaySeconds: delay }));
     return;
   }
-  const worker = scheduleSystemdWorker(ROOT, target, delay, pairs);
+  const worker = scheduleSystemdWorker(ROOT, target, delay, pairs, waitIdle);
   log(`restart ${target} via systemd (${pairs.join(", ")}) scheduled in ${delay}s as ${worker} (${requester()})`);
   console.log(JSON.stringify({ scheduled: true, via: "systemd", target, units: pairs, delaySeconds: delay, worker, log: ".viper/logs/service.log",
     note: "systemd restarts Viper Pro in the background; this session's connection drops and the conversation can be continued once it is back (about 30-90 s)." }));
@@ -316,6 +345,7 @@ async function systemdWorker() {
   log(`restart ${target} via systemd: begin`);
   try {
     await ensureBuild(env, { apps: pairs.map(([app]) => app) });
+    if (!(await clearToStop())) return;
     for (const [app, unit] of pairs) {
       const old = listeners(APPS[app].port);
       restartUnit(unit);
@@ -361,6 +391,11 @@ function verifyRestarted(before) {
  */
 async function containerRestart() {
   if (command === "status") return status();
+  if (command === "__container") {
+    await sleep(delay * 1000);
+    if (await clearToStop()) process.kill(1, "SIGTERM");
+    return;
+  }
   if (command !== "restart" || env.VIPER_CONTAINER_RESTART !== "exit") {
     throw new Error("Running in a container: start/stop are managed by Docker. From the host use `docker compose restart` "
       + "(or `docker compose up -d --build` to deploy code). Self-restart inside the container needs VIPER_CONTAINER_RESTART=exit "
@@ -368,7 +403,8 @@ async function containerRestart() {
   }
   console.log(JSON.stringify({ scheduled: true, mode: "container-exit", delaySeconds: delay }));
   if (dryRun) return;
-  const child = spawn(process.execPath, ["-e", `setTimeout(() => process.kill(1, "SIGTERM"), ${Math.max(0, delay) * 1000})`], { detached: true, stdio: "ignore" });
+  const child = spawn(process.execPath, [path.join(ROOT, "scripts", "service.mjs"), "__container", target, "--delay", String(delay), "--wait-idle", String(waitIdle)],
+    { cwd: ROOT, detached: true, stdio: "ignore" });
   child.unref();
 }
 
@@ -436,6 +472,7 @@ async function main() {
   if ((command === "restart" || command === "__worker") && !delayValid) {
     throw new Error(`--delay must be a number of seconds between 0 and 3600 (got "${delayOption}")`);
   }
+  if (!waitIdleValid) throw new Error(`--wait-idle must be a number of seconds between 0 and 3600 (got "${waitIdleOption}")`);
   if (inContainer(env)) return containerRestart();
   if (command === "status") return status();
   if (command === "stop") return stop();

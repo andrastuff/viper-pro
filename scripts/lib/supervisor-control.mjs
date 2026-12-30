@@ -29,11 +29,20 @@ export function registerSupervisor(mode) {
   });
 }
 
-export function requestRestart(target, delaySeconds) {
+/** `waitIdleSeconds`: how long to wait for active runs before core is stopped; 0 stops it regardless. */
+export function requestRestart(target, delaySeconds, waitIdleSeconds = 0) {
   fs.mkdirSync(STATE_DIR, { recursive: true });
-  const request = { at: new Date().toISOString(), target, delaySeconds };
+  const request = { at: new Date().toISOString(), target, delaySeconds, waitIdleSeconds };
   fs.writeFileSync(RESTART_REQUEST, JSON.stringify(request));
   return request;
+}
+
+/** Whether a newer request makes an older restart that is still waiting unnecessary. */
+export const covers = (newer, older) => newer === "all" || newer === older;
+
+/** Target of a request nobody has taken yet, or null. */
+export function pendingRestartTarget() {
+  try { return JSON.parse(fs.readFileSync(RESTART_REQUEST, "utf8")).target ?? null; } catch { return null; }
 }
 
 /** Takes a pending request (removing it), or null. Requests older than 10 minutes are dropped as stale. */
@@ -42,5 +51,6 @@ export function takeRestartRequest() {
   try { request = JSON.parse(fs.readFileSync(RESTART_REQUEST, "utf8")); } catch { return null; }
   fs.rmSync(RESTART_REQUEST, { force: true });
   if (!request?.at || Date.now() - Date.parse(request.at) > 10 * 60_000) return null;
-  return { target: ["core", "ui"].includes(request.target) ? request.target : "all", delaySeconds: Math.max(0, Number(request.delaySeconds) || 0) };
+  return { target: ["core", "ui"].includes(request.target) ? request.target : "all", delaySeconds: Math.max(0, Number(request.delaySeconds) || 0),
+    waitIdleSeconds: Math.max(0, Number(request.waitIdleSeconds) || 0) };
 }

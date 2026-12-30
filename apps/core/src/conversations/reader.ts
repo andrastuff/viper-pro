@@ -1,6 +1,6 @@
 import type { TrustedScope } from "viper-engine";
 import { isSqlite, type ProQuery } from "../runtime/database.js";
-import { archivedMessage, sanitizeArchiveText } from "./archive.js";
+import { archivedMessage, readableProse, sanitizeArchiveText } from "./archive.js";
 import {
   ACTIVE_RUN_SQL,
   type ActiveConversationScope,
@@ -183,7 +183,7 @@ export class ConversationHistoryReader {
     const row = result.rows[0] as Row | undefined;
     if (!row) throw new Error("Message not found in this conversation (ensure conversationId and messageId come from the same result)");
     return { messageId, position: num(row, "position"), role: str(row, "role"), outcome: str(row, "outcome"),
-      at: iso(num(row, "at_ms")), ...archivedMessage(row.content, offset, row.tool_calls), note: HISTORY_NOTE };
+      at: iso(num(row, "at_ms")), ...archivedMessage(row.content, offset, row.tool_calls, row.role), note: HISTORY_NOTE };
   }
 }
 
@@ -257,7 +257,7 @@ function indexedText(row: Row, callMap?: ReadonlyMap<string, ParsedToolCall>): s
     const call = callMap?.get(str(row, "tool_call_id") ?? "");
     return formatToolIndexEntry(str(row, "tool_name"), str(row, "outcome"), call) + TOOL_OUTPUT_HINT;
   }
-  const prose = sanitizeArchiveText(extractText(row.content));
+  const prose = readableProse(role, extractText(row.content));
   if (!callMap || role !== "assistant") return prose;
   const callsSummary = formatAssistantCallsSummary(parseAssistantToolCalls(row.tool_calls));
   return [prose, callsSummary].filter(Boolean).join("\n");

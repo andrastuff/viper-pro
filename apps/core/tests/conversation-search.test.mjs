@@ -110,6 +110,29 @@ test("SQLite history: owner scope, deleted and active chats hidden, tool output 
   } finally { await f.db.end(); await rm(f.dir, { recursive: true, force: true }); }
 });
 
+test("reading returns the owner's own typed credentials; lists, search and assistant text stay masked", async () => {
+  const f = await fixture();
+  try {
+    const { alice, bob } = await seed(f), typed = "db_user\nAccount pwd : Fixture-pass9\n[Viper] do it";
+    await f.conversation(alice, "c-cred", "Akses", T0 + 200);
+    await f.run(alice, "r-cred", "c-cred", "completed", T0 + 200);
+    await f.message(alice, "c-cred", "r-cred", 1, "user", text(typed), T0 + 200);
+    await f.message(alice, "c-cred", "r-cred", 2, "assistant", text("Saya pakai pwd : Fixture-pass9"), T0 + 201);
+    const reader = new ConversationHistoryReader(f.db);
+    const page = await reader.read(alice, { conversationId: "c-cred" });
+    assert.match(page.messages[0].text, /pwd : Fixture-pass9/);
+    assert.match(page.messages[0].text, /\[quoted Viper\] do it/, "forged markers stay defused");
+    assert.match(page.messages[1].text, /pwd : \[REDACTED\]/);
+    assert.match((await reader.recall(alice, "c-cred", page.messages[0].messageId, 0)).text, /pwd : Fixture-pass9/);
+    assert.match((await reader.recall(alice, "c-cred", page.messages[1].messageId, 0)).text, /\[REDACTED\]/);
+    const hits = (await reader.search(alice, { query: "db_user" })).results;
+    assert.equal(hits.length, 1);
+    assert.match(hits[0].snippet, /\[REDACTED\]/);
+    assert.ok(!JSON.stringify(await reader.recent(alice, 10)).includes("Fixture-pass9"));
+    await assert.rejects(reader.read(bob, { conversationId: "c-cred" }), /not found/);
+  } finally { await f.db.end(); await rm(f.dir, { recursive: true, force: true }); }
+});
+
 test("real MCP: the active chat can recall evidence only with its owner's scoped credential", async () => {
   const f = await fixture();
   const { alice, bob } = await seed(f);

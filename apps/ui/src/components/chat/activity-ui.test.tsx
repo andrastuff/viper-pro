@@ -87,7 +87,7 @@ describe("ActivityTimeline", () => {
   it("shows the run clock and the steps top to bottom while working; a tool row opens its arguments and result", () => {
     mount(new FakeDriver(), <ActivityTimeline message={working} />);
     expect(screen.getByRole("status").textContent).toMatch(/^Bekerja · 1m 0[4-6]s$/);
-    expect(screen.getByText("3 langkah · 2 tool")).toBeTruthy();
+    expect(screen.getByText("3 langkah model · 2 tool")).toBeTruthy();
     const items = screen.getAllByRole("listitem").map((item) => item.textContent ?? "");
     expect(items[0]).toBe("Saya baca kodenya dulu.");
     expect(items[1]).toContain("src/main.ts");
@@ -96,6 +96,20 @@ describe("ActivityTimeline", () => {
     fireEvent.click(screen.getByRole("button", { name: "Detail Os file read" }));
     expect(screen.getByText(/"path": "src\/main.ts"/)).toBeTruthy();
     expect(screen.getByText("export {}")).toBeTruthy();
+  });
+
+  it("keeps counting model steps while a plan checklist is shown", () => {
+    const planned: ChatMessage = {
+      ...working,
+      tools: [
+        ...working.tools,
+        { id: "p1", name: "os__progress_update", title: "Progress update", status: "succeeded", startedAt: 1500, endedAt: 1600,
+          arguments: { progress: { goal: "Rilis", status: "working", completed: ["Pull"], next: ["Tes", "Build"] } } },
+      ],
+      timeline: [...(working.timeline ?? []), { kind: "tool", id: "p1" }],
+    };
+    mount(new FakeDriver(), <ActivityTimeline message={planned} />);
+    expect(screen.getByText("rencana 2/3 · 3 langkah model · 3 tool")).toBeTruthy();
   });
 
   it("folds to one line when done and reopens on click; a plain answer has no timeline", () => {

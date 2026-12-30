@@ -16,12 +16,16 @@ const started = (sequence, id, name) => frame("tool.started", sequence, { toolCa
 const assistant = (sequence, text, toolCalls) => frame("message.completed", sequence,
   { payload: { message: { id: `m${sequence}`, role: "assistant", content: [{ type: "text", text }], ...(toolCalls ? { toolCalls } : {}) } } });
 const plan = (progress) => [{ id: "t", name: "os__progress_update", arguments: { project: "p", progress } }];
+const step = (sequence, index) => frame("step.started", sequence, { payload: { index } });
 const sse = frames => frames.map(f => `id: ${f.id}\nevent: ${f.event}\ndata: ${f.data}\n\n`).join("");
 
 test("live events parse tool steps, assistant text and plans; foreign, malformed and ephemeral frames are ignored", () => {
   assert.deepEqual(parseLiveEvent(started(3, "tc1", "os__os_grep"), RUN), { type: "tool.started", sequence: 3, toolCallId: "tc1", name: "os__os_grep" });
   assert.deepEqual(parseLiveEvent(frame("tool.failed", 4, { toolCallId: "tc1" }), RUN), { type: "tool.finished", sequence: 4, toolCallId: "tc1", ok: false });
   assert.deepEqual(parseLiveEvent(frame("tool.completed", 5, { toolCallId: "tc1" }), RUN), { type: "tool.finished", sequence: 5, toolCallId: "tc1", ok: true });
+  assert.deepEqual(parseLiveEvent(step(2, 1), RUN), { type: "step.started", sequence: 2, index: 1 });
+  assert.equal(parseLiveEvent(step(2, 0), RUN), undefined, "step index is 1-based");
+  assert.equal(parseLiveEvent(step(2, "x"), RUN), undefined);
   assert.equal(parseLiveEvent(started(3, "tc1", "x"), "run-b"), undefined);
   assert.equal(parseLiveEvent({ ...started(3, "tc1", "x"), id: undefined }, RUN), undefined);
   assert.equal(parseLiveEvent({ id: "c", event: "tool.started", data: "{not json" }, RUN), undefined);
@@ -49,13 +53,16 @@ test("activity feed renders the checklist and recent tools, ignoring replays", (
   assert.equal(feed.empty, true);
   const events = [started(1, "a", "os__os_grep"), frame("tool.completed", 2, { toolCallId: "a" }),
     assistant(3, "", plan({ goal: "Rilis", status: "working", completed: ["Pull"], next: ["Tes", "Build"] })),
-    started(4, "b", "os__browser_fetch"), frame("tool.failed", 5, { toolCallId: "b" }), started(6, "c", "os__os_shell_exec")]
+    started(4, "b", "os__browser_fetch"), frame("tool.failed", 5, { toolCallId: "b" }), started(6, "c", "os__os_shell_exec"),
+    step(7, 1), step(8, 2)]
     .map(f => parseLiveEvent(f, RUN));
-  assert.deepEqual(events.map(event => feed.apply(event)), [true, true, true, true, true, true]);
+  assert.deepEqual(events.map(event => feed.apply(event)), [true, true, true, true, true, true, true, true]);
   assert.equal(events.some(event => feed.apply(event)), false, "replayed sequences change nothing");
+  assert.equal(feed.apply({ type: "step.started", sequence: 99, index: 1 }), false, "an older step never lowers the count");
   assert.equal(feed.render(), [
     "🎯 Rilis", "✅ Pull", "🔄 Tes", "⬜ Build", "📋 Langkah 2/3", "",
-    "🔧 3 langkah · 1 gagal", "✅ os__os_grep", "❌ os__browser_fetch", "⏳ os__os_shell_exec",
+    "🧠 2 langkah model",
+    "🔧 3 tool · 1 gagal", "✅ os__os_grep", "❌ os__browser_fetch", "⏳ os__os_shell_exec",
   ].join("\n"));
   const done = new ActivityFeed();
   done.apply(parseLiveEvent(assistant(1, "", plan({ goal: "G", status: "done", completed: ["a", "b", "c", "d", "e"], next: [] })), RUN));
@@ -68,7 +75,7 @@ test("activity feed stays bounded for long runs", () => {
   feed.apply({ type: "assistant", sequence: 401, text: "", toolCalls: plan({ goal: "g".repeat(500), next: Array.from({ length: 40 }, () => "s".repeat(300)) }) });
   const text = feed.render();
   assert.ok(text.length <= 3_200, `length ${text.length}`);
-  assert.match(text, /🔧 400 langkah/);
+  assert.match(text, /🔧 400 tool/);
   assert.match(text, /\+34 lagi/);
 });
 
@@ -106,7 +113,7 @@ test("status message shows the feed early and throttles edits", { timeout: 4000 
   assert.equal(calls.length, 1, "edit waits for the throttle window");
   await delay(300);
   assert.equal(calls.length, 2, "a burst becomes one edit");
-  assert.match(calls[1][1], /🔧 11 langkah/);
+  assert.match(calls[1][1], /🔧 11 tool/);
   await activity.stop("done");
   assert.deepEqual(calls.at(-1), ["remove"]);
   activity.observe(parseLiveEvent(started(50, "z", "late"), RUN));

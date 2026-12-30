@@ -160,7 +160,7 @@ export const id: Dictionary = {
     paused: "Dijeda",
     waitingApproval: "Menunggu persetujuan Anda",
     waitingInput: "Menunggu jawaban Anda",
-    steps: (count) => `${count} langkah`,
+    steps: (count) => `${count} langkah model`,
     tools: (count) => `${count} tool`,
     toggle: "Tampilkan atau sembunyikan proses",
     details: (tool) => `Detail ${tool}`,
@@ -255,7 +255,7 @@ export const id: Dictionary = {
   },
   plan: {
     title: "Rencana Kerja",
-    stepProgress: (current, total) => `langkah ${current} dari ${total}`,
+    stepProgress: (current, total) => `rencana ${current}/${total}`,
     status: {
       planned: "Direncanakan",
       working: "Sedang berjalan",

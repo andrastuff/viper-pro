@@ -160,7 +160,7 @@ export const en: Dictionary = {
     paused: "Paused",
     waitingApproval: "Waiting for your approval",
     waitingInput: "Waiting for your answer",
-    steps: (count) => `${count} ${count === 1 ? "step" : "steps"}`,
+    steps: (count) => `${count} model ${count === 1 ? "step" : "steps"}`,
     tools: (count) => `${count} ${count === 1 ? "tool" : "tools"}`,
     toggle: "Show or hide the process",
     details: (tool) => `${tool} details`,
@@ -255,7 +255,7 @@ export const en: Dictionary = {
   },
   plan: {
     title: "Plan",
-    stepProgress: (current, total) => `step ${current} of ${total}`,
+    stepProgress: (current, total) => `plan ${current}/${total}`,
     status: {
       planned: "Planned",
       working: "In progress",

@@ -13,6 +13,7 @@ export class ActivityFeed {
   private readonly tools = new Map<string, { readonly name: string; state: ToolState }>();
   private seen = 0;
   private total = 0;
+  private steps = 0;
   private failed = 0;
   private plan: LivePlan | undefined;
 
@@ -20,6 +21,7 @@ export class ActivityFeed {
   apply(event: LiveRunEvent): boolean {
     if (event.sequence <= this.seen) return false;
     this.seen = event.sequence;
+    if (event.type === "step.started") return this.stepped(event.index);
     if (event.type === "tool.started") return this.started(event.toolCallId, event.name);
     if (event.type === "tool.finished") return this.finished(event.toolCallId, event.ok);
     const plan = planFrom(event.toolCalls);
@@ -28,13 +30,20 @@ export class ActivityFeed {
     return true;
   }
 
-  get empty() { return this.total === 0 && !this.plan; }
+  get empty() { return this.total === 0 && this.steps === 0 && !this.plan; }
   get hasPlan() { return this.plan !== undefined; }
 
   render(): string {
-    const sections = [this.plan ? planLines(this.plan) : [], this.toolLines()].filter(lines => lines.length);
+    const sections = [this.plan ? planLines(this.plan) : [], [...this.stepLines(), ...this.toolLines()]].filter(lines => lines.length);
     const body = sections.map(lines => lines.join("\n")).join("\n\n");
     return body.length > MAX_BODY ? `${body.slice(0, MAX_BODY - 1).replace(/[\uD800-\uDBFF]$/u, "")}…` : body;
+  }
+
+  /** Model steps only grow: a replayed older step never lowers the count. */
+  private stepped(index: number) {
+    if (index <= this.steps) return false;
+    this.steps = index;
+    return true;
   }
 
   private started(id: string, name: string) {
@@ -54,9 +63,14 @@ export class ActivityFeed {
     return true;
   }
 
+  /** One model call is one step; one step can dispatch several tools at once. */
+  private stepLines(): string[] {
+    return this.steps ? [`🧠 ${this.steps} langkah model`] : [];
+  }
+
   private toolLines(): string[] {
     if (!this.total) return [];
-    const summary = `🔧 ${this.total} langkah${this.failed ? ` · ${this.failed} gagal` : ""}`;
+    const summary = `🔧 ${this.total} tool${this.failed ? ` · ${this.failed} gagal` : ""}`;
     const recent = [...this.tools.values()].slice(-SHOWN_TOOLS).map(tool => `${ICON[tool.state]} ${tool.name}`);
     return [summary, ...recent];
   }

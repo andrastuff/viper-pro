@@ -151,9 +151,10 @@ function headerText(message: ChatMessage, visibleTools: readonly ToolActivity[],
   const count = visibleTools.length;
   const paused = !live && isLimitNotice(message.text);
   const label = activityLabel(live, paused, elapsed, labels);
-  const steps = planLabel ?? (activity && activity.steps > 0 ? labels.steps(activity.steps) : null);
+  const steps = activity && activity.steps > 0 ? labels.steps(activity.steps) : null;
   const tools = count > 0 ? labels.tools(count) : null;
-  const meta = [steps, tools, subAgentCount > 0 ? labels.subAgents(subAgentCount) : null].filter((part): part is string => part !== null && part !== label);
+  const meta = [planLabel ?? null, steps, tools, subAgentCount > 0 ? labels.subAgents(subAgentCount) : null]
+    .filter((part): part is string => part !== null && part !== label);
   return { label, meta, paused };
 }
 

@@ -4,12 +4,13 @@ import { messageText } from "./format.js";
 
 /** Durable run facts Telegram shows while a run works. Replays after a reconnect repeat sequences already seen. */
 export type LiveRunEvent =
+  | { readonly type: "step.started"; readonly sequence: number; readonly index: number }
   | { readonly type: "tool.started"; readonly sequence: number; readonly toolCallId: string; readonly name: string }
   | { readonly type: "tool.finished"; readonly sequence: number; readonly toolCallId: string; readonly ok: boolean }
   | { readonly type: "assistant"; readonly sequence: number; readonly text: string; readonly toolCalls: readonly LiveToolCall[] };
 export interface LiveToolCall { readonly name: string; readonly arguments: Record<string, unknown> }
 
-const FEED_EVENTS = new Set(["tool.started", "tool.completed", "tool.failed", "message.completed"]);
+const FEED_EVENTS = new Set(["step.started", "tool.started", "tool.completed", "tool.failed", "message.completed"]);
 const MAX_FRAME = 512_000;
 
 interface RawEvent {
@@ -33,11 +34,18 @@ function feedFrame(frame: EventSourceMessage): RawEvent | null | undefined {
 function toLiveEvent(raw: RawEvent, type: string, sequence: number): LiveRunEvent | undefined {
   const payload = raw.payload && typeof raw.payload === "object" ? raw.payload : {};
   if (type === "message.completed") return assistantEvent(payload.message, sequence);
+  if (type === "step.started") return stepEvent(payload.index, sequence);
   if (typeof raw.toolCallId !== "string") return undefined;
   const toolCallId = raw.toolCallId;
   if (type !== "tool.started") return { type: "tool.finished", sequence, toolCallId, ok: type === "tool.completed" };
   const tool = payload.tool as { name?: unknown } | undefined;
   return typeof tool?.name === "string" ? { type: "tool.started", sequence, toolCallId, name: tool.name } : undefined;
+}
+
+/** One model call: `index` is the 1-based step number the engine reports (same number the web UI shows). */
+function stepEvent(index: unknown, sequence: number): LiveRunEvent | undefined {
+  return typeof index === "number" && Number.isSafeInteger(index) && index >= 1
+    ? { type: "step.started", sequence, index } : undefined;
 }
 
 function assistantEvent(raw: unknown, sequence: number): LiveRunEvent | undefined {

@@ -8,6 +8,7 @@ import { searchRelevantSkills } from "../skills/search.js";
 import type { SkillSummary } from "../skills/types.js";
 import type { ProgressStore } from "../workspace/progress.js";
 import { isAutoPitfallMemoryEnabled } from "./optimization-settings.js";
+import { ERROR_CODES, type ErrorCode } from "../server/error-taxonomy.js";
 
 export interface ProactiveSources {
   readonly progress?: Pick<ProgressStore, "recent">;
@@ -218,21 +219,39 @@ export function summarizeToolSnippet(raw: string, limit = 180): string {
   return clip(trimmed, limit);
 }
 
-/** Distills a tool error + recovery into a concise causal rule (GEPA-style reflective compression). */
+/** Codes whose fix names no concrete action, so they make no rule on their own. */
+const GENERIC_CODES: ReadonlySet<string> = new Set(["COMMAND_FAILED", "PYTHON_ERROR", "EXECUTION_FAILED", "INVALID_ARGUMENTS", "SKILL_FAILED"]);
+const RULE_LIMIT = 320;
+
+/** "If X, do Y" from what is known about the error, independent of the arguments of one task. */
+function knownErrorRule(tool: string, errorSnippet: string): string | undefined {
+  const unknown = /Unknown tool: ([\w-]+)/.exec(errorSnippet)?.[1];
+  if (unknown) return `If a call fails with "Unknown tool: ${unknown}", load it with viper__search_tools (or call it through viper__call_tool) before calling it again.`;
+  const code = /\b([A-Z]+(?:_[A-Z]+)+):/.exec(errorSnippet)?.[1];
+  if (!code || GENERIC_CODES.has(code) || !Object.hasOwn(ERROR_CODES, code)) return undefined;
+  return `If ${tool} fails with ${code}: ${ERROR_CODES[code as ErrorCode].fix}`;
+}
+
+/**
+ * Distills a tool error + recovery into an "If X, do Y" rule. The recovery is usually the raw arguments of the call that
+ * worked (2026-12-30: notes were cut-off code), so only written advice is quoted; otherwise there is no lesson.
+ */
 export function distillPitfallRule(tool: string, errorSnippet: string, recoverySnippet: string): string | undefined {
   const cleanErr = summarizeToolSnippet(errorSnippet, 160);
   if (!cleanErr) return undefined;
   if (/RESOURCE_LIMIT/i.test(errorSnippet)) {
     // Only a lesson when the recovery actually narrowed the output; tools without such a parameter learn nothing.
     return /maxChars|limit|format/i.test(recoverySnippet)
-      ? `${tool}: Limit output size (lower maxChars or use a compact format).` : undefined;
+      ? `If ${tool} hits RESOURCE_LIMIT: Limit output size (lower maxChars or use a compact format).` : undefined;
   }
   if (/expectedSha256/i.test(errorSnippet)) {
-    return `${tool}: expectedSha256 must be the 64-character hex SHA-256 from the latest read/write.`;
+    return `If ${tool} rejects expectedSha256: pass the 64-character hex SHA-256 from the latest read/write.`;
   }
-  const cleanOk = summarizeToolSnippet(recoverySnippet, 120);
-  const recoveryHint = cleanOk && !cleanOk.startsWith("keys:") ? `; use pattern: ${cleanOk}` : "";
-  return clip(`${tool}: Avoid error "${cleanErr}"${recoveryHint}.`, 220);
+  const known = knownErrorRule(tool, errorSnippet);
+  if (known) return clip(known, RULE_LIMIT);
+  const advice = recoverySnippet.trim().replace(/\.+$/, "");
+  if (!advice || /^[[{]/.test(advice)) return undefined;
+  return clip(`If ${tool} fails with "${cleanErr}": ${advice}.`, RULE_LIMIT);
 }
 
 /** Auto-records a concise recovered tool pitfall into project memory (idempotent upsert, 7-day TTL). */

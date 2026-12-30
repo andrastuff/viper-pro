@@ -101,14 +101,74 @@ function decidingProgram(command: string): string | undefined {
   return lastDecides(segments) ? programOf(last.text) : undefined;
 }
 
+/** set -e / -o errexit / pipefail, a shell started with -e, or an early leave: an earlier silent failure can be the exit 1. */
+function statusReadable(command: string): boolean {
+  return !/\b(?:set\s+-[a-z]*e|errexit|pipefail)\b|\b(?:ba|da|z|k)?sh\s+-[a-z]*e/.test(command) && !LEAVES_EARLY.test(command);
+}
+
 /** True when `command` ended with exit 1 from a predicate program and nothing else can explain the status. */
 export function isPredicateExit(command: string, result: Record<string, unknown>, platform: NodeJS.Platform = process.platform): boolean {
-  if (platform === "win32" || !quietExitOne(result)) return false;
-  // set -e / -o errexit / pipefail, or a shell started with -e: an earlier silent failure can be the exit 1.
-  if (/\b(?:set\s+-[a-z]*e|errexit|pipefail)\b|\b(?:ba|da|z|k)?sh\s+-[a-z]*e/.test(command)) return false;
-  if (LEAVES_EARLY.test(command)) return false;
+  if (platform === "win32" || !quietExitOne(result) || !statusReadable(command)) return false;
   const program = decidingProgram(command);
   return program !== undefined && PREDICATES.has(program);
 }
+
+// Two narrow cases that are also safe under PowerShell, where the last native program sets the status (2026-12-30).
+const GIT_VALUE = "(?:\"[^\"]*\"|'[^']*'|[^\\s\"'<>&-][^\\s\"'<>&]*)";
+/** Reading one key only: a second value would be a write, a redirect could hide the error text. */
+const GIT_CONFIG_READ = new RegExp(`^\\s*git(?:\\s+-C\\s+${GIT_VALUE})?\\s+config(?:\\s+--(?:global|local|system|worktree|show-origin|show-scope|get|get-all|get-regexp))*\\s+${GIT_VALUE}\\s*$`);
+const SSH_COMMAND = /^\s*ssh\s[^"']*?\s(["'])((?:(?!\1)[\s\S])*)\1(?:\s+2>&1)?\s*$/;
+/** `@'script'@ | ssh host 'bash -s'`, directly or through one variable. */
+const SSH_SCRIPT = /^\s*(?:\$(\w+)\s*=\s*)?@'\r?\n([\s\S]*?)\r?\n'@\s*(?:\$(\w+)\s*)?\|\s*ssh\s[^;|\r\n]*?\s(?:"[^"\r\n]*bash -s"|'[^'\r\n]*bash -s'|bash -s)(?:\s+2>&1)?\s*$/;
+
+/** The segmenter knows no comments, so `npm test # ; grep -c x` must not be read as ending in grep. */
+function hasTrailingComment(command: string): boolean {
+  return /(?:^|\s)#/.test(command.replace(/^\s*#.*$/gm, "").replace(/'[^']*'|"[^"]*"/g, "''"));
+}
+
+/** Text of the statement that decides the status, or undefined when it cannot be told. */
+function decidingSegment(command: string): string | undefined {
+  if (!statusReadable(command) || hasTrailingComment(command)) return undefined;
+  const segments = topLevelSegments(command)?.filter(segment => segment.text.trim() !== "");
+  const last = segments?.at(-1);
+  if (!segments || !last || CONTINUES.has(last.separator)) return undefined;
+  return lastDecides(segments) ? last.text : undefined;
+}
+
+function isGrepCount(segment: string | undefined): boolean {
+  if (segment === undefined || !["grep", "egrep", "fgrep"].includes(programOf(segment) ?? "")) return false;
+  return /\s(?:-[A-Za-z]*c[A-Za-z]*|--count)(?=\s|$)/.test(segment);
+}
+
+/** The command ends in `grep -c`: run here, as the ssh command, or as the last line of a script piped to ssh. */
+function endsInGrepCount(command: string): boolean {
+  const script = SSH_SCRIPT.exec(command);
+  if (script) {
+    const [, assigned, body = "", used] = script;
+    return assigned === used && !body.includes("\n'@") && isGrepCount(decidingSegment(body));
+  }
+  const segment = decidingSegment(command);
+  const remote = segment === undefined ? null : SSH_COMMAND.exec(segment);
+  return isGrepCount(remote ? decidingSegment(remote[2]!) : segment);
+}
+
+/** Under PowerShell a backslash is literal, but the segmenter would read `\;` as an escaped separator. */
+function misreadsBackslash(command: string, platform: NodeJS.Platform): boolean {
+  return platform === "win32" && !SSH_SCRIPT.test(command) && /\\[;|&"'\r\n#]/.test(command);
+}
+
+/** The note for an exit 1 that is a normal answer, or undefined when it stays a failure. */
+export function benignExitNote(command: string, result: Record<string, unknown>, platform: NodeJS.Platform = process.platform): string | undefined {
+  if (isPredicateExit(command, result, platform)) return PREDICATE_EXIT_NOTE;
+  if (!quietExitOne(result) || misreadsBackslash(command, platform)) return undefined;
+  // The printed 0 is the evidence: a failing grep prints a message or exits 2.
+  const printedZero = typeof result.stdout === "string" && /(?:^|\n)(?:\S*:)?0\s*$/.test(result.stdout);
+  if (printedZero && endsInGrepCount(command)) return GREP_ZERO_NOTE;
+  const segment = decidingSegment(command);
+  return segment !== undefined && GIT_CONFIG_READ.test(segment) ? GIT_CONFIG_UNSET_NOTE : undefined;
+}
+
+export const GREP_ZERO_NOTE = "grep -c counted 0 matches and exits 1 for that; it is a normal result, not a failure.";
+export const GIT_CONFIG_UNSET_NOTE = "git config exits 1 when the key is not set; it is a normal result, not a failure.";
 
 export const PREDICATE_EXIT_NOTE = "Exit 1 from grep/diff/test means no match, files differ or condition false; it is a normal result, not a failure.";

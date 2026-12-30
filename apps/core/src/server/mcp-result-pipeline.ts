@@ -9,7 +9,7 @@ import { invalidateWorkspaceGraph, touchActiveCodeFile } from "../tools/os/code/
 import { hostError } from "./error-taxonomy.js";
 import type { AttachedImage } from "./image-result.js";
 import { claimsFor, type WorkClaims } from "../coordination/claims.js";
-import { isPredicateExit, PREDICATE_EXIT_NOTE } from "../tools/os/shell-exit.js";
+import { benignExitNote } from "../tools/os/shell-exit.js";
 
 /** Result post-processing of one OS tool call: bound the payload, attach checks, then enrich. */
 export function withImage(result: Awaited<ReturnType<typeof formatted>>, image: AttachedImage) {
@@ -46,7 +46,7 @@ function mcpSummaryText(error: boolean, findingOnly: boolean): string {
 /** Outcomes that look like failures but are not, with the note that tells the model what they mean. */
 function benignNote(toolName: string, result: Record<string, unknown>, args?: Record<string, unknown>): string | undefined {
   if (isPytestSkippedOnly(toolName, result)) return PYTEST_SKIPPED_NOTE;
-  return toolName === "os_shell_exec" && typeof args?.command === "string" && isPredicateExit(args.command, result) ? PREDICATE_EXIT_NOTE : undefined;
+  return toolName === "os_shell_exec" && typeof args?.command === "string" ? benignExitNote(args.command, result) : undefined;
 }
 
 export async function formatted(toolName: string, value: unknown, workspaceRoot?: string, args?: Record<string, unknown>) {

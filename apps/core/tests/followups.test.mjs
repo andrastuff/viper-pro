@@ -145,7 +145,7 @@ test("external delivery uses the approved recipient once and reports run failure
     assert.equal(sent.length, 1);
     assert.equal(sent[0].owner, scope.actorId);
     assert.deepEqual(sent[0].destination, { target: "email", recipient: input.recipient });
-    assert.match(sent[0].report, /failed.*\n\nJadwal tidak selesai/);
+    assert.match(sent[0].report, /Gagal\n\nJadwal tidak selesai/);
     const [listed] = await restarted.schedules.list(scope, 1);
     assert.equal(listed.deliveredAt, new Date(clock.now).toISOString());
     assert.equal(listed.deliveryError, null);

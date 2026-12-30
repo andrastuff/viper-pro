@@ -55,6 +55,24 @@ describe("SubAgentTimeline", () => {
     expect(screen.queryByText("Memproses langkah")).toBeNull();
   });
 
+  it("says why a sub-agent ended partial, and does not colour it as a success", () => {
+    const message: ChatMessage = { id: "m9", role: "assistant", text: "ok", streaming: false, createdAt: 1000, tools: [
+      { id: "sp1", name: "agent_spawn", title: "Agent spawn", status: "succeeded", startedAt: 1000, endedAt: 1050,
+        resultData: { agent: { id: "child-9", key: "audit", profile: "explorer", status: "queued" } } }] };
+    for (const [partialKind, label] of [["answered", "Dijawab · ada langkah gagal"], ["unconfirmed", "Hasil belum pasti"],
+      ["limit", "Terhenti di batas"], [undefined, "Sebagian"]] as const) {
+      mocks.useAgentActivity.mockReturnValue({ connected: true, activity: { status: "partial", sequence: 1, updatedAt: 2200,
+        history: [{ id: "e1", kind: "run.partial", at: 2200, ...(partialKind ? { partialKind } : {}) }] } });
+      render(<I18nProvider><SubAgentTimeline message={message} /></I18nProvider>);
+      const toggle = screen.getByRole("button", { name: "Tampilkan atau sembunyikan proses" });
+      expect(toggle.textContent).toContain(`audit · ${label}`);
+      expect(screen.getByTestId("sub-agent-badge").className).toMatch(/amber/);
+      fireEvent.click(toggle);
+      expect(screen.getAllByText(partialKind ? label : "Selesai sebagian").length).toBeGreaterThan(0);
+      cleanup();
+    }
+  });
+
   it("shows live phase shimmer between tools and reconnect notice when stream drops", () => {
     const liveMessage: ChatMessage = {
       id: "m2", role: "assistant", text: "", streaming: true, createdAt: 1000,

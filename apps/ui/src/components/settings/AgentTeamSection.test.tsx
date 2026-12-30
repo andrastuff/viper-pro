@@ -25,6 +25,22 @@ describe("AgentTeamSection", () => {
     expect(container.textContent).toMatch(/skill invoices/);
   });
 
+  it("shows why runs of a profile were partial next to the strict share of completed runs", async () => {
+    const metric = { profile: "explorer", runs: 34, completed: 26, unsuccessful: 8, successRate: 26 / 34, avgTokens: null };
+    const show = async (extra: object) => {
+      const client = { ...(api().api as object), metrics: async () => ({ ok: true as const, data: { profiles: [{ ...metric, ...extra }] } }) } as never;
+      const { container, unmount } = render(<I18nProvider><AgentTeamSection api={client} /></I18nProvider>);
+      await waitFor(() => expect(container.textContent).toMatch(/34 run/));
+      const text = container.textContent ?? "";
+      unmount();
+      return text;
+    };
+    expect(await show({ partial: { answered: 2, unconfirmed: 0, limit: 3 } }))
+      .toContain("34 run · 76% selesai · 2 dijawab dengan langkah gagal · 3 terhenti di batas");
+    expect(await show({ partial: { answered: 0, unconfirmed: 1, limit: 0 } })).toContain("76% selesai · 1 belum pasti");
+    expect(await show({})).toMatch(/76% selesai(?! ·)/); // older core
+  });
+
   it("adds a custom profile through the API and shows core's refusal", async () => {
     const { save, api: client } = api();
     const { container } = render(<I18nProvider><AgentTeamSection api={client} /></I18nProvider>);

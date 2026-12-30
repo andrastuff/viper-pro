@@ -24,6 +24,7 @@ export const agentTeamEn: Dictionary["agentTeam"] = {
   writesHint: "Needed for tools that write, edit or run commands. Only one such sub-agent runs at a time; risky actions still ask you.",
   writer: "changes files",
   metrics: (runs, success, tokens) => `${runs} runs · ${success}% done${tokens ? ` · ~${tokens} tokens/run` : ""}`,
+  partialRuns: { answered: (n) => `${n} answered with failed steps`, unconfirmed: (n) => `${n} unconfirmed`, limit: (n) => `${n} stopped at a limit` },
   noRuns: "not used yet",
   saved: "Saved. Applies to the next sub-agent, no restart needed.",
 };
@@ -66,6 +67,7 @@ export const agentTeamId: Dictionary["agentTeam"] = {
   writesHint: "Wajib untuk tool yang menulis, mengedit atau menjalankan perintah. Hanya satu sub-agent seperti ini berjalan sekaligus; aksi berisiko tetap minta persetujuan Anda.",
   writer: "mengubah file",
   metrics: (runs, success, tokens) => `${runs} run · ${success}% selesai${tokens ? ` · ~${tokens} token/run` : ""}`,
+  partialRuns: { answered: (n) => `${n} dijawab dengan langkah gagal`, unconfirmed: (n) => `${n} belum pasti`, limit: (n) => `${n} terhenti di batas` },
   noRuns: "belum pernah dipakai",
   saved: "Tersimpan. Berlaku untuk sub-agent berikutnya, tanpa restart.",
 };

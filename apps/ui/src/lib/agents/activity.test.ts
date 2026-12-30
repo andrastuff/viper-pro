@@ -13,6 +13,16 @@ describe("sub-agent activity", () => {
     expect(state.status).toBe("failed");
     expect(applyAgentEvent(state, event(2, "run.started"))).toBe(state);
   });
+  it("keeps why a run is partial, only when the event proves it", () => {
+    const ended = (payload: DurableEvent["payload"]) =>
+      applyAgentEvent(emptyActivity(), { ...event(1, "run.partial"), payload }).history[0]?.partialKind;
+    expect(ended({ reason: { code: "INVALID_STATE" }, finalMessageId: "m" })).toBe("answered");
+    expect(ended({ reason: { code: "INVALID_STATE" } })).toBeUndefined(); // the engine's catch-all, without an answer
+    expect(ended({ reason: { code: "OUTCOME_UNKNOWN" } })).toBe("unconfirmed");
+    expect(ended({ reason: { code: "BUDGET_EXCEEDED", limit: "token_limit" }, finalMessageId: "m" })).toBe("limit");
+    expect(ended({ reason: "tool_failures" })).toBeUndefined();
+    expect(ended({})).toBeUndefined();
+  });
   it("bounds history, drops model text and keeps tool metadata only", () => {
     let state = emptyActivity();
     for (let i = 0; i < 45; i++) state = applyAgentEvent(state, event(i, "tool.started"));

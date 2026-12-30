@@ -1,5 +1,6 @@
 /** Client of core's sub-agent settings API (/api/v1/agents/*, standalone Viper Pro; PLAN-SUBAGENTS P3). */
 import { readBrowserToken } from "@/lib/auth/session";
+import type { PartialKind } from "@/lib/chat/partial-label";
 
 export type AgentTier = "fast" | "balanced" | "deep" | "parent";
 export interface AgentProfile {
@@ -25,6 +26,8 @@ export interface ProfileMetric {
   readonly unsuccessful: number;
   readonly successRate: number;
   readonly avgTokens: number | null;
+  /** Partial runs by reason; none of them counts as completed. Absent on an older core. */
+  readonly partial?: Readonly<Record<PartialKind, number>>;
 }
 export type Result<T> = { readonly ok: true; readonly data: T } | { readonly ok: false; readonly message: string };
 
@@ -34,6 +37,8 @@ export interface PersistentAgent {
 export interface AgentTask {
   readonly id: string; readonly agentId: string; readonly status: string; readonly dueAt: string; readonly title: string;
   readonly sourceId: string | null; readonly runId: string | null;
+  /** Why a partial task is partial; absent on an older core. */
+  readonly partialKind?: PartialKind | null;
 }
 export type NotifyChannel = "none" | "telegram" | "email" | "both";
 export interface AgentSchedule {

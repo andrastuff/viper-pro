@@ -4,6 +4,7 @@ import { AGENT_PROFILES } from "./profiles.js";
 import { checkProfiles, KNOWN_TOOLS, loadCustomProfiles, saveCustomProfiles } from "./custom-profiles.js";
 import { skillProfiles } from "./skill-profiles.js";
 import { usageByRun, usageSummary } from "../usage/summary.js";
+import { noPartials, partialByProfile } from "../usage/partial-outcome.js";
 import { registerWaitingRoute } from "../conversations/waiting.js";
 
 interface Queryable { query(sql: string, values?: readonly unknown[]): Promise<{ rows: readonly unknown[] }> }
@@ -49,21 +50,25 @@ export function registerAgentRoutes(app: FastifyInstance, db: Queryable, identif
   });
 }
 
-/** Sub-agent runs of this user per profile: how many, how many completed, average tokens. */
+/**
+ * Sub-agent runs of this user per profile: how many, how many completed, average tokens. A partial run never counts as
+ * completed; `partial` says why those runs are partial, because one that answered is not the same as one that was cut off.
+ */
 export async function profileMetrics(db: Queryable, scope: TrustedScope) {
-  const result = await db.query(`SELECT r.agent_profile AS profile, count(*) AS runs,
+  const [result, partial] = await Promise.all([db.query(`SELECT r.agent_profile AS profile, count(*) AS runs,
       sum(CASE WHEN r.status = 'completed' THEN 1 ELSE 0 END) AS completed,
       sum(CASE WHEN r.status IN ('failed', 'partial', 'cancelled') THEN 1 ELSE 0 END) AS unsuccessful,
       avg(t.tokens) AS avg_tokens
     FROM viper_engine.runs r
     LEFT JOIN (SELECT run_id, sum(total_tokens) AS tokens FROM viper_engine.model_calls GROUP BY run_id) t ON t.run_id = r.id
     WHERE r.agent_profile IS NOT NULL AND r.actor_id = $1 AND r.app_id = $2 AND r.tenant_key = $3
-    GROUP BY r.agent_profile ORDER BY count(*) DESC`, [scope.actorId, scope.appId, scope.tenantId ?? ""]);
+    GROUP BY r.agent_profile ORDER BY count(*) DESC`, [scope.actorId, scope.appId, scope.tenantId ?? ""]), partialByProfile(db, scope)]);
   return result.rows.map(value => {
     const row = value as Record<string, unknown>;
     const runs = Number(row.runs);
     return { profile: String(row.profile), runs, completed: Number(row.completed), unsuccessful: Number(row.unsuccessful),
       successRate: runs > 0 ? Number(row.completed) / runs : 0,
-      avgTokens: row.avg_tokens === null || row.avg_tokens === undefined ? null : Math.round(Number(row.avg_tokens)) };
+      avgTokens: row.avg_tokens === null || row.avg_tokens === undefined ? null : Math.round(Number(row.avg_tokens)),
+      partial: partial.get(String(row.profile)) ?? noPartials() };
   });
 }

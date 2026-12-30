@@ -21,6 +21,8 @@ export interface AgentTeamLabels {
   readonly writesHint: string;
   readonly writer: string;
   readonly metrics: (runs: number, success: number, tokens: string | null) => string;
+  /** Partial runs of a profile by reason, e.g. "2 answered with failed steps". */
+  readonly partialRuns: Readonly<Record<"answered" | "unconfirmed" | "limit", (count: number) => string>>;
   readonly noRuns: string;
   readonly saved: string;
 }

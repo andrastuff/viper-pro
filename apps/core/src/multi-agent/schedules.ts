@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { parseId, scopeFromAuthenticatedIdentity, type TrustedScope } from "viper-engine";
 import type { ProPool } from "../runtime/database.js";
+import { finalAnswer, NO_ANSWER, outcomeWords, waitingQuestion } from "../usage/run-answer.js";
 import { AgentInboxError, type AgentModel, type PersistentAgentStore } from "./store.js";
 
 export type NotifyChannel = "none" | "telegram" | "email" | "both";
@@ -33,6 +34,8 @@ export interface DeliveryPayload {
   readonly channel: NotifyChannel;
   readonly target: string | null;
   readonly status: string;
+  /** How the run ended, in words; absent while it waits for an answer. */
+  readonly outcome?: string;
   readonly text: string;
 }
 
@@ -49,6 +52,7 @@ interface DeliveryRow {
 }
 
 const owner = (scope: TrustedScope) => [scope.actorId, scope.appId, scope.tenantId ?? ""];
+const MAX_REPORT = 3500;
 const stamp = (ms: number) => new Date(ms).toISOString();
 const activeStatuses = "'queued','running','waiting_for_input','waiting_for_approval','waiting_for_agents'";
 
@@ -73,22 +77,6 @@ function rowScope(row: { actor_id: string; app_id: string; tenant_key: string })
     appId: parseId("app", row.app_id),
     ...(row.tenant_key ? { tenantId: parseId("tenant", row.tenant_key) } : {}),
   });
-}
-
-async function readAnswer(pool: ProPool, scope: TrustedScope, runId: string): Promise<string> {
-  const res = await pool.query(
-    `SELECT content FROM viper_engine.messages WHERE actor_id=$1 AND app_id=$2 AND tenant_key=$3
-     AND run_id=$4 AND role='assistant' ORDER BY position DESC LIMIT 1`,
-    [...owner(scope), runId],
-  );
-  const raw = (res.rows[0] as { content: unknown } | undefined)?.content;
-  const blocks = typeof raw === "string" ? JSON.parse(raw) as unknown : raw;
-  if (!Array.isArray(blocks)) return "";
-  return blocks
-    .filter(b => b?.type === "text" && typeof b.text === "string")
-    .map(b => String(b.text))
-    .join("\n")
-    .slice(0, 3500);
 }
 
 export class ScheduleStore {
@@ -203,7 +191,7 @@ export class ScheduleStore {
     let sent = 0;
     for (const row of pending.rows as DeliveryRow[]) {
       const scope = rowScope(row);
-      const text = await readAnswer(this.pool, scope, row.run_id);
+      const text = (await finalAnswer(this.pool, scope, row.run_id)).slice(0, MAX_REPORT);
       let errMsg: string | null = null;
       try {
         await notify({
@@ -213,7 +201,8 @@ export class ScheduleStore {
           channel: row.notify_channel,
           target: row.notify_target,
           status: row.engine_status,
-          text: text || `Tugas terjadwal "${row.schedule_name}" berakhir dengan status ${row.engine_status}.`,
+          outcome: await outcomeWords(this.pool, scope, row.run_id, row.engine_status),
+          text: text || NO_ANSWER,
         });
         sent += 1;
       } catch (err) {
@@ -247,7 +236,7 @@ export class ScheduleStore {
       if (this.announced.has(key)) continue;
       this.announced.add(key);
       const scope = rowScope(row);
-      const question = await readAnswer(this.pool, scope, row.run_id);
+      const question = (await waitingQuestion(this.pool, scope, row.run_id)).slice(0, MAX_REPORT);
       await notify({ scope, taskId: row.task_id, scheduleName: row.schedule_name, channel: row.notify_channel, target: row.notify_target,
         status: row.engine_status, text: question || `Tugas terjadwal "${row.schedule_name}" menunggu jawaban Anda.` })
         .then(() => { sent += 1; }, () => undefined); // best effort: the question also waits in the UI (sidebar)

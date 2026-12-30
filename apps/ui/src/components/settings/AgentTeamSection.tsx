@@ -54,6 +54,16 @@ export function AgentTeamSection({ api = agentsApi }: { readonly api?: Api }) {
   );
 }
 
+/** The share of completed runs stays strict; partial runs are listed after it with their reason. */
+function metricText(metric: ProfileMetric, l: ReturnType<typeof useI18n>["t"]["agentTeam"], locale: Parameters<typeof formatTokens>[1]): string {
+  const total = l.metrics(metric.runs, Math.round(metric.successRate * 100), metric.avgTokens === null ? null : formatTokens(metric.avgTokens, locale));
+  const partial = (["answered", "unconfirmed", "limit"] as const).flatMap((kind) => {
+    const count = metric.partial?.[kind] ?? 0;
+    return count > 0 ? [l.partialRuns[kind](count)] : [];
+  });
+  return [total, ...partial].join(" · ");
+}
+
 function ProfileList({ profiles, metrics, onRemove }: {
   readonly profiles: readonly AgentProfile[]; readonly metrics: readonly ProfileMetric[]; readonly onRemove?: (name: string) => void;
 }) {
@@ -73,9 +83,7 @@ function ProfileList({ profiles, metrics, onRemove }: {
                 {profile.writes ? <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-400">{l.writer}</span> : null}
               </div>
               <p className="text-muted-foreground">{profile.description}</p>
-              <p className="text-xs text-muted-foreground">{metric
-                ? l.metrics(metric.runs, Math.round(metric.successRate * 100), metric.avgTokens === null ? null : formatTokens(metric.avgTokens, locale))
-                : l.noRuns}</p>
+              <p className="text-xs text-muted-foreground">{metric ? metricText(metric, l, locale) : l.noRuns}</p>
             </div>
             {onRemove ? <Button type="button" variant="outline" size="sm" onClick={() => onRemove(profile.name)}>{l.remove}</Button> : null}
           </li>

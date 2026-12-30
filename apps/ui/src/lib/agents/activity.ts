@@ -1,3 +1,4 @@
+import { partialKindOfEvent, type PartialKind } from "@/lib/chat/partial-label";
 import type { DurableEvent } from "@/lib/viper/types";
 
 export interface AgentActivity {
@@ -6,7 +7,7 @@ export interface AgentActivity {
   readonly updatedAt?: number;
   readonly startedAt?: number;
   readonly toolCount?: number;
-  readonly history: readonly { id: string; kind: string; tool?: string; toolCallId?: string; at?: number }[];
+  readonly history: readonly { id: string; kind: string; tool?: string; toolCallId?: string; at?: number; partialKind?: PartialKind }[];
 }
 export const emptyActivity = (): AgentActivity => ({ status: "", sequence: -1, history: [] });
 export const terminalAgent = (status: string) => ["completed", "partial", "failed", "cancelled"].includes(status);
@@ -32,19 +33,24 @@ function eventToolCallId(toolCallId: unknown): string | undefined {
   return typeof toolCallId === "string" && toolCallId !== "" ? toolCallId.slice(0, 160) : undefined;
 }
 
+function historyItem(event: DurableEvent): AgentActivity["history"][number] {
+  const toolCallId = eventToolCallId(event.toolCallId);
+  const partialKind = event.type === "run.partial" ? partialKindOfEvent(event.payload) : undefined;
+  return {
+    id: event.eventId,
+    kind: event.type,
+    tool: eventToolName(event.payload),
+    ...(toolCallId ? { toolCallId } : {}),
+    ...(partialKind ? { partialKind } : {}),
+    at: event.occurredAt,
+  };
+}
+
 /** Keep only observed lifecycle/tool metadata, never arguments, outputs or model reasoning. */
 export function applyAgentEvent(current: AgentActivity, event: DurableEvent): AgentActivity {
   if (event.sequence <= current.sequence) return current;
   const next = { ...current, sequence: event.sequence };
   if (!visible.has(event.type)) return next;
-  const toolCallId = eventToolCallId(event.toolCallId);
-  const item = {
-    id: event.eventId,
-    kind: event.type,
-    tool: eventToolName(event.payload),
-    ...(toolCallId ? { toolCallId } : {}),
-    at: event.occurredAt,
-  };
   const toolCount = nextToolCount(current.toolCount, event.type);
   const startedAt = current.startedAt ?? event.occurredAt;
   return {
@@ -53,6 +59,6 @@ export function applyAgentEvent(current: AgentActivity, event: DurableEvent): Ag
     ...(startedAt !== undefined ? { startedAt } : {}),
     updatedAt: event.occurredAt ?? current.updatedAt,
     ...(toolCount !== undefined ? { toolCount } : {}),
-    history: [...current.history, item].slice(-20),
+    history: [...current.history, historyItem(event)].slice(-20),
   };
 }

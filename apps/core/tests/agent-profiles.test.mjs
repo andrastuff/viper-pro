@@ -4,6 +4,9 @@ import { checkProfiles, loadCustomProfiles, saveCustomProfiles } from '../src/ag
 import { allProfiles } from '../src/agents/all-profiles.ts';
 import { clearSkillProfileCache } from '../src/agents/skill-profiles.ts';
 import { profileMetrics } from '../src/agents/routes.ts';
+import { engineTransactionStores, parseId, scopeFromAuthenticatedIdentity } from 'viper-engine';
+import { proTransaction } from '../src/runtime/database.ts';
+import { says, settleRun, withDatabase } from './fixtures/settle-run.mjs';
 
 const good = { name: 'translator', description: 'translates documents into English', instructions: 'Translate faithfully; keep formatting.',
   tier: 'fast', tools: ['os_file_read', 'os_grep'] };
@@ -37,13 +40,41 @@ test('custom profiles: saved atomically, loaded back, merged after the built-ins
 
 test('profile metrics: success rate and average tokens per profile, scoped to the user', async () => {
   let values;
-  const db = { query: async (_sql, v) => { values = v; return { rows: [
+  const db = { query: async (sql, v) => { values = v; return { rows: sql.includes('run.partial') ? [] : [
     { profile: 'explorer', runs: '4', completed: '3', unsuccessful: '1', avg_tokens: '41601.5' },
     { profile: 'reviewer', runs: 1, completed: 0, unsuccessful: 1, avg_tokens: null }] }; } };
   const metrics = await profileMetrics(db, { actorId: 'a', appId: 'p' });
   assert.deepEqual(values, ['a', 'p', '']);
-  assert.deepEqual(metrics[0], { profile: 'explorer', runs: 4, completed: 3, unsuccessful: 1, successRate: 0.75, avgTokens: 41602 });
+  assert.deepEqual(metrics[0], { profile: 'explorer', runs: 4, completed: 3, unsuccessful: 1, successRate: 0.75, avgTokens: 41602,
+    partial: { answered: 0, unconfirmed: 0, limit: 0 } });
   assert.equal(metrics[1].avgTokens, null);
+});
+
+test('profile metrics split partial runs by reason and still count none of them as done', async () => {
+  const scope = scopeFromAuthenticatedIdentity({ actorId: parseId('actor', 'alice'), appId: parseId('app', 'viper-pro') });
+  await withDatabase('profile-metrics', async db => {
+    const outcomes = [['completed', 'final_answer'], ['partial', 'tool_failures'], ['partial', 'tool_failures'], ['partial', 'token_limit'],
+      ['partial', 'unknown_outcome'], ['partial', 'something_new'], ['failed', 'tool_failures']];
+    // Only the engine's own spawn sets a profile; this throwaway database lets the test set it.
+    const guards = await db.query("SELECT name FROM viper_engine.sqlite_master WHERE type='trigger' AND sql LIKE '%run lineage is immutable%'");
+    for (const { name } of guards.rows) await db.query(`DROP TRIGGER viper_engine.${name}`);
+    for (const [index, [status, reason]] of outcomes.entries()) {
+      const conversationId = parseId('conversation', `conversation-${index}`), runId = parseId('run', `run-${index}`);
+      await proTransaction(db, async tx => {
+        const engine = engineTransactionStores(tx, 'sqlite');
+        assert.ok((await engine.conversations.create(scope, { id: conversationId, title: 'x', at: 1000 })).ok);
+        assert.ok((await engine.runs.create(scope, { id: runId, conversationId, at: 1000,
+          events: [{ eventId: parseId('run_event', `run_event-${index}`), type: 'run.queued', occurredAt: 1000, payload: {} }] })).ok);
+      });
+      await db.query('UPDATE viper_engine.runs SET agent_profile=$2 WHERE id=$1', [runId, 'explorer']);
+      await settleRun(db, scope, { conversationId, runId, at: 2000, status, reason, messages: [says('x')] });
+    }
+    const [explorer] = await profileMetrics(db, scope);
+    assert.deepEqual(explorer, { profile: 'explorer', runs: 7, completed: 1, unsuccessful: 6, successRate: 1 / 7, avgTokens: null,
+      partial: { answered: 2, unconfirmed: 1, limit: 1 } });
+    const stranger = scopeFromAuthenticatedIdentity({ actorId: parseId('actor', 'bob'), appId: parseId('app', 'viper-pro') });
+    assert.deepEqual(await profileMetrics(db, stranger), []);
+  });
 });
 
 test('skills can ship a profile in agent.json; invalid ones are skipped and they never replace built-in or user profiles', async () => {

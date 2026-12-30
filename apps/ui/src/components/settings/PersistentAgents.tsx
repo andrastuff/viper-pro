@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { startVisiblePoll } from "@/lib/page-visibility";
 import { newTaskRequestId, permanentAgentsApi as api, type AgentTask, type PersistentAgent } from "@/lib/agents/api";
+import { partialLabel } from "@/lib/chat/partial-label";
 import { SettingsCard } from "./settings-ui";
 import { AgentSchedulesPanel } from "./AgentSchedulesPanel";
 
@@ -24,6 +25,11 @@ const labels = {
 const states: Record<string, string> = { scheduled: "Terjadwal", queued: "Dalam antrean", running: "Berjalan", completed: "Selesai",
   failed: "Gagal", partial: "Sebagian", cancelled: "Dibatalkan", waiting_for_input: "Menunggu input" };
 type Labels = typeof labels.en;
+
+function taskStatus(task: AgentTask, locale: string): string {
+  if (task.status === "partial" && task.partialKind) return partialLabel(task.partialKind, locale);
+  return locale === "id" ? states[task.status] ?? task.status : task.status.replaceAll("_", " ");
+}
 
 export function PersistentAgents({ initialAgentId }: { readonly initialAgentId?: string }) {
   const { locale } = useI18n();
@@ -142,9 +148,9 @@ function Inbox({ agent, l, locale, source, setSource }: {
     <ul className="max-h-56 divide-y divide-border overflow-y-auto rounded-md border">
       {tasks.map(task => <li key={task.id} className="flex flex-wrap items-center justify-between gap-2 p-2 text-xs">
         <span className="min-w-0 break-words"><strong>{task.title}</strong><br />
-          {locale === "id" ? states[task.status] ?? task.status : task.status.replaceAll("_", " ")} · {new Date(task.dueAt).toLocaleString(locale)}</span>
+          {taskStatus(task, locale)} · {new Date(task.dueAt).toLocaleString(locale)}</span>
         <div className="space-x-1"><Button type="button" variant="ghost" size="sm" onClick={() => void show(task.id)}>{l.view}</Button>
-          {(task.status === "completed" || !terminal.has(task.status)) && <Button type="button" variant="ghost" size="sm" onClick={() => setSource(task.id)}>{l.handoff}</Button>}
+          {(task.status === "completed" || task.status === "partial" || !terminal.has(task.status)) && <Button type="button" variant="ghost" size="sm" onClick={() => setSource(task.id)}>{l.handoff}</Button>}
           {!terminal.has(task.status) && <Button type="button" variant="ghost" size="sm" onClick={() => void cancel(task.id)}>{l.cancel}</Button>}</div>
       </li>)}
     </ul>

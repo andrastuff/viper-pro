@@ -2,12 +2,13 @@
 
 import * as React from "react";
 import { Bot, ChevronDown, CircleAlert, Hourglass, Loader2 } from "lucide-react";
-import { terminalAgent } from "@/lib/agents/activity";
+import { terminalAgent, type AgentActivity } from "@/lib/agents/activity";
 import {
   buildSubAgentSteps, collectSubAgentRuns, subAgentElapsed, subAgentNoticeLabel, subAgentPhaseKey,
   type SubAgentRun, type SubAgentStep,
 } from "@/lib/agents/timeline";
 import { remoteToolName } from "@/lib/chat/http-mapping";
+import { partialLabel, type PartialKind } from "@/lib/chat/partial-label";
 import { formatDuration, isLive } from "@/lib/chat/timeline";
 import type { ChatMessage } from "@/lib/chat/types";
 import { useAgentActivity } from "@/lib/chat/use-chat";
@@ -46,6 +47,9 @@ function settledOrCurrent(run: SubAgentRun, observedStatus: string | undefined):
 const stepToolCount = (observedCount: number | undefined, steps: readonly SubAgentStep[]): number =>
   Math.max(observedCount ?? 0, steps.filter((step) => step.kind === "tool").length);
 
+const endedPartialKind = (status: string, activity: AgentActivity | undefined): PartialKind | undefined =>
+  status === "partial" ? activity?.history.at(-1)?.partialKind : undefined;
+
 function useSubAgentState(run: SubAgentRun, parentLive: boolean) {
   const settled = Boolean(run.settledStatus && terminalAgent(run.settledStatus));
   const observed = useAgentActivity(run.id, parentLive && !settled);
@@ -55,7 +59,7 @@ function useSubAgentState(run: SubAgentRun, parentLive: boolean) {
   const activity = observed?.activity;
   const steps = React.useMemo(() => buildSubAgentSteps(activity?.history ?? []), [activity?.history]);
   const elapsed = subAgentElapsed(run, activity, status, cardLive, now);
-  return { status, cardLive, now, steps, toolCount: stepToolCount(activity?.toolCount, steps), elapsed, connected: observed?.connected };
+  return { status, partialKind: endedPartialKind(status, activity), cardLive, now, steps, toolCount: stepToolCount(activity?.toolCount, steps), elapsed, connected: observed?.connected };
 }
 
 function SubAgentCard({ run, parentLive, compact }: {
@@ -70,7 +74,7 @@ function SubAgentCard({ run, parentLive, compact }: {
       data-testid="sub-agent-timeline"
       className={cn("overflow-hidden rounded-xl border border-border bg-card text-muted-foreground shadow-xs", compact ? "text-xs" : "text-[13px]")}
     >
-      <SubAgentHeader run={run} status={state.status} cardLive={state.cardLive} elapsed={state.elapsed} toolCount={state.toolCount} expanded={expanded} onToggle={() => setOpen(!expanded)} />
+      <SubAgentHeader run={run} status={state.status} partialKind={state.partialKind} cardLive={state.cardLive} elapsed={state.elapsed} toolCount={state.toolCount} expanded={expanded} onToggle={() => setOpen(!expanded)} />
       {expanded ? <SubAgentBody run={run} status={state.status} cardLive={state.cardLive} steps={state.steps} now={state.now} connected={state.connected} /> : null}
     </section>
   );
@@ -99,6 +103,7 @@ function badgeToneClass(status: string, cardLive: boolean): string {
   if (cardLive) return "bg-[var(--brand-viper)]/12 text-[var(--brand-viper)]";
   if (!terminalAgent(status)) return "bg-muted text-muted-foreground";
   if (status === "failed" || status === "cancelled") return "bg-destructive/12 text-destructive";
+  if (status === "partial") return "bg-amber-500/12 text-amber-700 dark:text-amber-400";
   return "bg-emerald-500/12 text-emerald-700 dark:text-emerald-400";
 }
 
@@ -122,15 +127,16 @@ function LiveHeaderState({ status, cardLive }: { readonly status: string; readon
   return <Loader2 className="size-3.5 shrink-0 animate-spin text-[var(--brand-viper)]" />;
 }
 
-function SubAgentHeader({ run, status, cardLive, elapsed, toolCount, expanded, onToggle }: {
-  readonly run: SubAgentRun; readonly status: string; readonly cardLive: boolean;
+function SubAgentHeader({ run, status, partialKind, cardLive, elapsed, toolCount, expanded, onToggle }: {
+  readonly run: SubAgentRun; readonly status: string; readonly partialKind: PartialKind | undefined; readonly cardLive: boolean;
   readonly elapsed: string | null; readonly toolCount: number;
   readonly expanded: boolean; readonly onToggle: () => void;
 }) {
   const { t, locale } = useI18n();
   const displayName = run.key || run.profile;
   const unfinished = locale === "en" ? "Ended" : "Berakhir";
-  const headline = headerHeadline(displayName, status, cardLive, elapsed, t.activity, t.agents.status, unfinished);
+  const headline = headerHeadline(displayName, status, cardLive, elapsed, t.activity,
+    partialKind ? { ...t.agents.status, partial: partialLabel(partialKind, locale) } : t.agents.status, unfinished);
   const meta = [
     run.profile && run.profile !== displayName ? run.profile : null,
     toolCount > 0 ? t.activity.tools(toolCount) : null,
@@ -239,7 +245,7 @@ function SubAgentToolRow({ step, cardLive, now }: {
 function SubAgentNoticeRow({ step, locale }: {
   readonly step: Extract<SubAgentStep, { kind: "notice" }>; readonly locale: string;
 }) {
-  const text = subAgentNoticeLabel(step.eventType, locale);
+  const text = subAgentNoticeLabel(step.eventType, locale, step.partialKind);
   return (
     <li className="relative pl-7">
       <StepNode tone={step.tone === "failed" ? "failed" : "muted"}>

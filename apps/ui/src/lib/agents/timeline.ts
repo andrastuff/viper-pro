@@ -1,4 +1,5 @@
 import { toolTitle } from "@/lib/chat/http-mapping";
+import { partialLabel, type PartialKind } from "@/lib/chat/partial-label";
 import { formatDuration } from "@/lib/chat/timeline";
 import type { ToolActivity } from "@/lib/chat/types";
 import type { AgentActivity } from "./activity";
@@ -35,6 +36,7 @@ export type SubAgentStep =
       readonly eventType: string;
       readonly tone: "warning" | "failed" | "muted";
       readonly at?: number;
+      readonly partialKind?: PartialKind;
     };
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -192,7 +194,8 @@ export function buildSubAgentSteps(history: AgentActivity["history"]): SubAgentS
     }
     finalizeRunKind(steps, item.kind);
     const tone = NOTICE_TONE[item.kind];
-    if (tone) steps.push({ kind: "notice", id: item.id, eventType: item.kind, tone, at: item.at });
+    if (tone) steps.push({ kind: "notice", id: item.id, eventType: item.kind, tone, at: item.at,
+      ...(item.partialKind ? { partialKind: item.partialKind } : {}) });
   }
   return steps;
 }
@@ -227,7 +230,8 @@ const NOTICE_EN: Readonly<Record<string, string>> = {
 };
 
 /** Localized notice label for a milestone step on a sub-agent rail. */
-export function subAgentNoticeLabel(eventType: string, locale: string): string {
+export function subAgentNoticeLabel(eventType: string, locale: string, partialKind?: PartialKind): string {
+  if (partialKind) return partialLabel(partialKind, locale);
   const labels = locale === "en" ? NOTICE_EN : NOTICE_ID;
   return labels[eventType] ?? eventType;
 }

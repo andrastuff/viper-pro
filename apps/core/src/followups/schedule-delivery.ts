@@ -4,9 +4,10 @@ import { TelegramApi } from "../channels/telegram/api.js";
 import { validateEmailAddress } from "../channels/email/smtp.js";
 import { isSqlite, proTransaction, type ProPool } from "../runtime/database.js";
 import { formatLocalTime } from "../runtime/os-clock.js";
+import { finalAnswer, NO_ANSWER, outcomeWords } from "../usage/run-answer.js";
 import { FollowupError } from "./errors.js";
 import { recurringEnabled, type CreateScheduleInput, type ScheduleRow } from "./schedule-store.js";
-import { lockFollowupOwner, owner, scopeFromRow, stamp } from "./store-helpers.js";
+import { lockFollowupOwner, scopeFromRow, stamp } from "./store-helpers.js";
 
 type Destination = { target: "telegram" | "email"; recipient: string };
 export interface ScheduleDelivery {
@@ -84,12 +85,7 @@ async function deliverOne(pool: ProPool, row: PendingDelivery, delivery: Schedul
 
 async function reportText(pool: ProPool, row: PendingDelivery, scope: TrustedScope) {
   const time = formatLocalTime(row.due_at, row.timezone);
-  const heading = `Viper · ${time} (${row.timezone}) · ${row.run_status}`;
+  const heading = `Viper · ${time} (${row.timezone}) · ${await outcomeWords(pool, scope, row.run_id, row.run_status)}`;
   if (row.run_status !== "completed" && row.run_status !== "partial") return `${heading}\n\nJadwal tidak selesai. Periksa percakapan Viper untuk rincian.`;
-  const result = await pool.query(`SELECT content FROM viper_engine.messages WHERE actor_id=$1 AND app_id=$2 AND tenant_key=$3
-      AND run_id=$4 AND role='assistant' ORDER BY position DESC LIMIT 1`, [...owner(scope), row.run_id]);
-  const raw = (result.rows[0] as { content: unknown } | undefined)?.content;
-  const blocks: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
-  const text = Array.isArray(blocks) ? blocks.filter(b => b?.type === "text" && typeof b.text === "string").map(b => String(b.text)).join("\n").trim() : "";
-  return `${heading}\n\n${text.slice(0, 3400) || "Run berakhir tanpa laporan teks. Periksa percakapan Viper untuk rincian."}`;
+  return `${heading}\n\n${(await finalAnswer(pool, scope, row.run_id)).slice(0, 3400) || NO_ANSWER}`;
 }

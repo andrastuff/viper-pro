@@ -7,6 +7,8 @@ export interface SubAgentChoice { readonly name: string; readonly description: s
 export interface AgentDraft {
   readonly name: string; readonly instructions: string; readonly tools: readonly string[]; readonly tier: AgentTier;
   readonly subAgents: readonly string[]; readonly openGroups: boolean;
+  /** The instructions are the whole prompt, without Viper's base text. */
+  readonly ownPrompt: boolean;
 }
 export type AgentBot = { readonly connected: false } | {
   readonly connected: true; readonly bot: { readonly username: string }; readonly chat: { readonly username?: string } | null;

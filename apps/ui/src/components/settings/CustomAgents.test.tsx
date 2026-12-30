@@ -39,7 +39,7 @@ it("creates an agent from the form and warns about a tool with server access", a
   fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
   await screen.findByText("Baru");
   expect(calls.find(call => call.method === "POST")).toEqual({ method: "POST", path: "",
-    body: { name: "Baru", instructions: "Kamu asisten HR.", tools: ["os_shell_exec"], tier: "parent", subAgents: ["explorer"], openGroups: false } });
+    body: { name: "Baru", instructions: "Kamu asisten HR.", ownPrompt: false, tools: ["os_shell_exec"], tier: "parent", subAgents: ["explorer"], openGroups: false } });
 });
 
 it("drops choices the server no longer offers when an agent is edited", async () => {

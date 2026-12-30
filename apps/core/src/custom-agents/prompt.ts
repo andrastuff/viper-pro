@@ -1,6 +1,6 @@
 import { parseMessage, type EngineModel, type Message } from "viper-engine";
 import type { AgentDefinition, AgentLookup } from "./definition.js";
-import { isAgentActor } from "./definition.js";
+import { runsAsAgent } from "./definition.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -10,6 +10,13 @@ type Tools = ModelRequest["tools"];
 export function withAgentRole(messages: readonly Message[], agent: AgentDefinition): Message[] {
   const role = `\nAGENT ROLE (set by the administrator)\nYou are "${agent.name}", an agent built on Viper. This role decides who you are, what you work on and how you answer; where it differs from the general description above, follow the role. The rules above on honesty, evidence, untrusted content and approvals still apply. You have only the tools in your tool list: ignore advice above about tools you do not have, and say so when a request needs one.\n\n${agent.instructions}`;
   return messages.map((message, index) => index === 0 ? { ...message, content: [...message.content, { type: "text" as const, text: role }] } as Message : message);
+}
+
+/** The whole prompt of an agent with `ownPrompt`: its instructions and today's date. */
+export function ownPromptMessages(agent: AgentDefinition): Message[] {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+  return [{ id: "viper-agent-instructions", text: agent.instructions }, { id: "viper-agent-run-context", text: `Today: ${today} (Asia/Jakarta).` }]
+    .map(item => parseMessage({ id: item.id, role: "system", content: [{ type: "text", text: item.text }] }));
 }
 
 export function missingAgentMessages(): Message[] {
@@ -22,7 +29,7 @@ export function missingAgentMessages(): Message[] {
  * choice, not the security boundary: a sub-agent runs as the agent's own account and never gets a tool the agent lacks.
  */
 export function narrowSubAgents(tools: Tools, actorId: string | undefined, agents: AgentLookup | undefined): Tools {
-  if (actorId === undefined || !isAgentActor(actorId)) return tools;
+  if (!runsAsAgent(actorId, agents)) return tools;
   const allowed = new Set(agents?.get(actorId)?.subAgents ?? []);
   if (allowed.size === 0) return tools.filter(tool => !/^agent_(spawn|wait|status|cancel)$/.test(tool.name));
   return tools.map(tool => tool.name === "agent_spawn" ? spawnTool(tool, allowed) : tool);

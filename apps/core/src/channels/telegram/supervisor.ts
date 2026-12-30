@@ -84,10 +84,11 @@ export class BotSupervisor {
   }
 
   private async audience(accountId: string): Promise<{ openGroups?: true } & AttachmentTarget> {
-    const analyst = await this.deps.analyst?.(accountId);
-    if (analyst) return { openGroups: true, ...analyst };
+    // Agent settings come first: an adopted analyst account follows them, not the analyst defaults.
     const agent = await this.deps.agent?.(accountId);
     if (agent) return agent;
+    const analyst = await this.deps.analyst?.(accountId);
+    if (analyst) return { openGroups: true, ...analyst };
     return this.deps.inboundDir ? { inboundDir: this.deps.inboundDir } : {};
   }
 

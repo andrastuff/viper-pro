@@ -17,8 +17,8 @@ import { LEARNING_READ_TOOLS } from "../learning/mcp.js";
 import { resolveModelContextBudget } from "../models/context-window.js";
 import { reuseWarmContext } from "../models/prompt-cache-reuse.js";
 import { ANALYST_INSTRUCTIONS, decideAnalystTool, isAnalystActor } from "../analyst/profile.js";
-import { isAgentActor, type AgentDefinition, type AgentLookup } from "../custom-agents/definition.js";
-import { missingAgentMessages, withAgentRole } from "../custom-agents/prompt.js";
+import { isAgentActor, runsAsAgent, type AgentDefinition, type AgentLookup } from "../custom-agents/definition.js";
+import { missingAgentMessages, ownPromptMessages, withAgentRole } from "../custom-agents/prompt.js";
 import { agentAllows } from "../custom-agents/tools.js";
 export { createProInstructions } from "./instructions.js";
 export interface EngineAdaptersOptions {
@@ -46,10 +46,11 @@ function buildReadOnlyTools(): Set<string> {
   }
   return readOnly;
 }
-/** Accounts whose whole prompt is fixed: the analyst, and an agent whose settings are gone. */
+/** Accounts whose whole prompt is fixed: an agent with its own prompt or without settings, and a not adopted analyst. */
 function fixedMessages(scope: TrustedScope, agent: AgentDefinition | undefined) {
+  if (agent) return agent.ownPrompt ? ownPromptMessages(agent) : undefined;
   if (isAnalystActor(scope.actorId)) return analystMessages();
-  return isAgentActor(scope.actorId) && !agent ? missingAgentMessages() : undefined;
+  return isAgentActor(scope.actorId) ? missingAgentMessages() : undefined;
 }
 const subAgentPrompt = (agent: AgentDefinition | undefined) =>
   ({ enabled: subAgentsEnabled() && agent?.subAgents.length !== 0, followParentModel: followParentByEnv() });
@@ -60,7 +61,13 @@ function agentDecision(allowed: boolean, name: string): "execute" | "reject" | u
   if (!allowed) return "reject";
   return decideAnalystTool(name) === "execute" ? "execute" : undefined;
 }
-/** Routes by connection: the caller's own OS server, or an external server of the hub. Analysts have a fixed list, agents their ticked one. */
+/** An agent (or adopted analyst) has its ticked list, another analyst its fixed one. Undefined: the normal policy decides. */
+function lockedDecision(actorId: string, own: boolean, name: string, args: Record<string, unknown> | undefined, agents: AgentLookup | undefined) {
+  if (runsAsAgent(actorId, agents)) return agentDecision(own && agentAllows(agents?.get(actorId), name, args), name);
+  if (!isAnalystActor(actorId)) return undefined;
+  return own ? decideAnalystTool(name) : "reject";
+}
+/** Routes by connection: the caller's own OS server, or an external server of the hub. */
 function toolPolicy(config: AppConfig, hub: EngineAdaptersOptions["hub"], agents?: AgentLookup): NonNullable<ViperEngineOptions["policy"]> {
   const readOnly = buildReadOnlyTools();
   const external = (tool: Parameters<NonNullable<typeof hub>["decide"]>[0]) => hub?.decide(tool) ?? "reject";
@@ -69,10 +76,8 @@ function toolPolicy(config: AppConfig, hub: EngineAdaptersOptions["hub"], agents
       : decideProTool(config, readOnly, name, args?.["tool"], requestsRendering(args));
   return { decide: (tool, call) => {
     const { scope, connection } = tool.context, { name } = tool.definition.ref, own = connection.id === osConnectionId(scope);
-    if (isAnalystActor(scope.actorId)) return own ? decideAnalystTool(name) : "reject";
-    const fixed = isAgentActor(scope.actorId) ? agentDecision(own && agentAllows(agents?.get(scope.actorId), name, call?.arguments), name) : undefined;
-    if (fixed) return fixed;
-    return own ? ownTool(name, call?.arguments) : external(tool);
+    const locked = lockedDecision(scope.actorId, own, name, call?.arguments, agents);
+    return locked ?? (own ? ownTool(name, call?.arguments) : external(tool));
   } };
 }
 export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel, hub, agents, getTelegramStatus, getProactiveContext }: EngineAdaptersOptions) {

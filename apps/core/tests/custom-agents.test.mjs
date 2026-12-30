@@ -17,7 +17,7 @@ import { startPro } from "../src/runtime/start.ts";
 
 const base = "/api/pro/custom-agents";
 const input = (extra = {}) => ({ name: "Asisten Uji", instructions: "ROLE_MARKER jawab singkat dan sopan.", tools: ["os_file_read", "os_file_write"],
-  tier: "parent", subAgents: [], openGroups: false, ...extra });
+  tier: "parent", subAgents: [], openGroups: false, ownPrompt: false, ...extra });
 const agent = (extra = {}) => ({ ...input(), actorId: newAgentActorId(), accountId: "acc", createdAt: "2026-12-30T00:00:00.000Z", ...extra });
 const lookup = (...agents) => ({ get: id => agents.find(item => item.actorId === id) });
 

@@ -50,7 +50,7 @@ import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.
 import type { AwarenessOptions } from "../memory/mcp.js";
 import { isAnalystActor } from "../analyst/profile.js";
 import { createAnalystMcpServer, registerAnalystTools, type AnalystServices } from "../analyst/server.js";
-import { isAgentActor, type AgentLookup } from "../custom-agents/definition.js";
+import { runsAsAgent, type AgentLookup } from "../custom-agents/definition.js";
 import { filterTools, toolCollector, type AgentTool, type ToolFilter } from "../custom-agents/tools.js";
 
 export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
@@ -110,7 +110,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
 }
 /** Analyst accounts are recognised by their verified scope, before any general tool is registered. */
 function serverFor(options: OsSuiteOptions, scope: TrustedScope | undefined): McpServer {
-  if (scope && isAgentActor(scope.actorId)) {
+  if (scope && runsAsAgent(scope.actorId, options.agents)) {
     const tools = new Set(options.agents?.get(scope.actorId)?.tools ?? []);
     return createOsMcpServerInstance({ ...options, toolFilter: name => tools.has(name) });
   }

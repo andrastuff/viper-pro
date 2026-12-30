@@ -5,7 +5,7 @@ import type { AuthStore } from "../auth/store.js";
 import type { SupervisorDeps } from "../channels/telegram/supervisor.js";
 import type { InheritedModel } from "../models/user-selection.js";
 import type { WorkspaceResourcesPool } from "../workspace/resources.js";
-import { isAgentActor } from "./definition.js";
+import { runsAsAgent } from "./definition.js";
 import type { AgentRegistry } from "./registry.js";
 import { hostAccess, usesInbox } from "./tools.js";
 
@@ -13,7 +13,7 @@ export function accountScope(actorId: string): TrustedScope { return scopeFromAu
 
 /** Undefined for ordinary accounts; an agent without a definition never gets host access. */
 export function agentHostAccess(agents: AgentRegistry) {
-  return (actorId: string): boolean | undefined => isAgentActor(actorId) ? hostAccess(agents.get(actorId)) : undefined;
+  return (actorId: string): boolean | undefined => runsAsAgent(actorId, agents) ? hostAccess(agents.get(actorId)) : undefined;
 }
 
 /** An agent without a model of its own uses the owner's current model, moved to the agent's tier. */
@@ -29,7 +29,7 @@ export function agentAudience(agents: AgentRegistry, accounts: Pick<AuthStore, "
   inboxes: AnalystInboxes): NonNullable<SupervisorDeps["agent"]> {
   return async accountId => {
     const actorId = (await accounts.byId(accountId))?.actorId;
-    if (!actorId || !isAgentActor(actorId)) return undefined;
+    if (!runsAsAgent(actorId, agents)) return undefined;
     const agent = agents.get(actorId), groups = agent?.openGroups ? { openGroups: true as const } : {};
     if (usesInbox(agent)) return { ...groups, inbox: inboxes.of(actorId) };
     const { workspaceRoot } = await workspaces.resolve(accountScope(actorId));

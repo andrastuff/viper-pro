@@ -7,6 +7,8 @@
 //                                               the bot token comes from VIPER_ANALYST_BOT_TOKEN, never from an argument
 //   npm run account -- analyst list             analyst accounts and their bots
 //   npm run account -- analyst disable <id>     removes the bot and disables the account; restart core afterwards
+//   npm run account -- analyst adopt <id>       the same account becomes an agent (same prompt, tools, bot and chats)
+//   npm run account -- analyst release <id>     undoes adopt; restart core after either
 // Needs shell access to this machine and the database from the root .env: that is the trust boundary.
 import "../src/runtime/quiet-warnings.ts"; // first: hides the node:sqlite ExperimentalWarning
 import { randomBytes } from "node:crypto";
@@ -14,14 +16,15 @@ import { parseProDatabaseConfig } from "../src/config/database.ts";
 import { openProDatabase } from "../src/runtime/database.ts";
 import { AuthStore } from "../src/auth/store.ts";
 import { SecretBox } from "../src/auth/crypto.ts";
-import { createAnalyst, disableAnalyst, listAnalysts } from "../src/analyst/account.ts";
+import { adoptAnalyst, createAnalyst, disableAnalyst, listAnalysts, releaseAnalyst } from "../src/analyst/account.ts";
+import { AgentRegistry } from "../src/custom-agents/registry.ts";
 import { TelegramApi } from "../src/channels/telegram/api.ts";
 import { TelegramConnections } from "../src/channels/telegram/connections.ts";
 
 const [command, sub, arg, ...rest] = process.argv.slice(2);
 const pool = await openProDatabase(parseProDatabaseConfig(process.env));
 const store = new AuthStore(pool);
-const usage = "usage: account token create <label> | token list | token revoke <id> | reset-password | analyst create <telegram user id> <name> | analyst list | analyst disable <id>";
+const usage = "usage: account token create <label> | token list | token revoke <id> | reset-password | analyst create <telegram user id> <name> | analyst list | analyst disable <id> | analyst adopt <id> | analyst release <id>";
 
 /** Same key as core (auth/bootstrap.ts), so core can open what is sealed here. */
 function secretBox() {
@@ -43,8 +46,18 @@ async function analyst() {
     if (!found.length) console.log("No analyst accounts.");
     for (const item of found) console.log(`${item.accountId}  @${item.bot}  ${item.name}`);
   } else if (sub === "disable" && arg) {
+    const registry = new AgentRegistry(store);
+    await registry.load();
+    const adopted = registry.byAccount(arg);
     await disableAnalyst(deps, arg);
+    if (adopted) await registry.remove(adopted.actorId);
     console.log(`Disabled ${arg}. Restart core to stop its bot.`);
+  } else if ((sub === "adopt" || sub === "release") && arg) {
+    const registry = new AgentRegistry(store);
+    await registry.load();
+    if (sub === "adopt") await adoptAnalyst(deps, registry, arg);
+    else await releaseAnalyst(deps, registry, arg);
+    console.log(`${sub === "adopt" ? "Adopted" : "Released"} ${arg}. Restart core to apply.`);
   } else { console.error(usage); process.exitCode = 1; }
 }
 

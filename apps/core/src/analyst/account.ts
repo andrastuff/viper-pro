@@ -1,6 +1,8 @@
 import type { Account, AuthStore } from "../auth/store.js";
 import type { TelegramPort } from "../channels/telegram/api.js";
 import type { TelegramConnections } from "../channels/telegram/connections.js";
+import type { AgentRegistry } from "../custom-agents/registry.js";
+import { ANALYST_DRAFT } from "../custom-agents/templates.js";
 import { isAnalystActor, newAnalystActorId } from "./profile.js";
 
 interface AccountDeps {
@@ -40,6 +42,24 @@ export async function disableAnalyst(deps: AccountDeps, accountId: string): Prom
   if (!analyst(await deps.store.byId(accountId))) throw new Error("No active analyst account with this id.");
   await deps.connections.disconnect(accountId);
   await deps.store.disableServiceAccount(accountId);
+}
+
+/**
+ * Turns an analyst account into an agent with the same prompt and tools. Nothing is copied or moved: the account keeps
+ * its bot, chats, files and model, so it can be changed like any agent. `releaseAnalyst` undoes it. Restart core after.
+ */
+export async function adoptAnalyst(deps: Pick<AccountDeps, "store">, registry: AgentRegistry, accountId: string): Promise<string> {
+  const account = await deps.store.byId(accountId);
+  if (!analyst(account)) throw new Error("No active analyst account with this id.");
+  if (registry.get(account.actorId)) throw new Error("This analyst account is already an agent.");
+  await registry.save({ ...ANALYST_DRAFT, name: account.displayName, actorId: account.actorId, accountId, createdAt: new Date().toISOString() });
+  return account.displayName;
+}
+
+export async function releaseAnalyst(deps: Pick<AccountDeps, "store">, registry: AgentRegistry, accountId: string): Promise<void> {
+  const account = await deps.store.byId(accountId);
+  if (!analyst(account) || !registry.get(account.actorId)) throw new Error("No adopted analyst account with this id.");
+  await registry.remove(account.actorId);
 }
 
 function analyst(account: Account | null): account is Account { return account !== null && isAnalystActor(account.actorId); }

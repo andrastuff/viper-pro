@@ -8,15 +8,15 @@ import type { CustomAgentLabels } from "@/lib/agents/custom-labels";
 
 export const field = "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm";
 const TIERS: readonly AgentTier[] = ["parent", "fast", "balanced", "deep"];
-const EMPTY: AgentDraft = { name: "", instructions: "", tools: [], tier: "parent", subAgents: [], openGroups: false };
+const EMPTY: AgentDraft = { name: "", instructions: "", tools: [], tier: "parent", subAgents: [], openGroups: false, ownPrompt: false };
 const toggled = (list: readonly string[], name: string) => list.includes(name) ? list.filter(item => item !== name) : [...list, name];
 
 /** What the server may no longer offer (a removed profile or tool) is dropped, otherwise saving would be refused. */
 function draftOf(agent: CustomAgent | undefined, view: AgentsView): AgentDraft {
   if (!agent) return EMPTY;
-  const { name, instructions, tier, openGroups } = agent;
+  const { name, instructions, tier, openGroups, ownPrompt } = agent;
   const offered = (names: readonly string[], choices: readonly { readonly name: string }[]) => names.filter(item => choices.some(choice => choice.name === item));
-  return { name, instructions, tier, openGroups, tools: offered(agent.tools, view.tools), subAgents: offered(agent.subAgents, view.subAgents) };
+  return { name, instructions, tier, openGroups, ownPrompt, tools: offered(agent.tools, view.tools), subAgents: offered(agent.subAgents, view.subAgents) };
 }
 
 export function CustomAgentForm({ agent, view, l, saved, close }: {
@@ -45,6 +45,9 @@ export function CustomAgentForm({ agent, view, l, saved, close }: {
       <label className="block space-y-1 text-sm"><span>{l.role}</span>
         <textarea className={field} rows={6} required minLength={10} maxLength={12_000} placeholder={l.rolePlaceholder}
           value={draft.instructions} onChange={event => set({ instructions: event.target.value })} /></label>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={draft.ownPrompt} onChange={event => set({ ownPrompt: event.target.checked })} />
+        <span>{l.ownPrompt}<span className="block text-xs text-muted-foreground">{l.ownPromptHint}</span></span></label>
       <label className="block space-y-1 text-sm"><span>{l.model}</span>
         <select className={field} value={draft.tier} onChange={event => set({ tier: event.target.value as AgentTier })}>
           {TIERS.map(tier => <option key={tier} value={tier}>{l.tiers[tier]}</option>)}

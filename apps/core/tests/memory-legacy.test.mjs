@@ -59,6 +59,7 @@ test("legacy unscoped notes move into the right private workspaces, once, withou
     assert.deepEqual(await importLegacyMemories(pool, "viper-pro"), { found: false, imported: 0, skipped: [] }, "runs only once");
   } finally {
     await pool.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`); await admin.end();
+    // No WITH (FORCE): it would kill pool connections that are still closing. A plain DROP waits for them.
+    await admin.query(`DROP DATABASE IF EXISTS "${name}"`); await admin.end();
   }
 });

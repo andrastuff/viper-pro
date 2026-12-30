@@ -120,7 +120,8 @@ test("PostgreSQL upgrade supports scoped memory and persistent agent enqueue", {
     assert.equal((await pool.query("SELECT count(*) AS n FROM viper_pro.agent_pending")).rows[0].n, "0");
   } finally {
     await pool.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`); await admin.end();
+    // No WITH (FORCE): it would kill pool connections that are still closing. A plain DROP waits for them.
+    await admin.query(`DROP DATABASE IF EXISTS "${name}"`); await admin.end();
   }
 });
 

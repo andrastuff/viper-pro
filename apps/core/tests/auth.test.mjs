@@ -39,7 +39,9 @@ async function withAuthServer(options, run) {
     await run({ store, auth, call, code, selected, dir });
   } finally {
     if (savedKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = savedKey;
-    await app.close(); await pool.end(); await client.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`); await client.end();
+    // No WITH (FORCE): pool.end() resolves before its sockets close, and FORCE would kill them mid-close (uncaught error).
+    // A plain DROP waits up to 5 s for them and names the problem if a connection really leaked.
+    await app.close(); await pool.end(); await client.query(`DROP DATABASE IF EXISTS "${name}"`); await client.end();
     await fs.rm(dir, { recursive: true, force: true });
   }
 }

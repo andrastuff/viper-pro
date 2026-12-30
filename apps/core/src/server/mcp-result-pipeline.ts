@@ -1,3 +1,5 @@
+import path from "node:path";
+import { isPathInside } from "../tools/os/paths.js";
 import { boundMcpResult, resolveMcpResultLimit } from "./mcp-output.js";
 import { compactProjectChecks, isDiagnosticFindingOnly, isPytestSkippedOnly, PYTEST_SKIPPED_NOTE } from "../tools/os/check-outcome.js";
 import { checkEditedFileDiagnostics } from "../tools/os/code/post-edit-check.js";
@@ -49,8 +51,16 @@ function benignNote(toolName: string, result: Record<string, unknown>, args?: Re
   return toolName === "os_shell_exec" && typeof args?.command === "string" ? benignExitNote(args.command, result) : undefined;
 }
 
+// An automatic check can narrow "." to one package. Keep that scope for relative edits on replay.
+function checkDirectory(name: string, raw: Record<string, unknown>, root?: string, args?: Record<string, unknown>) {
+  if (name !== "os_project_check" || !root || raw.ok !== true || typeof raw.cwd !== "string") return raw;
+  const relative = path.relative(root, raw.cwd).replace(/\\/g, "/") || ".";
+  if (relative === (args?.cwd ?? ".") || !isPathInside(raw.cwd, root)) return raw;
+  return { ...raw, workspaceCwd: relative };
+}
+
 export async function formatted(toolName: string, value: unknown, workspaceRoot?: string, args?: Record<string, unknown>) {
-  const raw = asRecord(value);
+  const raw = checkDirectory(toolName, asRecord(value), workspaceRoot, args);
   const note = benignNote(toolName, raw, args);
   const result = note === undefined ? raw : { ...raw, note };
   const checks = compactProjectChecks(toolName, result);

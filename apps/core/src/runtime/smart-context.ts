@@ -98,6 +98,10 @@ function formatDirtySummary(dirty: readonly string[]): string {
   return dirty.length <= 3 ? dirty.join(", ") : `${dirty.slice(0, 3).join(", ")} (+${dirty.length - 3} lainnya)`;
 }
 
+function partialCheck(step: ToolStepRecord, before: readonly string[] | undefined, after: readonly string[]) {
+  return after.length > 0 && after.length < (before?.length ?? 0) && baseToolName(step.call.name) === "os_project_check";
+}
+
 /**
  * Steering notes keyed by the message index of the tool result that triggered them. A note exists only when the state CHANGED at
  * that step (new dirty set, new thrashing alert), and depends only on the history up to that step, so the message never changes again.
@@ -116,6 +120,9 @@ function steeringNotes(steps: readonly ToolStepRecord[]): Map<number, string> {
     if (dirty.length > 0 && !hadDirty) {
       parts.push(`[VERIFICATION PENDING] ${dirty.length} code file(s) changed since the last check (${formatDirtySummary(dirty)}). Run os_project_check once the edit series is done.`);
       stepsSinceDirty = 0;
+    } else if (partialCheck(step, timeline[index - 1], dirty)) {
+      parts.push("[VERIFICATION PENDING] Outside the checked directory: " + formatDirtySummary(dirty) + ". Check these files before finishing.");
+      stepsSinceDirty = 3; // This more precise note replaces the delayed guard.
     } else if (dirty.length > 0) {
       stepsSinceDirty++;
       // Once per dirty episode: repeating it every few steps pushed weaker models into checks mid-edit.

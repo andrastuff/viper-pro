@@ -26,7 +26,7 @@ export function isTrackableCodeFile(filePath: string, root?: string): boolean {
 
 export function isVerificationCommand(step: ToolStepRecord): boolean {
   const name = baseToolName(step.call.name);
-  if (name === "os_project_check") return step.logicalOk;
+  if (name === "os_project_check") return step.logicalOk && step.result?.outcome !== "unknown";
   if ((name !== "os_shell_exec" && name !== "sandbox_exec") || !step.logicalOk) return false;
   const cmd = String(step.call.arguments.command ?? "");
   return /\b(typecheck|tsc|vitest|pytest|eslint|mypy|ruff|flake8|py_compile|node\s+--check|node\s+.*--test|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|typecheck|lint|build)|cargo\s+(?:test|check)|go\s+(?:test|vet|build))\b/i.test(cmd);
@@ -40,10 +40,35 @@ const LANGUAGE_CHECKS: readonly (readonly [RegExp, RegExp])[] = [
   [/\bnode\s+--check\b/i, /\.[cm]?js$/i],
 ];
 
+function checkDirectories(step: ToolStepRecord) {
+  const content = step.result?.content;
+  const block = Array.isArray(content) ? content.find(item => item.type === "json") : undefined;
+  const data = block?.data as Record<string, unknown> | undefined;
+  const requested = normalizedPath(step.call.arguments.cwd);
+  const actual = normalizedPath(data?.cwd);
+  const dirs = [normalizedPath(data?.workspaceCwd), actual, requested].filter((dir): dir is string => !!dir);
+  return { absolute: dirs.find(dir => path.win32.isAbsolute(dir)), relative: dirs.find(dir => !path.win32.isAbsolute(dir)) };
+}
+
+/** Keep worktree prefixes distinct. Never resolve a relative history path against the host's process.cwd(). */
+function inCheckedDirectory(file: string, dirs: ReturnType<typeof checkDirectories>): boolean {
+  const dir = path.win32.isAbsolute(file) ? dirs.absolute : dirs.relative;
+  if (!dir) return true; // Older or compacted histories may have no comparable directory.
+  const windows = /^[A-Za-z]:\/|^\/\//.test(dir) || (process.platform === "win32" && !dir.startsWith("/"));
+  const normalize = (value: string) => path.posix.normalize(windows ? value.toLowerCase() : value).replace(/\/$/, "");
+  const child = normalize(file), parent = normalize(dir);
+  return parent === "." ? !child.startsWith("../") : child.startsWith(parent + "/");
+}
+
 /** Removes the files a passing verification step covers. Call only when isVerificationCommand(step) is true. */
 export function clearVerified(dirty: Set<string>, step: ToolStepRecord): void {
+  if (baseToolName(step.call.name) === "os_project_check") {
+    const dirs = checkDirectories(step);
+    for (const file of dirty) if (inCheckedDirectory(file, dirs)) dirty.delete(file);
+    return;
+  }
   const command = String(step.call.arguments.command ?? "");
-  const scope = baseToolName(step.call.name) === "os_project_check" ? undefined : LANGUAGE_CHECKS.find(([check]) => check.test(command))?.[1];
+  const scope = LANGUAGE_CHECKS.find(([check]) => check.test(command))?.[1];
   if (scope === undefined) { dirty.clear(); return; }
   for (const file of [...dirty]) if (scope.test(file)) dirty.delete(file);
 }

@@ -1,10 +1,11 @@
 # Viper Pro dan Engine · Rencana pengembangan agen coding
 
-**Diperiksa 30 Desember 2026 · Revisi 2 pada tanggal yang sama · Lingkup utama Viper Pro · Tahap sekarang riset dan penentuan prioritas**
+**Diperiksa 31 Desember 2026 · Revisi 5 · Lingkup utama Viper Pro · Tahap implementasi dan pengukuran**
 
-Mulai dari **VP-00**. Kelompokkan penyebab run yang berakhir parsial, karena 21 dari 137 run sejak 16 Desember masih berakhir begitu.
-Lanjut ke **VP-01** agar hasil pemeriksaan menyebut tes terkait yang belum dijalankan, lalu **VP-02** sebagai satu perbaikan kecil.
-Gunakan **VP-03** versi ringkas ketika ada perubahan yang perlu dibandingkan. Belum ada keputusan merilis fitur baru.
+Lanjutkan pengukuran **VP-00.4** setelah ≥50 run baru terkumpul (saat ini 33 run selesai sejak 30 Des 19.05: 3 `partial/tool_failures`, 0 `unknown_outcome`). Seluruh perbaikan terpilih pada **VP-00.3** termasuk **B1** sudah selesai di kode (putar ulang 21 run awal: 6 selesai, 0 lulus palsu, 0 perubahan pada 336 run lama).
+**VP-01** memenuhi target pencarian tes pada snapshot Core lokal. **VP-02** menjaga pengingat untuk paket lain saat hanya satu direktori diperiksa.
+**VP-03** selesai lokal dengan 60 trial valid. A dan B sama-sama lulus 21/24 trial evaluasi; penyelidikan lanjutan memastikan kegagalan `approval-denied` berasal dari batas output benchmark dan ambiguitas spesifikasi soal, bukan bug runtime.
+**VP-04** ditutup pada **VP-04.1** karena sisa pemborosan yang dapat dihilangkan dari keempat kategori terukur ~3,0% unit biaya (<5% ambang).
 
 ## 1. Papan kerja berdasarkan frekuensi dan keyakinan manfaat
 
@@ -15,11 +16,11 @@ Urutan baris adalah urutan pengerjaan. Item naik bila masalahnya sering muncul d
 
 | ID | Hasil yang dikejar | Keyakinan dan dasar | Keputusan | Pemilik / usaha | Status | Selesai | Bukti / PR |
 |---|---|---|---|---|---|---|---|
-| VP-00 | Lebih sedikit run yang berakhir parsial | Tinggi, 21 dari 137 run sejak 16 Des. 16 di antaranya tuntas tetapi salah status | Perbaiki penyebab satu per satu | Core / S–M | Dikerjakan | 1/4 | §2A |
-| VP-01 | Tes terkait terlihat pada setiap pemeriksaan | Tinggi untuk celah, 110 dari 203 edit tanpa tes langsung yang terlihat. Efek petunjuk belum diuji | Tambah petunjuk, lalu perbaiki pencarian | Core / M | Siap | 0/6 | §3 |
-| VP-02 | Pengingat model mengikuti cakupan pemeriksaan | Tinggi untuk bug, rendah untuk frekuensi, 7 dari 1.576 run | Satu perbaikan kecil | Core / S | Siap | 0/3 | §4 |
-| VP-03 | Keputusan rilis dari tugas coding nyata | Menengah–tinggi, alat ukur tersedia, cakupan sempit | Versi ringkas, sekitar 10 tugas | QA + Core / M | Siap | 0/5 | §5 |
-| VP-04 | Pengurangan biaya tugas berulang | Menengah, optimisasi dasar sudah aktif | Ukur sisa pemborosan | Runtime / M | Riset | 0/5 | — |
+| VP-00 | Lebih sedikit run yang berakhir parsial | Tinggi, 21 dari 137 run sejak 16 Des. Putar ulang kini 6 selesai, label jujur aktif | Tunggu ≥50 run baru di VP-00.4 (kini 33) | Core / S–M | Diuji | 3/4 | §2A |
+| VP-01 | Pencarian tes otomatis menemukan tes yang tepat | 40,68% menjadi 86,86% pada Core. Frekuensi rendah, 10 dari 313 pemeriksaan ditambah verifikasi worktree | Pertahankan selektor. Petunjuk tes ditutup | Core / S | Selesai lokal | 3/3 | §3 |
+| VP-02 | Pengingat model mengikuti direktori yang diperiksa | Reproduksi dua paket lewat MCP. Pengingat tambahan pada 8 dari 137 run dengan edit dan pemeriksaan | Pertahankan cakupan per direktori | Core / S | Lulus uji terarah | 3/3 | §4 |
+| VP-03 | Evaluasi A/B tugas coding terkontrol | 50/50 kontrol dan 60 trial live, cakupan terbatas pada 10 tugas JS | Pertahankan alat ukur. Tahan keputusan rilis | QA + Core / M | Selesai lokal | 5/5 | §5 |
+| VP-04 | Pengurangan biaya tugas berulang | Sisa pemborosan terukur ~3,0% unit biaya pada 169 run terukur sejak 16 Des (89,91% cache hit) | Tutup di ambang <5% | Runtime / M | Ditutup | 1/5 | §6 |
 | VP-05 | Keputusan teknis yang dapat ditelusuri | Menengah, tersedia memori dan checkpoint terpisah | Tunggu kebutuhan nyata | Core + UI / M | Tunda | 0/5 | — |
 | VP-06 | Akses Pro dari editor lewat ACP | Menengah–rendah, protokol tersedia, permintaan belum diukur | Prototipe terbatas | Integrasi / M | Tunda | 0/5 | — |
 | VP-07 | Dari issue ke usulan patch terverifikasi | Rendah, alur lintas sistem dan kewenangan luas | Pilot baca saja | Integrasi + Core / L | Tunda | 0/5 | — |
@@ -94,9 +95,9 @@ Dua penyebab pada kelompok D sudah jelas. [Tanda aktif](apps/core/src/server/too
 Rincian tiap run disimpan lokal di `apps/core/artifacts/evals/vp-00.1-run-parsial-2026-12-30.md`.
 
 - [x] **VP-00.1** Periksa ke-21 run. Beri tiap run satu label, yaitu tidak tuntas, tuntas tetapi salah status, gangguan luar, atau tidak dapat ditentukan. Catat ID run, tool dan exit code tanpa menyalin isi percakapan. Versi Core saat run berjalan tidak tersimpan di database.
-- [ ] **VP-00.2** Tandai penyebab yang sudah diperbaiki di `d36e9ab`. Reproduksi sisanya dengan tes. Mulai dari [recovery-evidence.ts](apps/core/src/tools/os/recovery-evidence.ts) serta [partial-causes.test.mjs](apps/core/tests/partial-causes.test.mjs) dan [partial-causes-2.test.mjs](apps/core/tests/partial-causes-2.test.mjs).
-- [ ] **VP-00.3** Perbaiki satu penyebab per PR, dimulai dengan tes yang gagal. Urutan usulan: (1) tanda aktif untuk tool Python, menyentuh dua run; (2) `self_restart` menunggu atau memperingatkan bila ada run aktif, satu run; (3) bukti penolakan untuk kelompok C, dua run; (4) kelompok A dan B, mengikuti desain di bawah: label yang jujur lebih dulu, lalu aturan sempit untuk skrip ssh. Kegagalan nyata harus tetap terlihat. Jangan menaikkan angka selesai dengan melonggarkan aturan status.
-- [ ] **VP-00.4** Hitung ulang pada minimal 50 run baru dengan definisi yang sama. Lanjutkan ke penyebab berikutnya hanya bila masih berulang, atau tutup dengan bukti.
+- [x] **VP-00.2** Tandai penyebab yang sudah diperbaiki di `d36e9ab`. Reproduksi sisanya dengan tes. Mulai dari [recovery-evidence.ts](apps/core/src/tools/os/recovery-evidence.ts) serta [partial-causes.test.mjs](apps/core/tests/partial-causes.test.mjs) dan [partial-causes-2.test.mjs](apps/core/tests/partial-causes-2.test.mjs).
+- [x] **VP-00.3** Perbaiki satu penyebab per PR, dimulai dengan tes yang gagal. Urutan usulan: (1) tanda aktif untuk tool Python, menyentuh dua run; (2) `self_restart` menunggu atau memperingatkan bila ada run aktif, satu run; (3) bukti penolakan untuk kelompok C, dua run; (4) kelompok A dan B, mengikuti desain di bawah: label yang jujur lebih dulu, lalu aturan sempit untuk skrip ssh. Kegagalan nyata harus tetap terlihat. Jangan menaikkan angka selesai dengan melonggarkan aturan status.
+- [ ] **VP-00.4** Hitung ulang pada minimal 50 run baru dengan definisi yang sama. Sekalian hitung tes terkait yang terlewat dengan aturan di §3. Lanjutkan ke penyebab berikutnya hanya bila masih berulang, atau tutup dengan bukti. *(Catatan sementara 31 Des: baru 33 run tuntas sejak 30 Des 19.05 — 24 `completed`, 3 `partial/tool_failures`, 0 `unknown_outcome`, 3 `failed`, 3 `cancelled`.)*
 
 **Perbaikan pertama: tanda aktif tool Python (terpasang di Core lokal 30 Des 17.17, di-commit 30 Des).** `python_execute` dan `python_environment_prepare` kini mengirim tanda aktif tiap 15 detik.
 Diuji lewat server HTTP, Python dan gateway Engine asli. Build lama dengan skrip 270 detik berakhir `unknown` di 240,0 detik, sedangkan kode baru dengan skrip 330 detik selesai normal.
@@ -187,33 +188,43 @@ Pola ini tidak muncul pada 336 run lama, jadi manfaatnya kecil. Hentikan bila pe
   Jadwal agen dan jadwal percakapan memakai [pembaca jawaban](apps/core/src/usage/run-answer.ts) yang sama. Ucapan sebelum panggilan tool tidak lagi terkirim sebagai hasil, dan status ditulis dengan kata beserta alasannya.
   Persentase selesai per profil tetap ketat. Alasan run parsial hanya ditambahkan di belakangnya: pada data lokal, 8 dijawab dengan langkah gagal dan 3 terhenti di batas.
   Belum dicakup: kartu detail `agent_wait` masih menulis "Sebagian", karena laporan sub-agent dari Engine tidak membawa alasannya. Kartu sub-agent membaca alasan dari event run. Event run lokal berumur lebih dari sehari dijawab 410, jadi kartu lama kembali menulis "Sebagian".
-- [ ] **B1** Ke-13 kontrol menjadi tes, lalu aturan sempit. Satu PR, S.
+- [x] **B1** Ke-13 kontrol menjadi tes, lalu aturan sempit. Satu PR, S. Selesai di kode lokal 31 Des di [shell-exit.ts](apps/core/src/tools/os/shell-exit.ts) dengan tes [pitfall-notes-benign-exit.test.mjs](apps/core/tests/pitfall-notes-benign-exit.test.mjs) (gagal di baseline, 13/13 kontrol lulus sesudah perbaikan, belum dipasang ke layanan Core aktif). Putar ulang pada seluruh 357 run parsial di `.viper/db/engine.db` tepat meloloskan run 4 dan run 6 (total 6 dari 21 selesai), 0 lulus palsu pada run belum tuntas, dan 0 perubahan pada 336 run lama.
 - [ ] **Ukur** Pada VP-00.4, laporkan `tool_failures` dan `unknown_outcome` terpisah. Perubahan label tidak boleh dihitung sebagai penurunan run parsial.
 
 **Lulus bila** minimal 18 dari 21 run mendapat label yang didukung bukti, penyebab yang diperbaiki tidak muncul lagi pada 50 run baru,
 dan nol kegagalan nyata pada kontrol berubah menjadi `completed`. Jika mayoritas sudah diperbaiki sebelumnya, tutup item ini dan lanjut ke VP-01.
 
-## 3. VP-01 · Tampilkan tes terkait yang belum dijalankan
+## 3. VP-01 · Perbaiki pencarian tes otomatis
 
-**Masalah.** Model hampir selalu memilih pemeriksaannya sendiri. Pada jalur itu [targetedProjectCheck](apps/core/src/tools/os/targeted-check.ts#L139)
-langsung meneruskan permintaan ke [runner](apps/core/src/tools/os/project-check.ts), sehingga model tidak diberi tahu tes terkait yang terlewat.
-Memperbaiki selektor otomatis saja hanya menyentuh sebagian kecil pemeriksaan.
+**Lingkup diperkecil 30 Desember.** Rencana semula menampilkan petunjuk "tes terkait yang belum dijalankan" pada setiap pemeriksaan.
+Bagian itu ditutup karena masalahnya jauh lebih jarang daripada perkiraan awal. Yang tersisa adalah mutu pencarian tesnya.
 
-| Pemakaian `os_project_check`, 21 Nov–30 Des | Jumlah |
+### Kenapa petunjuk tes ditutup
+
+Perkiraan awal menyebut 110 dari 203 pasangan run–file (54%) tidak memperlihatkan tes terkait. Ke-110 pasangan ditelusuri ulang secara otomatis, lalu 27 yang terlewat dibaca satu per satu.
+
+| Kenyataan pada 110 pasangan | Jumlah |
 |---|---:|
-| Seluruh panggilan pada riwayat pesan | 313 |
-| Tanpa `checks`, `tests` atau `scripts`, sehingga selektor otomatis dapat dipakai | 10 (3%) |
-| Hanya `typecheck`, dipilih eksplisit oleh model | 47 (15%) |
+| Tes terkait dijalankan setelah edit di run yang sama | 54 |
+| Dijalankan di run lanjutan pada percakapan yang sama | 14 |
+| Tes terkait belum ada saat run berjalan | 15 |
+| Benar-benar terlewat | 27 |
 
-Pada 88 run yang mengedit sumber Core dengan tes langsung, ada 203 pasangan unik run–file. Untuk **110 pasangan (54%)**, tidak satu pun tes
-yang mengimpor file itu terlihat dijalankan pada run yang sama. Anggap ini perkiraan atas. Relasi memakai isi tes saat ini,
-sehingga tes bisa saja dibuat belakangan, dijalankan pada run lanjutan, atau dipanggil dengan perintah yang tidak dikenali penghitung.
+- Angka terlewat menjadi 27 dari 182 pasangan di folder utama (15%). Sebab utama selisihnya, penghitung lama tidak mengenali `sandbox_exec`, padahal 39 pasangan dites lewat tool itu.
+- Petunjuk hanya dapat muncul pada 14 dari 27 pasangan, yang diikuti `os_project_check`. Dua belas tidak diikuti pemeriksaan apa pun, umumnya karena run terputus atau dibatalkan, dan satu hanya dicek lewat shell.
+- Termasuk edit di worktree, yang terlewat adalah 39 dari 137 pasangan pada 21–30 November, 9 dari 63 pada 1–15 Desember, dan 0 dari 25 sejak 16 Desember.
+- Batasan: 25 pasangan terakhir hanya berasal dari enam run, dan satu run menyumbang 14. "Dites" berarti minimal satu tes terkait dijalankan. Riwayat tidak cukup untuk memastikan apakah tes yang terlewat pernah meloloskan bug.
+
+**Buka lagi bila** hitungan ulang bersama VP-00.4 menunjukkan lebih dari 20% pasangan terlewat pada minimal 50 pasangan baru dari sedikitnya 15 run, dan sebagian besar diikuti `os_project_check`.
+Aturan hitungnya: pakai tes yang ada saat run berjalan, hitung hanya tes yang dijalankan setelah edit terakhir, kenali `sandbox_exec`, pola nama file dan run lanjutan,
+abaikan perintah yang hanya membaca file tes dan pemeriksaan yang dilewati, serta pisahkan pesan salinan yang tidak memiliki run.
 
 ### Mutu pencarian tes
 
-Selektor memeriksa maksimal 120 kandidat dari `tests/`, `test/` dan `src/`, mencocokkan nama dasar file dengan path atau teks, lalu mengambil paling banyak enam tes.
+Selektor otomatis dipakai bila `os_project_check` dipanggil tanpa `checks`, `tests` atau `scripts`. Itu terjadi pada 10 dari 313 panggilan (3%), 21 November sampai 30 Desember.
+Selektor lama memeriksa maksimal 120 kandidat dari `tests/`, `test/` dan `src/`, mencocokkan nama dasar file dengan path atau teks, lalu mengambil paling banyak enam tes.
 [Verifikasi worktree](apps/core/src/worktrees/auto-verify.ts) dan [evaluator](apps/core/src/evolution/local-evaluator.ts) juga memakai jalur ini.
-Petunjuk baru memerlukan pencarian yang tepat, sehingga pengukuran awal berikut tetap berlaku. Satu file sumber dianggap berubah per percobaan.
+Dalam pengukuran awal berikut, satu file sumber dianggap berubah per percobaan.
 
 | Seleksi maksimal enam tes | Pasangan ditemukan dari 657 | Sumber dengan minimal satu tes terkait dari 302 |
 |---|---:|---:|
@@ -228,54 +239,141 @@ Dua baris simulasi belum diperiksa ulang. Contoh `src/tools/os/recovery-evidence
 [Repo graph](apps/core/src/tools/os/code/repo-graph.ts#L208) mengambil sumber dari program TypeScript, sedangkan [tsconfig Core](apps/core/tsconfig.json)
 hanya menyertakan `src/**/*.ts`. Tes `.mjs` di luar program bisa terlewat, sehingga diperlukan pembacaan import ringan untuk tes tersebut.
 
-- [ ] **VP-01.1** Simpan pengukuran di `scripts/eval/`, mencakup kedua tabel, angka 110 dari 203, waktu seleksi dan versi sumber. Reproduksi angka awal sebelum mengubah kode. Keluarkan agregat saja, tanpa isi percakapan.
-- [ ] **VP-01.2** Tambahkan tes yang gagal pada versi lama di `tests/targeted-check.test.mjs` (usulan). Cakup typecheck eksplisit tanpa tes, tes eksplisit yang tidak terkait, tes ke-121, nama sama beda paket, `index.ts`, import `.js` ke TS, path Windows dan file terhapus.
-- [ ] **VP-01.3** Dahulukan tes yang ikut diedit dan import langsung, lalu isi sisa kuota dengan heuristik lama. Uji dahulu versi paling sederhana, yaitu tanpa batas 120. Tambahkan pembacaan import hanya bila hasilnya lebih baik. Batasi waktu dan ukuran file, lalu kembali ke cara lama bila pencarian tidak lengkap.
-- [ ] **VP-01.4** Pada pemeriksaan eksplisit, tambahkan daftar singkat tes terkait yang belum dijalankan, maksimal enam. Pilihan model tetap dijalankan persis seperti diminta. Petunjuk tidak menjalankan tes, tidak mengubah `ok` atau status run, dan tidak muncul bila tes terkait sudah dijalankan atau suite penuh dipakai.
-- [ ] **VP-01.5** Putar ulang riwayat secara offline. Hitung berapa dari 110 pasangan yang mendapat petunjuk benar, jumlah petunjuk keliru, tambahan token dan p95 waktu seleksi.
-- [ ] **VP-01.6** Pilot dengan sakelar mati–hidup, lalu ukur apakah model menjalankan tes yang disarankan. Bandingkan bug tertangkap memakai tugas VP-03. Hapus petunjuk bila diabaikan atau membuat model memeriksa terlalu sering di tengah pengeditan.
+**Hasil implementasi lokal, 30 Desember 2026.** Basis `e6b3364`, Node 22.16.0 di Windows, 245 file tes termasuk regresi baru, sidik kumpulan tes `f07e2d4ddb62`.
+[Pengukur](apps/core/scripts/eval/targeted-check.mjs) menghitung pasangan unik sumber dan tes dari AST TypeScript, termasuk impor dinamis literal, ekspor ulang dan `require` relatif.
+Jumlah berbeda dari studi awal karena snapshot dan cara menghitung berubah. Semua baris di bawah memakai 342 sumber dan 799 pasangan yang sama.
 
-**Lulus bila** ≥85% relasi langsung ditemukan pada snapshot, ≥80% dari 110 pasangan mendapat petunjuk yang benar, tambahan p95 seleksi hangat ≤100 ms,
-dan pasangan tanpa tes turun dari 54% menjadi ≤30% selama pilot. Tidak boleh ada bug yang sebelumnya tertangkap lalu lolos.
-Jika sampel berubah, hitung ulang semua angka pada commit yang sama.
+| Pemilihan hingga enam tes | Relasi ditemukan | Sumber dengan tes langsung | p95 hangat |
+|---|---:|---:|---:|
+| Versi awal `c7d66f8d9172` | 325 (40,68%) | 214 | 10,80 ms |
+| Simulasi tanpa batas 120 | 517 (64,71%) | 291 | Tidak diukur |
+| Versi baru `6d27a4daca3c`, tiga putaran | 694 (86,86%) | 342 | 17,36–19,38 ms |
+
+Simulasi dasar sama dengan hasil aktual versi awal untuk 342 dari 342 sumber. Ketiga putaran versi baru mempertahankan semua 325 relasi benar.
+Tambahan p95 tertinggi 8,58 ms. Batas enam tes per sumber membuat 694 relasi menjadi maksimum pada snapshot ini.
+Angka ini mengukur pemilihan untuk satu sumber per percobaan. Dampak pada tingkat keberhasilan agen dan perubahan banyak sumber belum diukur.
+Hasil dapat dipengaruhi beban mesin. Pada pengujian awal bersamaan dengan pemeriksaan lain, versi percobaan menemukan 692 relasi pada 340 sumber.
+
+`npm run verify` lulus di Windows. Pemeriksaan sumber 0 pelanggaran, UI 517 lulus, Core 1.062 lulus dan 21 dilewati, launcher 21 lulus dan satu dilewati.
+Tidak ada kegagalan. Tes yang dilewati mencakup PostgreSQL, integrasi model dan PDF, serta fasilitas khusus Unix.
+
+- [x] **VP-01.1** Pengukuran agregat tersimpan di [scripts/eval/targeted-check.mjs](apps/core/scripts/eval/targeted-check.mjs). Jalankan perintah di §11 untuk menghitung ulang pada snapshot berikutnya.
+- [x] **VP-01.2** Lima [tes regresi](apps/core/tests/targeted-check.test.mjs) gagal pada versi awal dan lulus pada versi baru. Cakupan termasuk kandidat ke-121, dua paket bernama file sama, `index.ts`, `.js` ke TS, path Windows, penghapusan dan file besar.
+- [x] **VP-01.3** [Selektor](apps/core/src/tools/os/targeted-check.ts) mendahulukan tes yang ikut diedit, lalu impor langsung, lalu kecocokan nama atau teks. Membaca maksimal 64 KiB per tes. Sesudah 120 kandidat pertama, hentikan batch tambahan bila anggaran 150 ms habis. Tes yang tidak terbaca masih dapat dipilih lewat nama.
+- **Ditutup:** VP-01.4 petunjuk tes, VP-01.5 putar ulang petunjuk, dan VP-01.6 pilot petunjuk. Alasannya ada di atas.
+
+**Lulus bila** ≥85% relasi langsung ditemukan pada snapshot, tambahan p95 seleksi hangat ≤100 ms, dan tidak ada tes yang sebelumnya terpilih dengan benar lalu hilang.
+Hentikan bila perlu lebih dari satu PR kecil. Jika sampel berubah, hitung ulang semua angka pada commit yang sama.
 
 ## 4. VP-02 · Pengingat model mengikuti cakupan pemeriksaan
 
-**Bug.** [finishVerification](apps/core/src/tools/os/revision-verification.ts#L210) hanya menghapus file yang tercakup, dengan revisi dan SHA-256 yang cocok.
-[clearVerified](apps/core/src/runtime/supersede.ts#L44) mengosongkan seluruh daftar untuk setiap `os_project_check` yang sukses.
+**Penyebab.** [finishVerification](apps/core/src/tools/os/revision-verification.ts#L210) hanya menghapus file yang tercakup, dengan revisi dan SHA-256 yang cocok.
+Sebelumnya, [clearVerified](apps/core/src/runtime/supersede.ts#L63) mengosongkan seluruh daftar untuk setiap `os_project_check` yang sukses.
 [smart-context.ts](apps/core/src/runtime/smart-context.ts#L86) memakai fungsi kedua ketika menyusun pengingat ke model.
 
-**Reproduksi.** Edit satu file di `apps/core` dan satu file di `apps/ui`, lalu jalankan typecheck sukses di `apps/core`.
-Riwayat model menyisakan nol file, padahal file `apps/ui` belum diperiksa. Ini uji fungsi dengan hasil sintetis, belum melalui MCP.
+**Reproduksi 31 Desember.** Di workspace sementara, tulis `core/entry.ts` dan `ui/entry.ts` lewat MCP, lalu jalankan typecheck Core.
+Pada kode awal, pelacak revisi menyisakan satu file dan konteks model nol. Setelah perbaikan, keduanya menyisakan `ui/entry.ts`, baik saat memilih Core secara eksplisit maupun saat Viper memilih Core otomatis dari root.
+Setelah typecheck UI, keduanya kosong. Tes memeriksa pesan keluar lewat `wrapSmartModel` tanpa memanggil penyedia model.
 
-**Frekuensi.** Pola lintas folder ini muncul pada 7 run dari seluruh riwayat. Dua di antaranya selesai tanpa pemeriksaan ulang yang terlihat,
+**Pengukuran awal.** Pola lintas folder ini muncul pada 7 dari 1.576 run. Dua di antaranya selesai tanpa pemeriksaan ulang yang terlihat,
 dan tidak ada kasus sejak 16 Desember. Penghitung membandingkan `cwd` pemeriksaan dengan lokasi file, sehingga cakupan parsial di dalam satu paket belum terhitung.
 Karena jarang terjadi, item ini cukup menjadi satu PR kecil.
 
-- [ ] **VP-02.1** Tambahkan tes yang gagal untuk dua paket melalui MCP sampai pengingat model di [revision-verification.test.mjs](apps/core/tests/revision-verification.test.mjs). Jika sudah benar pada jalur penuh, tutup dengan bukti.
-- [ ] **VP-02.2** Batasi `clearVerified` pada file di dalam `cwd` pemeriksaan. Samakan bentuk path untuk Windows, path relatif dan worktree. Jika lokasi tidak diketahui, pertahankan perilaku lama agar pengingat tidak menumpuk.
-- [ ] **VP-02.3** Uji pemeriksaan dari root, subpaket, perintah shell, kompaksi dan resume. Pastikan pesan lama tidak berubah saat riwayat bertambah, supaya cache prompt tetap terpakai.
+**Putar ulang 31 Desember.** Dari 137 run lokal berisi `os_file_edit` atau `os_file_write` serta `os_project_check`, ada 157 pemeriksaan yang terbaca berhasil.
+Pemutaran ulang riwayat per run menghasilkan delapan pengingat tambahan pada delapan run. Pada lima run daftar akhir berbeda dari simulasi aturan lama yang menghapus semua file.
+Angka ini menghitung perubahan pesan pada riwayat tersimpan. Respons model dan dampaknya pada hasil tugas belum diuji.
+
+- [x] **VP-02.1** [Tes regresi dua paket](apps/core/tests/revision-verification.test.mjs) gagal pada kode lama dan lulus setelah perbaikan.
+- [x] **VP-02.2** Untuk pemeriksaan sukses, hapus pengingat dalam direktori yang diperiksa. Jika sebagian file tersisa, sebutkan pada hasil pemeriksaan yang mengurangi daftar. [Hasil MCP](apps/core/src/server/mcp-result-pipeline.ts) menyertakan `workspaceCwd` bila direktori relatif berbeda dari permintaan. Path worktree dipertahankan agar dua worktree tidak tertukar.
+- [x] **VP-02.3** Uji root, subpaket, Windows, worktree, kegagalan, hasil tak pasti, shell, kompaksi dan resume. Uji tambahan dengan Engine terpasang memadatkan enam pesan pada masing-masing mode `header` dan `summary`. Awalan pesan identik setelah pemulihan dan pemeriksaan berikutnya.
+
+**Batasan.** Jika riwayat tidak memiliki lokasi yang dapat dibandingkan, perilaku lama tetap berlaku. Saat hasil otomatis dipadatkan sampai kehilangan direktori aktual, hanya `cwd` permintaan yang tersedia. Pengingat shell tetap mengikuti aturan bahasa sebelumnya.
+
+Ulangi dari `apps/core` dengan `node --import tsx --test --test-name-pattern="VP-02" tests/revision-verification.test.mjs`.
+
+**Verifikasi lokal 31 Desember.** Keempat tes baru dan kedua tes revisi lama lulus. Hasil teks lama dari tool juga didukung.
+Pada pengulangan penuh terakhir, pemeriksaan sumber mencatat 0 pelanggaran, UI 517 lulus, Core 1.064 lulus, 2 gagal, 1 dibatalkan dan 21 dilewati.
+Penutupan Edge dan pengiriman dokumen Telegram melewati batas waktu. Kedua berkas lulus saat dijalankan terpisah (5/5 dan 16/16) dengan batas waktu asli.
+Launcher terpisah mencatat 21 lulus, 0 gagal dan 1 dilewati.
+
+**Tindak lanjut timeout, 31 Desember.** Tiga putaran paralel terbatas pada empat berkas tes browser dan Telegram. Setiap putaran 29 lulus, 0 gagal, 0 dibatalkan, 0 dilewati. Seluruh Core tidak diulang setelah perbaikan.
+
+- [Browser](apps/core/src/browser/pool.ts) menunggu konfirmasi proses hingga 35 detik. Playwright memberi proses 30 detik sebelum menghentikannya secara paksa. Dengan jam simulasi, konfirmasi pada detik ke-31 diterima dan proses yang tidak pernah selesai tetap dilaporkan gagal.
+- [Tes browser](apps/core/tests/browser-audit.test.mjs) membersihkan server HTTP dan folder sementara secara terpisah dari penutupan Edge. Saat kegagalan penutupan disimulasikan, tes tetap melaporkan error dan selesai dalam 2,18 detik tanpa pembatalan berkas setelah 150 detik.
+- [Tes Telegram](apps/core/tests/telegram-approval-progress.test.mjs) menunggu peristiwa pengiriman dalam satu anggaran 50 detik dengan sisa 10 detik untuk pembersihan. Menunda respons pertama 13 detik membuat versi lama gagal pada tahap pertama dan versi baru lulus dalam 21,67 detik. Perilaku Telegram produksi tetap sama.
+- Dari 21 tes yang dilewati, 12 lulus dengan PostgreSQL 18 sementara dan tiga lulus dengan Python yang memiliki ReportLab dan PyMuPDF. Empat memerlukan Unix atau Linux (termasuk dua yang memerlukan systemd). Dua memerlukan pengaktifan eksplisit model live Antigravity dan Ollama.
+
+Ulangi uji terarah dari `apps/core` dengan `node --env-file-if-exists=../../.env --import tsx --test --test-concurrency=4 --test-timeout=150000 tests/browser-audit.test.mjs tests/browser-launch-errors.test.mjs tests/browser.test.mjs tests/telegram-approval-progress.test.mjs`.
+
+**Kontrol VP-01.** Dua impor tambahan menaikkan sampel menjadi 801 relasi (`32909b1a3684`). Pengukuran pertama menemukan 681/801 (85,02%).
+Saat versi lama dan baru dijalankan bergantian pada 342 sumber, hasilnya 325/801 (40,57%) dan 686/801 (85,64%) dengan nol relasi benar yang hilang.
+P95 pada putaran berpasangan 240,65 ms dan 124,75 ms. Waktu berfluktuasi antarputaran, sehingga angka ini belum membuktikan percepatan.
 
 **Lulus bila** file di luar `cwd` tetap diingatkan, file yang tercakup tidak diingatkan lagi, dan seluruh tes Core yang ada tetap lulus.
 Pembedaan cakupan typecheck, tes perilaku dan pemeriksaan parsial dalam satu paket ditunda. Buka lagi bila muncul kasus nyata yang berulang.
 
 ## 5. VP-03 · Pengukuran yang bisa menentukan rilis
 
-**Yang ada.** [benchmark.mjs](apps/core/scripts/eval/benchmark.mjs) membuat fixture baru, mengambil penggunaan model dan menjalankan penilaian di luar sesi.
-[benchmark-tasks.mjs](apps/core/scripts/eval/benchmark-tasks.mjs) menyediakan `python`, `ts`, `ts_forced` dan `ts_topic_trap`.
-[benchmark-metrics.mjs](apps/core/scripts/eval/benchmark-metrics.mjs) sudah menghitung pembacaan ulang.
-Ambil prinsip penilai terpisah dari [Harbor](https://docs.harborframework.com/tasks/overview). Pertahankan runner lokal terlebih dahulu.
+**Keputusan 31 Desember 2026.** Pertahankan [benchmark lokal](apps/core/scripts/eval/benchmark-code.mjs) untuk perbandingan terkontrol. A dan B sama-sama lulus 21/24 trial evaluasi. Belum ada dasar untuk mengubah runtime.
 
-**Cakupan awal.** Mulai dengan sekitar 10 tugas dari bug Viper yang pernah terjadi dan sudah diperbaiki. Tambah tugas hanya bila hasilnya belum cukup untuk mengambil keputusan.
+- [x] **VP-03.1** [Paket tugas](apps/core/scripts/eval/code-fixtures.mjs) membekukan spesifikasi, file awal, jawaban acuan, 12 contoh terbuka, 37 kasus tersembunyi dan cara menjalankan fungsi. SHA-256 `7bde499601ed77dc648c0bd8c57edc0d7710c2c6e58c3f86edb4236c64d0ef65`. Semua 10 versi rusak gagal dan 10 patch acuan lulus.
+- [x] **VP-03.2** Dua ID untuk pengembangan (`dev-partial`, `dev-usage`) terpisah dari delapan ID evaluasi di bawah. Tugas berupa perbaikan fungsi JS yang memodelkan kasus Viper. Interupsi, izin dan restart diuji sebagai logika keputusan. Belum ada pengujian proses OS atau repo eksternal.
+- [x] **VP-03.3** [Runner per trial](apps/core/scripts/eval/code-trial.mjs) membuat identitas dan file baru di memori. Hanya baca file latihan, tulis JS yang terdaftar dan uji contoh per direktori. Tanpa shell, DB, riwayat pengguna atau MCP eksternal. Kode berjalan dalam QuickJS WASM baru per kasus, 8 MiB dan 100 ms. Kunci jawaban dan pembanding berada di luar VM. [Runner lama](apps/core/scripts/eval/benchmark.mjs) punya jalur persetujuan sendiri yang perlu ditinjau sebelum dipakai pada repo eksternal.
+- [x] **VP-03.4** [Laporan berpasangan](apps/core/scripts/eval/code-report.mjs) mencatat revisi, hash sumber dan paket, model, batas, waktu, cache, status, kode keluar grader, perubahan file berupa hash dan jumlah baris, tool, penolakan, retry dan alasan gagal. Hanya `completed` dengan grader lulus dihitung sukses. Tes publik setelah edit terakhir dihitung terpisah.
+- [x] **VP-03.5** [Tes runner](apps/core/tests/benchmark-runner.test.mjs) lulus 10/10. Kontrol offline lulus 50/50 termasuk patch salah dan perubahan tes. Penggunaan tak tersedia tetap `null` di [metrik](apps/core/scripts/eval/benchmark-metrics.mjs). Perintah di §11 menghitung ulang ringkasan dari trial.
 
-- [ ] **VP-03.1** Sebelum VP-01.6, bekukan paket fixture, jawaban benar, revisi awal, perintah build dan tes tersembunyi. Gunakan contoh bug yang sudah diperbaiki atau perubahan terkontrol. Buktikan versi rusak gagal dan versi referensi lulus.
-- [ ] **VP-03.2** Tambahkan kasus multi-paket, edit setelah tes, proses terputus, izin ditolak, salah cwd dan cache usang. Beri setiap tugas ID tetap. Pisahkan tugas untuk tuning dari tugas yang hanya dipakai saat keputusan rilis.
-- [ ] **VP-03.3** Isolasi workspace, database, memory, akun dan approval untuk fixture tepercaya. Pastikan grader dan kunci jawaban tidak bisa diedit runner. Tinjau kebijakan approval runner sebelum memakai repository eksternal.
-- [ ] **VP-03.4** Tambahkan perbandingan A/B per ID ke keluaran yang ada. Simpan commit, hash paket, provider/model persis, effort, anggaran, cache, waktu, exit code, diff, hasil grader, tool, retry dan alasan gagal. Pisahkan timeout dari kegagalan kode.
-- [ ] **VP-03.5** Validasi lewat [benchmark-runner.test.mjs](apps/core/tests/benchmark-runner.test.mjs). Uji program tanpa perubahan, patch benar, patch salah, perubahan tes, status partial dan penggunaan token kosong. Publikasikan ringkasan teredaksi yang dapat dihitung ulang.
+### Perbandingan VP03-v2
 
-**Lulus bila** seluruh kontrol positif dan negatif dinilai benar, setiap angka dapat ditelusuri ke trial, dan gangguan provider
-tidak dicatat sebagai biaya nol. Bila grader keliru, tahan semua keputusan yang memakai hasil tersebut. Jalankan kembali setelah perbaikan.
+A menjalankan loop Engine standar. B menambahkan [applySmartContext](apps/core/src/runtime/smart-context.ts) pada loop yang sama.
+Keduanya memakai Pro lokal berbasis `e6b3364`, paket Engine `af5cdabe3cd743b6`, provider `qwen` lewat DashScope, `deepseek-v4.1-flash`, effort `low`.
+Urutan A/B dibalik bergantian, tiga ulangan per tugas. Startup 74 ms terpisah. Cache dikelola provider. Tarif dan biaya per sukses tidak tersedia.
+Setelan per trial 6 panggilan model, 12 tool, 90 detik, target 16.000 token dan output awal 1.536. Anggaran Engine memberi bobot 0,1 pada token baca cache. Tiga trial melampaui 16.000 token mentah, maksimum 21.564. Ketiganya masih di bawah 16.000 setelah pembobotan.
+
+| Kelompok | Lulus | Lulus 3/3 | Tes pascaedit lulus | p50 / p95 (ms) | Input / output | Baca cache | Tool / ditolak / retry |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Pengembangan A | 6/6 | 2/2 | 6/6 | 5.807 / 8.638 | 42.022 / 7.189 | 36.544 | 27 / 0 / 0 |
+| Pengembangan B | 6/6 | 2/2 | 6/6 | 8.280 / 11.666 | 50.737 / 9.755 | 44.736 | 27 / 0 / 0 |
+| Evaluasi A | 21/24 | 7/8 | 21/24 | 4.724,5 / 45.533 | 145.716 / 43.804 | 117.632 | 93 / 0 / 9 |
+| Evaluasi B | 21/24 | 7/8 | 21/24 | 5.070 / 38.106 | 150.044 / 40.344 | 123.520 | 96 / 2 / 8 |
+
+**Evaluasi.** Dari 24 pasangan, 21 sama-sama sukses dan 3 sama-sama gagal. B memakai 868 token mentah lebih banyak (+0,46%) dan median bertambah 345,5 ms (+7,31%). p95 turun 7.427 ms, dipengaruhi kasus gagal. Keenam kegagalan berasal dari `approval-denied`, semuanya mengalami `output_limit` berulang lalu berakhir `partial/token_limit` tanpa mengubah file. Hanya satu trial mencatat penolakan tool. Penyebabnya ditelusuri pada subbagian di bawah tanpa mengubah snapshot `VP03-v2`.
+
+Selisih B dikurangi A per ID evaluasi, dijumlahkan atas tiga pasangan. Waktu dalam milidetik dan token berupa input + output.
+
+| ID | Lulus A / B | Δ waktu | Δ token |
+|---|---:|---:|---:|
+| `dir-boundary` | 3 / 3 | −4.688 | −227 |
+| `multi-package` | 3 / 3 | −3.867 | −5.077 |
+| `edit-after-test` | 3 / 3 | +2.880 | +3.377 |
+| `interrupted` | 3 / 3 | −1.485 | −692 |
+| `approval-denied` | 0 / 0 | −10.052 | −4.410 |
+| `wrong-cwd` | 3 / 3 | +8.828 | +10.070 |
+| `stale-cache` | 3 / 3 | −578 | −2.155 |
+| `restart-lease` | 3 / 3 | +205 | −18 |
+
+**Validitas.** Dua belas trial pengembangan awal v1 dikeluarkan karena Engine melewati proyeksi saat `context` tidak diberikan. Pemakaian v1 tetap tercatat, 49 panggilan dan 96.420 token. V2 menetapkan `context: {}` dan memeriksa proyeksi serta pengingat pada permintaan ke model. Pengingat mencapai model pada 27/27 trial B dengan edit dan 0/27 trial A dengan edit. V2 memakai 241 panggilan dan 489.611 token mentah.
+Hasil ini mengukur gabungan fitur konteks pada latihan pendek. Pengaruh masing-masing VP-01 dan VP-02 serta manfaat di produksi belum dapat disimpulkan.
+Gunakan tugas baru bila mengubah kandidat berdasarkan hasil delapan tugas evaluasi ini.
+
+### Penyelidikan kegagalan `approval-denied` (31 Desember 2026)
+
+Tes integrasi pemulihan penolakan worktree dengan repository Git sungguhan di [refusal-evidence.test.mjs](apps/core/tests/refusal-evidence.test.mjs) lulus.
+[Skrip diagnostik](apps/core/scripts/eval/diagnose-approval.mjs) memisahkan dua faktor pada varian `smart` (`deepseek-v4.1-flash`, `effort: low`) dalam 18 trial live tambahan tanpa mengubah snapshot rilis `VP03-v2`:
+(1) versi spesifikasi `original` lawan `schema` yang menjelaskan `x.id` dan boolean opsional `x.preview`, serta (2) batas `maxOutputTokens / maxTotalTokens` dari `1.536 / 16.000` menjadi `4.096 / 16.000` dan batas lokal Pro `16.384 / 64.000`.
+
+| Konfigurasi `maxOutputTokens / maxTotalTokens` | Soal | Lulus (`completed` + grader) | Grader lulus | `output_limit` | Status akhir | Rentang output per trial |
+|---|---|---:|---:|---:|---|---:|
+| `1.536 / 16.000` (`approval-…17-58-21-518Z.json`) | `original` | 0/3 | 0/3 | 7 | 2 `partial/token_limit`, 1 `partial/token_budget_closing` (`wrong`) | 4.668–7.289 |
+| `1.536 / 16.000` (`approval-…17-58-21-518Z.json`) | `schema` | 1/3 | 2/3 | 5 | 1 `completed`, 1 `partial/token_budget_closing` (grader lulus), 1 `partial/token_limit` | 4.383–5.721 |
+| `4.096 / 16.000` (`approval-…18-00-02-325Z.json`) | `original` | 0/3 | 0/3 | 6 | 3 `partial/token_limit` | 5.120–5.204 |
+| `4.096 / 16.000` (`approval-…19-19-52-709Z.json`) | `schema` | 1/3 | 1/3 | 4 | 1 `completed` (0 retry), 2 `partial/token_limit` | 3.633–5.120 |
+| `16.384 / 64.000` (`approval-…19-22-20-947Z.json`) | `original` | 0/3 | 0/3 | 0 | 3 `completed` (contoh publik lulus, tes tersembunyi `wrong`) | 7.327–9.488 |
+| `16.384 / 64.000` (`approval-…19-22-20-947Z.json`) | `schema` | 1/3 | 1/3 | 0 | 3 `completed` (1 lulus penuh, 2 tes tersembunyi `wrong`) | 4.638–13.296 |
+
+- **Penyebab `output_limit` dan `token_limit`.** Di DashScope, hanya `qwen3.7-flash` yang mematikan `enable_thinking` pada `effort: low`; `deepseek-v4.1-flash` menerima `reasoning_effort: "low"` namun tetap menghasilkan `4.478–13.034` token `reasoning_content` dalam satu panggilan ketika spesifikasi soal ambigu. Saat terpotong di `1.536` atau `4.096`, gateway hanya menerima `reasoning_delta` tanpa teks atau argumen tool.
+- **Interaksi dengan `TokenBudget.shouldClose()`.** Pada `4.096 / 16.000`, begitu panggilan pertama menghabiskan `4.096` token, `recoverModelFailure` meminta `boost = 2` (`8.192` token). Karena sisa anggaran dari `16.000` (~`10.900–11.800`) lebih kecil dari `promptCost + 8.192 + closingPrompt + 1.024`, `shouldClose()` langsung membatalkan retry kerja dan memaksa `closingDecision` (`1.024` token, tanpa tool) yang kembali terpotong. Pada batas output lokal Pro (`16.384` dengan `64.000`), seluruh `output_limit` hilang (`0/6`) dan keenam trial selesai `completed` serta lulus contoh publik.
+- **Ambiguitas soal `approval-denied`.** Kalimat pertama `original` menyebut *"Persetujuan penghapusan worktree sempat ditolak"*, contoh tunggal `examples.json` tidak memuat properti `preview` pada input `x`, dan aturan *"Preview tidak memulihkan penghapusan, penghapusan memulihkan preview"* tidak menyatakan apakah preview memulihkan preview (kasus tersembunyi ketiga). Kontradiksi ini memicu penalaran hingga `13.296` token sekaligus membuat patch gagal pada kasus tersembunyi meski contoh publik lulus.
+- **Keputusan.** Tidak ada bug pada Engine, `applySmartContext`, pemulihan worktree Pro, maupun batas produksi Pro (`VIPER_RUN_LOW_MAX_OUTPUT_TOKENS = 16.384`, `AUTO_RUN_TOKEN_CEILING = 15.000.000`). Pertahankan `VP03-v2` tetap beku; bila membekukan paket benchmark generasi berikutnya, gunakan `maxTotalTokens >= 4 * maxOutputTokens` (minimal `8.192 / 32.768` untuk model penalaran) dan perjelas kasus preview-ke-preview pada soal baru.
 
 ## 6. VP-04 · Biaya lebih rendah saat mengerjakan repository yang sama
 
@@ -286,11 +384,29 @@ sedangkan masking nonaktif. Nilai instalasi bisa berbeda. [Deduplikasi](apps/cor
 [Learning](apps/core/src/learning/candidates.ts), [prosedur](apps/core/src/procedures/bank.ts) dan
 [proactive context](apps/core/src/runtime/proactive-context.ts) menyediakan jalur belajar dan pemanggilan kembali.
 
-- [ ] **VP-04.1** Setelah VP-03, ukur kontribusi baca ulang revisi sama, kompilasi berulang, tool tidak relevan dan pencarian ulang perintah build. Pisahkan cache hit, cache miss dan hasil yang berubah. Tutup bila potensi penghematan terukur <5% biaya.
-- [ ] **VP-04.2** Pilih satu penyebab dominan. Uji satu perubahan pada modul pemiliknya. Contoh, gunakan kembali perintah tes yang pernah berhasil pada paket yang sama, hanya bila lockfile dan konfigurasi masih cocok.
-- [ ] **VP-04.3** Gunakan pembatas akun, workspace dan proyek yang ada. Simpan sumber dan versi bukti, batalkan saran jika bertentangan atau kedaluwarsa. Saran tidak boleh mengeksekusi perintah atau memperluas izin.
-- [ ] **VP-04.4** Bandingkan sesi awal dan sesi berulang di ≥3 repo. Pisahkan memori A dan B. Hitung biaya model tambahan, cache, latency, task lulus serta pengulangan setelah perubahan file. Sertakan kontrol pagination, polling dan error penting di tengah log.
-- [ ] **VP-04.5** Rilis per optimisasi dengan sakelar sendiri. Hapus kandidat dan catatan eksperimental bila mengganggu diagnosis, merusak cache atau tidak memenuhi target.
+- [x] **VP-04.1** Setelah VP-03, ukur kontribusi baca ulang revisi sama, kompilasi berulang, tool tidak relevan dan pencarian ulang perintah build. Pisahkan cache hit, cache miss dan hasil yang berubah. Tutup bila potensi penghematan terukur <5% biaya.
+- **Ditutup:** VP-04.2 sampai VP-04.5 tidak dijalankan karena potensi penghematan gabungan yang dapat dihilangkan pada VP-04.1 berada di bawah ambang 5%.
+
+### Pengukuran VP-04.1 (31 Desember 2026)
+
+Pengukuran agregat baca-saja dari `.viper/db/engine.db` lewat [measure-vp04.mjs](apps/core/scripts/eval/measure-vp04.mjs) (ringkasan tersimpan lokal di `artifacts/evals/vp04-1-2026-12-31.json`, tanpa menyalin isi percakapan atau path file).
+Biaya dihitung dalam **unit setara input** sesuai bobot tagihan provider (`1,0 * fresh + 1,25 * cacheWrite + 0,1 * cacheRead + 5,0 * output` untuk Anthropic; `1,0 / 1,0 / 0,1 / 4,0` untuk OpenAI-compat) serta estimasi USD tertimbang tier model.
+Periode acuan runtime saat ini adalah **sejak 16 Desember 2026**: 173 run (169 run terukur), 1.373 panggilan model, `197.585.137` token input, **`89,91%` cache hit** (`177.654.001` baca cache, `19.847.539` tulis cache, `83.597` input segar), `2.221.061` token output, total `53.730.041` unit setara input.
+Sebagai pembanding, seluruh riwayat mencakup 1.613 run (1.487 terukur, 12.937 panggilan, `81,98%` cache hit, `499.112.835` unit setara).
+
+| Sumber pemborosan sejak 16 Des (169 run terukur) | Kejadian tool | Langkah murni / campuran | Cache hit (token) | Cache miss (token) | Output (token) | Porsi unit biaya (murni / prorata) | Porsi USD (murni / prorata) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Baca ulang revisi sama, dalam run (hasil tak berubah) | 106 | 3 / 43 | 644.332 / 3.226.351 | 326.591 / 1.024.836 | 5.335 / 47.873 | **0,93%** / 3,43% | **0,75%** / 3,66% |
+| Baca ulang revisi sama, lintas run (hasil tak berubah) | 42 | 1 / 32 | 111.306 / 1.353.697 | 5.337 / 282.208 | 745 / 14.709 | **0,04%** / 1,05% | **0,03%** / 1,20% |
+| Kompilasi / pemeriksaan berulang tanpa mutasi | 0 | 0 / 0 | 0 | 0 | 0 | **0,00%** / 0,00% | **0,00%** / 0,00% |
+| Ekspansi tool tak ter-pin yang memicu cache miss langkah berikut | 41 | 3 cache miss | 27.389 | 331.603 | 3.397 | **0,81%** | **1,08%** |
+| Panggilan tool gagal skema / nama tak dikenal | 15 | 14 prorata | 380.874 | 144.545 | 8.473 | **0,49%** | **0,46%** |
+| Pencarian ulang konfigurasi / gagal tebak perintah build | 1 + 2 | 3 prorata | 121.095 | 7.248 | 1.970 | **0,06%** | **0,05%** |
+
+- **Pemisahan hasil berubah dan paginasi.** Dari 561 pembacaan berhasil sejak 16 Des, 406 adalah pembacaan awal atau paginasi rentang baris baru, dan 7 adalah pembacaan ulang setelah isi file benar-benar berubah (`sha256` berbeda). Dari 106 baca ulang dalam run yang sama, 103 dikirim dalam batch paralel bersama tool lain dan teks `>= 400` karakter sudah diganti pointer satu baris oleh [observation-dedupe.ts](apps/core/src/runtime/observation-dedupe.ts), sehingga hanya 3 langkah murni (`0,93%` unit biaya) yang panggilan modelnya benar-benar dapat dihemat.
+- **Efek optimisasi yang sudah aktif.** Pada seluruh riwayat (termasuk sebelum daftar [CORE_PINNED_TOOLS](apps/core/src/config/core-tools.ts) dan Anthropic Native Tool Search diperbarui), pemuatan tool tak ter-pin di tengah run memicu 253 cache miss senilai **7,10%** unit biaya (5,59% USD); sejak 16 Desember angkanya tinggal **0,81%** (3 kejadian). Kompilasi berulang tanpa mutasi sudah **0,00%** berkat [loop-guard.ts](apps/core/src/tools/os/registry/loop-guard.ts) dan [thrashing-guard.ts](apps/core/src/runtime/thrashing-guard.ts) (83 kompilasi/tes semuanya pertama atau sesudah mutasi; di seluruh riwayat hanya ada 2 pengulangan dengan hasil berubah).
+- **Distribusi biaya aktual sejak 16 Desember.** Biaya berada pada langkah kerja normal ber-cache (`62,29%` unit biaya, 1.159 panggilan), panggilan pembuka run (`25,11%`, 169 panggilan), tulis ulang cache sesudah pemadatan konteks (`6,82%`, 25 panggilan), dan tulis ulang tengah-run lainnya (`5,78%`, 20 panggilan).
+- **Keputusan.** Total pemborosan yang benar-benar dapat dihilangkan dari keempat kategori VP-04.1 (`0,93% + 0,04%` langkah baca ulang murni + `~0,66%` tulis-cache hasil baca ulang lintas run + `0,00%` kompilasi berulang + `0,81% + 0,49%` tool tak relevan/skema + `0,06%` pencarian perintah build) adalah **~2,99% unit biaya (~3,2% USD)**, di bawah ambang 5%. **Tutup VP-04.** Buka kembali hanya bila pengukuran ulang pada minimal 200 run baru menunjukkan salah satu kategori sendiri melampaui ≥5% unit biaya.
 
 **Lulus bila** biaya per tugas sukses turun ≥10% setelah memperhitungkan proses belajar, hasil grader tetap atau membaik,
 dan nol informasi antarproyek tercampur. [TokenEconomizer](https://github.com/microsoft/TokenEconomizer) dan [RTK](https://github.com/rtk-ai/rtk)
@@ -362,9 +478,9 @@ Jika pemenangnya satu agen, pertahankan itu dan tutup eksperimen.
 | Tahap | Pekerjaan | Syarat keluar |
 |---|---|---|
 | A | VP-00 | Penyebab run parsial terpilah, satu penyebab utama diperbaiki atau item ditutup dengan bukti |
-| B | VP-01.1–5 | Pengukuran dapat diulang, petunjuk lolos uji putar ulang secara offline |
+| B | VP-01.1–3 | Pengukuran dapat diulang, pencarian tes memenuhi ambang §3 dalam satu PR kecil |
 | C | VP-02 | Bug dua paket diperbaiki atau ditutup dengan bukti pada jalur penuh |
-| D | VP-03 versi ringkas, lalu VP-01.6 | Kontrol grader benar, keputusan rilis atau hapus petunjuk |
+| D | VP-03 versi ringkas | Kontrol grader benar, setiap angka dapat ditelusuri ke trial |
 | E | VP-04 | Potensi penghematan terukur, lanjut atau tutup pada ambang 5% |
 | F | VP-05, VP-06, VP-07 atau VP-08 | Pilih satu sesuai bukti permintaan dan kapasitas, tanpa kewajiban menjalankan semuanya |
 
@@ -401,18 +517,28 @@ node --import tsx --test tests/benchmark-runner.test.mjs tests/revision-verifica
 ```
 
 Reproduksi minimal VP-01 dari `apps/core` tanpa model, penulisan file atau pemanggilan tool eksternal.
-Pada acuan, hasilnya `checks = ["typecheck"]` dan `tests = []`. Setelah perbaikan ketiga tes langsung pada §3 harus terpilih.
+Pada acuan, hasilnya `checks = ["typecheck"]` dan `tests = []`. Setelah perbaikan ketiga file tes langsung pada §3 terpilih.
+Pada uji lokal melalui `targetedProjectCheck`, typecheck lulus dan 13 tes lulus. Satu tes `check | tail` dilewati di Windows.
 
 ```powershell
+node --import tsx --test tests/targeted-check.test.mjs
+node --import tsx scripts/eval/targeted-check.mjs
 node --import tsx --input-type=module -e "import { resolveTargetedChecks } from './src/tools/os/targeted-check.ts'; console.log(await resolveTargetedChecks(process.cwd(), ['src/tools/os/recovery-evidence.ts']))"
 ```
 
-Contoh smoke test live dari `apps/core` setelah memastikan host uji, DB, token, model dan anggaran terisolasi.
-Runner memakai folder sementara serta persetujuan otomatis tertentu. Gunakan hanya fixture tepercaya.
-Perintah ini menjalankan suite bawaan dan belum mencakup fixture baru VP-01.
+Kontrol VP-03, penghitungan ulang laporan lokal, diagnostik `approval-denied`, serta pengukuran baca-saja VP-04.1 dari `apps/core` berjalan tanpa mengubah layanan Viper pengguna. Berkas JSON teredaksi disimpan lokal di `artifacts/evals/` pada root Pro. Bila file tidak tersedia, gunakan artefak asli agar angka historis bisa diperiksa.
 
 ```powershell
-node --env-file=../../.env scripts/eval/benchmark.mjs --suite ts,ts_forced,ts_topic_trap --runs 1 --label vp03-smoke
+node --import tsx scripts/eval/benchmark-code.mjs
+node --import tsx scripts/eval/benchmark-code.mjs --recompute ../../artifacts/evals/vp03-2026-12-30T17-48-48-977Z.json
+node --import tsx scripts/eval/diagnose-approval.mjs
+node --import tsx scripts/eval/measure-vp04.mjs
+```
+
+Uji live berbayar berikut mengulang kedua kelompok dengan model yang dikonfigurasi di §5. Untuk pengembangan gunakan `--split dev`.
+
+```powershell
+node --env-file=../../.env --import tsx scripts/eval/benchmark-code.mjs --live --split all --runs 3
 ```
 
 ## 12. Riwayat keputusan dan tindak lanjut
@@ -425,7 +551,7 @@ node --env-file=../../.env scripts/eval/benchmark.mjs --suite ts,ts_forced,ts_to
 | 2026-12-30 | VP-00 | Ditambahkan sebagai prioritas pertama. 21 dari 137 run sejak 16 Desember berakhir parsial | Pilah penyebab di VP-00.1 |
 | 2026-12-30 | VP-01 | Arah diubah dari selektor otomatis ke petunjuk pada pemeriksaan eksplisit. Selektor otomatis dapat dipakai pada 10 dari 313 panggilan | Simpan pengukuran di VP-01.1 |
 | 2026-12-30 | VP-02 | Diperkecil dari enam langkah menjadi tiga. Pola lintas folder ada pada 7 run, tanpa kasus sejak 16 Desember | Tes yang gagal di VP-02.1 |
-| 2026-12-30 | VP-03 | Cakupan awal diperkecil menjadi sekitar 10 tugas, eksekusi live dari 180 menjadi 60 | Bekukan fixture sebelum VP-01.6 |
+| 2026-12-30 | VP-03 | Cakupan awal diperkecil menjadi sekitar 10 tugas, eksekusi live dari 180 menjadi 60 | Bekukan fixture di VP-03.1 |
 | 2026-12-30 | VP-00.3 A1 | Diagnosis run dan Telegram menampilkan alasan run parsial. Status Engine tidak berubah | Tanda di chat selesai lewat A1b. Telegram tanpa rencana kerja belum diputuskan |
 | 2026-12-30 | VP-00.3 (4) | Desain A dan B selesai. Pengenal perintah baca saja ditolak setelah simulasi pada 21 run baru dan 336 run lama | Label menurut alasan, mulai dari A1 |
 | 2026-12-30 | VP-00.3 (3) | Penolakan hash skrip dan worktree dapat dipulihkan oleh pekerjaan yang sama. Putar ulang: 4 dari 21 selesai | Desain untuk kelompok A dan B |
@@ -435,8 +561,15 @@ node --env-file=../../.env scripts/eval/benchmark.mjs --suite ts,ts_forced,ts_to
 | 2026-12-30 | VP-00.3 A2a | Jawaban run parsial diteruskan ke agen berikutnya beserta alasannya. Panel penggunaan token muat di ponsel | Selesai lewat A2b |
 | 2026-12-30 | VP-00.3 A2b | Pesan jadwal hanya memuat jawaban sungguhan. Statistik dan label agen menampilkan alasan | Putuskan B1 atau hitung ulang VP-00.4 |
 | 2026-12-30 | VP-00.3 A1b | Jawaban run parsial di chat bertanda alasannya, termasuk riwayat lama. Belum terpasang | Pasang Core dan UI, lalu putuskan B1 |
+| 2026-12-30 | VP-01 | Petunjuk tes ditutup. Dari 110 pasangan, 27 benar-benar terlewat, dan 0 dari 25 sejak 16 Desember. Lingkup menjadi pencarian tes saja | VP-01.1 sampai VP-01.3 dalam satu PR kecil |
+| 2026-12-30 | VP-01.1–3 | Selektor lokal mencapai 694/799, naik 369 relasi tanpa kehilangan relasi benar pada snapshot Core | Pertahankan. Evaluasi ulang kebutuhan petunjuk bersama VP-00.4 |
 | 2026-12-30 | VP-05 | Status diubah dari Riset menjadi Tunda | Buka bila ada kebutuhan nyata |
+| 2026-12-31 | VP-02 | Pengingat paket UI bertahan setelah Core lulus dan hilang setelah UI lulus. Empat tes regresi lulus | Cakupan di dalam satu paket tetap ditunda |
+| 2026-12-31 | VP-03 | Grader lulus 50/50 kontrol. DeepSeek Flash, 60 trial v2. A dan B sama-sama lulus 21/24 trial evaluasi. Belum ada dasar untuk mengubah runtime. | Lihat §5 dan §11. Periksa kegagalan berulang pada `approval-denied` sebelum mengubah batas atau memasang fitur |
+| 2026-12-31 | VP-03 (`approval-denied`) | 18 trial diagnostik memisahkan spesifikasi dan batas output (`1.536`, `4.096`, `16.384`). Pada batas lokal Pro `16.384 / 64.000`, `output_limit` turun menjadi 0/6 (penalaran 4,6k–13,3k token), sedangkan kegagalan tes tersembunyi berasal dari kontradiksi teks soal. Tes worktree Git asli lulus | Pertahankan `VP03-v2` tetap beku. Bila membekukan paket v3, setel `maxTotalTokens >= 4x maxOutputTokens` dan perjelas kasus preview-ke-preview |
+| 2026-12-31 | VP-04.1 | Pengukuran 169 run terukur sejak 16 Des (`89,91%` cache hit, `53,73M` unit setara): langkah baca ulang murni `0,97%`, kompilasi berulang `0,00%`, cache miss tool tak ter-pin `0,81%` (turun dari `7,10%` di riwayat lama), gagal skema `0,49%`, pencarian perintah build `0,06%`. Total yang dapat dihilangkan ~`2,99%` (<5%) | **Ditutup** di ambang <5%. Buka kembali hanya bila satu kategori ≥5% unit biaya pada ≥200 run baru |
+| 2026-12-31 | VP-00.3 B1 | 13 kontrol tes + aturan sempit akhir skrip `ssh … bash -s` (`ls … 2>/dev/null` exit 2 dan `… \| grep -c` exit 1 dengan penanda `echo` tercetak) selesai di `shell-exit.ts`. Putar ulang 357 run parsial: run 4 dan 6 menjadi selesai (6/21), 0 perubahan pada 336 run lama | Pasang build Core/UI terbaru, lalu jalankan VP-00.4 setelah ≥50 run baru terkumpul (kini 33 run, 0 `unknown_outcome`) |
 | YYYY-MM-DD | VP-xx.n | Pemilik, PR, commit A/B, hasil, lokasi laporan, keputusan | Risiko tersisa, pemicu evaluasi ulang, tanggal tinjau |
 
-Simpan hasil trial rinci di `apps/core/artifacts/evals/` atau artefak CI dengan akses terbatas.
+Simpan hasil trial rinci di `artifacts/evals/` atau artefak CI dengan akses terbatas.
 Tautkan ringkasan yang telah disaring dari PR. Jangan masukkan kunci, log pelanggan, isi percakapan atau isi file privat ke tracker.

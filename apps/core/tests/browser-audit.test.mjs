@@ -44,10 +44,30 @@ test('uncertain browser context cleanup is bounded and retains admission until b
  await assert.rejects(pool.withPage(async()=>42),/cleanup unconfirmed/);assert.equal(pool.gate.active,1);
  await pool.close();assert.equal(pool.gate.active,0);
 });
+test('browser close waits for Playwright fallback and still rejects an unconfirmed shutdown',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const pool=new BrowserPool();
+ const tick=async ms=>{await new Promise(resolve=>setImmediate(resolve));t.mock.timers.tick(ms);};
+ // Playwright falls back to killing the process at 30s. The exit notification may arrive later.
+ pool.browser={close:()=>new Promise(resolve=>setTimeout(resolve,31_000))};
+ const confirmed=pool.close();
+ await tick(31_000);
+ await confirmed;
+ pool.browser={close:()=>new Promise(()=>{})};
+ const stuck=assert.rejects(pool.close(),/Browser process cleanup unconfirmed/);
+ await tick(36_000);
+ await stuck;
+});
 test('native operator browser uses fresh contexts and screenshots stay inside the selected workspace',{timeout:90000},async t=>{
  const executable=process.env.VIPER_BROWSER_EXECUTABLE||(process.platform==='win32'?'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe':'');
  if(!executable||!await fs.access(executable).then(()=>true,()=>false)){t.skip('native browser executable unavailable; requires target browser smoke');return;}
- const f=await fixture(),root=await fs.mkdtemp(path.join(os.tmpdir(),'viper-browser-root-'));const prior=process.env.VIPER_BROWSER_EXECUTABLE;process.env.VIPER_BROWSER_EXECUTABLE=executable;
+ const f=await fixture();
+ // A failed browser close must not leave the HTTP listener alive until the file timeout.
+ t.after(()=>f.close());
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'viper-browser-root-'));
+ t.after(()=>fs.rm(root,{recursive:true,force:true,maxRetries:5}));
+ const prior=process.env.VIPER_BROWSER_EXECUTABLE;
+ process.env.VIPER_BROWSER_EXECUTABLE=executable;
  try{
   const pool=getSharedBrowserPool();
   await pool.withPage(async page=>{await page.goto(f.url);await page.evaluate(()=>{document.cookie='private=alpha';});},{allowPrivateForTesting:true});
@@ -56,5 +76,8 @@ test('native operator browser uses fresh contexts and screenshots stay inside th
   const result=await takeScreenshot({url:f.url,name:'fixture.png',workspaceRoot:root,allowPrivateForTesting:true});assert.equal(result.path,'output/browser/fixture.png');
   assert.equal((await fs.readFile(path.join(root,result.path))).subarray(1,4).toString(),'PNG');
   await assert.rejects(takeScreenshot({url:f.url,workspaceRoot:root,outputDir:'../escape',allowPrivateForTesting:true}),/outside/);
- }finally{await closeSharedBrowserPool();if(prior===undefined)delete process.env.VIPER_BROWSER_EXECUTABLE;else process.env.VIPER_BROWSER_EXECUTABLE=prior;await f.close();await fs.rm(root,{recursive:true,force:true,maxRetries:5});}
+ }finally{
+  if(prior===undefined)delete process.env.VIPER_BROWSER_EXECUTABLE;else process.env.VIPER_BROWSER_EXECUTABLE=prior;
+  await closeSharedBrowserPool();
+ }
 });

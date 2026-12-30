@@ -19,6 +19,8 @@ export interface SupervisorDeps {
   readonly writeApprovalMode?: (accountId: string, mode: ApprovalMode) => Promise<void>;
   readonly webUrl?: string;
   readonly inboundDir?: string;
+  /** Analyst accounts answer every member of an activated group and never store files that members send. */
+  readonly isAnalyst?: (accountId: string) => Promise<boolean>;
   readonly follow?: FollowOptions;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly pollTimeoutSec?: number;
@@ -66,7 +68,7 @@ export class BotSupervisor {
       ...(this.deps.readApprovalMode ? { readApprovalMode: () => this.deps.readApprovalMode!(accountId) } : {}),
       ...(this.deps.writeApprovalMode ? { writeApprovalMode: mode => this.deps.writeApprovalMode!(accountId, mode) } : {}),
       ...(this.deps.webUrl ? { webUrl: this.deps.webUrl } : {}),
-      ...(this.deps.inboundDir ? { inboundDir: this.deps.inboundDir } : {}),
+      ...await this.audience(accountId),
       pair: (chatId, code, username) => this.pair(accountId, chats, chatId, code, username),
       pairUser: (chatId, userId, username) => this.pairUser(accountId, chats, chatId, userId, username),
       ...(this.deps.follow ? { follow: this.deps.follow } : {}), adoptPollMs: ADOPT_POLL_MS, log: event => this.log({ ...event, accountId }),
@@ -76,6 +78,11 @@ export class BotSupervisor {
     // Register the `/` menu outside the polling loop so a Telegram hiccup cannot delay updates.
     void runner.gateway.syncCommands();
     this.runners.set(accountId, runner);
+  }
+
+  private async audience(accountId: string): Promise<{ openGroups?: true; inboundDir?: string }> {
+    if (await this.deps.isAnalyst?.(accountId)) return { openGroups: true };
+    return this.deps.inboundDir ? { inboundDir: this.deps.inboundDir } : {};
   }
 
   async stop(accountId: string): Promise<void> {

@@ -91,6 +91,26 @@ export class AuthStore {
     return result.rows[0] ? account(result.rows[0]) : null;
   }
 
+  async byId(accountId: string): Promise<Account | null> {
+    const result = await this.pool.query(`SELECT ${ACCOUNT_COLUMNS} FROM viper_pro.accounts a WHERE a.id = $1 AND a.disabled_at IS NULL`, [accountId]);
+    return result.rows[0] ? account(result.rows[0]) : null;
+  }
+
+  /** A non-owner account without email or a known password: it acts only through API tokens issued on this machine. */
+  async createServiceAccount(input: { username: string; displayName: string; actorId: string }): Promise<Account> {
+    const id = randomUUID(), now = iso(this.now());
+    await this.pool.query(`INSERT INTO viper_pro.accounts(id, username, display_name, password_hash, role, actor_id, created_at, onboarded_at)
+      VALUES ($1, $2, $3, $4, 'user', $5, $6, $6)`,
+    [id, input.username, input.displayName.trim().slice(0, 80) || input.username, await hashPassword(newToken("session")), input.actorId, now]);
+    return (await this.byId(id))!;
+  }
+
+  /** Never touches the owner account. */
+  async disableServiceAccount(accountId: string): Promise<boolean> {
+    const result = await this.pool.query("UPDATE viper_pro.accounts SET disabled_at = $2 WHERE id = $1 AND role = 'user' AND disabled_at IS NULL", [accountId, iso(this.now())]);
+    return result.rowCount === 1;
+  }
+
   /** Same as byActor; name used by the Telegram channel. */
   byActorId(actorId: string): Promise<Account | null> { return this.byActor(actorId); }
 

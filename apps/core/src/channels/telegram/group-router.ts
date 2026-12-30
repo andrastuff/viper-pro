@@ -9,7 +9,7 @@ import { hasAttachment } from "./inbound-media.js";
 
 /** What the router needs from the gateway; keeps group rules separate from DM handling. */
 export interface GroupHost {
-  readonly deps: Pick<GatewayDeps, "allowedChats" | "allowedUsers" | "groupIdleMs" | "now" | "api">;
+  readonly deps: Pick<GatewayDeps, "allowedChats" | "allowedUsers" | "openGroups" | "groupIdleMs" | "now" | "api">;
   state(): GatewayState;
   chat(chatId: number): ChatState;
   persist(): Promise<unknown>;
@@ -67,8 +67,10 @@ export class TelegramGroups {
   }
   /** A private chat id equals its user id, so the owner is whoever the paired private chat belongs to. */
   isOwner(userId?: number) { return userId !== undefined && this.host.deps.allowedChats.has(userId) && !this.host.forbidden(userId); }
-  /** An empty user list never means "everyone" in a group: then only the owner may speak. */
-  allowed(userId?: number) { return userId !== undefined && (this.isOwner(userId) || Boolean(this.host.deps.allowedUsers?.has(userId))); }
+  /** An empty user list never means "everyone" in a group: then only the owner may speak, unless the bot is an analyst (`openGroups`). */
+  allowed(userId?: number) {
+    return userId !== undefined && (this.host.deps.openGroups === true || this.isOwner(userId) || Boolean(this.host.deps.allowedUsers?.has(userId)));
+  }
 
   callbackAllowed(chatId: number, actorId?: number) { return this.isGroup(chatId) && this.allowed(actorId); }
 
@@ -138,7 +140,8 @@ export class TelegramGroups {
     const others = [...(host.deps.allowedUsers ?? [])].filter(id => !host.deps.allowedChats.has(id)).length;
     const lines = ["✅ Viper aktif di grup ini.",
       `Sebut @${bot.username} atau balas pesan saya untuk bertanya. Setelah itu percakapan tetap terbuka tanpa mention sampai ${Math.round(this.idleMs / 60_000)} menit tanpa aktivitas.`,
-      `Yang boleh memberi perintah: pemilik${others ? ` + ${others} pengguna terdaftar` : " saja"}. Persetujuan tool hanya bisa diberikan pemilik.`,
+      host.deps.openGroups ? "Semua anggota grup ini boleh bertanya dan melihat jawabannya. Batasi siapa yang bisa menambah anggota."
+        : `Yang boleh memberi perintah: pemilik${others ? ` + ${others} pengguna terdaftar` : " saja"}. Persetujuan tool hanya bisa diberikan pemilik.`,
       "Perintah: /new /stop /status /nonaktifkan"];
     if (bot.can_read_all_group_messages === false) {
       lines.push("⚠️ Privacy mode bot masih aktif, jadi pesan tanpa mention tidak terbaca. Matikan lewat @BotFather → /setprivacy → Disable, lalu keluarkan dan masukkan lagi bot ke grup.");

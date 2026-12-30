@@ -9,6 +9,7 @@ import { LoginLimiter } from "./rate-limit.js";
 import { registerAuthRoutes } from "./routes.js";
 import { SetupCodes } from "./setup-code.js";
 import type { AuthStore } from "./store.js";
+import { analystServices } from "../analyst/services.js";
 import { createEmailChannel } from "../channels/email/index.js";
 import { createElevenLabsChannel } from "../channels/elevenlabs/index.js";
 import { createTelegramChannel } from "../channels/telegram/index.js";
@@ -37,6 +38,7 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   const mcpOAuth = new McpOAuth(accounts, box);
   return {
     telegram, email, elevenlabs, google, mcpOAuth,
+    analyst: analystServices({ skillsDir: config.skillsDir, accounts, emails: email.emails }),
     register(app: FastifyInstance, models: Pick<DynamicModelManager, "getCatalog" | "selectModel" | "configured" | "refreshCatalog" | "rebindCurrent">,
       onGoogleChanged: (actorId?: string) => Promise<unknown>,
       oauth?: Pick<import("./http.js").AuthRouteDeps, "antigravity" | "chatgpt">) {

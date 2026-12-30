@@ -1,5 +1,6 @@
 import type { SecretBox } from "../../auth/crypto.js";
 import type { AuthStore } from "../../auth/store.js";
+import type { EmailAttachment } from "./mime.js";
 import { sendSmtpEmail, validateEmailAddress, type SmtpConfig, type SmtpDeps } from "./smtp.js";
 
 export interface SavedEmailSettings extends SmtpConfig {
@@ -120,11 +121,12 @@ export class EmailStore {
     return this.status(accountId);
   }
 
-  async send(accountId: string, msg: { to?: string | undefined; subject: string; body: string; replyTo?: string | undefined }) {
+  async send(accountId: string, msg: { to?: string | undefined; subject: string; body: string; replyTo?: string | undefined;
+    attachments?: readonly EmailAttachment[] | undefined }) {
     const resolved = await this.resolveConfig(accountId);
     if (!resolved) throw new Error("Konfigurasi Email SMTP belum diatur (buka Pengaturan → Plugin → Email SMTP).");
     const to = msg.to?.trim() || resolved.config.defaultRecipient;
     if (!to) throw new Error("Alamat email tujuan (to) belum diisi dan penerima default belum diatur.");
-    return sendSmtpEmail(resolved.config, { to, subject: msg.subject, body: msg.body, replyTo: msg.replyTo }, this.smtpDeps);
+    return sendSmtpEmail(resolved.config, { to, subject: msg.subject, body: msg.body, replyTo: msg.replyTo, attachments: msg.attachments }, this.smtpDeps);
   }
 }

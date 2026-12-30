@@ -27,6 +27,8 @@ export interface GatewayDeps {
   readonly allowedChats: ReadonlySet<number>;
   /** Strict access control: only numeric Telegram User IDs in this set are permitted. */
   readonly allowedUsers?: ReadonlySet<number>;
+  /** Analyst bots only: every human member of an activated group may ask. Private chats keep the strict list. */
+  readonly openGroups?: boolean;
   /** Per-user bots: `/start <code>` from an unpaired private chat. Returns true when the chat is now paired. */
   readonly pair?: (chatId: number, code: string, username?: string) => Promise<boolean>;
   readonly pairUser?: (chatId: number, userId: number, username?: string) => Promise<boolean>;

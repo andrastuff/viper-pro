@@ -119,6 +119,24 @@ def number(value):
     return text
 
 
+def typed(value):
+    """Cells of a `typed` table keep their JSON type: text is never parsed, and long integers stay readable (Excel keeps 15 digits)."""
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, int) and abs(value) >= 10 ** 15:
+        return str(value)
+    if isinstance(value, (int, float)):
+        return value
+    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(value))
+
+
+def append_typed(sheet, row):
+    sheet.append([typed(cell) for cell in row])
+    for cell in sheet[sheet.max_row]:
+        if isinstance(cell.value, str):
+            cell.data_type = "s"  # "=..." from a database is text, not a formula
+
+
 def render_xlsx(doc: dict, theme: dict, root: Path, out: Path) -> dict:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -132,7 +150,10 @@ def render_xlsx(doc: dict, theme: dict, root: Path, out: Path) -> dict:
             name = name.replace(bad, " ")
         sheet = workbook.create_sheet(name.strip() or f"Sheet{index + 1}")
         for r, row in enumerate(table["rows"]):
-            sheet.append([plain(cell) if r == 0 else number(cell) for cell in row])
+            if table.get("typed"):
+                append_typed(sheet, row)
+            else:
+                sheet.append([plain(cell) if r == 0 else number(cell) for cell in row])
         for cell in sheet[1]:
             cell.font, cell.fill = Font(bold=True, color="FFFFFF"), head_fill
         for c, column in enumerate(sheet.columns, start=1):

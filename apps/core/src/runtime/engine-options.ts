@@ -16,6 +16,7 @@ import { MEMORY_READ_TOOLS } from "../memory/schema.js";
 import { LEARNING_READ_TOOLS } from "../learning/mcp.js";
 import { resolveModelContextBudget } from "../models/context-window.js";
 import { reuseWarmContext } from "../models/prompt-cache-reuse.js";
+import { ANALYST_INSTRUCTIONS, decideAnalystTool, isAnalystActor } from "../analyst/profile.js";
 export { createProInstructions } from "./instructions.js";
 export interface EngineAdaptersOptions {
   readonly config: AppConfig;
@@ -40,9 +41,20 @@ function buildReadOnlyTools(): Set<string> {
   }
   return readOnly;
 }
+/** Routes by connection: the caller's own OS server, or an external server of the hub. Analyst accounts have a fixed list. */
+function toolPolicy(config: AppConfig, hub: EngineAdaptersOptions["hub"]): NonNullable<ViperEngineOptions["policy"]> {
+  const readOnly = buildReadOnlyTools();
+  const ownTool = (name: string, args: Record<string, unknown> | undefined) =>
+    autoApprovedCheck(config, name, args) || autoApprovedReadOnlyShell(config, name, args) ? "execute"
+      : decideProTool(config, readOnly, name, args?.["tool"], requestsRendering(args));
+  return { decide: (tool, call) => {
+    const { scope, connection } = tool.context, { name } = tool.definition.ref, own = connection.id === osConnectionId(scope);
+    if (isAnalystActor(scope.actorId)) return own ? decideAnalystTool(name) : "reject";
+    return own ? ownTool(name, call?.arguments) : hub?.decide(tool) ?? "reject";
+  } };
+}
 export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel, hub, getTelegramStatus, getProactiveContext }: EngineAdaptersOptions) {
   configureSelfCheck(config.workspaceRoot);
-  const readOnly = buildReadOnlyTools();
   const local = (scope: TrustedScope) => ({ ok: true as const, credential: { kind: "bearer" as const, token: credentialForScope?.(scope) ?? osMcpToken } });
   const revoked = { ok: false, code: "revoked" } as const;
   const options: Omit<ViperEngineOptions, "model"> = {
@@ -52,7 +64,8 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
     userMemory: config.userMemory, budgetProfiles: config.budgetProfiles, sharedTaskTokenBudget: true, toolDiscovery: config.toolDiscovery,
     ...subAgentEngineOptions(),
     requestTimeoutMs: config.requestTimeoutMs,
-    connections: async scope => [{ id: parseId("mcp_connection", osConnectionId(scope)), namespace: "os" }, ...await hub?.connections(scope) ?? []],
+    connections: async scope => [{ id: parseId("mcp_connection", osConnectionId(scope)), namespace: "os" },
+      ...isAnalystActor(scope.actorId) ? [] : await hub?.connections(scope) ?? []],
     credentials: {
       resolve: async (scope, connection) => connection.id === osConnectionId(scope) ? local(scope) : hub?.credential(scope, connection) ?? revoked,
       refresh: async (scope, connection, rejected) => connection.id === osConnectionId(scope) ? local(scope)
@@ -63,11 +76,9 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
       if (server.transport !== "streamable_http" || !url) throw new Error("Unexpected Pro MCP endpoint");
       return { kind: "streamable_http", url, ...(url === osMcpUrl ? { forwardRunId: true } : {}) };
     },
-    policy: { decide: (tool, call) => tool.context.connection.id === osConnectionId(tool.context.scope)
-      ? (autoApprovedCheck(config, tool.definition.ref.name, call?.arguments) || autoApprovedReadOnlyShell(config, tool.definition.ref.name, call?.arguments) ? "execute"
-        : decideProTool(config, readOnly, tool.definition.ref.name, call?.arguments['tool'], requestsRendering(call?.arguments)))
-      : hub?.decide(tool) ?? "reject" },
+    policy: toolPolicy(config, hub),
     instructions: async (_scope, checkpoint) => {
+      if (isAnalystActor(_scope.actorId)) return analystMessages();
       const [liveTelegram, osInfo, proactive] = await Promise.all([
         getTelegramStatus ? getTelegramStatus(_scope).catch(() => undefined) : Promise.resolve(undefined),
         detectOs().catch(() => undefined),
@@ -99,6 +110,12 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
     },
   };
   return options;
+}
+/** No host details, workspace notes or owner context reach an analyst run. */
+function analystMessages() {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+  return [{ id: "viper-analyst-instructions", text: ANALYST_INSTRUCTIONS }, { id: "viper-analyst-run-context", text: `Today: ${today} (Asia/Jakarta).` }]
+    .map(item => parseMessage({ id: item.id, role: "system", content: [{ type: "text", text: item.text }] }));
 }
 export function createProHttpOptions(authenticate: EngineHttpOptions["authenticate"], cursorSecret: Uint8Array,
   userMemory = true, publicRoutes: readonly string[] = []): EngineHttpOptions {

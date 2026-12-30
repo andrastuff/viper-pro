@@ -48,6 +48,8 @@ import type { FollowupStore } from "../followups/store.js";
 import { publishArtifact, type ArtifactSigner } from "../artifacts/links.js";
 import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.js";
 import type { AwarenessOptions } from "../memory/mcp.js";
+import { isAnalystActor } from "../analyst/profile.js";
+import { createAnalystMcpServer, type AnalystServices } from "../analyst/server.js";
 
 export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly history?: ConversationHistoryReader;
@@ -61,6 +63,8 @@ export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoo
   readonly followups?: FollowupStore;
   readonly telegram?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   readonly email?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
+  /** Tools of analyst accounts; those accounts get nothing else, also when this is missing. */
+  readonly analyst?: AnalystServices;
   readonly elevenlabs?: { registerMcp(server: McpServer, scope?: TrustedScope, opts?: { workspaceRoot?: string }): void };
   readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
 /* Result post-processing (bounding, checks, codes, screenshots) moved to ./mcp-result-pipeline.ts to keep this file
@@ -97,6 +101,13 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
   }
   registerExtensions(server, options);
   return server;
+}
+/** Analyst accounts are recognised by their verified scope, before any general tool is registered. */
+function serverFor(options: OsSuiteOptions, scope: TrustedScope | undefined): McpServer {
+  if (!scope || !isAnalystActor(scope.actorId)) return createOsMcpServerInstance(options);
+  const context = options.workspaceContext;
+  if (!options.analyst || !context) throw new Error("Analyst tools are unavailable");
+  return createAnalystMcpServer(options.analyst, { scope, workspaceRoot: context.workspaceRoot, publish: artifactPublisher(options) });
 }
 /** Download links are bound to the authenticated workspace of this call, never to tool arguments. */
 function artifactPublisher(options: OsSuiteOptions): ArtifactPublisher | undefined {
@@ -201,7 +212,7 @@ export async function startOsMcpHttpServer(port = 4401, host = "127.0.0.1", opti
     if (serverBusy(closing, active.size)) { res.writeHead(503).end(); return; }
     const body = await requestBody(req);
     const routed = await authorizedRoute(options, scope, body, res); if (!routed) return;
-    const mcp = createOsMcpServerInstance(routed.options); active.add(mcp);
+    const mcp = serverFor(routed.options, scope); active.add(mcp);
     // Streamed responses (SSE) are required for notifications/progress: a single-shot JSON response
     // has no channel to carry them, so long tools appeared dead to the client transport.
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: false });

@@ -1,5 +1,6 @@
 import net from "node:net";
 import tls from "node:tls";
+import { multipartMessage, type EmailAttachment } from "./mime.js";
 
 export interface SmtpConfig {
   readonly host: string;
@@ -15,6 +16,7 @@ export interface EmailMessage {
   readonly subject: string;
   readonly body: string;
   readonly replyTo?: string | undefined;
+  readonly attachments?: readonly EmailAttachment[] | undefined;
 }
 
 export interface SmtpSocket {
@@ -166,6 +168,7 @@ async function authenticate(session: SmtpSession, caps: readonly string[], user:
 
 function buildMimePayload(config: SmtpConfig, msg: EmailMessage, fromAddr: string, toAddr: string): string {
   const fromHeader = stripCrlf(config.from) || fromAddr;
+  const parts = msg.attachments?.length ? multipartMessage(msg.body, msg.attachments) : undefined;
   const headers = [
     `From: ${fromHeader}`,
     `To: ${toAddr}`,
@@ -173,10 +176,9 @@ function buildMimePayload(config: SmtpConfig, msg: EmailMessage, fromAddr: strin
     `Subject: ${stripCrlf(msg.subject)}`,
     `Date: ${new Date().toUTCString()}`,
     "MIME-Version: 1.0",
-    "Content-Type: text/plain; charset=utf-8",
-    "Content-Transfer-Encoding: 8bit",
+    ...(parts ? parts.headers : ["Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: 8bit"]),
   ];
-  return `${headers.join("\r\n")}\r\n\r\n${dotStuffBody(msg.body)}\r\n.\r\n`;
+  return `${headers.join("\r\n")}\r\n\r\n${parts ? parts.content : dotStuffBody(msg.body)}\r\n.\r\n`;
 }
 
 /** Loopback relays never leave the machine, so plain AUTH there cannot be sniffed on the network. */

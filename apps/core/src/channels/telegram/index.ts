@@ -12,6 +12,7 @@ import { parseAutoContinue } from "../continue.js";
 import { registerTelegramTools } from "./mcp.js";
 import { createTelegramClient } from "./core-client.js";
 import { telegramWebUrl } from "./controls.js";
+import { isAnalystActor } from "../../analyst/profile.js";
 
 export { registerTelegramTools } from "./mcp.js";
 
@@ -38,6 +39,7 @@ export function createTelegramChannel(options: {
     readApprovalMode: async accountId => (await accountApprovalMode(options.store, accountId)).mode,
     writeApprovalMode: (accountId, mode) => options.store.saveSetting(approvalModeKey(accountId), mode),
     maxAutoContinue: parseAutoContinue(env.VIPER_TELEGRAM_AUTO_CONTINUE),
+    isAnalyst: async accountId => isAnalystActor((await options.store.byId(accountId))?.actorId),
     ...(webUrl ? { webUrl } : {}),
     ...(options.inboundDir ? { inboundDir: options.inboundDir } : {}),
   });

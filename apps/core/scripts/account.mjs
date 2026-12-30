@@ -3,21 +3,55 @@
 //   npm run account -- token list               active API tokens (id, label, last used)
 //   npm run account -- token revoke <id>        revoke one (id from the list)
 //   npm run account -- reset-password           new random password for the owner; signs out all browser sessions
+//   npm run account -- analyst create <telegram user id> <name>   locked analyst account with its own bot (docs/analyst.md);
+//                                               the bot token comes from VIPER_ANALYST_BOT_TOKEN, never from an argument
+//   npm run account -- analyst list             analyst accounts and their bots
+//   npm run account -- analyst disable <id>     removes the bot and disables the account; restart core afterwards
 // Needs shell access to this machine and the database from the root .env: that is the trust boundary.
 import "../src/runtime/quiet-warnings.ts"; // first: hides the node:sqlite ExperimentalWarning
 import { randomBytes } from "node:crypto";
 import { parseProDatabaseConfig } from "../src/config/database.ts";
 import { openProDatabase } from "../src/runtime/database.ts";
 import { AuthStore } from "../src/auth/store.ts";
+import { SecretBox } from "../src/auth/crypto.ts";
+import { createAnalyst, disableAnalyst, listAnalysts } from "../src/analyst/account.ts";
+import { TelegramApi } from "../src/channels/telegram/api.ts";
+import { TelegramConnections } from "../src/channels/telegram/connections.ts";
 
-const [command, sub, arg] = process.argv.slice(2);
+const [command, sub, arg, ...rest] = process.argv.slice(2);
 const pool = await openProDatabase(parseProDatabaseConfig(process.env));
 const store = new AuthStore(pool);
-const usage = "usage: account token create <label> | token list | token revoke <id> | reset-password";
+const usage = "usage: account token create <label> | token list | token revoke <id> | reset-password | analyst create <telegram user id> <name> | analyst list | analyst disable <id>";
+
+/** Same key as core (auth/bootstrap.ts), so core can open what is sealed here. */
+function secretBox() {
+  const own = process.env.VIPER_SECRET_KEY?.trim(), cursor = process.env.VIPER_CURSOR_SECRET ?? "";
+  if (!own && !/^(?:[a-fA-F0-9]{2}){32,256}$/.test(cursor)) throw new Error("Invalid VIPER_CURSOR_SECRET");
+  return new SecretBox(own || Uint8Array.from(Buffer.from(cursor, "hex")));
+}
+
+async function analyst() {
+  const deps = { store, connections: new TelegramConnections(store, secretBox()) };
+  if (sub === "create" && arg && rest.length) {
+    const botToken = process.env.VIPER_ANALYST_BOT_TOKEN?.trim();
+    if (!botToken) throw new Error("Set VIPER_ANALYST_BOT_TOKEN to the token of a new bot from @BotFather.");
+    const made = await createAnalyst(deps, new TelegramApi(botToken), { name: rest.join(" "), botToken, telegramUserId: Number(arg) });
+    console.log(`Analyst account ${made.accountId} with bot @${made.bot} is ready. Restart core, add the bot to the group, then send /aktifkan there.`);
+    if (!made.readsAllGroupMessages) console.log("Group privacy is on: members must mention the bot or reply to it (@BotFather > Bot Settings > Group Privacy).");
+  } else if (sub === "list") {
+    const found = await listAnalysts(deps);
+    if (!found.length) console.log("No analyst accounts.");
+    for (const item of found) console.log(`${item.accountId}  @${item.bot}  ${item.name}`);
+  } else if (sub === "disable" && arg) {
+    await disableAnalyst(deps, arg);
+    console.log(`Disabled ${arg}. Restart core to stop its bot.`);
+  } else { console.error(usage); process.exitCode = 1; }
+}
 
 async function main() {
   const owner = await store.owner();
   if (!owner) throw new Error("No owner yet: finish the setup in the browser first (npm run dev).");
+  if (command === "analyst") return analyst();
   if (command === "token" && sub === "create" && arg) {
     if (!/^[\w .-]{1,60}$/.test(arg)) throw new Error("Label: 1-60 letters, digits, space, . _ -");
     const issued = await store.issue(owner.id, "api", arg);

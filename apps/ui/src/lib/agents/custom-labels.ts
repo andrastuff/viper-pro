@@ -2,6 +2,7 @@
 const id = {
   title: "Agen saya", intro: "Buat agen dengan peran, alat, dan bot Telegram sendiri. Prompt dasar Viper tetap berlaku di bawah penegasan agen.",
   create: "Buat agen", empty: "Belum ada agen.", edit: "Ubah", remove: "Hapus", save: "Simpan", cancel: "Batal", close: "Tutup", failed: "Operasi gagal.",
+  template: "Mulai dari", blank: "Agen kosong", fileFailed: "File tidak bisa diunduh. Minta agen membuatnya lagi.",
   name: "Nama agen", role: "Penegasan agen", rolePlaceholder: "Contoh: Kamu asisten HR. Jawab pertanyaan cuti dengan singkat dan sopan.",
   model: "Model", tiers: { parent: "Sama dengan Viper", fast: "Cepat", balanced: "Seimbang", deep: "Mendalam" },
   tools: "Alat", search: "Cari alat", chosen: (n: number) => `${n} dipilih`, host: "akses server", none: "Tidak ada alat yang cocok.",
@@ -19,6 +20,7 @@ export type CustomAgentLabels = typeof id;
 const en: CustomAgentLabels = {
   title: "My agents", intro: "Build agents with their own role, tools and Telegram bot. Viper's base prompt stays in place under the agent role.",
   create: "Create agent", empty: "No agents yet.", edit: "Edit", remove: "Delete", save: "Save", cancel: "Cancel", close: "Close", failed: "Operation failed.",
+  template: "Start from", blank: "Blank agent", fileFailed: "The file could not be downloaded. Ask the agent to make it again.",
   name: "Agent name", role: "Agent role", rolePlaceholder: "Example: You are an HR assistant. Answer leave questions briefly and politely.",
   model: "Model", tiers: { parent: "Same as Viper", fast: "Fast", balanced: "Balanced", deep: "Deep" },
   tools: "Tools", search: "Search tools", chosen: n => `${n} selected`, host: "server access", none: "No matching tools.",

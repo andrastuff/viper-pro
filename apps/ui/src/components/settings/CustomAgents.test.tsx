@@ -81,6 +81,27 @@ it("connects a bot and offers the Start link before other users", async () => {
   expect(screen.queryByLabelText(/User ID lain/)).toBeNull();
 });
 
+it("fills the form from a template and offers the files an agent made", async () => {
+  const draft = { name: "Analis Data", instructions: "Kamu analis data.", tools: ["os_file_read"], tier: "parent", subAgents: [], openGroups: true };
+  const calls = core(({ method, path }) => {
+    if (path.endsWith("/messages")) return { conversationId: "c", runId: "r" };
+    if (path.endsWith("/runs/r")) return { status: "completed", answer: "Laporan siap.", question: null, approvals: [], files: [{ name: "laporan.pdf", link: "/files/a?x=1" }] };
+    if (path.includes("/file?")) return new Response("no", { status: 404 });
+    return method === "POST" ? { ...agent, ...draft } : { agents: [], tools, subAgents, templates: [{ id: "analyst", draft }] };
+  });
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Buat agen" }));
+  fireEvent.change(screen.getByLabelText("Mulai dari"), { target: { value: "analyst" } });
+  fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+  await screen.findByRole("button", { name: /Analis Data/ });
+  expect(calls.find(call => call.method === "POST")?.body).toEqual(draft);
+  fireEvent.change(screen.getByLabelText("Pesan"), { target: { value: "Buat laporan" } });
+  fireEvent.click(screen.getByRole("button", { name: "Kirim" }));
+  fireEvent.click(await screen.findByRole("button", { name: "laporan.pdf" }, { timeout: 4000 }));
+  await screen.findByText(/File tidak bisa diunduh/);
+  expect(calls.at(-1)?.path).toBe("/agent-1/file?link=%2Ffiles%2Fa%3Fx%3D1");
+});
+
 it("stays hidden for accounts that are not the administrator", async () => {
   core(() => Response.json({ error: { message: "no" } }, { status: 403 }));
   const { container } = show();

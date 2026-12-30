@@ -235,7 +235,7 @@ async function startProLocked(config: AppConfig, dependencies: ProDependencies,
   ]);
   try {
     await prepareDatabase(pool, config, followups); await agents.load();
-    const accountRuntime = await prepareAccounts(accounts, config, agentAudience(agents, accounts, workspaces)); // before the model binding: loads saved keys
+    const accountRuntime = await prepareAccounts(accounts, config, inboxes => agentAudience(agents, accounts, workspaces, inboxes)); // before the model binding: loads saved keys
     const hub = new McpHub(await loadMcpHub(config.workspaceRoot), pool, scope => workspaces.operator(scope), accounts, accountRuntime.google, accountRuntime.mcpOAuth);
     const procedures = config.proceduresEnabled ? new ProcedureBank(createEngineRecall(pool), createEngineLearning(pool), new ProcedureEvidenceReader(pool)) : undefined;
     const evolution = await buildEvolutionService(config, pool, workspaces);
@@ -267,7 +267,8 @@ async function startProLocked(config: AppConfig, dependencies: ProDependencies,
     const mcp = os; host = await startProEngineHost(pool, { listen: config.listen, inheritModel: inherit, modelManager, antigravity, chatgpt, canManageModels,
       keySources: keySourceAdmin(accounts, new SecretBox(antigravitySecret(config)), modelManager, config.workspaceRoot),
       routes: app => { routes(app); registerUsageRoutes(app, pool, authenticate); registerTelegramRunDiscovery(app, pool, auth.authenticate); dreaming?.register(app);
-        registerCustomAgents(app, { accounts, registry: agents, telegram: accountRuntime.telegram, os: mcp, port: config.listen.port }); },
+        registerCustomAgents(app, { accounts, registry: agents, telegram: accountRuntime.telegram, os: mcp, port: config.listen.port,
+          refreshTools: actorId => touchConnectionRevision(pool, actorId, config.appId) }); },
       notifySchedule: createScheduleNotifier({ accounts, telegram: accountRuntime.telegram, email: accountRuntime.email }),
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]), engine: {
         ...createProEngineAdapters({ config, osMcpUrl: os.url, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope,

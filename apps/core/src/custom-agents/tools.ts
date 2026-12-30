@@ -14,6 +14,9 @@ export function hostTool(name: string): boolean {
 /** One ticked host tool gives the agent host access; without one it works in its own folder and code runs in Docker. */
 export function hostAccess(agent: AgentDefinition | undefined): boolean { return agent?.tools.some(hostTool) ?? false; }
 
+/** Such an agent opens received files in the sandbox by their inbox name, so its bot must save them there. */
+export function usesInbox(agent: AgentDefinition | undefined): boolean { return agent?.tools.includes("analyst_attachment") ?? false; }
+
 /** workspace_tool runs another tool, so that one must be ticked too. */
 export function agentAllows(agent: AgentDefinition | undefined, name: string, args?: Record<string, unknown>): boolean {
   if (!agent?.tools.includes(name)) return false;

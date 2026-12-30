@@ -42,6 +42,13 @@ test('junk results that share no query term are distinguished from low-relevance
   assert.equal(sharesAnyTerm('PostgreSQL pg_stat_user_tables relname', generic), true);
 });
 
+// 2026-12-31: without safe search an Indonesian query about the Jakarta minimum wage returned adult sites.
+test('HTML engines are always asked for strict safe search and no market is forced', async () => {
+  const { htmlSearchUrl } = await import('../src/browser/search.ts');
+  assert.equal(htmlSearchUrl('bing', 'upah & UMP'), 'https://www.bing.com/search?q=upah%20%26%20UMP&form=QBLH&adlt=strict');
+  assert.equal(htmlSearchUrl('duckduckgo', 'ump'), 'https://html.duckduckgo.com/html/?q=ump&kp=1');
+});
+
 test('parseWikipediaJson extracts clean titles, URLs, and decoded snippets', async () => {
   const { parseWikipediaJson } = await import('../src/browser/search.ts');
   const payload = JSON.stringify({

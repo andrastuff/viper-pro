@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { migrateDatabase } from "viper-engine";
+import { AnalystInboxes } from "../src/analyst/inbox.ts";
 import { SecretBox } from "../src/auth/crypto.ts";
 import { AuthStore } from "../src/auth/store.ts";
 import { TelegramConnections } from "../src/channels/telegram/connections.ts";
@@ -26,7 +27,7 @@ async function setup(t) {
   const store = new AuthStore(db), registry = new AgentRegistry(store), connections = new TelegramConnections(store, new SecretBox("k".repeat(64)));
   const events = [];
   const supervisor = { start: async id => { events.push(`start ${id}`); }, stop: async id => { events.push(`stop ${id}`); }, status: () => ({ state: "running", lastError: null }), paused: async () => false };
-  const service = new AgentService({ store, registry, connections, supervisor, tools: async () => [tool("os_file_read")], subAgents: () => [], resetModel: async () => { events.push("model"); },
+  const service = new AgentService({ store, registry, connections, supervisor, tools: async () => [tool("os_file_read")], subAgents: () => [], resetModel: async () => { events.push("model"); }, refreshTools: async () => { events.push("tools"); },
     adminFor: token => ({ me: async () => ({ id: Number(token.split(":")[0]), username: `bot${token.split(":")[0]}` }), deleteWebhook: async () => undefined }) });
   return { store, registry, connections, service, events, directory };
 }
@@ -47,7 +48,7 @@ test("each agent gets its own bot, account and controller", async t => {
   assert.deepEqual((await service.allow(one.id, [7, 100])).telegram.allowedUsers, [100, 7], "the controller stays first");
   assert.deepEqual((await service.allow(one.id, [])).telegram.allowedUsers, []);
 
-  const audience = agentAudience(registry, store, { resolve: async () => ({ workspaceRoot: directory }) });
+  const audience = agentAudience(registry, store, { resolve: async () => ({ workspaceRoot: directory }) }, new AnalystInboxes(path.join(directory, "inbox")));
   assert.deepEqual(await audience(account), { inboundDir: path.join(directory, "input") });
   assert.equal((await audience(registry.get(two.id).accountId)).openGroups, true);
   const other = await store.createServiceAccount({ username: "biasa", displayName: "Biasa", actorId: "analyst-00000000-0000-0000-0000-000000000000" });
@@ -60,6 +61,15 @@ test("each agent gets its own bot, account and controller", async t => {
   assert.equal(await store.identify(viperToken), null, "a deleted agent cannot sign in");
   assert.equal(registry.get(one.id), undefined);
   assert.equal((await service.list()).length, 1);
+});
+
+test("newly ticked tools reconnect the agent, so they work without a restart", async t => {
+  const { service, events } = await setup(t);
+  const made = await service.create(input({ tools: [] }));
+  await service.update(made.id, input({ tools: [], name: "Baru" }));
+  assert.deepEqual(events, []);
+  await service.update(made.id, input({ tools: ["os_file_read"] }));
+  assert.deepEqual(events, ["tools"]);
 });
 
 test("a changed tier resets the picked model, and an agent follows the owner's model", async t => {

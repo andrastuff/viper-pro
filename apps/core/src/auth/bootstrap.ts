@@ -23,7 +23,7 @@ import { registerClaudeRoutes } from "../integrations/claude/routes.js";
  * Account start-up (PLAN-AUTH-ONBOARDING): load model keys saved by the wizard before the model binding is created,
  * and, while there is no owner, issue the one-time setup code (terminal + .viper/state/setup-code.json).
  */
-export async function prepareAccounts(accounts: AuthStore, config: AppConfig, agent?: SupervisorDeps["agent"]) {
+export async function prepareAccounts(accounts: AuthStore, config: AppConfig, agent?: (inboxes: AnalystInboxes) => SupervisorDeps["agent"]) {
   const box = new SecretBox(process.env.VIPER_SECRET_KEY?.trim() || config.cursorSecret);
   await loadStoredKeys(accounts, box);
   const codes = new SetupCodes(SetupCodes.fileFor(config.workspaceRoot));
@@ -33,9 +33,10 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig, ag
   const codeRequired = config.database.driver === "sqlite" || setupExposed(config);
   const inboxes = new AnalystInboxes(path.join(config.workspaceRoot, ".viper", "analyst-inbox"));
   inboxes.startSweeping();
+  const audience = agent?.(inboxes);
   // PLAN-CHANNELS: per-user Telegram bots talk to this core over loopback HTTP with each account's own API token.
   const telegram = createTelegramChannel({ store: accounts, box, coreUrl: `http://127.0.0.1:${config.listen.port}`,
-    inboundDir: path.join(config.workspaceRoot, "input"), analystInboxes: inboxes, ...(agent ? { agent } : {}) });
+    inboundDir: path.join(config.workspaceRoot, "input"), analystInboxes: inboxes, ...(audience ? { agent: audience } : {}) });
   const email = createEmailChannel({ store: accounts, box });
   const elevenlabs = createElevenLabsChannel({ store: accounts, box });
   const google = new GoogleCredentials(accounts, box);

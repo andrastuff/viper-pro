@@ -14,10 +14,11 @@ import { AgentService } from "./service.js";
 
 /** Settings → Agents: connects storage, the bot supervisor and the tool list of this installation. */
 export function registerCustomAgents(app: FastifyInstance, deps: { readonly accounts: AuthStore; readonly registry: AgentRegistry;
-  readonly telegram: Pick<ReturnType<typeof createTelegramChannel>, "connections" | "supervisor">; readonly os: Pick<OsMcpHttpServer, "toolCatalog">; readonly port: number }) {
+  readonly telegram: Pick<ReturnType<typeof createTelegramChannel>, "connections" | "supervisor">; readonly os: Pick<OsMcpHttpServer, "toolCatalog">; readonly port: number;
+  readonly refreshTools: (actorId: string) => Promise<unknown> }) {
   const { accounts, registry, telegram } = deps;
   const service = new AgentService({ store: accounts, registry, connections: telegram.connections, supervisor: telegram.supervisor,
-    adminFor: token => new TelegramApi(token), subAgents: () => allProfiles(), resetModel: actorId => forgetModelChoice(accounts, accountScope(actorId)),
+    adminFor: token => new TelegramApi(token), subAgents: () => allProfiles(), refreshTools: deps.refreshTools, resetModel: actorId => forgetModelChoice(accounts, accountScope(actorId)),
     tools: async () => { const owner = await accounts.owner(); return owner ? deps.os.toolCatalog(accountScope(owner.actorId)) : []; } });
   registerCustomAgentRoutes(app, { store: accounts, service, chat: new AgentChat(accounts, token => createTelegramClient(`http://127.0.0.1:${deps.port}`, token)) });
 }

@@ -168,11 +168,16 @@ async function wikipediaSearch(query: string, maxResults: number, timeoutMs: num
   return parseWikipediaJson(page.text);
 }
 
+/** Strict safe search: results go into the chat history, and adult pages there make some providers reject every later turn.
+ * No market is forced: `cc=US` returned unrelated pages for non-English queries. */
+export function htmlSearchUrl(engine: string, query: string): string {
+  return engine === "bing"
+    ? `https://www.bing.com/search?q=${encodeURIComponent(query)}&form=QBLH&adlt=strict`
+    : `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}&kp=1`;
+}
+
 async function htmlSearch(engine: SearchEngine, query: string, timeoutMs: number, signal?: AbortSignal): Promise<SearchResultItem[]> {
-  const searchUrl = engine === "bing"
-    ? `https://www.bing.com/search?q=${encodeURIComponent(query)}&form=QBLH&cc=US`
-    : `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-  const page = await readHttp(searchUrl, { timeoutMs, signal, browserLike: true });
+  const page = await readHttp(htmlSearchUrl(engine, query), { timeoutMs, signal, browserLike: true });
   return engine === "bing" ? parseBingHtml(page.text) : parseDuckDuckGoHtml(page.text);
 }
 

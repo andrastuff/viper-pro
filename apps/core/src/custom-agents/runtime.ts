@@ -1,12 +1,13 @@
 import path from "node:path";
 import { scopeFromAuthenticatedIdentity, type TrustedScope } from "viper-engine";
+import type { AnalystInboxes } from "../analyst/inbox.js";
 import type { AuthStore } from "../auth/store.js";
 import type { SupervisorDeps } from "../channels/telegram/supervisor.js";
 import type { InheritedModel } from "../models/user-selection.js";
 import type { WorkspaceResourcesPool } from "../workspace/resources.js";
 import { isAgentActor } from "./definition.js";
 import type { AgentRegistry } from "./registry.js";
-import { hostAccess } from "./tools.js";
+import { hostAccess, usesInbox } from "./tools.js";
 
 export function accountScope(actorId: string): TrustedScope { return scopeFromAuthenticatedIdentity({ actorId, appId: "viper-pro" } as Parameters<typeof scopeFromAuthenticatedIdentity>[0]); }
 
@@ -23,12 +24,15 @@ export function agentModel(agents: AgentRegistry, accounts: Pick<AuthStore, "cac
   };
 }
 
-/** Files sent to an agent's bot land in the agent's own workspace, never in the owner's. */
-export function agentAudience(agents: AgentRegistry, accounts: Pick<AuthStore, "byId">, workspaces: Pick<WorkspaceResourcesPool, "resolve">): NonNullable<SupervisorDeps["agent"]> {
+/** Files sent to an agent's bot land in the agent's own inbox (sandbox tools) or workspace, never in the owner's. */
+export function agentAudience(agents: AgentRegistry, accounts: Pick<AuthStore, "byId">, workspaces: Pick<WorkspaceResourcesPool, "resolve">,
+  inboxes: AnalystInboxes): NonNullable<SupervisorDeps["agent"]> {
   return async accountId => {
     const actorId = (await accounts.byId(accountId))?.actorId;
     if (!actorId || !isAgentActor(actorId)) return undefined;
+    const agent = agents.get(actorId), groups = agent?.openGroups ? { openGroups: true as const } : {};
+    if (usesInbox(agent)) return { ...groups, inbox: inboxes.of(actorId) };
     const { workspaceRoot } = await workspaces.resolve(accountScope(actorId));
-    return { ...(agents.get(actorId)?.openGroups ? { openGroups: true as const } : {}), inboundDir: path.join(workspaceRoot, "input") };
+    return { ...groups, inboundDir: path.join(workspaceRoot, "input") };
   };
 }

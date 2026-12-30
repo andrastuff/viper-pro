@@ -49,7 +49,7 @@ import { publishArtifact, type ArtifactSigner } from "../artifacts/links.js";
 import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.js";
 import type { AwarenessOptions } from "../memory/mcp.js";
 import { isAnalystActor } from "../analyst/profile.js";
-import { createAnalystMcpServer, type AnalystServices } from "../analyst/server.js";
+import { createAnalystMcpServer, registerAnalystTools, type AnalystServices } from "../analyst/server.js";
 import { isAgentActor, type AgentLookup } from "../custom-agents/definition.js";
 import { filterTools, toolCollector, type AgentTool, type ToolFilter } from "../custom-agents/tools.js";
 
@@ -130,6 +130,8 @@ function registerExtensions(server: McpServer, options: OsSuiteOptions) {
   registerCoreExtensions(server, options, publish);
   registerWorkspaceExtensions(server, options);
   const workspace = options.workspaceContext;
+  // Only for agents and their tool catalogue: an ordinary account has no filter and does not get the company database.
+  if (options.toolFilter && options.analyst && workspace) registerAnalystTools(server, options.analyst, { scope: workspace.scope, workspaceRoot: workspace.workspaceRoot, publish });
   if (workspace?.operator === true) registerSelfRestartTool(server, { followups: options.followups, scope: workspace.scope, activeRuns: activeRunCounter(options.usageDb) });
 }
 function registerCoreExtensions(server: McpServer, options: OsSuiteOptions, publish: ArtifactPublisher | undefined) {

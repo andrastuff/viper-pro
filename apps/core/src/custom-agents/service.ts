@@ -5,7 +5,8 @@ import type { BotSupervisor } from "../channels/telegram/supervisor.js";
 import { status } from "../channels/telegram/routes.js";
 import { newAgentActorId, type AgentDefinition, type AgentInput } from "./definition.js";
 import type { AgentRegistry } from "./registry.js";
-import type { AgentTool } from "./tools.js";
+import { agentTemplates } from "./templates.js";
+import { usesInbox, type AgentTool } from "./tools.js";
 
 export class AgentError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); this.name = "AgentError"; }
@@ -21,6 +22,8 @@ export interface AgentServiceDeps {
   readonly subAgents: () => readonly { readonly name: string; readonly description: string }[];
   /** Forgets a model picked in the agent's bot, so a newly chosen tier takes effect. */
   readonly resetModel: (actorId: string) => Promise<unknown>;
+  /** Reconnects the agent to the tool server: a pooled connection keeps the catalogue it first saw. */
+  readonly refreshTools: (actorId: string) => Promise<unknown>;
 }
 
 export class AgentService {
@@ -38,7 +41,8 @@ export class AgentService {
   }
   async list() { return Promise.all(this.deps.registry.list().map(agent => this.view(agent))); }
   async options() {
-    return { tools: await this.deps.tools(), subAgents: this.deps.subAgents().map(({ name, description }) => ({ name, description })) };
+    const tools = await this.deps.tools();
+    return { tools, templates: agentTemplates(tools), subAgents: this.deps.subAgents().map(({ name, description }) => ({ name, description })) };
   }
 
   async create(input: AgentInput) {
@@ -58,7 +62,9 @@ export class AgentService {
     await this.deps.registry.save(agent);
     if (previous.name !== agent.name) await this.deps.store.setDisplayName(agent.accountId, agent.name);
     if (previous.tier !== agent.tier) await this.deps.resetModel(id);
-    if (previous.openGroups !== agent.openGroups) await this.deps.supervisor.start(agent.accountId); // read when the bot starts
+    if (previous.tools.join() !== agent.tools.join()) await this.deps.refreshTools(id);
+    // Both are read when the bot starts.
+    if (previous.openGroups !== agent.openGroups || usesInbox(previous) !== usesInbox(agent)) await this.deps.supervisor.start(agent.accountId);
     return this.view(agent);
   }
 

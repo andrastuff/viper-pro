@@ -35,6 +35,11 @@ export function CustomAgentForm({ agent, view, l, saved, close }: {
   }
   return (
     <form className="space-y-4 rounded-xl border border-border p-3" onSubmit={event => { event.preventDefault(); void save(); }}>
+      {!agent && view.templates && view.templates.length > 0 && <label className="block space-y-1 text-sm"><span>{l.template}</span>
+        <select className={field} defaultValue="" onChange={event => setDraft(view.templates?.find(item => item.id === event.target.value)?.draft ?? EMPTY)}>
+          <option value="">{l.blank}</option>
+          {view.templates.map(item => <option key={item.id} value={item.id}>{item.draft.name}</option>)}
+        </select></label>}
       <label className="block space-y-1 text-sm"><span>{l.name}</span>
         <input className={field} required minLength={2} maxLength={80} value={draft.name} onChange={event => set({ name: event.target.value })} /></label>
       <label className="block space-y-1 text-sm"><span>{l.role}</span>

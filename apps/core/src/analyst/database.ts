@@ -70,7 +70,7 @@ export class AnalystDatabase {
     connection.on("error", () => undefined); // a dropped socket also fails the pending query below
     const timer = setTimeout(() => connection.destroy(), limits.timeoutMs + 15_000);
     try {
-      await command(connection, `SET SESSION max_execution_time = ${Math.trunc(limits.timeoutMs)}`);
+      await limitTime(connection, Math.trunc(limits.timeoutMs));
       await command(connection, "START TRANSACTION READ ONLY");
       return await collect(connection, sql, values, limits);
     } catch (error) { throw error instanceof DetailedToolError ? error : queryFailure(error); }
@@ -80,6 +80,15 @@ export class AnalystDatabase {
 
 function command(connection: Connection, sql: string): Promise<void> {
   return new Promise((resolve, reject) => { connection.query(sql, error => error ? reject(error) : resolve()); });
+}
+
+/** The server's own time limit. MariaDB has no max_execution_time (error 1193); its limit is in seconds. */
+async function limitTime(connection: Connection, ms: number): Promise<void> {
+  try { await command(connection, `SET SESSION max_execution_time = ${ms}`); }
+  catch (error) {
+    if ((error as { errno?: number }).errno !== 1193) throw error;
+    await command(connection, `SET SESSION max_statement_time = ${ms / 1000}`);
+  }
 }
 
 /** Rows are streamed and the connection is dropped at the limit, so a huge table never fills this process. */

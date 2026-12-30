@@ -55,6 +55,11 @@ const subAgentPrompt = (agent: AgentDefinition | undefined) =>
   ({ enabled: subAgentsEnabled() && agent?.subAgents.length !== 0, followParentModel: followParentByEnv() });
 /** Accounts that never reach external servers: the analyst (fixed list) and agents (ticked list). */
 const restricted = (scope: TrustedScope) => isAnalystActor(scope.actorId) || isAgentActor(scope.actorId);
+/** Unticked is refused. Ticked analyst tools run without a question, exactly as for the analyst account; others follow the normal policy. */
+function agentDecision(allowed: boolean, name: string): "execute" | "reject" | undefined {
+  if (!allowed) return "reject";
+  return decideAnalystTool(name) === "execute" ? "execute" : undefined;
+}
 /** Routes by connection: the caller's own OS server, or an external server of the hub. Analysts have a fixed list, agents their ticked one. */
 function toolPolicy(config: AppConfig, hub: EngineAdaptersOptions["hub"], agents?: AgentLookup): NonNullable<ViperEngineOptions["policy"]> {
   const readOnly = buildReadOnlyTools();
@@ -65,7 +70,8 @@ function toolPolicy(config: AppConfig, hub: EngineAdaptersOptions["hub"], agents
   return { decide: (tool, call) => {
     const { scope, connection } = tool.context, { name } = tool.definition.ref, own = connection.id === osConnectionId(scope);
     if (isAnalystActor(scope.actorId)) return own ? decideAnalystTool(name) : "reject";
-    if (isAgentActor(scope.actorId) && !(own && agentAllows(agents?.get(scope.actorId), name, call?.arguments))) return "reject";
+    const fixed = isAgentActor(scope.actorId) ? agentDecision(own && agentAllows(agents?.get(scope.actorId), name, call?.arguments), name) : undefined;
+    if (fixed) return fixed;
     return own ? ownTool(name, call?.arguments) : external(tool);
   } };
 }

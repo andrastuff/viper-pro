@@ -13,9 +13,13 @@ export type AgentBot = { readonly connected: false } | {
   readonly allowedUsers: readonly number[]; readonly state: string; readonly lastError?: string | null;
 };
 export interface CustomAgent extends AgentDraft { readonly id: string; readonly createdAt: string; readonly telegram: AgentBot }
-export interface AgentsView { readonly agents: readonly CustomAgent[]; readonly tools: readonly AgentToolChoice[]; readonly subAgents: readonly SubAgentChoice[] }
+export interface AgentTemplate { readonly id: string; readonly draft: AgentDraft }
+export interface AgentsView {
+  readonly agents: readonly CustomAgent[]; readonly tools: readonly AgentToolChoice[]; readonly subAgents: readonly SubAgentChoice[]; readonly templates?: readonly AgentTemplate[];
+}
+export interface AgentFile { readonly name: string; readonly link: string }
 export interface AgentRun {
-  readonly status: string; readonly answer: string | null; readonly question: string | null;
+  readonly status: string; readonly answer: string | null; readonly question: string | null; readonly files?: readonly AgentFile[];
   readonly approvals: readonly { readonly id: string; readonly tool: string; readonly arguments: string }[];
 }
 export type AgentResult<T> = Result<T> & { readonly status?: number };
@@ -33,7 +37,17 @@ async function call<T>(method: string, path = "", body?: unknown): Promise<Agent
   } catch { return { ok: false, message: "" }; }
 }
 
+/** A file of the agent; core fetches it with the agent's own sign-in. */
+async function fetchFile(id: string, link: string): Promise<Blob | undefined> {
+  try {
+    const token = readBrowserToken();
+    const response = await fetch(`${base()}/${id}/file?link=${encodeURIComponent(link)}`, { cache: "no-store", headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    return response.ok ? await response.blob() : undefined;
+  } catch { return undefined; }
+}
+
 export const customAgentsApi = {
+  file: fetchFile,
   load: () => call<AgentsView>("GET"),
   save: (draft: AgentDraft, id?: string) => id ? call<CustomAgent>("PUT", `/${id}`, draft) : call<CustomAgent>("POST", "", draft),
   remove: (id: string) => call<unknown>("DELETE", `/${id}`),

@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { customAgentsApi as api, type AgentRun, type CustomAgent } from "@/lib/agents/custom-api";
+import { customAgentsApi as api, type AgentFile, type AgentRun, type CustomAgent } from "@/lib/agents/custom-api";
 import type { CustomAgentLabels } from "@/lib/agents/custom-labels";
+import { saveBlob } from "@/lib/viper/download";
 import { field } from "./CustomAgentForm";
 
 const ENDED = new Set(["completed", "failed", "partial", "cancelled"]);
-interface Line { readonly mine: boolean; readonly text: string }
+interface Line { readonly mine: boolean; readonly text: string; readonly files?: readonly AgentFile[] }
 
 /** Sends messages as the agent's own account and follows the run until it ends or asks something. */
 function useAgentChat(agent: CustomAgent, l: CustomAgentLabels) {
@@ -28,7 +29,7 @@ function useAgentChat(agent: CustomAgent, l: CustomAgentLabels) {
       else {
         setError("");
         if (ENDED.has(result.data.status)) {
-          setLines(current => [...current, { mine: false, text: result.data.answer || l.ended(result.data.status) }]);
+          setLines(current => [...current, { mine: false, text: result.data.answer || l.ended(result.data.status), files: result.data.files ?? [] }]);
           setRun(undefined); setRunId(undefined);
           return;
         }
@@ -53,12 +54,16 @@ function useAgentChat(agent: CustomAgent, l: CustomAgentLabels) {
     const result = await work;
     if (!result.ok) setError(result.message || l.failed);
   }
-  return { lines, runId, question, approvals: run?.approvals ?? [], error, send, act };
+  async function download({ name, link }: AgentFile) {
+    const blob = await api.file(agent.id, link);
+    if (blob) saveBlob(blob, name); else setError(l.fileFailed);
+  }
+  return { lines, runId, question, approvals: run?.approvals ?? [], error, send, act, download };
 }
 
 /** A small chat with the agent: the way to try it, and to use one without a Telegram bot. */
 export function CustomAgentChat({ agent, l }: { readonly agent: CustomAgent; readonly l: CustomAgentLabels }) {
-  const { lines, runId, question, approvals, error, send, act } = useAgentChat(agent, l);
+  const { lines, runId, question, approvals, error, send, act, download } = useAgentChat(agent, l);
   const [text, setText] = useState("");
   const busy = runId !== undefined && question === undefined;
   return (
@@ -67,7 +72,8 @@ export function CustomAgentChat({ agent, l }: { readonly agent: CustomAgent; rea
       {lines.length > 0 && <ul className="max-h-80 space-y-2 overflow-y-auto">
         {lines.map((line, index) => <li key={index} className={line.mine ? "rounded-lg bg-muted p-2" : "rounded-lg border border-border p-2"}>
           <span className="block text-xs text-muted-foreground">{line.mine ? l.you : agent.name}</span>
-          <span className="whitespace-pre-wrap break-words">{line.text}</span></li>)}
+          <span className="whitespace-pre-wrap break-words">{line.text}</span>
+          {line.files?.map(file => <Button key={file.link} type="button" size="sm" variant="outline" className="mr-2 mt-2" onClick={() => void download(file)}>{file.name}</Button>)}</li>)}
       </ul>}
       {busy && <p role="status" className="flex items-center justify-between text-muted-foreground">{l.working}
         <Button type="button" size="sm" variant="ghost" onClick={() => void act(api.cancel(agent.id, runId))}>{l.stop}</Button></p>}

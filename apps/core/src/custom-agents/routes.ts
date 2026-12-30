@@ -15,11 +15,12 @@ const connectBody = z.object({ botToken: z.string().trim().regex(BOT_TOKEN, "Tok
 const usersBody = z.object({ userIds: z.array(z.number().int().positive()).max(100) }).strict();
 const messageBody = z.object({ text: z.string().trim().min(1).max(8000), conversationId: z.string().min(1).max(128).optional() }).strict();
 const answerBody = messageBody.pick({ text: true }).strict();
+const fileQuery = z.object({ link: z.string().min(1).max(4096) }).strict();
 const decisionBody = z.object({ decision: z.enum(["accept", "reject"]) }).strict();
 
 interface Deps { readonly store: Pick<AuthStore, "identify">; readonly service: AgentService; readonly chat: AgentChat }
 type Params = { id: string; runId: string; approvalId: string };
-type Handler = (params: Params, body: unknown) => Promise<unknown>;
+type Handler = (params: Params, body: unknown, reply: FastifyReply, query: unknown) => Promise<unknown>;
 class InvalidBody extends Error {}
 
 /** Only the administrator (owner account), and only from a signed-in browser. */
@@ -29,7 +30,7 @@ function ownerOnly(deps: Deps, handler: Handler) {
     if (!account?.onboarded) return fail(reply, 401, "AUTHENTICATION_REQUIRED", "Sign in again.");
     if (account.role !== "owner") return fail(reply, 403, "OWNER_REQUIRED", "Hanya administrator yang bisa mengelola agen.");
     if (!token.startsWith("vps_")) return fail(reply, 403, "SESSION_REQUIRED", "Only a signed-in browser session can do this.");
-    try { return await handler(request.params as Params, request.body) ?? { ok: true }; }
+    try { return await handler(request.params as Params, request.body, reply, request.query) ?? { ok: true }; }
     catch (error) { return refused(reply, error); }
   };
 }
@@ -64,6 +65,12 @@ export function registerCustomAgentRoutes(app: FastifyInstance, deps: Deps) {
     return chat.send(service.find(id), text, conversationId);
   }));
   app.get(`${one}/runs/:runId`, ownerOnly(deps, async ({ id, runId }) => chat.run(service.find(id), runId)));
+  app.get(`${one}/file`, ownerOnly(deps, async ({ id }, _body, reply, query) => {
+    const { name, file } = await chat.file(service.find(id), parse(fileQuery, query).link);
+    void reply.headers({ "content-type": "application/octet-stream", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "x-content-type-options": "nosniff", "cache-control": "no-store" });
+    return Buffer.from(await file.arrayBuffer());
+  }));
   app.post(`${one}/runs/:runId/answer`, ownerOnly(deps, async ({ id, runId }, body) => chat.answer(service.find(id), runId, parse(answerBody, body).text)));
   app.post(`${one}/runs/:runId/cancel`, ownerOnly(deps, async ({ id, runId }) => chat.cancel(service.find(id), runId)));
   app.post(`${one}/runs/:runId/approvals/:approvalId`, ownerOnly(deps, async ({ id, runId, approvalId }, body) =>

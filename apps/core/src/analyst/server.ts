@@ -57,12 +57,16 @@ const reply = (data: Record<string, unknown>, note?: string) => ({ structuredCon
 /** The whole tool surface of an analyst account. Nothing else is registered, so nothing else can be called. */
 export function createAnalystMcpServer(services: AnalystServices, context: AnalystContext): McpServer {
   const server = new McpServer({ name: "viper-pro-analyst", version: "0.1.0" });
+  registerAnalystTools(server, services, context);
+  return server;
+}
+/** The same tools for an agent built in Settings, whose ticks decide which of them exist. */
+export function registerAnalystTools(server: McpServer, services: AnalystServices, context: AnalystContext): void {
   registerData(server, services, context);
   registerReport(server, services, context);
   registerDesign(server, services, context);
   registerAttachment(server, services, context);
   registerEmail(server, services, context);
-  return server;
 }
 
 /** Every call is logged with its SQL or recipients, never with result rows. */

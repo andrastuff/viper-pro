@@ -71,7 +71,8 @@ async function sendOne(ctx: DocumentDelivery, link: string): Promise<boolean> {
   } catch { return false; }
 }
 
-async function publishedLinks(client: TelegramEngineClient, run: ArtifactRun, signal: AbortSignal): Promise<Map<string, string>> {
+/** Download links of a finished run, keyed by file. */
+export async function publishedLinks(client: TelegramEngineClient, run: ArtifactRun, signal: AbortSignal): Promise<Map<string, string>> {
   const ids = await resultIds(client, run, signal);
   const links = new Map<string, string>();
   let cursor: string | undefined;

@@ -1,11 +1,18 @@
 import { randomUUID } from "node:crypto";
-import type { EngineClientPort } from "viper-engine";
 import type { AuthStore } from "../auth/store.js";
+import { publishedLinks, type ArtifactRun } from "../channels/telegram/documents.js";
+import type { TelegramEngineClient } from "../channels/telegram/gateway.js";
 import type { AgentDefinition } from "./definition.js";
 import { AgentError } from "./service.js";
 
-type Client = Pick<EngineClientPort, "createConversation" | "startRun" | "run" | "submitInput" | "decideApproval" | "cancel">;
+type Client = TelegramEngineClient;
+const ENDED = new Set(["completed", "partial", "failed", "cancelled"]);
 const LABEL = "Chat uji agen (otomatis)";
+
+async function filesOf(client: Client, run: ArtifactRun) {
+  const links = await publishedLinks(client, run, AbortSignal.timeout(12_000)).catch(() => new Map<string, string>());
+  return [...links.values()].map(link => ({ name: decodeURIComponent(link.split("/").at(-1)!), link }));
+}
 
 /** Lets the owner talk to an agent from Settings. Runs belong to the agent's account, with its tools and nothing else. */
 export class AgentChat {
@@ -20,9 +27,9 @@ export class AgentChat {
   }
 
   async run(agent: AgentDefinition, runId: string) {
-    const run = await (await this.client(agent)).run(runId);
+    const client = await this.client(agent), run = await client.run(runId);
     const answer = run.finalMessage?.content.flatMap(block => block.type === "text" ? [block.text] : []).join("\n");
-    return { status: run.status, answer: answer ?? null, question: run.inputQuestion ?? null, approvals: (run.pendingApprovals ?? [])
+    return { status: run.status, answer: answer ?? null, question: run.inputQuestion ?? null, files: ENDED.has(run.status) ? await filesOf(client, run) : [], approvals: (run.pendingApprovals ?? [])
       .filter(item => item.status === "pending").map(item => ({ id: item.approvalId, tool: item.proposal.tool.name, arguments: JSON.stringify(item.arguments).slice(0, 2000) })) };
   }
 
@@ -38,6 +45,12 @@ export class AgentChat {
     if (run.status !== "waiting_for_input") throw new AgentError(409, "QUESTION_CLOSED", "Pertanyaan ini sudah tidak menunggu jawaban.");
     const next = await client.submitInput(runId, { inputId: randomUUID(), expectedRevision: run.revision, input: { content: [{ type: "text", text }] } });
     return { runId: next.runId };
+  }
+  /** A file the agent made. It belongs to the agent's account, so the owner's own sign-in cannot fetch it directly. */
+  async file(agent: AgentDefinition, link: string) {
+    const file = await (await this.client(agent)).downloadArtifact?.(link, AbortSignal.timeout(30_000));
+    if (!file) throw new AgentError(404, "FILE_UNAVAILABLE", "File tidak tersedia atau tautannya sudah kedaluwarsa.");
+    return file;
   }
   async cancel(agent: AgentDefinition, runId: string) { await (await this.client(agent)).cancel(runId); }
 

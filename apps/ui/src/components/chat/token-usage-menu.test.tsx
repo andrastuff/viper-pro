@@ -77,6 +77,33 @@ describe("TokenUsageMenu", () => {
     expect(driver.runDiagnosis).toHaveBeenCalledWith("run", expect.any(AbortSignal));
   });
 
+  it("names why a run is partial and which steps failed, and still accepts an older server", async () => {
+    const base: RunDiagnosis = { runId: "run", status: "partial", active: false, wallMs: 9000, modelCalls: 1, modelFailures: 0, measuredCalls: 1,
+      inputTokens: 1, freshInputTokens: 1, modelMs: 1000, approvalCount: 0, pendingApprovals: 0, approvalWaitMs: 0, toolAttempts: 4, toolMs: 10, dominantMeasuredPhase: "model" };
+    const cases: [Partial<RunDiagnosis>, string, string | null][] = [
+      [{ partialKind: "answered", unsettledSteps: [{ tool: "os_shell_exec", failed: 2, unconfirmed: 0 }, { tool: "python_execute", failed: 1, unconfirmed: 0 }] },
+        "9 dtk · Dijawab · ada langkah gagal", "os_shell_exec 2 gagal, python_execute 1 gagal"],
+      [{ partialKind: "unconfirmed", unsettledSteps: [{ tool: "python_execute", failed: 1, unconfirmed: 1 }] }, "9 dtk · Hasil belum pasti", "python_execute 1 gagal, 1 belum pasti"],
+      [{ partialKind: "limit", unsettledSteps: [] }, "9 dtk · Terhenti di batas", null],
+      [{ partialKind: null, unsettledSteps: [] }, "9 dtk · Selesai sebagian", null],
+      [{}, "9 dtk · Selesai sebagian", null],
+    ];
+    for (const [extra, status, steps] of cases) {
+      const driver = new UsageDriver();
+      driver.selectForTest("chat");
+      driver.conversationTokenUsage.mockResolvedValue(usage);
+      driver.runDiagnosis.mockResolvedValue({ ...base, ...extra });
+      await act(async () => { mount(driver); });
+      fireEvent.click(screen.getByRole("button", { name: "Penggunaan token" }));
+      const panel = within(screen.getByRole("dialog", { name: "Penggunaan token" }));
+      fireEvent.click(panel.getByRole("button", { name: "Diagnosis run" }));
+      expect(await panel.findByText(status)).toBeTruthy();
+      if (steps) expect(panel.getByText(steps)).toBeTruthy();
+      else expect(panel.queryByText("Langkah bermasalah")).toBeNull();
+      cleanup();
+    }
+  });
+
   it("shows real context pill, cache optimization, compaction counts, totals and quick actions", async () => {
     const driver = new UsageDriver();
     driver.selectForTest("chat");

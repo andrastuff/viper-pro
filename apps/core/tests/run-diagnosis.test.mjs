@@ -32,7 +32,7 @@ test("diagnosis measures completed intervals and enforces run, conversation and 
   assert.equal(result.headers["cache-control"], "private, no-store");
   assert.deepEqual(result.json(), { runId: "root", status: "partial", active: false, wallMs: 900, modelCalls: 2, modelFailures: 1,
     measuredCalls: 1, inputTokens: 100, freshInputTokens: 60, modelMs: 90, approvalCount: 1, pendingApprovals: 1,
-    approvalWaitMs: 20, toolAttempts: 1, toolMs: 400, dominantMeasuredPhase: "tool" });
+    approvalWaitMs: 20, toolAttempts: 1, toolMs: 400, dominantMeasuredPhase: "tool", partialKind: null, unsettledSteps: [] });
   assert.equal((await get("root", "bob")).statusCode, 404);
   assert.equal((await get("root", "other-tenant")).statusCode, 404);
   assert.equal((await get("root")).statusCode, 401);

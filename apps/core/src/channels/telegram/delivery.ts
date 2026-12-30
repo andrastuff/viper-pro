@@ -14,6 +14,7 @@ import { InterimNotes, sendRich } from "./interim-notes.js";
 import { createRunWake } from "./run-wake.js";
 import type { TelegramQuestions } from "./questions.js";
 import { extractLeakedAsk, leakedAskCard } from "./leaked-ask.js";
+import { partialKind } from "../../usage/partial-outcome.js";
 
 type Final = Extract<RunOutcome, { kind: "final" }>;
 interface Delivery {
@@ -189,12 +190,19 @@ async function sendLeakedCard(ctx: Delivery, ask: Parameters<typeof leakedAskCar
   await ctx.persist();
 }
 
+const PARTIAL_LABEL = { answered: "🟡 Dijawab · ada langkah gagal", unconfirmed: "🟠 Hasil belum pasti", limit: "⏸ Terhenti di batas" } as const;
+
+function partialStatus({ text, failure }: Final): string {
+  const kind = partialKind(failure?.reason);
+  return kind === undefined || (kind === "answered" && !text) ? "🟡 Selesai sebagian" : PARTIAL_LABEL[kind];
+}
+
 function activityStatus(outcome: RunOutcome | undefined) {
   if (outcome?.kind === "approval") return "🔐 Viper menunggu persetujuan";
   if (outcome?.kind === "input") return "❓ Viper menunggu jawaban";
   if (outcome?.kind === "final") {
     if (outcome.status === "completed") return "✅ Selesai";
-    if (outcome.status === "partial") return "🟡 Selesai sebagian";
+    if (outcome.status === "partial") return partialStatus(outcome);
     if (outcome.status === "cancelled") return "⏹ Dibatalkan";
     return "⚠️ Berhenti";
   }
@@ -219,6 +227,8 @@ const FAILURE_TEXT: Readonly<Record<string, string>> = {
   UNSUPPORTED: "provider menolak permintaan (bisa kuota habis, kunci tidak valid, atau ukuran/isian konteks)",
   INVALID_RESPONSE: "model mengembalikan jawaban yang tidak bisa dibaca",
   INVALID_STATE: "proses berhenti sebelum selesai (sebagian tool gagal atau hasilnya tidak pasti)",
+  OUTCOME_UNKNOWN: "hasil satu langkah belum pasti, periksa dulu sebelum mengulang",
+  UNKNOWN_OUTCOME: "hasil satu langkah belum pasti, periksa dulu sebelum mengulang",
   RATE_LIMITED: "kuota/limit provider tercapai",
   TIMEOUT: "provider tidak menjawab dalam batas waktu",
   TRANSPORT: "koneksi ke provider terputus",

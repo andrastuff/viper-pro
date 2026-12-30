@@ -1,3 +1,5 @@
+import type { PartialKind } from "./partial-label";
+
 export interface RunDiagnosis {
   readonly runId: string;
   readonly status: string;
@@ -15,4 +17,8 @@ export interface RunDiagnosis {
   readonly toolAttempts: number;
   readonly toolMs: number;
   readonly dominantMeasuredPhase: "model" | "approval" | "tool" | null;
+  /** Why a partial run is partial; absent on an older core. */
+  readonly partialKind?: PartialKind | null;
+  /** Tools of a partial run with calls that failed or have no confirmed result. */
+  readonly unsettledSteps?: readonly { readonly tool: string; readonly failed: number; readonly unconfirmed: number }[];
 }

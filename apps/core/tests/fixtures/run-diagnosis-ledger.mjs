@@ -21,14 +21,14 @@ async function seedTool(db, id, owner, attempts, approvals) {
     VALUES ($1,$2,$3,'stdio','fixture',1,1)`, [server, owner[1], owner[2]]);
   await db.query(`INSERT INTO viper_engine.mcp_connections (id,server_id,actor_id,app_id,tenant_key,auth_state,created_at_ms,updated_at_ms)
     VALUES ($1,$2,$3,$4,$5,'ready',1,1)`, [connection, server, ...owner]);
-  const bind = (key, status, count) => db.query(`INSERT INTO viper_engine.tool_calls (run_id,id,actor_id,app_id,tenant_key,
+  const bind = (key, status, count, tool = 'fixture') => db.query(`INSERT INTO viper_engine.tool_calls (run_id,id,actor_id,app_id,tenant_key,
     step_id,status,attempts,connection_id,server_id,tool_name,definition_version,arguments_digest,requires_approval,created_at_ms,updated_at_ms)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'fixture','1',$11,$12,1,1)`, [id, key, ...owner, `${id}-step-0`, status, count,
-    connection, server, digest, count === 0 ? 1 : 0]);
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$13,'1',$11,$12,1,1)`, [id, key, ...owner, `${id}-step-0`, status, count,
+    connection, server, digest, count === 0 ? 1 : 0, tool]);
 
   for (const [index, attempt] of attempts.entries()) {
     const key = `${id}-tool-${index}`;
-    await bind(key, attempt.endMs == null ? "dispatching" : "succeeded", 1);
+    await bind(key, attempt.endMs == null ? "dispatching" : attempt.status, 1, attempt.tool);
     await db.query(`INSERT INTO viper_engine.tool_call_attempts (run_id,tool_call_id,attempt,actor_id,app_id,tenant_key,
       dispatched_at_ms,settled_at_ms,result_kind) VALUES ($1,$2,1,$3,$4,$5,$6,$7,$8)`,
     [id, key, ...owner, base + attempt.startMs, attempt.endMs == null ? null : base + attempt.endMs,

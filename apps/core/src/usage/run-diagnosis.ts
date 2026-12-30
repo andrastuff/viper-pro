@@ -3,6 +3,7 @@ import { scopeFromAuthenticatedIdentity, type EngineHttpOptions, type TrustedSco
 import { z } from "zod";
 import { bearer, fail } from "../auth/http.js";
 import { isSqlite, type ProQuery } from "../runtime/database.js";
+import { readPartialKind } from "./partial-outcome.js";
 
 const params = z.object({ runId: z.string().min(1).max(256) });
 const activeStatuses = new Set(["queued", "running", "waiting_for_input", "waiting_for_approval", "waiting_for_agents"]);
@@ -63,6 +64,20 @@ function modelUsage(row: Record<string, unknown>) {
     freshInputTokens: fullCacheCoverage ? Math.max(0, input - count(row.cache_read_tokens)) : null };
 }
 
+/** Why a settled partial run is partial, and which tools have calls without a confirmed success. Names and counts only: arguments can hold secrets. */
+async function partialDetails(db: ProQuery, scope: TrustedScope, runId: string) {
+  const owned = [scope.actorId, scope.appId, scope.tenantId ?? "", runId];
+  const [kind, steps] = await Promise.all([
+    readPartialKind(db, scope, runId),
+    db.query(`SELECT tool_name AS tool, count(CASE WHEN status = 'failed' THEN 1 END) AS failed,
+        count(CASE WHEN status = 'unknown' THEN 1 END) AS unconfirmed FROM viper_engine.tool_calls
+      WHERE actor_id = $1 AND app_id = $2 AND tenant_key = $3 AND run_id = $4 AND status IN ('failed', 'unknown')
+      GROUP BY tool_name ORDER BY count(*) DESC, tool_name`, owned),
+  ]);
+  return { partialKind: kind ?? null,
+    unsettledSteps: (steps.rows as Record<string, unknown>[]).map(row => ({ tool: String(row.tool), failed: count(row.failed), unconfirmed: count(row.unconfirmed) })) };
+}
+
 /** Aggregate one scoped run in one snapshot. Phase durations sum settled intervals, including overlapping attempts. */
 export async function readRunDiagnosis(db: ProQuery, scope: TrustedScope, runId: string, now = Date.now()) {
   const { rows } = await db.query(diagnosisSql(isSqlite(db)), [scope.actorId, scope.appId, scope.tenantId ?? "", runId]);
@@ -71,10 +86,11 @@ export async function readRunDiagnosis(db: ProQuery, scope: TrustedScope, runId:
   const status = row.status;
   const active = activeStatuses.has(status);
   const phases = phaseTimes(row);
+  const partial = status === "partial" ? await partialDetails(db, scope, runId) : { partialKind: null, unsettledSteps: [] };
   return { runId, status, active, wallMs: count((active ? now : Number(row.updated_ms)) - Number(row.started_ms)),
     ...modelUsage(row), modelMs: phases.model, approvalCount: count(row.approval_count), pendingApprovals: count(row.pending_approvals),
     approvalWaitMs: phases.approval, toolAttempts: count(row.tool_attempts), toolMs: phases.tool,
-    dominantMeasuredPhase: dominantPhase(phases) };
+    dominantMeasuredPhase: dominantPhase(phases), ...partial };
 }
 
 export function registerRunDiagnosis(app: FastifyInstance, db: ProQuery, authenticate: EngineHttpOptions["authenticate"]) {

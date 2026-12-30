@@ -17,6 +17,9 @@ import { LEARNING_READ_TOOLS } from "../learning/mcp.js";
 import { resolveModelContextBudget } from "../models/context-window.js";
 import { reuseWarmContext } from "../models/prompt-cache-reuse.js";
 import { ANALYST_INSTRUCTIONS, decideAnalystTool, isAnalystActor } from "../analyst/profile.js";
+import { isAgentActor, type AgentDefinition, type AgentLookup } from "../custom-agents/definition.js";
+import { missingAgentMessages, withAgentRole } from "../custom-agents/prompt.js";
+import { agentAllows } from "../custom-agents/tools.js";
 export { createProInstructions } from "./instructions.js";
 export interface EngineAdaptersOptions {
   readonly config: AppConfig;
@@ -25,6 +28,8 @@ export interface EngineAdaptersOptions {
   readonly credentialForScope?: (scope: TrustedScope) => string;
   readonly activeModel?: () => { readonly provider: string; readonly model: string };
   readonly hub?: McpHub;
+  /** Agents built in Settings; an agent account without a definition gets no tools. */
+  readonly agents?: AgentLookup;
   /** Live Telegram connection status for this user, added to the per-run part of the prompt. */
   readonly getTelegramStatus?: (scope?: TrustedScope) => Promise<string | undefined>;
   /** Proactive workspace briefing, relevant pitfalls, and procedures injected into per-run context. */
@@ -41,19 +46,30 @@ function buildReadOnlyTools(): Set<string> {
   }
   return readOnly;
 }
-/** Routes by connection: the caller's own OS server, or an external server of the hub. Analyst accounts have a fixed list. */
-function toolPolicy(config: AppConfig, hub: EngineAdaptersOptions["hub"]): NonNullable<ViperEngineOptions["policy"]> {
+/** Accounts whose whole prompt is fixed: the analyst, and an agent whose settings are gone. */
+function fixedMessages(scope: TrustedScope, agent: AgentDefinition | undefined) {
+  if (isAnalystActor(scope.actorId)) return analystMessages();
+  return isAgentActor(scope.actorId) && !agent ? missingAgentMessages() : undefined;
+}
+const subAgentPrompt = (agent: AgentDefinition | undefined) =>
+  ({ enabled: subAgentsEnabled() && agent?.subAgents.length !== 0, followParentModel: followParentByEnv() });
+/** Accounts that never reach external servers: the analyst (fixed list) and agents (ticked list). */
+const restricted = (scope: TrustedScope) => isAnalystActor(scope.actorId) || isAgentActor(scope.actorId);
+/** Routes by connection: the caller's own OS server, or an external server of the hub. Analysts have a fixed list, agents their ticked one. */
+function toolPolicy(config: AppConfig, hub: EngineAdaptersOptions["hub"], agents?: AgentLookup): NonNullable<ViperEngineOptions["policy"]> {
   const readOnly = buildReadOnlyTools();
+  const external = (tool: Parameters<NonNullable<typeof hub>["decide"]>[0]) => hub?.decide(tool) ?? "reject";
   const ownTool = (name: string, args: Record<string, unknown> | undefined) =>
     autoApprovedCheck(config, name, args) || autoApprovedReadOnlyShell(config, name, args) ? "execute"
       : decideProTool(config, readOnly, name, args?.["tool"], requestsRendering(args));
   return { decide: (tool, call) => {
     const { scope, connection } = tool.context, { name } = tool.definition.ref, own = connection.id === osConnectionId(scope);
     if (isAnalystActor(scope.actorId)) return own ? decideAnalystTool(name) : "reject";
-    return own ? ownTool(name, call?.arguments) : hub?.decide(tool) ?? "reject";
+    if (isAgentActor(scope.actorId) && !(own && agentAllows(agents?.get(scope.actorId), name, call?.arguments))) return "reject";
+    return own ? ownTool(name, call?.arguments) : external(tool);
   } };
 }
-export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel, hub, getTelegramStatus, getProactiveContext }: EngineAdaptersOptions) {
+export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credentialForScope, activeModel, hub, agents, getTelegramStatus, getProactiveContext }: EngineAdaptersOptions) {
   configureSelfCheck(config.workspaceRoot);
   const local = (scope: TrustedScope) => ({ ok: true as const, credential: { kind: "bearer" as const, token: credentialForScope?.(scope) ?? osMcpToken } });
   const revoked = { ok: false, code: "revoked" } as const;
@@ -65,7 +81,7 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
     ...subAgentEngineOptions(),
     requestTimeoutMs: config.requestTimeoutMs,
     connections: async scope => [{ id: parseId("mcp_connection", osConnectionId(scope)), namespace: "os" },
-      ...isAnalystActor(scope.actorId) ? [] : await hub?.connections(scope) ?? []],
+      ...restricted(scope) ? [] : await hub?.connections(scope) ?? []],
     credentials: {
       resolve: async (scope, connection) => connection.id === osConnectionId(scope) ? local(scope) : hub?.credential(scope, connection) ?? revoked,
       refresh: async (scope, connection, rejected) => connection.id === osConnectionId(scope) ? local(scope)
@@ -76,9 +92,10 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
       if (server.transport !== "streamable_http" || !url) throw new Error("Unexpected Pro MCP endpoint");
       return { kind: "streamable_http", url, ...(url === osMcpUrl ? { forwardRunId: true } : {}) };
     },
-    policy: toolPolicy(config, hub),
+    policy: toolPolicy(config, hub, agents),
     instructions: async (_scope, checkpoint) => {
-      if (isAnalystActor(_scope.actorId)) return analystMessages();
+      const agent = agents?.get(_scope.actorId), fixed = fixedMessages(_scope, agent);
+      if (fixed) return fixed;
       const [liveTelegram, osInfo, proactive] = await Promise.all([
         getTelegramStatus ? getTelegramStatus(_scope).catch(() => undefined) : Promise.resolve(undefined),
         detectOs().catch(() => undefined),
@@ -87,8 +104,9 @@ export function createProEngineAdapters({ config, osMcpUrl, osMcpToken, credenti
       const shellLine = osInfo ? `Shell aktif: ${osInfo.defaultShell} (${osInfo.platform}).` : undefined;
       const runtimeStatus = [shellLine, liveTelegram, proactive].filter((item): item is string => Boolean(item)).join("\n") || undefined;
       // Live status is per-run text: it goes in the second message so the first stays cacheable.
-      return promptMessagesV2(checkpoint, config.autonomyLevel, activeModel?.(),
-        { enabled: subAgentsEnabled(), followParentModel: followParentByEnv() }, runtimeStatus).map(message => parseMessage(message));
+      const messages = promptMessagesV2(checkpoint, config.autonomyLevel, activeModel?.(),
+        subAgentPrompt(agent), runtimeStatus).map(message => parseMessage(message));
+      return agent ? withAgentRole(messages, agent) : messages;
     },
     // Default for anything a model does not set; each run gets the window of the model it is pinned to (contextForModel).
     context: { ...resolveModelContextBudget("", ""), ...(config.conversationHistory ? { inheritedHistoryTokens: 20_000 } : {}) },

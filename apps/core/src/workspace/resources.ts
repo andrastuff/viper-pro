@@ -20,7 +20,9 @@ export class WorkspaceResourcesPool {
   private cache = new Map<string, Promise<WorkspaceResources>>(); private closed = false;
   private readonly kernelGate: ResourceGate; private readonly jobGate: ResourceGate;
   constructor(readonly store: WorkspaceStore, private readonly config: AppConfig, private readonly verified: boolean,
-    private readonly ownerActor: () => string | null | undefined = () => undefined) {
+    private readonly ownerActor: () => string | null | undefined = () => undefined,
+    /** Agents built in Settings: true when the owner ticked a tool that reaches the server itself; undefined for other accounts. */
+    private readonly agentHost: (actorId: string) => boolean | undefined = () => undefined) {
     this.kernelGate = new ResourceGate("Python kernel", config.access.maxKernels); this.jobGate = new ResourceGate("Job", config.access.maxJobs);
   }
   /**
@@ -28,6 +30,8 @@ export class WorkspaceResourcesPool {
    * a personal machine, so its user is the super user. Multi-user mode always needs verified auth (enforced at start).
    */
   operator(scope: TrustedScope) {
+    const agent = this.agentHost(scope.actorId);
+    if (agent !== undefined) return agent;
     const owner = this.ownerActor(); // after onboarding only the owner account is the super user
     if (owner) return scope.actorId === owner || operatorFor(scope, this.config.access.operators);
     if (!this.verified) return this.config.access.mode === "local";
@@ -37,18 +41,19 @@ export class WorkspaceResourcesPool {
     if (this.closed) throw new Error("Workspace runtime is shutting down");
     const record = id ? await this.store.get(scope, id, write) : await this.store.personal(scope);
     if (record.kind === "evolution" && !this.operator(scope)) throw new Error("Operator workspace access denied");
-    const key = record.id;
+    const agent = this.agentHost(scope.actorId), key = agent ? `${record.id}:host` : record.id; // ticking a host tool later needs new resources
     if (!this.cache.has(key)) {
       if (this.cache.size >= this.config.access.maxWorkspaces) throw new Error("Active workspace capacity reached");
-      this.cache.set(key, this.create(record, this.operator(scope)).catch(error => { this.cache.delete(key); throw error; }));
+      this.cache.set(key, this.create(record, this.operator(scope), ownerHome(record, this.operator(scope) && agent === undefined)).catch(error => { this.cache.delete(key); throw error; }));
     }
     return { ...await this.cache.get(key)!, workspace: record, scope, operator: this.operator(scope) };
   }
-  private async create(record: WorkspaceRecord, operator: boolean): Promise<WorkspaceResources> {
+  /** `home`: works in the owner's own folder; an agent with host tools still keeps a folder of its own. */
+  private async create(record: WorkspaceRecord, operator: boolean, home: boolean): Promise<WorkspaceResources> {
     const data = path.resolve(this.config.access.dataRoot ?? path.join(this.config.workspaceRoot, ".viper/data"));
     await fs.mkdir(data, { recursive: true, mode: 0o700 });
     const root = record.kind === "evolution" ? await evolutionRoot(this.store, this.config.workspaceRoot, record.id)
-      : ownerHome(record, operator) ? this.config.workspaceRoot : await workspacePath(data, path.join("workspaces", record.id));
+      : home ? this.config.workspaceRoot : await workspacePath(data, path.join("workspaces", record.id));
     await fs.mkdir(root, { recursive: true, mode: 0o700 });
     // Per-role policy from operator config (VIPER_SANDBOX_MODE); never widened by the agent.
     const dockerRunning = (await new AdaptiveSandboxRunner(root).getDockerState()).daemonRunning;

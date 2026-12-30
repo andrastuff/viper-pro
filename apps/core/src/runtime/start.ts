@@ -40,7 +40,7 @@ import { BUILTIN_SKILLS, registerSkillsRoutes } from "../skills/route.js";
 import { registerGitHubSkillRoutes } from "../skills/github-route.js";
 import { recommendSkills } from "../skills/recommend.js";
 import { telegramLiveStatus } from "./telegram-status.js";
-import { claudeAuthSource, initClaudeIntegration, stopClaudeIntegration } from "../integrations/claude/routes.js";
+import { initClaudeIntegration, stopClaudeIntegration } from "../integrations/claude/routes.js";
 import { userModelSelection } from "../models/user-selection.js";
 import { registerTelegramRunDiscovery } from "../channels/telegram/run-discovery.js";
 import { upgradeSchema } from "./schema-upgrade.js";
@@ -67,6 +67,10 @@ import { modelManagerAuthorizer } from "../models/management-access.js";
 import { createShutdown } from "./shutdown.js";
 import { startPromptMemory, stopPromptMemory } from "./prompt-memory-file.js";
 import { startTelemetry } from "../telemetry/exporter.js";
+import { createActiveModelReader } from "./active-model.js";
+import { registerCustomAgents } from "../custom-agents/index.js";
+import { AgentRegistry } from "../custom-agents/registry.js";
+import { agentAudience, agentHostAccess, agentModel } from "../custom-agents/runtime.js";
 
 interface RouteDeps {
   readonly app: Parameters<typeof registerArtifactRoute>[0];
@@ -170,10 +174,11 @@ function resolveSmartModels(
   pool: Parameters<typeof runEffortFromDatabase>[0] & Parameters<typeof readLedger>[0] & ConstructorParameters<typeof ProjectMemoryStore>[0],
   workspaces: WorkspaceResourcesPool,
   procedures?: ProcedureBank,
+  agents?: AgentRegistry,
 ) {
   const smart = createProactiveHelpers(workspaces, pool, config.userMemory, procedures);
   const models = wrapProModels(resolveProModels(dependencies, modelManager, config.model, pool),
-    { onPitfallRecovered: smart.onPitfallRecovered, ...contextNotesHook(pool) });
+    { onPitfallRecovered: smart.onPitfallRecovered, ...contextNotesHook(pool), ...(agents ? { agents } : {}) });
   return { models, getProactiveContext: smart.getProactiveContext };
 }
 
@@ -190,16 +195,6 @@ function createProAuthenticator(auth: ReturnType<typeof authentication>, pool: P
     if (identity.tenantId) await ensureOsMcpServer(pool, appId, osMcpUrl, identity.tenantId);
     await ensureOsConnectionForActor(pool, identity.actorId, appId, identity.tenantId);
     return identity;
-  };
-}
-
-function createActiveModelReader(accounts: AuthStore, workspaceRoot: string, getManager: () => DynamicModelManager | undefined) {
-  return async (scope: TrustedScope) => {
-    const modelManager = getManager();
-    if (!modelManager) return undefined;
-    const selection = await userModelSelection(accounts, modelManager).current(scope);
-    return { provider: selection.provider, model: selection.model, ...(selection.effort ? { effort: selection.effort } : {}),
-      ...(selection.provider === "anthropic" ? { authSource: claudeAuthSource(workspaceRoot) } : {}) };
   };
 }
 
@@ -227,27 +222,27 @@ export async function startPro(config: AppConfig, dependencies: ProDependencies 
 
 async function startProLocked(config: AppConfig, dependencies: ProDependencies,
   lock: Awaited<ReturnType<typeof lockProDatabase>>, pool: Awaited<ReturnType<typeof openProDatabase>>) {
-  const accounts = new AuthStore(pool), chatgpt = new ChatGptService(accounts, antigravitySecret(config));
+  const accounts = new AuthStore(pool), agents = new AgentRegistry(accounts), inherit = agentModel(agents, accounts), chatgpt = new ChatGptService(accounts, antigravitySecret(config));
   const auth = authentication(config.access, dependencies.authenticate, accounts, legacyLocalAllowed(config));
   const canManageModels = modelManagerAuthorizer(accounts, auth.verified, config.access.operators);
   let os: Awaited<ReturnType<typeof startOsMcpHttpServer>> | undefined;
   let host: Awaited<ReturnType<typeof startProEngineHost>> | undefined;
   let channels: Awaited<ReturnType<typeof prepareAccounts>>["telegram"] | undefined, dreaming: ReturnType<typeof createProDreaming> | undefined, telemetry: ReturnType<typeof startTelemetry>;
-  const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor()), followups = new FollowupStore(pool, undefined, undefined, fileScheduleGate(config.workspaceRoot));
+  const workspaces = new WorkspaceResourcesPool(new WorkspaceStore(pool), config, auth.verified, () => accounts.cachedOwnerActor(), agentHostAccess(agents)), followups = new FollowupStore(pool, undefined, undefined, fileScheduleGate(config.workspaceRoot));
   const close = createShutdown(() => [
     () => telemetry?.stop(), () => dreaming?.stop(), () => chatgpt.close(), () => followups.stop(), () => channels?.supervisor.stopAll(), () => host?.close(), () => stopPromptMemory(), () => stopClaudeIntegration(), () => os?.close(), () => workspaces.close(),
     () => closeSharedBrowserPool(), () => pool.end(), () => lock.release(),
   ]);
   try {
-    await prepareDatabase(pool, config, followups);
-    const accountRuntime = await prepareAccounts(accounts, config); // before the model binding: loads saved keys
+    await prepareDatabase(pool, config, followups); await agents.load();
+    const accountRuntime = await prepareAccounts(accounts, config, agentAudience(agents, accounts, workspaces)); // before the model binding: loads saved keys
     const hub = new McpHub(await loadMcpHub(config.workspaceRoot), pool, scope => workspaces.operator(scope), accounts, accountRuntime.google, accountRuntime.mcpOAuth);
     const procedures = config.proceduresEnabled ? new ProcedureBank(createEngineRecall(pool), createEngineLearning(pool), new ProcedureEvidenceReader(pool)) : undefined;
     const evolution = await buildEvolutionService(config, pool, workspaces);
     let modelManagerRef: DynamicModelManager | undefined;
     const fingerprint = await startupFingerprint(config); os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces,
       artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs),
-      activeModel: createActiveModelReader(accounts, config.workspaceRoot, () => modelManagerRef),
+      activeModel: createActiveModelReader(accounts, config.workspaceRoot, () => modelManagerRef, { inherit }), agents,
       telegram: accountRuntime.telegram, email: accountRuntime.email, analyst: accountRuntime.analyst, elevenlabs: accountRuntime.elevenlabs, ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
       ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}),
       hub, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,
@@ -261,7 +256,7 @@ async function startProLocked(config: AppConfig, dependencies: ProDependencies,
     const modelManager = createRuntimeModelManager(pool, config, antigravity.gateway, chatgpt.gateway);
     dreaming = createProDreaming(pool, config.appId, accounts, workspaces, modelManager, userModelSelection(accounts, modelManager, antigravity, chatgpt), dependencies.dreamingRunner);
     modelManagerRef = modelManager;
-    const { models, getProactiveContext } = resolveSmartModels(dependencies, modelManager, config, pool, workspaces, procedures);
+    const { models, getProactiveContext } = resolveSmartModels(dependencies, modelManager, config, pool, workspaces, procedures, agents);
     const authenticate = createProAuthenticator(auth, pool, config.appId, os.url);
     const routes = (app: Parameters<typeof registerArtifactRoute>[0]) =>
       registerProRoutes({ app, artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs), authenticate, accountRuntime,
@@ -269,13 +264,14 @@ async function startProLocked(config: AppConfig, dependencies: ProDependencies,
         antigravity: { accounts, service: antigravity, appId: config.appId }, chatgpt: { accounts, service: chatgpt, appId: config.appId },
         mcpHub: { store: accounts, hub, oauth: accountRuntime.mcpOAuth, workspaceRoot: config.workspaceRoot, onChanged: () => touchConnectionRevision(pool, undefined, config.appId) },
         ...(config.userMemory ? { projectMemoryStore: workspaces.store } : {}), followups });
-    host = await startProEngineHost(pool, { listen: config.listen, modelManager, antigravity, chatgpt, canManageModels,
+    const mcp = os; host = await startProEngineHost(pool, { listen: config.listen, inheritModel: inherit, modelManager, antigravity, chatgpt, canManageModels,
       keySources: keySourceAdmin(accounts, new SecretBox(antigravitySecret(config)), modelManager, config.workspaceRoot),
-      routes: app => { routes(app); registerUsageRoutes(app, pool, authenticate); registerTelegramRunDiscovery(app, pool, auth.authenticate); dreaming?.register(app); },
+      routes: app => { routes(app); registerUsageRoutes(app, pool, authenticate); registerTelegramRunDiscovery(app, pool, auth.authenticate); dreaming?.register(app);
+        registerCustomAgents(app, { accounts, registry: agents, telegram: accountRuntime.telegram, os: mcp, port: config.listen.port }); },
       notifySchedule: createScheduleNotifier({ accounts, telegram: accountRuntime.telegram, email: accountRuntime.email }),
       http: createProHttpOptions(authenticate, config.cursorSecret, config.userMemory, [...PUBLIC_HOST_ROUTES, ...PUBLIC_AUTH_ROUTES]), engine: {
         ...createProEngineAdapters({ config, osMcpUrl: os.url, osMcpToken: os.accessToken, credentialForScope: os.credentialForScope,
-        activeModel: () => { const c = modelManager.getCatalog().current; return { provider: c.provider, model: c.model }; }, hub,
+        activeModel: () => { const c = modelManager.getCatalog().current; return { provider: c.provider, model: c.model }; }, hub, agents,
         getTelegramStatus: scope => telegramLiveStatus(accounts, accountRuntime.telegram, scope), getProactiveContext }), ...models } });
     channels = accountRuntime.telegram;
     startBackground(followups, dreaming, accounts, accountRuntime); telemetry = startTelemetry(pool, process.env);

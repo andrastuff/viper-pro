@@ -7,7 +7,7 @@ import { accountApprovalMode, approvalModeKey } from "../../auth/approval-mode.j
 import { TelegramApi } from "./api.js";
 import { TelegramConnections } from "./connections.js";
 import { registerTelegramRoutes } from "./routes.js";
-import { BotSupervisor } from "./supervisor.js";
+import { BotSupervisor, type SupervisorDeps } from "./supervisor.js";
 import { parseAutoContinue } from "../continue.js";
 import { registerTelegramTools } from "./mcp.js";
 import { createTelegramClient } from "./core-client.js";
@@ -31,6 +31,7 @@ export function createTelegramChannel(options: {
   readonly inboundDir?: string;
   /** Separate folders for files that members send to analyst bots. */
   readonly analystInboxes?: AnalystInboxes;
+  readonly agent?: SupervisorDeps["agent"];
 }) {
   const env = options.env ?? process.env;
   const webUrl = telegramWebUrl(env);
@@ -47,6 +48,7 @@ export function createTelegramChannel(options: {
       if (!actorId || !isAnalystActor(actorId)) return undefined;
       return options.analystInboxes ? { inbox: options.analystInboxes.of(actorId) } : {};
     },
+    ...(options.agent ? { agent: options.agent } : {}),
     ...(webUrl ? { webUrl } : {}),
     ...(options.inboundDir ? { inboundDir: options.inboundDir } : {}),
   });

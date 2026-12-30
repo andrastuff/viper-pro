@@ -14,6 +14,7 @@ import { analystServices } from "../analyst/services.js";
 import { createEmailChannel } from "../channels/email/index.js";
 import { createElevenLabsChannel } from "../channels/elevenlabs/index.js";
 import { createTelegramChannel } from "../channels/telegram/index.js";
+import type { SupervisorDeps } from "../channels/telegram/supervisor.js";
 import { GoogleCredentials } from "../integrations/google/credentials.js";
 import { McpOAuth } from "../integrations/mcp/oauth.js";
 import { registerClaudeRoutes } from "../integrations/claude/routes.js";
@@ -22,7 +23,7 @@ import { registerClaudeRoutes } from "../integrations/claude/routes.js";
  * Account start-up (PLAN-AUTH-ONBOARDING): load model keys saved by the wizard before the model binding is created,
  * and, while there is no owner, issue the one-time setup code (terminal + .viper/state/setup-code.json).
  */
-export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
+export async function prepareAccounts(accounts: AuthStore, config: AppConfig, agent?: SupervisorDeps["agent"]) {
   const box = new SecretBox(process.env.VIPER_SECRET_KEY?.trim() || config.cursorSecret);
   await loadStoredKeys(accounts, box);
   const codes = new SetupCodes(SetupCodes.fileFor(config.workspaceRoot));
@@ -34,7 +35,7 @@ export async function prepareAccounts(accounts: AuthStore, config: AppConfig) {
   inboxes.startSweeping();
   // PLAN-CHANNELS: per-user Telegram bots talk to this core over loopback HTTP with each account's own API token.
   const telegram = createTelegramChannel({ store: accounts, box, coreUrl: `http://127.0.0.1:${config.listen.port}`,
-    inboundDir: path.join(config.workspaceRoot, "input"), analystInboxes: inboxes });
+    inboundDir: path.join(config.workspaceRoot, "input"), analystInboxes: inboxes, ...(agent ? { agent } : {}) });
   const email = createEmailChannel({ store: accounts, box });
   const elevenlabs = createElevenLabsChannel({ store: accounts, box });
   const google = new GoogleCredentials(accounts, box);

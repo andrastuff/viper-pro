@@ -16,6 +16,8 @@ import { projectTelegramOrigin } from "../channels/telegram/origin.js";
 import { slimAnthropicMcpTools } from "./anthropic-tool-schema.js";
 import { historySummaryProjectionEnabled, projectHistorySummary } from "./history-summary.js";
 import type { ContextNotes } from "./context-notes.js";
+import type { AgentLookup } from "../custom-agents/definition.js";
+import { narrowSubAgents } from "../custom-agents/prompt.js";
 import { compactedFactsEnabled, rememberToolFacts, withCompactedFacts } from "./compacted-facts.js";
 
 type Gateway = EngineModel["gateway"];
@@ -79,6 +81,8 @@ export interface SmartGatewayHooks {
   readonly onPitfallRecovered?: (scope: TrustedScope, pitfall: RecoveredPitfall) => Promise<void> | void;
   /** Model-written notes next to the engine's history summary; absent = code-only summary. */
   readonly notes?: ContextNotes;
+  /** Agents built in Settings see only the sub-agents chosen for them. */
+  readonly agents?: AgentLookup;
 }
 
 /**
@@ -177,7 +181,7 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       const projected = fallback === undefined ? request : { ...request, messages: fallback.projected };
       const stable = stashed?.stable ?? fallback!.stable;
       // Every provider gets the slim schemas: the draft-07 `$schema` URL and long descriptions are paid on each call.
-      const outbound = { ...projected, tools: slimAnthropicMcpTools(projected.tools) };
+      const outbound = { ...projected, tools: slimAnthropicMcpTools(narrowSubAgents(projected.tools, request.scope?.actorId, hooks.agents)) };
       const analysis = stashed?.analysis ?? fallback!.analysis;
       const selfCheck = sharedSelfCheck();
       sharedSyncSections.measure("selfCheckBefore", () => selfCheck.beforeCall(request, stable, analysis.steps));

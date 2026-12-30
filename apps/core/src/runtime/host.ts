@@ -28,6 +28,8 @@ export interface ProEngineHostOptions extends EngineHostOptions {
   readonly modelManager: DynamicModelManager;
   readonly antigravity?: ReturnType<typeof createAntigravityService>;
   readonly chatgpt?: ChatGptService;
+  /** Agents built in Settings follow the owner's model. */
+  readonly inheritModel?: import("../models/user-selection.js").UserSelectionOptions["inherit"];
   /** Extra Pro HTTP routes (e.g. authenticated artifact downloads). */
   readonly routes?: (app: FastifyInstance) => void;
   /** Optional proactive notification router for recurring persistent agent schedules. */
@@ -173,7 +175,8 @@ function createReadiness(schemaCheck: () => Promise<unknown>, workerStatus: () =
 
 export async function startProEngineHost(pool: ProPool, options: ProEngineHostOptions) {
   await assertSchemaReady(pool);
-  const preferences = userModelSelection(new AuthStore(pool), options.modelManager, options.antigravity, options.chatgpt, { cacheTtlMs: 45_000 });
+  const preferences = userModelSelection(new AuthStore(pool), options.modelManager, options.antigravity, options.chatgpt,
+    { cacheTtlMs: 45_000, ...(options.inheritModel ? { inherit: options.inheritModel } : {}) });
   void options.modelManager.refreshCatalog().catch(() => undefined);
   const resolve = options.engine.resolveRunModel;
   const inbox = new PersistentAgentStore(pool);

@@ -1,0 +1,51 @@
+/** Client of core's agent builder (/api/pro/custom-agents, owner account only). */
+import { readBrowserToken } from "@/lib/auth/session";
+import type { AgentTier, Result } from "./api";
+
+export interface AgentToolChoice { readonly name: string; readonly description: string; readonly host: boolean; readonly readOnly: boolean }
+export interface SubAgentChoice { readonly name: string; readonly description: string }
+export interface AgentDraft {
+  readonly name: string; readonly instructions: string; readonly tools: readonly string[]; readonly tier: AgentTier;
+  readonly subAgents: readonly string[]; readonly openGroups: boolean;
+}
+export type AgentBot = { readonly connected: false } | {
+  readonly connected: true; readonly bot: { readonly username: string }; readonly chat: { readonly username?: string } | null;
+  readonly allowedUsers: readonly number[]; readonly state: string; readonly lastError?: string | null;
+};
+export interface CustomAgent extends AgentDraft { readonly id: string; readonly createdAt: string; readonly telegram: AgentBot }
+export interface AgentsView { readonly agents: readonly CustomAgent[]; readonly tools: readonly AgentToolChoice[]; readonly subAgents: readonly SubAgentChoice[] }
+export interface AgentRun {
+  readonly status: string; readonly answer: string | null; readonly question: string | null;
+  readonly approvals: readonly { readonly id: string; readonly tool: string; readonly arguments: string }[];
+}
+export type AgentResult<T> = Result<T> & { readonly status?: number };
+
+const base = () => `${(process.env.NEXT_PUBLIC_VIPER_API_URL ?? "/viper-api").replace(/\/$/, "")}/api/pro/custom-agents`;
+
+async function call<T>(method: string, path = "", body?: unknown): Promise<AgentResult<T>> {
+  try {
+    const token = readBrowserToken();
+    const response = await fetch(base() + path, { method, cache: "no-store",
+      headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const json = (await response.json().catch(() => ({}))) as T & { error?: { message?: string } };
+    return response.ok ? { ok: true, data: json } : { ok: false, status: response.status, message: json.error?.message ?? `HTTP ${response.status}` };
+  } catch { return { ok: false, message: "" }; }
+}
+
+export const customAgentsApi = {
+  load: () => call<AgentsView>("GET"),
+  save: (draft: AgentDraft, id?: string) => id ? call<CustomAgent>("PUT", `/${id}`, draft) : call<CustomAgent>("POST", "", draft),
+  remove: (id: string) => call<unknown>("DELETE", `/${id}`),
+  connect: (id: string, botToken: string) => call<CustomAgent>("PUT", `/${id}/telegram`, { botToken }),
+  pair: (id: string) => call<{ readonly link: string }>("POST", `/${id}/telegram/pair`),
+  allow: (id: string, userIds: readonly number[]) => call<CustomAgent>("PUT", `/${id}/telegram/users`, { userIds }),
+  disconnect: (id: string) => call<CustomAgent>("DELETE", `/${id}/telegram`),
+  send: (id: string, text: string, conversationId?: string) =>
+    call<{ readonly conversationId: string; readonly runId: string }>("POST", `/${id}/messages`, { text, ...(conversationId ? { conversationId } : {}) }),
+  run: (id: string, runId: string) => call<AgentRun>("GET", `/${id}/runs/${runId}`),
+  answer: (id: string, runId: string, text: string) => call<{ readonly runId: string }>("POST", `/${id}/runs/${runId}/answer`, { text }),
+  cancel: (id: string, runId: string) => call<unknown>("POST", `/${id}/runs/${runId}/cancel`),
+  decide: (id: string, runId: string, approvalId: string, decision: "accept" | "reject") =>
+    call<unknown>("POST", `/${id}/runs/${runId}/approvals/${approvalId}`, { decision }),
+};

@@ -41,7 +41,7 @@ function withAccount(deps: TelegramRouteDeps, handler: Handler, sessionOnly = tr
   };
 }
 
-function telegramMessage(error: TelegramApiError) {
+export function telegramMessage(error: TelegramApiError) {
   if (error.status === 401 || error.status === 404) return "Telegram menolak token ini. Salin ulang token dari @BotFather.";
   if (error.status === 403) return "Bot tidak bisa mengirim ke chat ini. Buka bot di Telegram dan tekan Start.";
   return "Telegram tidak dapat dihubungi. Coba lagi sebentar lagi.";

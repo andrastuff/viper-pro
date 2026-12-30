@@ -12,6 +12,7 @@ import type { QuotaStatus } from "./rate-limit-tracker.js";
 import { sharedRateLimitTracker } from "./rate-limit-tracker.js";
 import { resolveModelContextBudget, resolveModelContextWindow } from "./context-window.js";
 import { scopedProviderCache } from "./provider-cache.js";
+import { pickTierModel, type AgentTier } from "../agents/tiers.js";
 
 type AntigravityClientWithQuota = Pick<AntigravityClient, "models"> & Partial<Pick<AntigravityClient, "modelsWithQuota">>;
 type AntigravitySelection = { readonly tokens: Pick<AntigravityTokenStore, "load">; readonly client: AntigravityClientWithQuota };
@@ -20,6 +21,9 @@ function key(scope: TrustedScope) {
   const scopeId = JSON.stringify([scope.appId, scope.tenantId ?? null, scope.actorId]);
   return "model.pref." + createHash("sha256").update(scopeId).digest("hex");
 }
+
+/** The account goes back to its default model. */
+export function forgetModelChoice(store: AuthStore, scope: TrustedScope) { return store.deleteSetting(key(scope)); }
 
 const modelPrefix = (scope: TrustedScope) => "model.list." + key(scope).slice(-64, -32) + ".";
 
@@ -119,7 +123,8 @@ function mergeCatalogProvider(provider: ReturnType<DynamicModelManager["getCatal
   return attachRateLimits({ ...provider, models: enriched });
 }
 
-function isScopedProvider(provider: string) { return provider === "antigravity" || provider === "chatgpt"; }
+/** Providers tied to one person's own login; an agent account cannot use them. */
+export function isScopedProvider(provider: string) { return provider === "antigravity" || provider === "chatgpt"; }
 function excludedModel(provider: string, model: string, available: string[]) { return isScopedProvider(provider) && !available.includes(model); }
 
 async function antigravityModels(scope: TrustedScope, service?: AntigravitySelection): Promise<readonly ModelInfo[]> {
@@ -202,8 +207,20 @@ function chooseModel(provider: string, previous: { provider: string; model: stri
   return resolveModelChoice(input.model, previous.model, provider === previous.provider, toRemove, provider, manager);
 }
 
+export interface InheritedModel { readonly scope: TrustedScope; readonly tier: AgentTier | "parent" }
 export interface UserSelectionOptions {
   readonly cacheTtlMs?: number;
+  /** Accounts without a choice of their own that follow another account (agents built in Settings). */
+  readonly inherit?: (scope: TrustedScope) => InheritedModel | undefined;
+}
+
+/** A subscription login belongs to one person, so an agent of that person falls back to a provider with an API key. */
+function inheritedModel(source: { provider: string; model: string }, tier: InheritedModel["tier"], manager: DynamicModelManager) {
+  const { current, providers } = manager.getCatalog();
+  const shared = providers.find(item => item.enabled && !isScopedProvider(item.id) && item.models.length > 0);
+  const keyed = shared && { provider: shared.id, model: shared.models[0]!.id };
+  const parent = [source, current, keyed].find(item => item && !isScopedProvider(item.provider)) ?? source;
+  return modelIdentity(pickTierModel({ tier, parent, providers }));
 }
 
 export function userModelSelection(
@@ -215,9 +232,12 @@ export function userModelSelection(
 ) {
   const providerCache = scopedProviderCache(options.cacheTtlMs ?? 0);
 
-  async function current(scope: TrustedScope) {
+  type Selection = ReturnType<DynamicModelManager["getCatalog"]>["current"];
+  async function current(scope: TrustedScope): Promise<Selection> {
     const defaults = manager.getCatalog().current;
     const raw = await store.setting(key(scope));
+    const source = raw ? undefined : options.inherit?.(scope);
+    if (source) { const parent = await current(source.scope); return { ...parent, ...inheritedModel(parent, source.tier, manager) }; }
     const saved = raw ? modelIdentity(raw) : undefined;
     const effort = raw ? JSON.parse(raw).effort : undefined;
     return { ...defaults, ...saved, ...(effort === "low" || effort === "medium" || effort === "high" ? { effort } : {}) };

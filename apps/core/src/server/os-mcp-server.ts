@@ -50,6 +50,8 @@ import { registerArtifactTools, type ArtifactPublisher } from "../artifacts/mcp.
 import type { AwarenessOptions } from "../memory/mcp.js";
 import { isAnalystActor } from "../analyst/profile.js";
 import { createAnalystMcpServer, type AnalystServices } from "../analyst/server.js";
+import { isAgentActor, type AgentLookup } from "../custom-agents/definition.js";
+import { filterTools, toolCollector, type AgentTool, type ToolFilter } from "../custom-agents/tools.js";
 
 export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly history?: ConversationHistoryReader;
@@ -65,6 +67,9 @@ export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoo
   readonly email?: { registerMcp(server: McpServer, scope?: TrustedScope): void };
   /** Tools of analyst accounts; those accounts get nothing else, also when this is missing. */
   readonly analyst?: AnalystServices;
+  /** Agents built in Settings: only their ticked tools are registered; without a definition, none. */
+  readonly agents?: AgentLookup;
+  readonly toolFilter?: ToolFilter;
   readonly elevenlabs?: { registerMcp(server: McpServer, scope?: TrustedScope, opts?: { workspaceRoot?: string }): void };
   readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
 /* Result post-processing (bounding, checks, codes, screenshots) moved to ./mcp-result-pipeline.ts to keep this file
@@ -74,6 +79,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
   if (options.workspaceContext) assertWorkspaceExecution(options.workspaceContext);
   if (options.requireDocker && options.python?.runtime.config.backend === "native") throw new Error("Mandatory Docker cannot expose native Python tools");
   const server = new McpServer({ name: "viper-pro-os-suite", version: "0.2.0" });
+  if (options.toolFilter) filterTools(server, options.toolFilter);
   const publish = artifactPublisher(options);
   for (const tool of OS_REGISTRY) {
     if (options.workspaceContext && !permittedOsTool(tool.name, options.workspaceContext.operator)) continue;
@@ -104,6 +110,10 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
 }
 /** Analyst accounts are recognised by their verified scope, before any general tool is registered. */
 function serverFor(options: OsSuiteOptions, scope: TrustedScope | undefined): McpServer {
+  if (scope && isAgentActor(scope.actorId)) {
+    const tools = new Set(options.agents?.get(scope.actorId)?.tools ?? []);
+    return createOsMcpServerInstance({ ...options, toolFilter: name => tools.has(name) });
+  }
   if (!scope || !isAnalystActor(scope.actorId)) return createOsMcpServerInstance(options);
   const context = options.workspaceContext;
   if (!options.analyst || !context) throw new Error("Analyst tools are unavailable");
@@ -133,11 +143,13 @@ function registerJobs(server: McpServer, options: OsSuiteOptions) {
   const scope = options.workspaceContext?.scope ?? options.scope;
   if (options.jobs) registerJobTools(server, options.jobs, options.followups && scope ? { followups: options.followups, scope } : undefined);
 }
+/** An agent's ticks decide, not its role. */
+const channelTools = (options: OsSuiteOptions) => options.workspaceContext?.operator !== false || options.toolFilter !== undefined;
 function registerWorkspaceScopedTools(server: McpServer, options: OsSuiteOptions, scope: OsSuiteOptions["scope"]) {
   if (options.procedures) registerProcedureTools(server, options.procedures, options.scope);
   if (options.workspaces && options.workspaceContext) registerWorkspaceTools(server, options.workspaces, options.workspaceContext.scope,
     options.workspaceContext.workspace.id, options.workspaceContext.workspaceRoot, options);
-  if (options.workspaceContext?.operator !== false) {
+  if (channelTools(options)) {
     options.telegram?.registerMcp(server, scope);
     options.email?.registerMcp(server, scope);
     options.elevenlabs?.registerMcp(server, scope, options.workspaceRoot ? { workspaceRoot: options.workspaceRoot } : undefined);
@@ -194,7 +206,9 @@ function registerStatus(server: McpServer, options: OsSuiteOptions) {
 function registerEvolution(server: McpServer, options: OsSuiteOptions) {
   if (options.evolution && options.workspaceContext?.operator) registerEvolutionTools(server, options.evolution, options.workspaceContext.scope);
 }
-export interface OsMcpHttpServer { readonly url: string; readonly accessToken: string; credentialForScope(scope: TrustedScope): string; close(): Promise<void> }
+export interface OsMcpHttpServer { readonly url: string; readonly accessToken: string; credentialForScope(scope: TrustedScope): string; close(): Promise<void>;
+  /** Every tool this account could tick for an agent. */
+  toolCatalog(scope: TrustedScope): Promise<readonly AgentTool[]> }
 /** Stateless request-scoped transports support multiple engine clients without sharing protocol state. */
 export async function startOsMcpHttpServer(port = 4401, host = "127.0.0.1", options: OsSuiteOptions = {}): Promise<OsMcpHttpServer> {
   const active = new Set<McpServer>(); let closing: Promise<void> | undefined;
@@ -224,10 +238,15 @@ export async function startOsMcpHttpServer(port = 4401, host = "127.0.0.1", opti
   server.requestTimeout = 15000; server.headersTimeout = 10000; server.maxConnections = 64;
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, host, resolve); });
   const address = server.address(); if (!address || typeof address === "string") throw new Error("MCP bind failed");
-  return { url: `http://${host}:${address.port}/mcp`, accessToken: access.token, credentialForScope: access.issue, close: () => closing ??= (async () => {
+  return { url: `http://${host}:${address.port}/mcp`, accessToken: access.token, credentialForScope: access.issue, toolCatalog: scope => toolCatalog(options, scope), close: () => closing ??= (async () => {
     await Promise.allSettled([...active].map(mcp => mcp.close()));
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
   })() };
+}
+async function toolCatalog(options: OsSuiteOptions, scope: TrustedScope): Promise<readonly AgentTool[]> {
+  const routed = await routeWorkspace(options, scope, { method: "tools/list" }), found: AgentTool[] = [];
+  await createOsMcpServerInstance({ ...routed.options, toolFilter: toolCollector(found) }).close();
+  return found.sort((a, b) => a.name.localeCompare(b.name));
 }
 function workspaceAuthenticated(options: OsSuiteOptions, scope?: TrustedScope) { return !options.workspaces || scope !== undefined; }
 function serverBusy(closing: Promise<void> | undefined, count: number) { return closing !== undefined || count >= 16; }

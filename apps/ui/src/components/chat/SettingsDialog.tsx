@@ -11,6 +11,7 @@ import { PluginsSection } from "@/components/plugins/PluginsSection";
 import { ModelSection } from "@/components/settings/ModelSection";
 import { TokensSection } from "@/components/settings/TokensSection";
 import { AgentTeamSection } from "@/components/settings/AgentTeamSection";
+import { CustomAgents } from "@/components/settings/CustomAgents";
 import { PersistentAgents } from "@/components/settings/PersistentAgents";
 import { SessionsSection } from "@/components/settings/SessionsSection";
 import { SelfCheckSection } from "@/components/settings/SelfCheckSection";
@@ -176,7 +177,7 @@ function Panel({ tab, account, setAccount, reload, agentId }: {
   switch (tab) {
     case "general": return <GeneralSection />;
     case "plugins": return <PluginsSection />;
-    case "agents": return <div className="grid gap-5"><PersistentAgents initialAgentId={agentId} /><AgentTeamSection /></div>;
+    case "agents": return <div className="grid gap-5"><CustomAgents /><PersistentAgents initialAgentId={agentId} /><AgentTeamSection /></div>;
     case "data": return <DataSection />;
     case "memory": return <MemorySection />;
     case "selfcheck": return <SelfCheckSection />;

@@ -40,13 +40,39 @@ function useDismissPopover(open: boolean, rootRef: React.RefObject<HTMLSpanEleme
   }, [close, open, rootRef]);
 }
 
+const EDGE_GAP = 8;
+const MIN_HEIGHT = 240;
+
+/** The panel hangs from its trigger, so near a window edge part of it can fall outside. Move it back, and let a tall one scroll. */
+function useKeepInWindow(panelRef: React.RefObject<HTMLDivElement | null>, side: keyof typeof SIDE_CLASS) {
+  React.useLayoutEffect(() => {
+    const place = () => {
+      const panel = panelRef.current;
+      if (!panel) return;
+      panel.style.transform = "";
+      const { left, right, top } = panel.getBoundingClientRect();
+      if (side === "bottom") panel.style.maxHeight = `${Math.max(MIN_HEIGHT, Math.floor(window.innerHeight - EDGE_GAP - top))}px`;
+      const overRight = Math.min(0, document.documentElement.clientWidth - EDGE_GAP - right);
+      // The left side wins when both do not fit: text starts there.
+      const shift = Math.max(overRight, EDGE_GAP - left);
+      const needed = left < EDGE_GAP || overRight < 0;
+      if (needed) panel.style.transform = `translateX(${Math.round(shift)}px)`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [panelRef, side]);
+}
+
 function PopoverPanel({ id, title, description, children, align, side, close, className }: {
   readonly id: string; readonly title?: string; readonly description?: React.ReactNode; readonly children?: React.ReactNode;
   readonly align: keyof typeof ALIGN_CLASS; readonly side: keyof typeof SIDE_CLASS; readonly close: () => void;
   readonly className?: string;
 }) {
+  const panelRef = React.useRef<HTMLDivElement>(null);
+  useKeepInWindow(panelRef, side);
   return (
-    <div id={id} role="dialog" aria-label={title ?? "Info"} className={cn("absolute z-50 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 text-left text-xs leading-relaxed text-popover-foreground shadow-lg", SIDE_CLASS[side], ALIGN_CLASS[align], className)}>
+    <div ref={panelRef} id={id} role="dialog" aria-label={title ?? "Info"} className={cn("absolute z-50 w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-border bg-popover p-3 text-left text-xs leading-relaxed text-popover-foreground shadow-lg", SIDE_CLASS[side], ALIGN_CLASS[align], className)}>
       <div className="flex items-start justify-between gap-2">
         {title ? <p className="font-semibold text-foreground">{title}</p> : <span />}
         <button type="button" aria-label="Close" onClick={close} className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"><X className="h-3 w-3" aria-hidden="true" /></button>

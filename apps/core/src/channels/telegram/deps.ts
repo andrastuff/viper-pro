@@ -7,6 +7,7 @@ import type { AttachmentTarget } from "./inbound-media.js";
 import type { FollowOptions } from "./runs.js";
 import type { LiveTextChunk } from "./core-client.js";
 import type { LiveRunEvent } from "./live-events.js";
+import type { MemoryPort } from "./memory-client.js";
 import type { ModelsPort } from "./models.js";
 import type { FollowupsPort } from "./schedules.js";
 import type { DiscoveredRun } from "./run-discovery.js";
@@ -17,6 +18,7 @@ export type TelegramEngineClient = Pick<EngineClientPort, "createConversation" |
   downloadArtifact?(path: string, signal: AbortSignal): Promise<TelegramDocument | undefined>;
   models?: ModelsPort;
   followups?: FollowupsPort;
+  memory?: MemoryPort;
   discoverRun?(conversationId: string, after: number | undefined, signal: AbortSignal): Promise<DiscoveredRun | null>;
 };
 
@@ -30,6 +32,8 @@ export interface GatewayDeps extends AttachmentTarget {
   readonly allowedUsers?: ReadonlySet<number>;
   /** Analyst bots only: every human member of an activated group may ask. Private chats keep the strict list. */
   readonly openGroups?: boolean;
+  /** Agents that may propose memories: each proposal becomes a card only the bot's controller can decide. */
+  readonly memoryCards?: boolean;
   /** Per-user bots: `/start <code>` from an unpaired private chat. Returns true when the chat is now paired. */
   readonly pair?: (chatId: number, code: string, username?: string) => Promise<boolean>;
   readonly pairUser?: (chatId: number, userId: number, username?: string) => Promise<boolean>;

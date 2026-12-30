@@ -15,11 +15,12 @@ const connectBody = z.object({ botToken: z.string().trim().regex(BOT_TOKEN, "Tok
 const usersBody = z.object({ userIds: z.array(z.number().int().positive()).max(100) }).strict();
 const messageBody = z.object({ text: z.string().trim().min(1).max(8000), conversationId: z.string().min(1).max(128).optional() }).strict();
 const answerBody = messageBody.pick({ text: true }).strict();
+const memoryBody = z.object({ text: z.string().trim().min(1).max(1024) }).strict();
 const fileQuery = z.object({ link: z.string().min(1).max(4096) }).strict();
 const decisionBody = z.object({ decision: z.enum(["accept", "reject"]) }).strict();
 
 interface Deps { readonly store: Pick<AuthStore, "identify">; readonly service: AgentService; readonly chat: AgentChat }
-type Params = { id: string; runId: string; approvalId: string };
+type Params = { id: string; runId: string; approvalId: string; noteId: string };
 type Handler = (params: Params, body: unknown, reply: FastifyReply, query: unknown) => Promise<unknown>;
 class InvalidBody extends Error {}
 
@@ -65,6 +66,9 @@ export function registerCustomAgentRoutes(app: FastifyInstance, deps: Deps) {
     return chat.send(service.find(id), text, conversationId);
   }));
   app.get(`${one}/runs/:runId`, ownerOnly(deps, async ({ id, runId }) => chat.run(service.find(id), runId)));
+  app.get(`${one}/memories`, ownerOnly(deps, async ({ id }) => ({ memories: await chat.memories(service.find(id)) })));
+  app.post(`${one}/memories`, ownerOnly(deps, async ({ id }, body) => chat.remember(service.find(id), parse(memoryBody, body).text)));
+  app.delete(`${one}/memories/:noteId`, ownerOnly(deps, async ({ id, noteId }) => chat.forget(service.find(id), noteId)));
   app.get(`${one}/file`, ownerOnly(deps, async ({ id }, _body, reply, query) => {
     const { name, file } = await chat.file(service.find(id), parse(fileQuery, query).link);
     void reply.headers({ "content-type": "application/octet-stream", "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,

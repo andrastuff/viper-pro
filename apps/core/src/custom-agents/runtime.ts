@@ -5,7 +5,7 @@ import type { AuthStore } from "../auth/store.js";
 import type { SupervisorDeps } from "../channels/telegram/supervisor.js";
 import type { InheritedModel } from "../models/user-selection.js";
 import type { WorkspaceResourcesPool } from "../workspace/resources.js";
-import { runsAsAgent } from "./definition.js";
+import { proposesMemories, runsAsAgent } from "./definition.js";
 import type { AgentRegistry } from "./registry.js";
 import { hostAccess, usesInbox } from "./tools.js";
 
@@ -30,9 +30,10 @@ export function agentAudience(agents: AgentRegistry, accounts: Pick<AuthStore, "
   return async accountId => {
     const actorId = (await accounts.byId(accountId))?.actorId;
     if (!runsAsAgent(actorId, agents)) return undefined;
-    const agent = agents.get(actorId), groups = agent?.openGroups ? { openGroups: true as const } : {};
-    if (usesInbox(agent)) return { ...groups, inbox: inboxes.of(actorId) };
+    const agent = agents.get(actorId);
+    const rules = { ...(agent?.openGroups ? { openGroups: true as const } : {}), ...(proposesMemories(agent) ? { memoryCards: true as const } : {}) };
+    if (usesInbox(agent)) return { ...rules, inbox: inboxes.of(actorId) };
     const { workspaceRoot } = await workspaces.resolve(accountScope(actorId));
-    return { ...groups, inboundDir: path.join(workspaceRoot, "input") };
+    return { ...rules, inboundDir: path.join(workspaceRoot, "input") };
   };
 }

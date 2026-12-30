@@ -1,7 +1,8 @@
 # Agents built in Settings
 
 The administrator (the owner account) builds agents in **Settings → Agents → My agents**. No code is needed for a new agent.
-The analyst (`src/analyst`, see `analyst.md`) is separate and unchanged: it keeps its fixed tools, prompt and policy.
+The template **Analis Data** gives an agent the analyst tools (`src/analyst`, see `analyst.md`) plus memory, earlier chats, web and
+schedules. `npm run account -- analyst adopt <id>` turns an old analyst account into an agent with exactly the prompt and tools it had.
 
 ## What an agent is
 
@@ -28,6 +29,27 @@ Changes apply to the next message. A missing or broken definition gives the agen
 
 Tools marked **server access** (shell, processes, git, jobs, ...) work on the host. One ticked host tool gives the agent
 host access; without one it works in its own folder and code runs only in Docker. Agents never use the owner's folder.
+
+## Memory, earlier chats and schedules
+
+These are ticked like any other tool and never leave the agent's own account:
+
+| Tools | What they reach |
+|---|---|
+| `viper_memory_search`, `viper_memory_suggest` | notes of this agent; they apply in all its chats, groups included |
+| `conversation_recent`, `conversation_search`, `conversation_read` | chats of this agent, limited by where the question is asked |
+| `schedule_*` | schedules of this agent, limited in the same way |
+
+A suggestion stores nothing. After the answer the bot sends a card with **Simpan** / **Tolak** that only the bot's controller
+can decide; in Settings the administrator saves, adds and deletes notes under **Agent memory**.
+
+Which chats a run may see is decided in `custom-agents/reach.ts` from the run id the engine sends, never from an argument:
+
+- a group: its own chats only, also those from before `/new`; it cannot learn that another chat exists
+- the controller's private chat and the administrator's test chat: every chat of the agent
+- a sub-agent: what the chat that started it may see; an unknown run: nothing
+
+A schedule belongs to the chat it is asked in and its result is posted there. Creating one needs the controller's approval.
 
 ## Model
 

@@ -23,7 +23,7 @@ export interface SupervisorDeps {
   /** Analyst accounts answer every member of an activated group and keep received files in their own inbox; undefined for others. */
   readonly analyst?: (accountId: string) => Promise<Pick<AttachmentTarget, "inbox"> | undefined>;
   /** Agents built in Settings: their own input folder, and whether every group member may ask; undefined for others. */
-  readonly agent?: (accountId: string) => Promise<({ readonly openGroups?: true } & AttachmentTarget) | undefined>;
+  readonly agent?: (accountId: string) => Promise<({ readonly openGroups?: true; readonly memoryCards?: true } & AttachmentTarget) | undefined>;
   readonly follow?: FollowOptions;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly pollTimeoutSec?: number;
@@ -83,7 +83,7 @@ export class BotSupervisor {
     this.runners.set(accountId, runner);
   }
 
-  private async audience(accountId: string): Promise<{ openGroups?: true } & AttachmentTarget> {
+  private async audience(accountId: string): Promise<{ openGroups?: true; memoryCards?: true } & AttachmentTarget> {
     // Agent settings come first: an adopted analyst account follows them, not the analyst defaults.
     const agent = await this.deps.agent?.(accountId);
     if (agent) return agent;

@@ -9,6 +9,7 @@ import { customAgentsApi as api, type AgentsView, type CustomAgent } from "@/lib
 import { customAgentLabels, type CustomAgentLabels } from "@/lib/agents/custom-labels";
 import { CustomAgentChat } from "./CustomAgentChat";
 import { CustomAgentForm } from "./CustomAgentForm";
+import { CustomAgentMemory } from "./CustomAgentMemory";
 import { CustomAgentTelegram } from "./CustomAgentTelegram";
 import { SettingsCard } from "./settings-ui";
 
@@ -75,6 +76,7 @@ function AgentRow({ agent, l, open, toggle, edit, remove, changed, reload }: {
   readonly agent: CustomAgent; readonly l: CustomAgentLabels; readonly open: boolean; readonly toggle: () => void; readonly edit: () => void;
   readonly remove: () => void; readonly changed: (agent: CustomAgent) => void; readonly reload: () => void;
 }) {
+  const [saves, setSaves] = useState(0); // a memory saved in the chat reloads the list
   return (
     <li className="space-y-3 rounded-xl border border-border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -84,7 +86,8 @@ function AgentRow({ agent, l, open, toggle, edit, remove, changed, reload }: {
         <div><Button type="button" size="sm" variant="ghost" onClick={edit}>{l.edit}</Button>
           <Button type="button" size="sm" variant="ghost" onClick={remove}>{l.remove}</Button></div>
       </div>
-      {open && <><CustomAgentTelegram agent={agent} l={l} changed={changed} reload={reload} /><CustomAgentChat agent={agent} l={l} /></>}
+      {open && <><CustomAgentTelegram agent={agent} l={l} changed={changed} reload={reload} /><CustomAgentMemory key={saves} agent={agent} l={l} />
+        <CustomAgentChat agent={agent} l={l} remembered={() => setSaves(count => count + 1)} /></>}
     </li>
   );
 }

@@ -3,6 +3,8 @@ import type { AuthStore } from "../auth/store.js";
 import { publishedLinks, type ArtifactRun } from "../channels/telegram/documents.js";
 import type { TelegramEngineClient } from "../channels/telegram/gateway.js";
 import type { AgentDefinition } from "./definition.js";
+import { suggestedMemories } from "../channels/telegram/memory-offer.js";
+import { WEB_CHAT_TITLE } from "./reach.js";
 import { AgentError } from "./service.js";
 
 type Client = TelegramEngineClient;
@@ -21,7 +23,7 @@ export class AgentChat {
 
   async send(agent: AgentDefinition, text: string, conversationId?: string) {
     const client = await this.client(agent);
-    const conversation = conversationId ?? (await client.createConversation({ title: `Uji · ${text.replace(/\s+/g, " ").slice(0, 60)}` })).conversationId;
+    const conversation = conversationId ?? (await client.createConversation({ title: `${WEB_CHAT_TITLE}${text.replace(/\s+/g, " ").slice(0, 60)}` })).conversationId;
     const { runId } = await client.startRun(conversation, { input: { content: [{ type: "text", text }] } }, randomUUID());
     return { conversationId: conversation, runId };
   }
@@ -29,7 +31,8 @@ export class AgentChat {
   async run(agent: AgentDefinition, runId: string) {
     const client = await this.client(agent), run = await client.run(runId);
     const answer = run.finalMessage?.content.flatMap(block => block.type === "text" ? [block.text] : []).join("\n");
-    return { status: run.status, answer: answer ?? null, question: run.inputQuestion ?? null, files: ENDED.has(run.status) ? await filesOf(client, run) : [], approvals: (run.pendingApprovals ?? [])
+    return { status: run.status, answer: answer ?? null, question: run.inputQuestion ?? null, files: ENDED.has(run.status) ? await filesOf(client, run) : [],
+      memories: ENDED.has(run.status) ? await suggestedMemories(client, run, AbortSignal.timeout(12_000)).catch(() => []) : [], approvals: (run.pendingApprovals ?? [])
       .filter(item => item.status === "pending").map(item => ({ id: item.approvalId, tool: item.proposal.tool.name, arguments: JSON.stringify(item.arguments).slice(0, 2000) })) };
   }
 
@@ -51,6 +54,19 @@ export class AgentChat {
     const file = await (await this.client(agent)).downloadArtifact?.(link, AbortSignal.timeout(30_000));
     if (!file) throw new AgentError(404, "FILE_UNAVAILABLE", "File tidak tersedia atau tautannya sudah kedaluwarsa.");
     return file;
+  }
+  /** The agent's own memory, which works in all its chats. */
+  async memories(agent: AgentDefinition) { return (await this.memory(agent)).list(AbortSignal.timeout(10_000)); }
+  async remember(agent: AgentDefinition, text: string) { return (await this.memory(agent)).save(text, randomUUID(), AbortSignal.timeout(10_000)); }
+  async forget(agent: AgentDefinition, noteId: string) {
+    const memory = await this.memory(agent), note = (await memory.list(AbortSignal.timeout(10_000))).find(item => item.noteId === noteId);
+    if (!note) throw new AgentError(404, "MEMORY_NOT_FOUND", "Memori tidak ditemukan.");
+    await memory.remove(noteId, note.revision, randomUUID(), AbortSignal.timeout(10_000));
+  }
+  private async memory(agent: AgentDefinition) {
+    const { memory } = await this.client(agent);
+    if (!memory) throw new AgentError(409, "MEMORY_OFF", "Memori tidak aktif di server ini.");
+    return memory;
   }
   async cancel(agent: AgentDefinition, runId: string) { await (await this.client(agent)).cancel(runId); }
 

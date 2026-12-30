@@ -20,7 +20,10 @@ export interface AgentsView {
   readonly agents: readonly CustomAgent[]; readonly tools: readonly AgentToolChoice[]; readonly subAgents: readonly SubAgentChoice[]; readonly templates?: readonly AgentTemplate[];
 }
 export interface AgentFile { readonly name: string; readonly link: string }
+export interface AgentMemory { readonly noteId: string; readonly text: string }
 export interface AgentRun {
+  /** What the agent proposed to remember; nothing is stored until someone saves it. */
+  readonly memories?: readonly string[];
   readonly status: string; readonly answer: string | null; readonly question: string | null; readonly files?: readonly AgentFile[];
   readonly approvals: readonly { readonly id: string; readonly tool: string; readonly arguments: string }[];
 }
@@ -61,6 +64,9 @@ export const customAgentsApi = {
     call<{ readonly conversationId: string; readonly runId: string }>("POST", `/${id}/messages`, { text, ...(conversationId ? { conversationId } : {}) }),
   run: (id: string, runId: string) => call<AgentRun>("GET", `/${id}/runs/${runId}`),
   answer: (id: string, runId: string, text: string) => call<{ readonly runId: string }>("POST", `/${id}/runs/${runId}/answer`, { text }),
+  memories: (id: string) => call<{ readonly memories: readonly AgentMemory[] }>("GET", `/${id}/memories`),
+  remember: (id: string, text: string) => call<unknown>("POST", `/${id}/memories`, { text }),
+  forget: (id: string, noteId: string) => call<unknown>("DELETE", `/${id}/memories/${encodeURIComponent(noteId)}`),
   cancel: (id: string, runId: string) => call<unknown>("POST", `/${id}/runs/${runId}/cancel`),
   decide: (id: string, runId: string, approvalId: string, decision: "accept" | "reject") =>
     call<unknown>("POST", `/${id}/runs/${runId}/approvals/${approvalId}`, { decision }),

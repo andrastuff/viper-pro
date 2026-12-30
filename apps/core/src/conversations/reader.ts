@@ -69,7 +69,8 @@ export class ConversationHistoryReader {
     return `NOT EXISTS (SELECT 1 FROM viper_engine.runs r WHERE r.conversation_id = ${alias} AND r.status IN ${ACTIVE_RUN_SQL})`;
   }
 
-  async recent(scope: TrustedScope, limit = 10, excludeCurrent = true) {
+  /** `only`: restricts the result to these conversations (chats of an agent that belong together). */
+  async recent(scope: TrustedScope, limit = 10, excludeCurrent = true, only?: readonly string[]) {
     const d = this.d;
     const firstUser = (order: string) => `(SELECT m.content FROM viper_engine.messages m WHERE m.conversation_id = c.id
       AND m.role = 'user' ORDER BY m.position ${order} LIMIT 1)`;
@@ -77,9 +78,9 @@ export class ConversationHistoryReader {
         ${firstUser("ASC")} AS first_user, ${firstUser("DESC")} AS last_user
       FROM viper_engine.conversations c
       WHERE c.actor_id = $1 AND c.app_id = $2 AND c.tenant_key = $3 AND ${d.alive} AND c.next_message_position > 0
-        ${excludeCurrent ? `AND ${this.notActive("c.id")}` : ""}
+        ${excludeCurrent ? `AND ${this.notActive("c.id")}` : ""} ${only ? `AND c.id IN (${only.map((_id, index) => `$${index + 5}`).join(", ") || "NULL"})` : ""}
       ORDER BY updated_ms DESC, c.id DESC LIMIT $4`;
-    const result = await this.db.query(sql, [...this.owner(scope), bounded(limit, 1, 20)]);
+    const result = await this.db.query(sql, [...this.owner(scope), bounded(limit, 1, 20), ...only ?? []]);
     const items = (result.rows as Row[]).map(row => ({
       conversationId: str(row, "id"), title: str(row, "title") ?? null, source: source(str(row, "title")),
       startedAt: iso(num(row, "created_ms")), lastActivityAt: iso(num(row, "updated_ms")), messageCount: num(row, "count"),
@@ -88,7 +89,7 @@ export class ConversationHistoryReader {
     return { items, excludedCurrent: excludeCurrent, note: HISTORY_NOTE };
   }
 
-  async search(scope: TrustedScope, options: SearchOptions) {
+  async search(scope: TrustedScope, options: SearchOptions, only?: readonly string[]) {
     const terms = queryTerms(options.query);
     if (!terms.length) throw new Error("Query needs at least one word");
     const { targetConv, includeTools } = resolveSearchMode(options);
@@ -98,7 +99,7 @@ export class ConversationHistoryReader {
     if (scopeMode && scopeMode.mode === "uncompacted_active") {
       return { query: options.query, terms, scanned: 0, candidateCap: CANDIDATES, results: [], note: NOTHING_COMPACTED_NOTE };
     }
-    const { sql, params } = this.searchSql(scope, terms, options, targetConv, includeTools, scopeMode);
+    const { sql, params } = this.searchSql(scope, terms, options, targetConv, includeTools, scopeMode, only);
     const result = await this.db.query(sql, params);
     const limit = bounded(options.limit ?? 5, 1, 10);
     // SQL matches raw content; only rows that still match after redaction count, or `scanned` becomes a secret oracle.
@@ -114,6 +115,7 @@ export class ConversationHistoryReader {
     targetConv: string | undefined,
     includeTools: boolean,
     scopeMode: ActiveConversationScope | undefined,
+    only: readonly string[] | undefined,
   ) {
     const d = this.d, params: unknown[] = [...this.owner(scope)];
     const add = (value: unknown) => { params.push(value); return `$${params.length}`; };
@@ -122,7 +124,7 @@ export class ConversationHistoryReader {
     const since = timeBound(options.since, "since"), until = timeBound(options.until, "until");
     const window = [since === undefined ? "" : `AND ${d.msgAt} >= ${add(since)}`, until === undefined ? "" : `AND ${d.msgAt} <= ${add(until)}`].join(" ");
     const convClause = targetConv ? `AND m.conversation_id = ${add(targetConv)} ${buildCutoffClause(isSqlite(this.db), scopeMode, add)}`
-      : `AND ${this.notActive("m.conversation_id")}`;
+      : `AND ${this.notActive("m.conversation_id")} ${only ? `AND m.conversation_id IN (${only.map(add).join(", ") || "NULL"})` : ""}`;
     const sql = `SELECT m.id, m.conversation_id, m.position, m.role, m.content, m.tool_calls, ${d.msgAt} AS at_ms, c.title
       FROM viper_engine.messages m JOIN viper_engine.conversations c ON c.id = m.conversation_id
         AND c.actor_id = m.actor_id AND c.app_id = m.app_id AND c.tenant_key = m.tenant_key

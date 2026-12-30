@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
 import { I18nProvider } from "@/lib/i18n";
 import { updatePrefs } from "@/lib/prefs";
 import { CustomAgents } from "./CustomAgents";
@@ -100,6 +101,30 @@ it("fills the form from a template and offers the files an agent made", async ()
   fireEvent.click(await screen.findByRole("button", { name: "laporan.pdf" }, { timeout: 4000 }));
   await screen.findByText(/File tidak bisa diunduh/);
   expect(calls.at(-1)?.path).toBe("/agent-1/file?link=%2Ffiles%2Fa%3Fx%3D1");
+});
+
+it("saves a proposed memory only on request, and lists and deletes memories", async () => {
+  let memories: { noteId: string; text: string }[] = [];
+  const calls = core(({ method, path }) => {
+    if (path.endsWith("/memories") && method === "POST") { memories = [{ noteId: "n1", text: "Gaji pokok = basic_salary." }]; return {}; }
+    if (path.endsWith("/memories")) return { memories };
+    if (path.endsWith("/memories/n1")) { memories = []; return {}; }
+    if (path.endsWith("/messages")) return { conversationId: "c", runId: "r" };
+    if (path.endsWith("/runs/r")) return { status: "completed", answer: "Menunggu persetujuan.", question: null, approvals: [], memories: ["Gaji pokok = basic_salary."] };
+    return { agents: [agent], tools, subAgents };
+  });
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: /Asisten HR/ }));
+  await screen.findByText("Belum ada memori.");
+  fireEvent.change(screen.getByLabelText("Pesan"), { target: { value: "Ingat ini" } });
+  fireEvent.click(screen.getByRole("button", { name: "Kirim" }));
+  await screen.findByText("Agen mengusulkan memori:", undefined, { timeout: 4000 });
+  expect(calls.some(call => call.method === "POST" && call.path.endsWith("/memories"))).toBe(false);
+  fireEvent.click(screen.getAllByRole("button", { name: "Simpan memori" }).find(button => !(button as HTMLButtonElement).disabled)!);
+  fireEvent.click(await screen.findByRole("button", { name: /Hapus memori: Gaji pokok/ }));
+  await screen.findByText("Belum ada memori.");
+  expect(screen.queryByText("Agen mengusulkan memori:")).toBeNull();
+  expect(calls.find(call => call.method === "POST" && call.path.endsWith("/memories"))?.body).toEqual({ text: "Gaji pokok = basic_salary." });
 });
 
 it("stays hidden for accounts that are not the administrator", async () => {

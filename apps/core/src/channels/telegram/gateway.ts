@@ -23,6 +23,7 @@ import { answerLeakedAsk, isLeakedAskCallback } from "./leaked-ask.js";
 import { routeTelegramCallback } from "./callback-gate.js";
 import { stopTelegramRun } from "./cancel-run.js";
 import { acceptSkillOffer, isSkillCallback } from "./skill-offer.js";
+import { decideMemory, isMemoryCallback } from "./memory-offer.js";
 export type { GatewayDeps, TelegramEngineClient } from "./deps.js";
 
 export class TelegramGateway {
@@ -178,6 +179,7 @@ export class TelegramGateway {
   }
   private async newChat(chatId: number, chat: ChatState) {
     if (chat.activeRunId || this.starting.has(chatId)) return this.busy(chatId);
+    if (chat.conversationId) chat.pastConversationIds = [...chat.pastConversationIds ?? [], chat.conversationId].slice(-200);
     delete chat.conversationId; clearWaiting(chat); chat.autoContinues = 0;
     delete chat.runCursor; delete chat.adoptedRunId; delete chat.deliveredRunIds; delete chat.pendingStart;
     await this.persist();
@@ -237,15 +239,18 @@ export class TelegramGateway {
       if (label) await this.start(chatId, label, `tg-${chatId}-lq-${query.id}`, 0);
       return;
     }
-    if (isSkillCallback(query.data)) {
-      const busy = Boolean(chat.activeRunId) || this.starting.has(chatId);
-      const prompt = await acceptSkillOffer(this.deps.api, query, chat, busy, () => this.persist());
-      if (prompt) await this.start(chatId, prompt, `tg-${chatId}-skill-${query.id}`, 0);
-      return;
+    if (isSkillCallback(query.data)) return this.onSkill(query, chatId, chat);
+    if (isMemoryCallback(query.data)) {
+      return decideMemory(query, { ...this.deps, chat, chatId, signal, controller: this.groups.isOwner(query.from.id), persist: () => this.persist() });
     }
     if (query.data?.startsWith("ask:")) return this.questions.respond(query, chatId, chat, signal);
     const result = await this.approvals.respond(query, chatId, chat, signal);
     if (result) this.runs.resume(chatId, result);
+  }
+  private async onSkill(query: TelegramCallback, chatId: number, chat: ChatState) {
+    const busy = Boolean(chat.activeRunId) || this.starting.has(chatId);
+    const prompt = await acceptSkillOffer(this.deps.api, query, chat, busy, () => this.persist());
+    if (prompt) await this.start(chatId, prompt, `tg-${chatId}-skill-${query.id}`, 0);
   }
   private controlSignal() { return AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(7_000)]); }
   private inputSignal() { return AbortSignal.any([this.work.signal, this.controlSignal()]); }

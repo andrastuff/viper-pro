@@ -9,6 +9,8 @@ import type { ModelEffort } from "./models.js";
  */
 export interface ChatState {
   conversationId?: string;
+  /** Earlier conversations of this chat (/new), oldest first: an agent may look back in these, but not in other chats. */
+  pastConversationIds?: string[];
   activeRunId?: string;
   pendingStart?: { readonly key: string; readonly effort?: ModelEffort; readonly deliveredRunIds?: readonly string[] };
   runCursor?: number;
@@ -37,6 +39,8 @@ export interface ChatState {
   leakedAsk?: { readonly messageId: number; readonly options: readonly string[] };
   /** Last "save as skill" offer; `runId` is cleared once tapped, `at` stays for the cooldown. */
   skillOffer?: { readonly at: number; readonly runId?: string; readonly conversationId?: string };
+  /** Open "save to memory" cards. */
+  memoryOffers?: { readonly key: string; readonly text: string }[];
 }
 /** `key` is the run's idempotency key, so a message replayed after a crash cannot run twice. */
 export interface QueuedMessage { readonly key: string; readonly text: string; readonly updateId: number }

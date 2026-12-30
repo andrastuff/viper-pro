@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { TERMS_VERSION } from "../src/auth/onboarding-routes.ts";
 import { parseAppConfig } from "../src/config/env.ts";
 import { isAgentActor, newAgentActorId, parseAgent } from "../src/custom-agents/definition.ts";
-import { narrowSubAgents, withAgentRole } from "../src/custom-agents/prompt.ts";
+import { narrowEngineTools, withAgentRole } from "../src/custom-agents/prompt.ts";
 import { AgentRegistry } from "../src/custom-agents/registry.ts";
 import { accountScope, agentHostAccess } from "../src/custom-agents/runtime.ts";
 import { agentAllows, hostTool } from "../src/custom-agents/tools.ts";
@@ -79,12 +79,12 @@ test("the role joins the static prompt and only chosen sub-agents are offered", 
   const spawn = { name: "agent_spawn", description: "Start. Profiles: explorer: reads; tester: runs tests. Returns immediately; collect.",
     inputSchema: { type: "object", properties: { profile: { type: "string", enum: ["explorer", "tester"] } } } };
   const tools = [spawn, { name: "agent_wait", inputSchema: {} }, { name: "os_file_read", inputSchema: {} }];
-  const [narrowed] = narrowSubAgents(tools, helper.actorId, lookup(helper));
+  const [narrowed] = narrowEngineTools(tools, helper.actorId, lookup(helper));
   assert.deepEqual(narrowed.inputSchema.properties.profile.enum, ["tester"]);
   assert.ok(!narrowed.description.includes("explorer") && narrowed.description.includes("tester: runs tests"));
   const alone = agent();
-  assert.deepEqual(narrowSubAgents(tools, alone.actorId, lookup(alone)).map(item => item.name), ["os_file_read"]);
-  assert.equal(narrowSubAgents(tools, "owner", lookup(helper)), tools, "other accounts are untouched");
+  assert.deepEqual(narrowEngineTools(tools, alone.actorId, lookup(alone)).map(item => item.name), ["os_file_read"]);
+  assert.equal(narrowEngineTools(tools, "owner", lookup(helper)), tools, "other accounts are untouched");
 });
 
 async function freePort() {

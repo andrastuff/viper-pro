@@ -17,6 +17,7 @@ function useAgentChat(agent: CustomAgent, l: CustomAgentLabels) {
   const [runId, setRunId] = useState<string>();
   const [run, setRun] = useState<AgentRun>();
   const [error, setError] = useState("");
+  const [proposals, setProposals] = useState<readonly string[]>([]);
   const question = run?.status === "waiting_for_input" ? run.question ?? "" : undefined;
 
   useEffect(() => {
@@ -30,6 +31,7 @@ function useAgentChat(agent: CustomAgent, l: CustomAgentLabels) {
         setError("");
         if (ENDED.has(result.data.status)) {
           setLines(current => [...current, { mine: false, text: result.data.answer || l.ended(result.data.status), files: result.data.files ?? [] }]);
+          setProposals(result.data.memories ?? []);
           setRun(undefined); setRunId(undefined);
           return;
         }
@@ -53,17 +55,19 @@ function useAgentChat(agent: CustomAgent, l: CustomAgentLabels) {
   async function act(work: Promise<{ readonly ok: boolean; readonly message?: string }>) {
     const result = await work;
     if (!result.ok) setError(result.message || l.failed);
+    return result.ok;
   }
+  const dismiss = (text: string) => setProposals(current => current.filter(item => item !== text));
   async function download({ name, link }: AgentFile) {
     const blob = await api.file(agent.id, link);
     if (blob) saveBlob(blob, name); else setError(l.fileFailed);
   }
-  return { lines, runId, question, approvals: run?.approvals ?? [], error, send, act, download };
+  return { lines, runId, question, approvals: run?.approvals ?? [], error, proposals, dismiss, send, act, download };
 }
 
 /** A small chat with the agent: the way to try it, and to use one without a Telegram bot. */
-export function CustomAgentChat({ agent, l }: { readonly agent: CustomAgent; readonly l: CustomAgentLabels }) {
-  const { lines, runId, question, approvals, error, send, act, download } = useAgentChat(agent, l);
+export function CustomAgentChat({ agent, l, remembered }: { readonly agent: CustomAgent; readonly l: CustomAgentLabels; readonly remembered: () => void }) {
+  const { lines, runId, question, approvals, error, proposals, dismiss, send, act, download } = useAgentChat(agent, l);
   const [text, setText] = useState("");
   const busy = runId !== undefined && question === undefined;
   return (
@@ -83,6 +87,11 @@ export function CustomAgentChat({ agent, l }: { readonly agent: CustomAgent; rea
         <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all text-xs">{item.arguments}</pre>
         <Button type="button" size="sm" onClick={() => void act(api.decide(agent.id, runId, item.id, "accept"))}>{l.approve}</Button>{" "}
         <Button type="button" size="sm" variant="outline" onClick={() => void act(api.decide(agent.id, runId, item.id, "reject"))}>{l.reject}</Button>
+      </div>)}
+      {proposals.map(item => <div key={item} className="space-y-2 rounded-lg bg-muted p-2">
+        <p className="text-muted-foreground">{l.proposes}</p><p className="whitespace-pre-wrap break-words">{item}</p>
+        <Button type="button" size="sm" onClick={() => void act(api.remember(agent.id, item)).then(ok => { if (ok) { dismiss(item); remembered(); } })}>{l.remember}</Button>{" "}
+        <Button type="button" size="sm" variant="outline" onClick={() => dismiss(item)}>{l.reject}</Button>
       </div>)}
       {error && <p role="alert" className="text-destructive">{error}</p>}
       <form className="flex items-end gap-2" onSubmit={event => { event.preventDefault(); void send(text.trim()).then(sent => { if (sent) setText(""); }); }}>

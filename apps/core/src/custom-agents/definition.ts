@@ -39,4 +39,9 @@ export function parseAgent(value: unknown): AgentDefinition | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
+/** Tools of the engine itself, not of the tool server: ticked like the others. Notes belong to the agent's own account. */
+export const MEMORY_SEARCH = "viper_memory_search", MEMORY_SUGGEST = "viper_memory_suggest";
+/** Its proposals need someone to accept them, so its bot shows a card for each. */
+export function proposesMemories(agent: AgentDefinition | undefined): boolean { return agent?.tools.includes(MEMORY_SUGGEST) ?? false; }
+
 export interface AgentLookup { get(actorId: string): AgentDefinition | undefined }

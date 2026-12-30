@@ -1,6 +1,6 @@
 import { parseMessage, type EngineModel, type Message } from "viper-engine";
 import type { AgentDefinition, AgentLookup } from "./definition.js";
-import { runsAsAgent } from "./definition.js";
+import { MEMORY_SEARCH, MEMORY_SUGGEST, runsAsAgent } from "./definition.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -25,12 +25,14 @@ export function missingAgentMessages(): Message[] {
 }
 
 /**
- * The engine offers every sub-agent profile to every run. An agent sees only the profiles its owner chose. This is a
- * choice, not the security boundary: a sub-agent runs as the agent's own account and never gets a tool the agent lacks.
+ * The engine offers its memory tools and every sub-agent profile to every run. An agent sees only what its owner chose.
+ * This is a choice, not the security boundary: memory is always the agent's own, a proposal stores nothing, and a
+ * sub-agent runs as the agent's own account and never gets a tool the agent lacks.
  */
-export function narrowSubAgents(tools: Tools, actorId: string | undefined, agents: AgentLookup | undefined): Tools {
-  if (!runsAsAgent(actorId, agents)) return tools;
-  const allowed = new Set(agents?.get(actorId)?.subAgents ?? []);
+export function narrowEngineTools(offered: Tools, actorId: string | undefined, agents: AgentLookup | undefined): Tools {
+  if (!runsAsAgent(actorId, agents)) return offered;
+  const agent = agents?.get(actorId), allowed = new Set(agent?.subAgents ?? []);
+  const tools = offered.filter(({ name }) => (name !== MEMORY_SEARCH && name !== MEMORY_SUGGEST) || agent?.tools.includes(name));
   if (allowed.size === 0) return tools.filter(tool => !/^agent_(spawn|wait|status|cancel)$/.test(tool.name));
   return tools.map(tool => tool.name === "agent_spawn" ? spawnTool(tool, allowed) : tool);
 }

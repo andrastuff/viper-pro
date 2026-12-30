@@ -17,7 +17,7 @@ import { slimAnthropicMcpTools } from "./anthropic-tool-schema.js";
 import { historySummaryProjectionEnabled, projectHistorySummary } from "./history-summary.js";
 import type { ContextNotes } from "./context-notes.js";
 import type { AgentLookup } from "../custom-agents/definition.js";
-import { narrowSubAgents } from "../custom-agents/prompt.js";
+import { narrowEngineTools } from "../custom-agents/prompt.js";
 import { compactedFactsEnabled, rememberToolFacts, withCompactedFacts } from "./compacted-facts.js";
 
 type Gateway = EngineModel["gateway"];
@@ -181,7 +181,7 @@ export function wrapSmartModel<B extends EngineModel & { readonly provider?: str
       const projected = fallback === undefined ? request : { ...request, messages: fallback.projected };
       const stable = stashed?.stable ?? fallback!.stable;
       // Every provider gets the slim schemas: the draft-07 `$schema` URL and long descriptions are paid on each call.
-      const outbound = { ...projected, tools: slimAnthropicMcpTools(narrowSubAgents(projected.tools, request.scope?.actorId, hooks.agents)) };
+      const outbound = { ...projected, tools: slimAnthropicMcpTools(narrowEngineTools(projected.tools, request.scope?.actorId, hooks.agents)) };
       const analysis = stashed?.analysis ?? fallback!.analysis;
       const selfCheck = sharedSelfCheck();
       sharedSyncSections.measure("selfCheckBefore", () => selfCheck.beforeCall(request, stable, analysis.steps));

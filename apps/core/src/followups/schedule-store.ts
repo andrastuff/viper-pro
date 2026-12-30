@@ -106,6 +106,14 @@ export class ScheduleStore {
     return (result.rows as ScheduleRow[]).map(scheduleView);
   }
 
+  /** The chat a follow-up or schedule belongs to. */
+  async conversationOf(scope: TrustedScope, id: string): Promise<string | undefined> {
+    const mine = "WHERE actor_id=$1 AND app_id=$2 AND tenant_key=$3 AND id=$4";
+    const { rows } = await this.pool.query(`SELECT conversation_id FROM viper_pro.followups ${mine}
+      UNION ALL SELECT conversation_id FROM viper_pro.schedules ${mine}`, [...owner(scope), id]);
+    return (rows[0] as { conversation_id: string } | undefined)?.conversation_id;
+  }
+
   async change(scope: TrustedScope, id: string, action: "pause" | "resume" | "cancel") {
     return this.withOwner(scope, async tx => {
       const row = await findSchedule(tx, scope, id);

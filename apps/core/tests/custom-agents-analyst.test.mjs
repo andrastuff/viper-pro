@@ -11,7 +11,7 @@ import { Studio } from "../src/analyst/studio.ts";
 import { parseAppConfig } from "../src/config/env.ts";
 import { agentInput, newAgentActorId } from "../src/custom-agents/definition.ts";
 import { accountScope, agentAudience } from "../src/custom-agents/runtime.ts";
-import { agentTemplates } from "../src/custom-agents/templates.ts";
+import { agentTemplates, ANALYST_DRAFT, FULL_ANALYST_DRAFT } from "../src/custom-agents/templates.ts";
 import { osConnectionId } from "../src/runtime/connection-scope.ts";
 import { createProEngineAdapters } from "../src/runtime/engine-options.ts";
 import { openProDatabase } from "../src/runtime/database.ts";
@@ -20,8 +20,8 @@ import { WorkspaceResourcesPool } from "../src/workspace/resources.ts";
 import { migrateProDatabase } from "../src/workspace/schema.ts";
 import { WorkspaceStore } from "../src/workspace/store.ts";
 
-/** The agent made from the "Analis Data" template must do what the hard-coded analyst account does. */
-const template = agentTemplates(ANALYST_TOOLS.map(name => ({ name })))[0].draft;
+/** The agent an analyst account becomes must do what the hard-coded analyst account does. */
+const template = ANALYST_DRAFT;
 const agentOf = (extra = {}) => ({ ...template, actorId: newAgentActorId(), accountId: "acc", createdAt: "2026-12-31T00:00:00.000Z", ...extra });
 const analyst = accountScope(newAnalystActorId()), owner = accountScope("owner-1");
 const copy = agentOf(), bare = agentOf({ tools: ["os_file_read"] });
@@ -98,8 +98,11 @@ test("the policy matches the analyst account in every autonomy mode", () => {
 });
 
 test("the template is a valid agent with the analyst's guide, group access and inbox", async () => {
-  assert.deepEqual(agentInput.parse(template), template);
-  assert.ok(template.instructions.includes(ANALYST_GUIDE) && ANALYST_INSTRUCTIONS.includes(ANALYST_GUIDE));
+  for (const draft of [template, FULL_ANALYST_DRAFT]) {
+    assert.deepEqual(agentInput.parse(draft), draft);
+    assert.ok(draft.instructions.includes(ANALYST_GUIDE));
+  }
+  assert.equal(template.instructions, ANALYST_INSTRUCTIONS);
   assert.deepEqual(agentTemplates([{ name: "analyst_query" }]), [], "not offered on a server without the tools");
   const audience = agentAudience(agents, { byId: async id => ({ actorId: id }) }, { resolve: async () => ({ workspaceRoot: "ws" }) }, new AnalystInboxes("inbox"));
   const target = await audience(copy.actorId);

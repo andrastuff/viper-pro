@@ -51,7 +51,8 @@ import type { AwarenessOptions } from "../memory/mcp.js";
 import { isAnalystActor } from "../analyst/profile.js";
 import { createAnalystMcpServer, registerAnalystTools, type AnalystServices } from "../analyst/server.js";
 import { runsAsAgent, type AgentLookup } from "../custom-agents/definition.js";
-import { filterTools, toolCollector, type AgentTool, type ToolFilter } from "../custom-agents/tools.js";
+import { closedReach, type ReachOf } from "../custom-agents/reach.js";
+import { filterTools, MEMORY_CHOICES, toolCollector, type AgentTool, type ToolFilter } from "../custom-agents/tools.js";
 
 export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoot?: string; readonly skills?: SkillEngine; readonly requireDocker?: boolean; readonly python?: PythonWorkspace; readonly jobs?: JobManager; readonly procedures?: ProcedureBank; readonly scope?: TrustedScope;
   readonly history?: ConversationHistoryReader;
@@ -70,6 +71,8 @@ export interface OsSuiteOptions extends AwarenessOptions { readonly workspaceRoo
   /** Agents built in Settings: only their ticked tools are registered; without a definition, none. */
   readonly agents?: AgentLookup;
   readonly toolFilter?: ToolFilter;
+  /** Which chats of an agent the calling run may see. `agentReach` is for the whole server, `reachOf` for one agent's instance. */
+  readonly agentReach?: ReachOf; readonly reachOf?: ReachOf;
   readonly elevenlabs?: { registerMcp(server: McpServer, scope?: TrustedScope, opts?: { workspaceRoot?: string }): void };
   readonly onReloadMcp?: () => Promise<{ reloaded: boolean; count?: number }> }
 /* Result post-processing (bounding, checks, codes, screenshots) moved to ./mcp-result-pipeline.ts to keep this file
@@ -108,12 +111,13 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
   registerExtensions(server, options);
   return server;
 }
+function agentServer(options: OsSuiteOptions, actorId: string): McpServer {
+  const tools = new Set(options.agents?.get(actorId)?.tools ?? []);
+  return createOsMcpServerInstance({ ...options, toolFilter: name => tools.has(name), reachOf: options.agentReach ?? closedReach });
+}
 /** Analyst accounts are recognised by their verified scope, before any general tool is registered. */
 function serverFor(options: OsSuiteOptions, scope: TrustedScope | undefined): McpServer {
-  if (scope && runsAsAgent(scope.actorId, options.agents)) {
-    const tools = new Set(options.agents?.get(scope.actorId)?.tools ?? []);
-    return createOsMcpServerInstance({ ...options, toolFilter: name => tools.has(name) });
-  }
+  if (scope && runsAsAgent(scope.actorId, options.agents)) return agentServer(options, scope.actorId);
   if (!scope || !isAnalystActor(scope.actorId)) return createOsMcpServerInstance(options);
   const context = options.workspaceContext;
   if (!options.analyst || !context) throw new Error("Analyst tools are unavailable");
@@ -165,7 +169,7 @@ function registerWorkspaceExtensions(server: McpServer, options: OsSuiteOptions)
   registerHistory(server, options);
   if (options.usageDb) registerUsageTool(server, options.usageDb, scope);
   registerSelfCheckTools(server, scope);
-  if (options.followups) registerFollowupTools(server, options.followups, scope);
+  if (options.followups) registerFollowupTools(server, options.followups, scope, options.reachOf);
   if (options.claims) registerClaimTools(server, options.claims);
   registerMcpReloadTool(server, options);
 }
@@ -196,7 +200,7 @@ function registerMcpReloadTool(server: McpServer, options: OsSuiteOptions) {
 }
 /** Chat history is always the caller's own: scope comes from the verified credential, not from tool arguments. */
 function registerHistory(server: McpServer, options: OsSuiteOptions) {
-  if (options.history) registerConversationTools(server, options.history, options.workspaceContext?.scope ?? options.scope);
+  if (options.history) registerConversationTools(server, options.history, options.workspaceContext?.scope ?? options.scope, options.reachOf);
 }
 function registerStatus(server: McpServer, options: OsSuiteOptions) {
   const context = options.workspaceContext;
@@ -248,7 +252,7 @@ export async function startOsMcpHttpServer(port = 4401, host = "127.0.0.1", opti
 async function toolCatalog(options: OsSuiteOptions, scope: TrustedScope): Promise<readonly AgentTool[]> {
   const routed = await routeWorkspace(options, scope, { method: "tools/list" }), found: AgentTool[] = [];
   await createOsMcpServerInstance({ ...routed.options, toolFilter: toolCollector(found) }).close();
-  return found.sort((a, b) => a.name.localeCompare(b.name));
+  return [...found, ...MEMORY_CHOICES].sort((a, b) => a.name.localeCompare(b.name));
 }
 function workspaceAuthenticated(options: OsSuiteOptions, scope?: TrustedScope) { return !options.workspaces || scope !== undefined; }
 function serverBusy(closing: Promise<void> | undefined, count: number) { return closing !== undefined || count >= 16; }

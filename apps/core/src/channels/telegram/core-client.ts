@@ -4,6 +4,7 @@ import type { TelegramDocument } from "./api.js";
 import type { TelegramEngineClient } from "./gateway.js";
 import { validDownloadPath } from "./documents.js";
 import type { KeySourceView, ModelCatalogView, ModelsPort } from "./models.js";
+import { memoryPort } from "./memory-client.js";
 import type { FollowupsPort, PendingFollowup } from "./schedules.js";
 import { TELEGRAM_RUN_DISCOVERY, type DiscoveredRun } from "./run-discovery.js";
 import { parseLiveEvent, type LiveRunEvent } from "./live-events.js";
@@ -24,6 +25,7 @@ export function createTelegramClient(baseUrl: string, viperToken: string, fetche
     downloadArtifact: (path: string, signal: AbortSignal) => downloadArtifact(authorized, path, signal),
     models: modelsPort(base, viperToken, fetcher),
     followups: followupsPort(base, viperToken, fetcher),
+    memory: memoryPort(base, viperToken, fetcher),
     discoverRun: async (conversationId: string, after: number | undefined, signal: AbortSignal) => {
       const query = new URLSearchParams({ conversationId, ...(after === undefined ? {} : { after: String(after) }) });
       const response = await authorized(`${TELEGRAM_RUN_DISCOVERY}?${query}`, AbortSignal.any([signal, AbortSignal.timeout(5_000)]));

@@ -69,6 +69,7 @@ import { startPromptMemory, stopPromptMemory } from "./prompt-memory-file.js";
 import { startTelemetry } from "../telemetry/exporter.js";
 import { createActiveModelReader } from "./active-model.js";
 import { registerCustomAgents } from "../custom-agents/index.js";
+import { agentReach } from "../custom-agents/reach.js";
 import { AgentRegistry } from "../custom-agents/registry.js";
 import { agentAudience, agentHostAccess, agentModel } from "../custom-agents/runtime.js";
 
@@ -242,7 +243,7 @@ async function startProLocked(config: AppConfig, dependencies: ProDependencies,
     let modelManagerRef: DynamicModelManager | undefined;
     const fingerprint = await startupFingerprint(config); os = await startOsMcpHttpServer(config.mcpPort, "127.0.0.1", { workspaceRoot: config.workspaceRoot, workspaces,
       artifacts: artifactSigner(config.cursorSecret, config.fileLinkTtlMs),
-      activeModel: createActiveModelReader(accounts, config.workspaceRoot, () => modelManagerRef, { inherit }), agents,
+      activeModel: createActiveModelReader(accounts, config.workspaceRoot, () => modelManagerRef, { inherit }), agents, agentReach: agentReach(pool, agents, accountRuntime.telegram.connections),
       telegram: accountRuntime.telegram, email: accountRuntime.email, analyst: accountRuntime.analyst, elevenlabs: accountRuntime.elevenlabs, ...(fingerprint ? { fingerprint } : {}), claims: new WorkClaims(claimsFile(config.workspaceRoot)),
       ...(procedures ? { procedures } : {}), ...(evolution ? { evolution } : {}),
       hub, projectMemoryEnabled: config.userMemory, budgetProfiles: config.budgetProfiles,

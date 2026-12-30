@@ -1,4 +1,5 @@
 import { offerSkill } from "./skill-offer.js";
+import { offerMemories } from "./memory-offer.js";
 import { CONTINUE_TEXT, continueDecision } from "../continue.js";
 import { TelegramActivity, type ActivityOptions } from "./activity.js";
 import type { TelegramApprovals } from "./approvals.js";
@@ -30,6 +31,7 @@ interface Delivery {
   readonly activity?: ActivityOptions | undefined;
   readonly showActivity: boolean;
   readonly webUrl?: string | undefined;
+  readonly memoryCards?: boolean | undefined;
   readonly maxAutoContinue: number;
   readonly persist: () => Promise<void>;
   readonly notify: (text: string) => Promise<void>;
@@ -89,6 +91,7 @@ async function retireCards(ctx: Delivery, snapshot: Awaited<ReturnType<TelegramE
 
 async function continueAutomatically(ctx: Delivery, outcome: Final, attempt: number) {
   await sendRunDocuments(ctx, outcome.evidence);
+  await offerMemories(ctx, outcome.evidence);
   if (!current(ctx)) return;
   await ctx.notify(`⏳ Batas pengerjaan tercapai. Lanjut otomatis (${attempt}/${ctx.maxAutoContinue})…`);
   if (current(ctx)) {
@@ -124,6 +127,7 @@ async function finish(ctx: Delivery, outcome: Final, notes: InterimNotes) {
   delete chat.deliveredNoteSequence;
   delete chat.deliveredDocuments;
   await ctx.persist();
+  await offerMemories(ctx, outcome.evidence);
   await offerSkill(ctx, outcome);
 }
 

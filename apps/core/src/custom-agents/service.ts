@@ -3,7 +3,7 @@ import type { TelegramAdminPort } from "../channels/telegram/api.js";
 import type { TelegramConnections } from "../channels/telegram/connections.js";
 import type { BotSupervisor } from "../channels/telegram/supervisor.js";
 import { status } from "../channels/telegram/routes.js";
-import { newAgentActorId, type AgentDefinition, type AgentInput } from "./definition.js";
+import { newAgentActorId, proposesMemories, type AgentDefinition, type AgentInput } from "./definition.js";
 import type { AgentRegistry } from "./registry.js";
 import { agentTemplates } from "./templates.js";
 import { usesInbox, type AgentTool } from "./tools.js";
@@ -63,8 +63,8 @@ export class AgentService {
     if (previous.name !== agent.name) await this.deps.store.setDisplayName(agent.accountId, agent.name);
     if (previous.tier !== agent.tier) await this.deps.resetModel(id);
     if (previous.tools.join() !== agent.tools.join()) await this.deps.refreshTools(id);
-    // Both are read when the bot starts.
-    if (previous.openGroups !== agent.openGroups || usesInbox(previous) !== usesInbox(agent)) await this.deps.supervisor.start(agent.accountId);
+    // These are read when the bot starts.
+    if (previous.openGroups !== agent.openGroups || usesInbox(previous) !== usesInbox(agent) || proposesMemories(previous) !== proposesMemories(agent)) await this.deps.supervisor.start(agent.accountId);
     return this.view(agent);
   }
 

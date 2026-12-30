@@ -58,7 +58,7 @@ export async function buildReport(workspaceRoot: string, input: ReportInput, con
   const job = await fs.mkdtemp(path.join(os.tmpdir(), "viper-report-"));
   try {
     await fs.cp(config.skillDir, path.join(job, "renderer"), { recursive: true, filter: source => path.basename(source) !== "__pycache__" });
-    const name = `${slug(input.title)}-${stamp()}`;
+    const name = `${slug(input.title)}-${reportStamp()}`;
     await fs.writeFile(path.join(job, "report.json"), JSON.stringify({ ...input, lang: "id", template: "report", theme: config.theme, outputDir: "out", fileName: name }));
     if (identity) await giveTo(job, identity);
     await render(job, config, identity !== undefined, signal);
@@ -101,13 +101,13 @@ async function collectFiles(from: string, workspaceRoot: string, name: string, f
 }
 
 function slug(title: string) { return title.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50) || "laporan"; }
-function stamp() { return new Date().toISOString().replace(/\D/g, "").slice(0, 17); }
+export function reportStamp() { return new Date().toISOString().replace(/\D/g, "").slice(0, 17); }
 
 /** Only finished reports of this account can be attached; the name carries no folder. */
 export async function readReport(workspaceRoot: string, fileName: string): Promise<Buffer> {
-  if (!/^[A-Za-z0-9][A-Za-z0-9.-]{0,100}\.(xlsx|pdf)$/.test(fileName)) throw new DetailedToolError("Unknown report", "Pass the file name returned by analyst_report.");
+  if (!/^[A-Za-z0-9][A-Za-z0-9.-]{0,100}\.(xlsx|pdf|pptx|docx|png|jpg)$/.test(fileName)) throw new DetailedToolError("Unknown report", "Pass the file name returned by analyst_report or analyst_design.");
   const file = path.join(workspaceRoot, REPORT_DIR, fileName);
   const info = await fs.lstat(file).catch(() => undefined);
-  if (!info?.isFile()) throw new DetailedToolError("Unknown report", `No report named ${fileName}. Create it with analyst_report first.`);
+  if (!info?.isFile()) throw new DetailedToolError("Unknown report", `No report named ${fileName}. Create it with analyst_report or analyst_design first.`);
   return fs.readFile(file);
 }

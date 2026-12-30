@@ -4,14 +4,18 @@ import { z } from "zod";
 import type { ArtifactPublisher } from "../artifacts/mcp.js";
 import type { EmailAttachment } from "../channels/email/mime.js";
 import { toolFailure } from "../server/tool-errors.js";
+import { MAX_ATTACHED_IMAGE_BYTES } from "../server/image-result.js";
 import { DetailedToolError } from "../tools/os/tool-error.js";
 import type { AnalystDatabase, QueryResult } from "./database.js";
+import { ARTIFACT_TYPES } from "../artifacts/links.js";
 import { buildReport, readReport, REPORT_FORMATS, type ReportBlock, type ReportConfig, type ReportFile } from "./report.js";
+import type { Studio, StudioResult } from "./studio.js";
 
 export interface AnalystEmail { readonly to: string; readonly subject: string; readonly body: string; readonly attachments: readonly EmailAttachment[] }
 export interface AnalystServices {
   readonly database?: Pick<AnalystDatabase, "query" | "schema"> | undefined;
   readonly report: ReportConfig;
+  readonly studio?: Pick<Studio, "design"> | undefined;
   sendEmail(scope: TrustedScope, message: AnalystEmail): Promise<unknown>;
   audit(entry: Record<string, unknown>): void;
 }
@@ -20,7 +24,6 @@ export interface AnalystContext { readonly scope: TrustedScope; readonly workspa
 const CHAT_LIMITS = { rows: 200, bytes: 60_000, timeoutMs: 30_000 };
 const REPORT_LIMITS = { rows: 50_000, bytes: 40 * 1024 * 1024, timeoutMs: 90_000 };
 const PDF_ROWS = 1000;
-const TYPES: Record<string, string> = { pdf: "application/pdf", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const block = z.discriminatedUnion("type", [
@@ -33,6 +36,13 @@ const block = z.discriminatedUnion("type", [
 ]);
 const reportInput = z.object({ title: text(200), subtitle: text(300).optional(), formats: z.array(z.enum(REPORT_FORMATS)).min(1).max(2),
   landscape: z.boolean().default(false), blocks: z.array(block).min(1).max(60) }).strict();
+const source = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,60}\.(py|html|css|js|json|svg|txt)$/).refine(name => name !== "studio.py", "studio.py is reserved");
+const designInput = z.object({ project: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+  files: z.array(z.object({ name: source, content: z.string().max(100_000) }).strict()).max(10).default([]),
+  edits: z.array(z.object({ file: source, find: z.string().min(1).max(20_000), replace: z.string().max(20_000) }).strict()).max(30).default([]),
+  data: z.array(z.object({ name: z.string().regex(/^[a-z][a-z0-9_]{0,40}$/), sql: text(20_000) }).strict()).max(8).default([]),
+  look: z.object({ file: text(90), pages: z.array(z.number().int().min(1).max(500)).min(1).max(4).optional() }).strict().optional(),
+  deliver: z.array(text(90)).max(5).default([]) }).strict();
 const emailInput = z.object({ to: z.array(z.email().max(254)).min(1).max(10), subject: text(300), body: text(20_000), files: z.array(text(120)).max(5).default([]) }).strict();
 
 const reply = (data: Record<string, unknown>, note?: string) => ({ structuredContent: { kind: "viper_analyst_v1", ...data },
@@ -43,6 +53,7 @@ export function createAnalystMcpServer(services: AnalystServices, context: Analy
   const server = new McpServer({ name: "viper-pro-analyst", version: "0.1.0" });
   registerData(server, services, context);
   registerReport(server, services, context);
+  registerDesign(server, services, context);
   registerEmail(server, services, context);
   return server;
 }
@@ -97,11 +108,31 @@ async function published(files: readonly ReportFile[], publish: ArtifactPublishe
   return publish ? Promise.all(files.map(file => publish(file.path))) : [];
 }
 
+function registerDesign(server: McpServer, services: AnalystServices, context: AnalystContext) {
+  server.registerTool("analyst_design", { inputSchema: designInput, annotations: { readOnlyHint: true },
+    description: "Design a custom PDF, Excel, PowerPoint, Word or image report with your own Python, HTML, CSS and JavaScript in an isolated sandbox (no network, 120 s, 1 GB). Each data item runs SQL (up to 50,000 rows) into data/<name>.json. The run executes main.py, which writes to out/, and returns the log and a preview image. A project keeps its files: change it with edits, view pages with look, then attach finished files with deliver." }, (args, extra) =>
+    audited(services, context, "analyst_design", { project: args.project, files: args.files.map(file => file.name), sql: args.data.map(item => item.sql), deliver: args.deliver }, async () => {
+      if (!services.studio) throw new DetailedToolError("Design sandbox unavailable", "The design sandbox is not set up here. Use analyst_report, or ask the operator to set it up.");
+      const result = await services.studio.design(context.workspaceRoot, args, (sql, limits) => requireDatabase(services).query(sql, limits), extra.signal);
+      return designReply(result, context.publish);
+    }));
+}
+
+/** The preview goes to the model as an image; only delivered files are attached to the answer. */
+async function designReply({ reply: run, datasets, outputs, delivered }: StudioResult, publish: ArtifactPublisher | undefined) {
+  const ok = !run || (run.exitCode === 0 && !run.problems.length), files = delivered.map(file => file.split("/").at(-1)!);
+  const data = { ok, datasets, outputs, files, ...(run ? { exitCode: run.exitCode, timedOut: run.timedOut, log: run.log, problems: run.problems, skipped: run.skipped, preview: run.shown } : {}) };
+  const jpeg = run?.preview.subarray(0, 3).toString("hex") === "ffd8ff" && run.preview.length <= MAX_ATTACHED_IMAGE_BYTES ? [{ type: "image" as const, mimeType: "image/jpeg", data: run.preview.toString("base64") }] : [];
+  const note = files.length ? "Files are attached to your answer; name them, do not write links." : ok ? "Nothing is attached yet: check the preview, then call again with deliver." : "The run failed; fix the code.";
+  const downloads = publish ? await Promise.all(delivered.map(file => publish(file))) : [];
+  return { isError: !ok, structuredContent: { kind: "viper_analyst_v1", ...data, downloads }, content: [{ type: "text" as const, text: JSON.stringify({ ...data, note }) }, ...jpeg] };
+}
+
 function registerEmail(server: McpServer, services: AnalystServices, context: AnalystContext) {
   server.registerTool("analyst_email", { inputSchema: emailInput, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-    description: "Email a message, optionally with report files made by analyst_report (pass their file names). Only send to addresses the person asking gave in the chat." }, args =>
+    description: "Email a message, optionally with report files made by analyst_report or delivered by analyst_design (pass their file names). Only send to addresses the person asking gave in the chat." }, args =>
     audited(services, context, "analyst_email", { to: args.to, files: args.files }, async () => {
-      const attachments = await Promise.all(args.files.map(async name => ({ fileName: name, contentType: TYPES[name.split(".").at(-1)!] ?? "application/octet-stream",
+      const attachments = await Promise.all(args.files.map(async name => ({ fileName: name, contentType: ARTIFACT_TYPES[name.split(".").at(-1)!] ?? "application/octet-stream",
         content: await readReport(context.workspaceRoot, name) })));
       const sent: string[] = [], failed: string[] = [];
       for (const to of args.to) {

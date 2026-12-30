@@ -4,6 +4,8 @@ import type { EmailStore } from "../channels/email/store.js";
 import { AnalystDatabase, analystDatabaseConfig } from "./database.js";
 import { reportConfig } from "./report.js";
 import type { AnalystServices } from "./server.js";
+import { Studio } from "./studio.js";
+import { studioRunner } from "./studio-container.js";
 
 interface AnalystDeps {
   readonly skillsDir: string;
@@ -14,8 +16,10 @@ interface AnalystDeps {
 
 /** Everything an analyst tool may use. Database and mail credentials stay in here; the model never receives them. */
 export function analystServices({ skillsDir, accounts, emails, env = process.env }: AnalystDeps): AnalystServices {
+  const runner = studioRunner(env);
   return {
     database: openDatabase(env),
+    studio: runner && new Studio(runner),
     report: reportConfig(path.join(skillsDir, "office-docs"), env),
     sendEmail: async (scope, message) => {
       const account = await accounts.byActor(scope.actorId);

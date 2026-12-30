@@ -89,7 +89,8 @@ test("a missing, damaged or foreign file is ignored, and only the owner can read
   assert.deepEqual([memory.context.get("u1"), memory.context.get("u2")], [undefined, "ok"]);
   memory.context.remember("u3", "new");
   await new PromptMemoryFile(file, memory).save();
-  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  // Windows has no POSIX mode bits (stat reports 0o666); access there comes from the folder's ACL.
+  if (process.platform !== "win32") assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
 });
 
 test("an unchanged memory is not written again, and stop() without start() leaves the file alone", async t => {

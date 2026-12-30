@@ -42,7 +42,7 @@ test('python_execute names the right path when file was given relative to the pr
   const client = new Client({ name: 'py-test', version: '1' });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(b); await client.connect(a);
-  t.after(async () => { await client.close(); await server.close(); await workspace.close(); await fs.rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await client.close(); await server.close(); await workspace.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }); // Windows can hold python.exe briefly
   const { structuredContent: env } = await client.callTool({ name: 'python_environment_prepare', arguments: { project: 'demo' } });
   await fs.mkdir(path.join(root, 'projects/demo/D4'), { recursive: true });
   await fs.writeFile(path.join(root, 'projects/demo/D4/solve.py'), 'print(1)');

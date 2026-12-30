@@ -57,10 +57,13 @@ test('real failures and ambiguous statuses stay failures', () => {
 });
 
 test('formatted(): os_shell_exec predicate exit is a success with a note; other tools and real failures are unchanged', async () => {
+  // formatted() judges by the host shell: under PowerShell a failed grep stays a failure.
+  const posix = process.platform !== 'win32';
   const ok = await formatted('os_shell_exec', r(), undefined, { command: 'grep nomatch f' });
-  assert.equal(ok.isError, false);
+  assert.equal(ok.isError, !posix);
   assert.equal(ok.structuredContent.exitCode, 1);
-  assert.match(ok.structuredContent.note, /not a failure/);
+  if (posix) assert.match(ok.structuredContent.note, /not a failure/);
+  else assert.equal(ok.structuredContent.note, undefined);
   const bad = await formatted('os_shell_exec', r(), undefined, { command: 'npm test' });
   assert.equal(bad.isError, true);
   assert.equal(bad.structuredContent.error.code, 'COMMAND_FAILED');

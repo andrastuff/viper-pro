@@ -39,13 +39,18 @@ export function unitEnvironmentFiles(unit) {
   } catch { return []; }
 }
 
+const unitName = (entry) => entry.slice(entry.lastIndexOf("=") + 1);
+
 /**
  * Runs `node scripts/service.mjs __systemd <target>` as a transient unit after `delay` seconds. It lives outside the
  * app's cgroup, so stopping the app cannot kill it (an ordinary child of core would die with `systemctl restart`).
+ * `units` are "app=unit" pairs (as the caller passes them); systemctl show only knows the bare unit name — passing the
+ * pair made every EnvironmentFile lookup come back empty, so the worker ran with PATH only and could not open the
+ * engine database to check for active runs (2026-12-31: restart waited 10 minutes, then was skipped).
  */
 export function scheduleSystemdWorker(root, target, delay, units, waitIdle = 0, execPath = process.execPath) {
   const name = `viper-restart-${Date.now()}`;
-  const env = [...new Set(units.flatMap(unitEnvironmentFiles))].map(file => `--property=EnvironmentFile=-${file}`);
+  const env = [...new Set(units.map(unitName).flatMap(unitEnvironmentFiles))].map(file => `--property=EnvironmentFile=-${file}`);
   run("systemd-run", [`--unit=${name}`, `--on-active=${Math.max(1, delay)}s`, "--collect", `--working-directory=${root}`,
     `--setenv=PATH=${path.dirname(execPath)}:/usr/local/bin:/usr/bin:/bin`, ...env,
     execPath, path.join(root, "scripts", "service.mjs"), "__systemd", target, "--units", units.join(","), "--wait-idle", String(waitIdle)]);

@@ -10,6 +10,16 @@ import { ROOT } from "./launch.mjs";
 const APP_ID = "viper-pro";
 const POLL_MS = 2000;
 
+/**
+ * The root core itself resolves a relative VIPER_DB_DIR against (apps/core/src/config/app-root.ts): in production the
+ * database lives under VIPER_PRO_WORKSPACE_ROOT, not in the install directory. Resolving against ROOT alone made every
+ * wait-idle check fail with "unable to open database file" (2026-12-31: restart scheduled, then skipped after 10 min).
+ */
+function databaseRoot(env) {
+  const workspace = env.VIPER_PRO_WORKSPACE_ROOT?.trim();
+  return workspace ? path.resolve(workspace) : path.resolve(ROOT);
+}
+
 /** Runs a live worker is executing now. An expired lease means that worker is gone: such a run must not hold a restart. */
 export async function countActiveRuns(env) {
   if (databaseDriver(env) === "postgres") {
@@ -22,7 +32,7 @@ export async function countActiveRuns(env) {
     } finally { await client.end().catch(() => {}); }
   }
   const { DatabaseSync } = await import("node:sqlite");
-  const file = path.join(path.resolve(ROOT, env.VIPER_DB_DIR?.trim() || ".viper/db"), "engine.db");
+  const file = path.join(path.resolve(databaseRoot(env), env.VIPER_DB_DIR?.trim() || ".viper/db"), "engine.db");
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     return Number(db.prepare("SELECT count(*) AS n FROM runs WHERE app_id = ? AND status = 'running' AND lease_expires_at_ms > ?")

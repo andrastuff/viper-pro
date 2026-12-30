@@ -282,5 +282,14 @@ test("active runs are the running ones whose worker is still alive", async () =>
     assert.equal(await countActiveRuns(env), 0);
     db.close();
     await assert.rejects(countActiveRuns({ ...env, VIPER_DB_DIR: path.join(root, "missing") }));
+    // Production keeps the data outside the install: a relative VIPER_DB_DIR belongs to VIPER_PRO_WORKSPACE_ROOT.
+    const workspace = path.join(root, "workspace");
+    fs.mkdirSync(path.join(workspace, ".viper", "db"), { recursive: true });
+    fs.copyFileSync(path.join(root, "db", "engine.db"), path.join(workspace, ".viper", "db", "engine.db"));
+    const prod = { VIPER_DB_DRIVER: "sqlite", VIPER_DB_DIR: ".viper/db", VIPER_PRO_WORKSPACE_ROOT: workspace };
+    const clean = new DatabaseSync(path.join(workspace, ".viper", "db", "engine.db"));
+    clean.exec("UPDATE runs SET status = 'completed'");
+    clean.close();
+    assert.equal(await countActiveRuns(prod), 0, "a relative database dir resolves against the workspace root");
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

@@ -26,7 +26,7 @@ async function connect(t, register) {
 }
 const temp = async t => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'viper-partial2-')));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })); // Windows can hold python.exe briefly
   return root;
 };
 /** Status the engine gives a run made of these tool results, one per step. */

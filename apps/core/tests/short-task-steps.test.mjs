@@ -55,7 +55,9 @@ test('python_execute names the right path when file was given relative to the pr
   assert.doesNotMatch((await run('D4/none.py')).structuredContent.error.detail, /It exists at/);
   const stale = await run('projects/demo/D4/solve.py');
   assert.equal(stale.isError, true, 'the hash check still applies');
-  assert.equal(stale._meta?.[RECOVERY_META_KEY], undefined);
+  const evidence = stale._meta?.[RECOVERY_META_KEY];
+  assert.equal(evidence?.notExecuted, undefined, 'an unrelated success must not clear it');
+  assert.equal(evidence?.checks?.length, 1, 'only this script ending well does (refusal-evidence.test.mjs)');
 });
 
 const step = (id, name, args, output = '{"ok":true}') => [

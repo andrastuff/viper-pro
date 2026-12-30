@@ -16,6 +16,14 @@ export const NOT_EXECUTED = Symbol("viper.shell.notExecuted");
 /** The shell ran `check | tail` with pipefail, so its exit status is the verdict of the check. */
 export const PIPEFAIL = Symbol("viper.shell.pipefail");
 
+/** On the result of a worktree removal, or on the error that refused it before anything was removed. */
+const WORKTREE_REMOVAL = Symbol("viper.worktree.removal");
+interface WorktreeRemoval { readonly target: string; readonly dryRun: boolean }
+/** Not enumerable: results are copied and validated as JSON objects, where a symbol key is an error. */
+export function markWorktreeRemoval<T extends object>(carrier: T, removal: WorktreeRemoval): T {
+  return Object.defineProperty(carrier, WORKTREE_REMOVAL, { value: removal, configurable: true });
+}
+
 export interface RecoveryEvidence { readonly notExecuted?: true; readonly checks?: readonly string[] }
 
 const SCRIPT = String.raw`(?:test|build|lint|typecheck|check)(?::[\w:-]+)?`;
@@ -78,9 +86,23 @@ function fileWriteEvidence(result: Record<string, unknown>): RecoveryEvidence | 
   return (result as Record<symbol, unknown>)[PREVIOUS_FILE_SHA256] === result.sha256 ? undefined : fileChange(result.path);
 }
 
+/**
+ * A refused removal is cleared by a later removal of the same worktree; a refused preview also by a later preview of it.
+ * A preview never clears a refused removal: nothing was removed yet.
+ */
+function worktreeRemovalEvidence(carrier: object, refused: boolean): RecoveryEvidence | undefined {
+  const removal = (carrier as Record<symbol, WorktreeRemoval | undefined>)[WORKTREE_REMOVAL];
+  if (removal === undefined) return undefined;
+  const preview = checkId(removal.target, "worktree-removal-preview");
+  if (removal.dryRun) return { checks: [preview] };
+  const removed = checkId(removal.target, "worktree-removal");
+  return { checks: refused ? [removed] : [preview, removed] };
+}
+
 /** Tools whose result alone holds the evidence. */
 const RESULT_EVIDENCE: ReadonlyMap<string, (result: Record<string, unknown>) => RecoveryEvidence | undefined> = new Map([
   ["os_project_check", projectCheckEvidence], ["os_file_edit", fileWriteEvidence], ["os_file_write", fileWriteEvidence],
+  ["os_git_worktree_remove", result => worktreeRemovalEvidence(result, false)],
 ]);
 
 export function recoveryEvidenceOf(toolName: string, raw: unknown, args: Record<string, unknown>, workspaceRoot = process.cwd()): RecoveryEvidence | undefined {
@@ -111,6 +133,7 @@ const REPOSITORY_PROBES: ReadonlySet<string> = new Set(["os_git_status", "os_git
 
 export function recoveryEvidenceOfError(toolName: string, error: unknown): RecoveryEvidence | undefined {
   if (error instanceof FileConflictError) return fileChange(error.file);
+  if (toolName === "os_git_worktree_remove" && error instanceof Error) return worktreeRemovalEvidence(error, true);
   return error instanceof NotAGitRepositoryError && REPOSITORY_PROBES.has(toolName) ? { notExecuted: true } : undefined;
 }
 

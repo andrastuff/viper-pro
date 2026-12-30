@@ -15,6 +15,11 @@ export class ScriptNotFoundError extends DetailedToolError {
   constructor(detail: string) { super("ENOENT Python script not found", detail); }
 }
 
+/** Raised before a Python script starts: the approved hash is missing or is not the hash of the file. */
+export class ScriptChangedError extends Error {
+  constructor() { super("File changed; read it and approve the current script hash"); }
+}
+
 /** Raised before any git work starts: the folder simply is not a repository. */
 export class NotAGitRepositoryError extends DetailedToolError {
   constructor() { super("Invalid git workspace", "cwd is not inside a git repository; run `git init` first."); }

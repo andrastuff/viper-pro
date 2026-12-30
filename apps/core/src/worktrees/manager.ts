@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { gitCommand, gitRoot, gitCheckpoint, gitDiff, gitRollback } from "../tools/os/git.js";
 import { workspacePath } from "../tools/os/workspace.js";
+import { markWorktreeRemoval } from "../tools/os/recovery-evidence.js";
 import { WorktreeStorage, type WorktreeRecord } from "./storage.js";
 const locks = new Set<string>();
 const createQueues = new Map<string, Promise<unknown>>();
@@ -62,17 +63,25 @@ export class GitWorktrees {
   async remove(id: string, dryRun = true, force = false) {
     const key = this.store.root + ":" + id; if (locks.has(key)) throw new Error("Worktree operation is busy"); locks.add(key);
     try {
-      const record = await this.store.load(id), target = await this.store.target(id);
-      const exists = await fs.lstat(target).then(() => true, () => false);
-      if (record.state === "ready" && exists) await this.owned(id);
-      else if (!force) throw new Error("Managed worktree is not ready or missing; pass force=true to clean up metadata");
+      const removal = { target: await this.store.target(id), dryRun };
+      const { record, target, exists } = await this.removable(id, force).catch((error: unknown) => {
+        throw error instanceof Error ? markWorktreeRemoval(error, removal) : error;
+      });
       if (dryRun) {
         const linked = exists ? await findLinkedDependencies(target) : [];
-        return { dryRun: true, id, branch: record.branch, path: target, unlinkedDependencies: linked,
-          wouldRemoveWorktree: exists, wouldDeleteBranch: true, wouldDeleteMetadata: true };
+        return markWorktreeRemoval({ dryRun: true, id, branch: record.branch, path: target, unlinkedDependencies: linked,
+          wouldRemoveWorktree: exists, wouldDeleteBranch: true, wouldDeleteMetadata: true }, removal);
       }
-      return this.executeRemove(id, record.branch, target, exists, force);
+      return markWorktreeRemoval(await this.executeRemove(id, record.branch, target, exists, force), removal);
     } finally { locks.delete(key); }
+  }
+  /** Checks only: an error from here means nothing was removed. */
+  private async removable(id: string, force: boolean) {
+    const record = await this.store.load(id), target = await this.store.target(id);
+    const exists = await fs.lstat(target).then(() => true, () => false);
+    if (record.state === "ready" && exists) await this.owned(id);
+    else if (!force) throw new Error("Managed worktree is not ready or missing; pass force=true to clean up metadata");
+    return { record, target, exists };
   }
   private async executeRemove(id: string, branch: string, target: string, exists: boolean, force: boolean) {
     const unlinkedDependencies = exists ? await unlinkDependencies(target) : [];

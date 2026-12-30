@@ -13,7 +13,7 @@ import { isCheckIntoTail, recoveryEvidenceOf } from '../src/tools/os/recovery-ev
 test('python: sys.exit(0) succeeds, other exits fail, a misplaced data path is named', { timeout: 180000 }, async t => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'viper-partial-')));
   const ws = new PythonWorkspace(new PythonRuntime(parsePythonConfig({}, false), root));
-  t.after(async () => { await ws.close(); await fs.rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await ws.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }); // Windows can hold python.exe briefly
   const env = await ws.prepare('demo', []);
   assert.match(env.pathHint, /relative paths inside the code/);
   const run = code => ws.execute({ project: 'demo', revision: env.revision, code, keepKernel: false });

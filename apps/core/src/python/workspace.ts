@@ -1,4 +1,4 @@
-import { ScriptNotFoundError } from "../tools/os/tool-error.js";
+import { ScriptChangedError, ScriptNotFoundError } from "../tools/os/tool-error.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -118,7 +118,7 @@ export class PythonWorkspace {
     if (!await isFile(file)) throw new ScriptNotFoundError(await this.scriptHint(input));
     if (path.extname(file) !== ".py" || (await fs.stat(file)).size > 262144) throw new Error("Invalid workspace Python script");
     const bytes = await fs.readFile(file);
-    if (!input.expectedSha256 || createHash("sha256").update(bytes).digest("hex") !== input.expectedSha256) throw new Error("File changed; read it and approve the current script hash");
+    if (!input.expectedSha256 || createHash("sha256").update(bytes).digest("hex") !== input.expectedSha256) throw new ScriptChangedError();
     return { code: bytes.toString("utf8").replace(/^\uFEFF/, ""), filename: await this.runtime.paths.runtimePath(file) };
   }
 }

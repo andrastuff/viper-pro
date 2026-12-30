@@ -6,7 +6,7 @@ import { startToolHeartbeat } from "../server/tool-heartbeat.js";
 import { PythonWorkspace } from "./workspace.js";
 import { PythonOperationError } from "./errors.js";
 import { utf8Prefix } from "../tools/os/files/read.js";
-import { ScriptNotFoundError } from "../tools/os/tool-error.js";
+import { ScriptChangedError, ScriptNotFoundError } from "../tools/os/tool-error.js";
 import { pythonScriptEvidence, withRecoveryEvidence } from "../tools/os/recovery-evidence.js";
 import { TOOL_TIMEOUT_MAX_MS } from "../config/limits.js";
 const project = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
@@ -36,6 +36,11 @@ function failure(error: unknown) {
     content: [{ type: "text" as const, text: "Managed Python operation failed; inspect the diagnostic." }] };
   return toolFailure(error);
 }
+/** Refused before it started. A changed script is still wanted, so only that script ending well later clears it, not any success. */
+function refusedScript(error: unknown, root: string, args: Parameters<typeof pythonScriptEvidence>[1]) {
+  if (error instanceof ScriptChangedError) return pythonScriptEvidence(root, args, false);
+  return error instanceof ScriptNotFoundError ? { notExecuted: true } as const : undefined;
+}
 export function registerPythonTools(server: McpServer, workspace: PythonWorkspace) {
   server.registerTool("python_environment_info", { description: "Discover reusable projects and resume work: omit project to list/search environments AND get recentProgress (latest projects/<id>/PROGRESS.md notes) - call this first when the user says 'lanjut'/'continue' without context. Supply project to inspect packages, revision, live kernels and its full PROGRESS.md. No installation.",
     inputSchema: z.object({ project: project.optional(), query: z.string().max(80).optional() }).strict(), annotations: { readOnlyHint: true } }, async args => {
@@ -58,7 +63,7 @@ export function registerPythonTools(server: McpServer, workspace: PythonWorkspac
       const executed = await workspace.execute(args, extra.signal);
       return withRecoveryEvidence(result(executed), args.file === undefined ? undefined : pythonScriptEvidence(workspace.runtime.paths.workspace, args, executed.ok));
     }
-    catch (error) { return withRecoveryEvidence(failure(error), error instanceof ScriptNotFoundError ? { notExecuted: true } : undefined); }
+    catch (error) { return withRecoveryEvidence(failure(error), refusedScript(error, workspace.runtime.paths.workspace, args)); }
     finally { stopHeartbeat(); }
   });
   server.registerTool("python_kernel_close", { description: "Close a temporary Python kernel and release its resources. Variables are lost; project scripts, package locks and venv remain reusable.",

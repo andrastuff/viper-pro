@@ -13,7 +13,7 @@ import { toolFailure } from "./tool-errors.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { OS_REGISTRY, dispatchOsTool } from "../tools/os/index.js";
-import { startHeartbeat } from "./tool-heartbeat.js";
+import { startToolHeartbeat } from "./tool-heartbeat.js";
 import { sharedDirtyTracker } from "../tools/os/dirty-files.js";
 import { finishVerification, snapshotVerification } from "../tools/os/revision-verification.js";
 import { withEditSnapshot } from "../tools/os/code/edit-snapshot.js";
@@ -74,14 +74,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
     if (options.workspaceContext && !permittedOsTool(tool.name, options.workspaceContext.operator)) continue;
     server.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema,
       annotations: { readOnlyHint: tool.readOnly, destructiveHint: !tool.readOnly, openWorldHint: !tool.readOnly } }, async (args, extra) => {
-      // Progress notifications are only sent when the caller asked for them (MCP spec).
-      const progressToken = extra._meta?.progressToken;
-      const stopHeartbeat = progressToken === undefined ? undefined : startHeartbeat({
-        send: (progress, message) => {
-          void extra.sendNotification({ method: "notifications/progress",
-            params: { progressToken, progress, message } }).catch(() => undefined);
-        },
-      });
+      const stopHeartbeat = startToolHeartbeat(extra);
       try {
         const unrestricted = options.workspaceContext?.operator === true;
         const verification = tool.name === "os_project_check" ? await snapshotVerification(options.workspaceRoot, args.cwd) : undefined;
@@ -98,7 +91,7 @@ export function createOsMcpServerInstance(options: OsSuiteOptions = {}) {
         return withImage(withRecoveryEvidence(result, evidence), await screenshotImage(tool.name, enriched, options.workspaceRoot));
       }
       catch (error) { return withRecoveryEvidence(await toolFailure(error, options.workspaceRoot), recoveryEvidenceOfError(tool.name, error)); }
-      finally { stopHeartbeat?.(); }
+      finally { stopHeartbeat(); }
     });
   }
   registerExtensions(server, options);

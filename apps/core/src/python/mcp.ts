@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { toolFailure } from "../server/tool-errors.js";
 import { hostError } from "../server/error-taxonomy.js";
+import { startToolHeartbeat } from "../server/tool-heartbeat.js";
 import { PythonWorkspace } from "./workspace.js";
 import { PythonOperationError } from "./errors.js";
 import { utf8Prefix } from "../tools/os/files/read.js";
@@ -43,18 +44,22 @@ export function registerPythonTools(server: McpServer, workspace: PythonWorkspac
   server.registerTool("python_environment_prepare", { description: "Create/reuse a persistent project venv and install missing packages there. Versioned environments protect active kernels; installs never use global pip. Only package names/version constraints and wheels, no URLs/options. Installed packages and scripts persist across questions.",
     inputSchema: z.object({ project, packages: z.array(z.string().min(1).max(160)).max(32).optional() }).strict(),
     annotations: { readOnlyHint: false } }, async (args, extra) => {
+    const stopHeartbeat = startToolHeartbeat(extra);
     try { return result(await workspace.prepare(args.project, args.packages, extra.signal)); } catch (error) { return failure(error); }
+    finally { stopHeartbeat(); }
   });
   server.registerTool("python_execute", { description: "Explore, simulate or build anything with approved Python code in a managed project environment. No skill required. Provide environment revision plus code OR a .py file and its expectedSha256. Reuse returned kernelId for variables/imports; kernels are temporary, files/environments persist. Inspect errors and improve code before retrying. Native venv is not OS isolation; Docker has no network.",
     inputSchema: z.object({ project, revision, kernelId: z.string().uuid().optional(), code: z.string().min(1).max(8192).optional().describe("Inline code. Relative paths in it resolve from projects/<project>, not the workspace root; use absolute paths for files elsewhere"),
       file: z.string().min(1).max(4096).optional().describe("Script path from the workspace root, e.g. projects/<project>/script.py"), expectedSha256: revision.optional(), params: z.record(z.string(), z.unknown()).optional(),
       keepKernel: z.boolean().optional().describe("Keep the kernel alive after this call. Default: true for code or when kernelId is given; false for a file run without kernelId (one-shot, frees the slot)."),
       timeoutMs: z.number().int().min(1000).max(TOOL_TIMEOUT_MAX_MS).optional().describe("Optional; defaults to and is capped by the configured limit shown in python_environment_info") }).strict(), annotations: { readOnlyHint: false } }, async (args, extra) => {
+    const stopHeartbeat = startToolHeartbeat(extra);
     try {
       const executed = await workspace.execute(args, extra.signal);
       return withRecoveryEvidence(result(executed), args.file === undefined ? undefined : pythonScriptEvidence(workspace.runtime.paths.workspace, args, executed.ok));
     }
     catch (error) { return withRecoveryEvidence(failure(error), error instanceof ScriptNotFoundError ? { notExecuted: true } : undefined); }
+    finally { stopHeartbeat(); }
   });
   server.registerTool("python_kernel_close", { description: "Close a temporary Python kernel and release its resources. Variables are lost; project scripts, package locks and venv remain reusable.",
     inputSchema: z.object({ kernelId: z.string().uuid() }).strict(), annotations: { readOnlyHint: false } }, async args => {

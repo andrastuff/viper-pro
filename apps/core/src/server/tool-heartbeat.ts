@@ -1,3 +1,6 @@
+import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
+
 /**
  * Keeps an in-flight tool call visibly alive.
  *
@@ -39,4 +42,17 @@ export function startHeartbeat(sink: ProgressSink, intervalMs = HEARTBEAT_INTERV
     clearInterval(timer);
   }
   return stop;
+}
+
+type ToolCallExtra = Pick<RequestHandlerExtra<ServerRequest, ServerNotification>, "_meta" | "sendNotification">;
+
+/** Heartbeat for one MCP tool call. Silent when the caller did not ask for progress (MCP spec); call the result when the work ends. */
+export function startToolHeartbeat(extra: ToolCallExtra): () => void {
+  const progressToken = extra._meta?.progressToken;
+  if (progressToken === undefined) return () => undefined;
+  return startHeartbeat({
+    send: (progress, message) => {
+      void extra.sendNotification({ method: "notifications/progress", params: { progressToken, progress, message } }).catch(() => undefined);
+    },
+  });
 }

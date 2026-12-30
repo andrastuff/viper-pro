@@ -25,6 +25,8 @@ interface Delivery {
   readonly questions: TelegramQuestions;
   readonly chat: ChatState;
   readonly chatId: number;
+  /** True inside an activated group chat: memory saved here is the group's own. */
+  readonly group?: boolean | undefined;
   readonly runId: string;
   readonly signal: AbortSignal;
   readonly follow?: FollowOptions | undefined;

@@ -58,7 +58,7 @@ export class TelegramGateway {
     this.approvals = new TelegramApprovals(deps.api, deps.client, () => this.persist(), this.cleanup, deps.readApprovalMode, deps.writeApprovalMode);
     this.questions = new TelegramQuestions(deps.api, deps.client, () => this.persist(), this.cleanup, (chatId, runId) => this.runs.resume(chatId, runId));
     this.runs = new RunFollowers({ deps, approvals: this.approvals, questions: this.questions, lifetime: this.lifetime.signal,
-      work: () => this.work.signal, paused: () => this.state.paused, chat: id => this.chat(id), persist: () => this.persist(),
+      work: () => this.work.signal, paused: () => this.state.paused, chat: id => this.chat(id), isGroup: id => this.groups.isGroup(id), persist: () => this.persist(),
       say: (id, text) => this.say(id, text), log: event => this.log(event), start: (id, text, key, count) => this.start(id, text, key, count),
       settled: id => { this.groups.reopen(id); return this.queue.drain(id); }, markDelivered: (id, runId) => this.markDelivered(id, runId) });
   }
@@ -209,9 +209,14 @@ export class TelegramGateway {
     const work = this.work.signal;
     delete this.chat(chatId).leakedAsk; // a typed answer or a new task retires its buttons
     const runId = await prepareTelegramRun(this.deps.client, this.chat(chatId), text, key, autoContinues,
-      () => this.persist(), AbortSignal.any([work, this.lifetime.signal]), updateId);
+      () => this.persist(), AbortSignal.any([work, this.lifetime.signal]), updateId, this.memoryScopeKey(chatId));
     if (runId && work.aborted) await this.runs.cancel(chatId);
     else if (runId) this.runs.follow(chatId, runId, true);
+  }
+
+  /** One memory scope for the whole group chat: every conversation it starts shares it, so /new keeps group memory. */
+  private memoryScopeKey(chatId: number): string | undefined {
+    return this.groups.isGroup(chatId) ? `telegram-group:${chatId}` : undefined;
   }
 
   /** Group /stop: nothing queued may start after it, a start in flight is waited for, and a scheduled run is looked up first. */
@@ -241,7 +246,8 @@ export class TelegramGateway {
     }
     if (isSkillCallback(query.data)) return this.onSkill(query, chatId, chat);
     if (isMemoryCallback(query.data)) {
-      return decideMemory(query, { ...this.deps, chat, chatId, signal, controller: this.groups.isOwner(query.from.id), persist: () => this.persist() });
+      return decideMemory(query, { ...this.deps, chat, chatId, signal, controller: this.groups.isOwner(query.from.id),
+        member: this.groups.callbackAllowed(chatId, query.from.id), persist: () => this.persist() });
     }
     if (query.data?.startsWith("ask:")) return this.questions.respond(query, chatId, chat, signal);
     const result = await this.approvals.respond(query, chatId, chat, signal);

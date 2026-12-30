@@ -41,6 +41,9 @@ export function parseAgent(value: unknown): AgentDefinition | undefined {
 
 /** Tools of the engine itself, not of the tool server: ticked like the others. Notes belong to the agent's own account. */
 export const MEMORY_SEARCH = "viper_memory_search", MEMORY_SUGGEST = "viper_memory_suggest";
+export const MEMORY_CORRECT = "viper_memory_correct", MEMORY_FORGET = "viper_memory_forget";
+/** Engine memory tools are opt-in per agent, like any other tool. */
+export const MEMORY_TOOL_NAMES: readonly string[] = [MEMORY_SEARCH, MEMORY_SUGGEST, MEMORY_CORRECT, MEMORY_FORGET];
 /** Its proposals need someone to accept them, so its bot shows a card for each. */
 export function proposesMemories(agent: AgentDefinition | undefined): boolean { return agent?.tools.includes(MEMORY_SUGGEST) ?? false; }
 

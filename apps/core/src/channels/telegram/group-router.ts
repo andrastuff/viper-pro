@@ -1,6 +1,7 @@
 import type { TelegramBot, TelegramCallback, TelegramMessage } from "./api.js";
 import type { ApprovalMode } from "../../auth/approval-mode.js";
 import { approvalModeCallback, MODE_COMMANDS, stopRunId } from "./controls.js";
+import { isMemoryCallback } from "./memory-offer.js";
 import type { GatewayDeps } from "./deps.js";
 import { GROUP_HELP } from "./format.js";
 import { addressing, GROUP_IDLE_MS, groupCommand, groupOpen, isGroupType, senderLabel, textOf, touchGroup, withQuote, type GroupCommand } from "./groups.js";
@@ -80,7 +81,8 @@ export class TelegramGroups {
     if (approvalModeCallback(query.data)) {
       return this.isOwner(query.from.id) ? undefined : "Hanya pemilik yang bisa mengubah mode persetujuan.";
     } 
-    const open = stopRunId(query.data) || query.data?.startsWith("ask:") || this.isOwner(query.from.id);
+    // A group's memory card is decided by its members (the card itself is scoped to that group).
+    const open = stopRunId(query.data) || query.data?.startsWith("ask:") || isMemoryCallback(query.data) || this.isOwner(query.from.id);
     return open ? undefined : "Hanya pemilik yang bisa memutuskan persetujuan.";
   }
 

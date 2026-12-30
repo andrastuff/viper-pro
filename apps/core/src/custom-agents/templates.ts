@@ -1,12 +1,12 @@
 import { ANALYST_GUIDE, ANALYST_INSTRUCTIONS, ANALYST_TOOLS } from "../analyst/profile.js";
-import { MEMORY_SEARCH, MEMORY_SUGGEST, type AgentInput } from "./definition.js";
+import { MEMORY_CORRECT, MEMORY_FORGET, MEMORY_SEARCH, MEMORY_SUGGEST, type AgentInput } from "./definition.js";
 
 export interface AgentTemplate { readonly id: string; readonly draft: AgentInput }
 
 /** What an adopted analyst account becomes: exactly the prompt and tools it had. */
 export const ANALYST_DRAFT: AgentInput = {
   name: "Analis Data", instructions: ANALYST_INSTRUCTIONS, ownPrompt: true,
-  tools: [...ANALYST_TOOLS, MEMORY_SEARCH, MEMORY_SUGGEST], tier: "parent", subAgents: [], openGroups: true,
+  tools: [...ANALYST_TOOLS, MEMORY_SEARCH, MEMORY_SUGGEST, MEMORY_CORRECT, MEMORY_FORGET], tier: "parent", subAgents: [], openGroups: true,
 };
 
 /** Everything here stays in the agent's own account or on the public web; none of it reaches the server. */

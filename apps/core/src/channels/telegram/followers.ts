@@ -17,6 +17,7 @@ export interface FollowHost {
   work(): AbortSignal;
   paused(): boolean;
   chat(chatId: number): ChatState;
+  isGroup(chatId: number): boolean;
   persist(): Promise<void>;
   say(chatId: number, text: string): Promise<void>;
   log(event: Record<string, unknown>): void;
@@ -45,7 +46,7 @@ export class RunFollowers {
     if (host.paused() || host.lifetime.aborted || this.followers.has(runId) || this.cancelling.has(runId)) return;
     const stop = new AbortController();
     const signal = AbortSignal.any([host.work(), host.lifetime, stop.signal]);
-    const task = deliverRun({ ...host.deps, chat: host.chat(chatId), chatId, runId, signal, showActivity, approvals: host.approvals, questions: host.questions,
+    const task = deliverRun({ ...host.deps, chat: host.chat(chatId), chatId, group: host.isGroup(chatId), runId, signal, showActivity, approvals: host.approvals, questions: host.questions,
       persist: () => host.persist(), notify: text => this.notifyOnce(chatId, runId, text),
       forgetNotice: () => this.notified.delete(runId), startNext: (text, key, count) => host.start(chatId, text, key, count),
       markDelivered: () => host.markDelivered(chatId, runId) })

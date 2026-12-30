@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { OS_REGISTRY } from "../tools/os/index.js";
 import { permittedOsTool } from "../workspace/access.js";
-import { MEMORY_SEARCH, MEMORY_SUGGEST, type AgentDefinition } from "./definition.js";
+import { MEMORY_CORRECT, MEMORY_FORGET, MEMORY_SEARCH, MEMORY_SUGGEST, type AgentDefinition } from "./definition.js";
 
 export interface AgentTool { readonly name: string; readonly description: string; readonly host: boolean; readonly readOnly: boolean }
 export type ToolFilter = (name: string, config: { readonly description?: string; readonly annotations?: { readonly readOnlyHint?: boolean } }) => boolean;
@@ -9,6 +9,8 @@ export type ToolFilter = (name: string, config: { readonly description?: string;
 export const MEMORY_CHOICES: readonly AgentTool[] = [
   { name: MEMORY_SEARCH, description: "Search the notes saved in this agent's own memory.", host: false, readOnly: true },
   { name: MEMORY_SUGGEST, description: "Propose a note for this agent's memory. Only the bot's controller or the administrator can save it.", host: false, readOnly: true },
+  { name: MEMORY_CORRECT, description: "Correct a note saved only for the current conversation (e.g. one group), when a participant asks for the change.", host: false, readOnly: false },
+  { name: MEMORY_FORGET, description: "Remove a note saved only for the current conversation (e.g. one group), when a participant asks to forget it.", host: false, readOnly: false },
 ];
 
 const OS_NAMES = new Set(OS_REGISTRY.map(tool => tool.name));

@@ -39,8 +39,8 @@ export interface ChatState {
   leakedAsk?: { readonly messageId: number; readonly options: readonly string[] };
   /** Last "save as skill" offer; `runId` is cleared once tapped, `at` stays for the cooldown. */
   skillOffer?: { readonly at: number; readonly runId?: string; readonly conversationId?: string };
-  /** Open "save to memory" cards. */
-  memoryOffers?: { readonly key: string; readonly text: string }[];
+  /** Open "save to memory" cards. `conversationId` marks a card for the memory of that group chat only. */
+  memoryOffers?: { readonly key: string; readonly text: string; readonly conversationId?: string }[];
 }
 /** `key` is the run's idempotency key, so a message replayed after a crash cannot run twice. */
 export interface QueuedMessage { readonly key: string; readonly text: string; readonly updateId: number }

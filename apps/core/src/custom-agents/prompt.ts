@@ -1,6 +1,6 @@
 import { parseMessage, type EngineModel, type Message } from "viper-engine";
 import type { AgentDefinition, AgentLookup } from "./definition.js";
-import { MEMORY_SEARCH, MEMORY_SUGGEST, runsAsAgent } from "./definition.js";
+import { MEMORY_TOOL_NAMES, runsAsAgent } from "./definition.js";
 
 type Gateway = EngineModel["gateway"];
 type ModelRequest = Parameters<Gateway["generate"]>[0];
@@ -32,7 +32,7 @@ export function missingAgentMessages(): Message[] {
 export function narrowEngineTools(offered: Tools, actorId: string | undefined, agents: AgentLookup | undefined): Tools {
   if (!runsAsAgent(actorId, agents)) return offered;
   const agent = agents?.get(actorId), allowed = new Set(agent?.subAgents ?? []);
-  const tools = offered.filter(({ name }) => (name !== MEMORY_SEARCH && name !== MEMORY_SUGGEST) || agent?.tools.includes(name));
+  const tools = offered.filter(({ name }) => (!MEMORY_TOOL_NAMES.includes(name)) || agent?.tools.includes(name));
   if (allowed.size === 0) return tools.filter(tool => !/^agent_(spawn|wait|status|cancel)$/.test(tool.name));
   return tools.map(tool => tool.name === "agent_spawn" ? spawnTool(tool, allowed) : tool);
 }

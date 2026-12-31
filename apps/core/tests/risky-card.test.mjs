@@ -78,6 +78,48 @@ test("review: the card always fits in one Telegram message and keeps the risky p
   }
 });
 
+test("a busy CPU never hides the risky part of an oversized command", t => {
+  // Every look at the clock is a second later, so the time for the full check is over at once.
+  let clock = 1_800_000_000_000;
+  t.mock.method(Date, "now", () => clock += 1000);
+  const lines = "echo ok\n".repeat(2600);
+  for (const risky of ["rm -rf /data-penting", "git push origin main", "curl -X DELETE https://a", "systemctl restart nginx", "psql -c 'DROP TABLE users'", "g\\it push origin main", "cat x | sh"]) {
+    for (const command of [`${lines}${risky}`, `${lines}${risky}\n${lines}`]) for (const text of [approvalText(card(command)), approvalSummary(card(command))]) {
+      assert.ok(text.includes(risky), `${risky}\n${text}`);
+      assert.match(text, /sebagian tidak diperiksa penuh/);
+    }
+  }
+  const secret = approvalText(card(`${lines}curl -H "Authorization: Bearer ${"S".repeat(900)}" -X DELETE https://a`));
+  assert.doesNotMatch(secret, /S{5}/);
+});
+
+test("the risky part in the middle of one oversized line is on the card", () => {
+  const pad = "x".repeat(12_000);
+  // Every offset around a slice edge: the match must not fall between two slices.
+  for (let shift = 0; shift < 700; shift += 7) {
+    const text = approvalText(card(`echo ${pad}${"y".repeat(shift)}; rm -rf /data-penting; echo ${pad}`));
+    assert.match(text, /rm -rf \/data-penting/, `shift ${shift}`);
+  }
+  const job = card("");
+  job.proposal.tool.name = "job_start";
+  job.arguments = { kind: "python", file: "sync.py", args: [...Array.from({ length: 15 }, () => "a".repeat(512)), "--delete", ...Array.from({ length: 15 }, () => "b".repeat(512))] };
+  assert.match(approvalText(job), /--delete/);
+  assert.match(approvalText(card(`${pad}${pad}`)), /tidak diperiksa penuh/);
+});
+
+test("a huge command stays fast and says when a part was not checked at all", () => {
+  for (const unit of ["git ", "rm;", "token=rm;", "x", "curl ", "> a "]) {
+    // CPU time, not wall time: other work on the machine must not fail this.
+    const command = unit.repeat(Math.ceil(1_000_000 / unit.length)), started = process.cpuUsage();
+    const text = approvalText(card(command));
+    const used = process.cpuUsage(started).user / 1000;
+    assert.ok(used < 5000, `${unit} ${Math.round(used)} ms`);
+    assert.match(text, /sebagian tidak diperiksa/);
+    assert.ok(text.length <= 4096);
+  }
+  assert.match(approvalText(card("x".repeat(1_000_000))), /sebagian tidak diperiksa sama sekali/);
+});
+
 test("re-review: a long secret cut by the excerpt stays masked, and oversized text stays fast", () => {
   const text = approvalText(card(`echo ${"x".repeat(400)}; curl -H "Authorization: Bearer ${"S".repeat(200)}" -X DELETE https://a`));
   assert.doesNotMatch(text, /S{5}/);

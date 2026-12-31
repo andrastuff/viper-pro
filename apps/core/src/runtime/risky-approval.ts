@@ -52,8 +52,14 @@ const RISKY_TEXT: readonly (readonly [string, RegExp])[] = [
 
 // Longer text always asks: the patterns are quadratic on repeated words and run inside the server.
 const TEXT_MAX = 10_000;
-/** Time to look for excerpts in one oversized command before the card says the rest was not checked. */
+/** Time for the full check of one oversized command; what is left after it still gets the check in slices. */
 const SEARCH_MS = 400;
+// The check in slices costs the same per character for any text, so it needs no clock and a busy CPU cannot skip it.
+const SLICE = 500;
+const SLICE_OVERLAP = 150;
+const SLICED_MAX = 200_000;
+/** The card shows only the first few parts, so more matches than this in one line add nothing. */
+const SLICED_MATCHES = 300;
 const READERS = new Set(["cat", "grep", "egrep", "fgrep", "head", "tail", "ls", "wc", "stat", "diff", "echo", "printf", "cut", "sort", "uniq"]);
 // Words that can run or redirect the output of a whole block.
 const BLOCK_WORDS = new Set(["do", "then", "else", "eval", "exec", "source", ".", "alias", "trap", "coproc"]);
@@ -200,6 +206,16 @@ function matches({ text, shell }: Field): Range[] {
   ]);
 }
 
+/** The same patterns on short overlapping slices. Only a match longer than the overlap can be missed. */
+function slicedMatches(text: string): Range[] {
+  const found: Range[] = [];
+  for (let from = 0; from < text.length && found.length < SLICED_MATCHES; from += SLICE) {
+    const slice = { text: text.slice(from, from + SLICE + SLICE_OVERLAP), shell: false };
+    for (const [start, end] of matches(slice)) found.push([from + start, from + end]);
+  }
+  return found;
+}
+
 /** Secret values in the whole text, except one where a risky match starts or ends (`TOKEN=$(rm -rf x)`). */
 function secrets(text: string, risky: readonly Range[]): Range[] {
   return [...text.matchAll(SECRET_VALUE)].flatMap((match): Range[] => {
@@ -223,8 +239,8 @@ function masked(text: string, [start, end]: Range, hidden: readonly Range[]) {
 function windows(text: string, risky: readonly Range[]): Range[] {
   const ranges = risky.flatMap(([start, end]): Range[] => {
     while (start < end && /\s/.test(text[start]!)) start++;
-    const left = Math.max(start - 60, text.lastIndexOf("\n", start - 1) + 1, 0);
-    const newline = text.indexOf("\n", end), right = Math.min(end + 100, newline < 0 ? text.length : newline);
+    const from = Math.max(start - 60, 0), left = from + text.slice(from, start).lastIndexOf("\n") + 1;
+    const after = text.slice(end, end + 100), newline = after.indexOf("\n"), right = end + (newline < 0 ? after.length : newline);
     return end - start > 200 ? [[left, start + 100], [end - 100, right]] : [[left, right]];
   }).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
   const merged: Range[] = [];
@@ -237,11 +253,8 @@ function windows(text: string, risky: readonly Range[]): Range[] {
   return merged;
 }
 
-function excerpts(field: Field): string[] {
-  const { text } = field;
-  // Too long to search: both ends, and the card already says the command is too long.
-  if (text.length > TEXT_MAX) return [`${text.slice(0, 200)}…`, `…${text.slice(-200)}`];
-  const risky = matches(field), hidden = secrets(text, risky);
+function excerpts(text: string, risky: readonly Range[]): string[] {
+  const hidden = secrets(text, risky);
   return windows(text, risky).map(([start, end]) => {
     const before = start > 0 && text[start - 1] !== "\n" ? "…" : "", after = end < text.length && text[end] !== "\n" ? "…" : "";
     return before + masked(text, [start, end], hidden).replace(/\s*\n\s*/g, " ⏎ ").trim() + after;
@@ -255,9 +268,16 @@ export function riskyParts(approval: ApprovalView): string[] {
   const clipped = textFields(args).filter(({ text }) => Array.isArray(args["args"]) || text.length > 200 || text.includes("\n"));
   const lines = clipped.flatMap(field => field.text.length > TEXT_MAX ? field.text.split(/(?<!\\)\n/).map(text => ({ ...field, text })) : [field]);
   const parts: string[] = [], stop = Date.now() + SEARCH_MS;
+  let sliced = 0;
   for (const line of lines) {
-    if (Date.now() > stop) return ["(perintah terlalu panjang, sebagian tidak diperiksa)", ...parts];
-    parts.push(...excerpts(line));
+    if (line.text.length <= TEXT_MAX && Date.now() <= stop) {
+      parts.push(...excerpts(line.text, matches(line)));
+      continue;
+    }
+    const text = line.text.slice(0, Math.max(0, SLICED_MAX - sliced));
+    sliced += line.text.length;
+    parts.push(...excerpts(text, slicedMatches(text)));
   }
-  return parts;
+  if (!sliced) return parts;
+  return [`(perintah terlalu panjang, sebagian tidak diperiksa ${sliced > SLICED_MAX ? "sama sekali" : "penuh"})`, ...parts];
 }
